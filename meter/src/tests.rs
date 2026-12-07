@@ -92,6 +92,17 @@ fn field_zones_count_nothing_unless_asked() {
 }
 
 #[test]
+fn a_zone_not_known_is_no_zone() {
+    let mut f = Fights::new(20.0);
+    run(&mut f, &[zone(0.0, 7), hit(1, 1.0, 1, 9, 5, 10, 0)]);
+    assert_eq!(f.current.zone, Some(7));
+    // Entered a zone whose start was not seen: the fight ends, and the next one is in no zone (not in 7, not in "0").
+    run(&mut f, &[zone(2.0, 0), hit(2, 3.0, 1, 9, 5, 10, 0)]);
+    assert_eq!(f.done.last().and_then(|d| d.zone), Some(7));
+    assert_eq!(f.current.zone, None);
+}
+
+#[test]
 fn a_zone_entered_again_starts_over() {
     let mut f = Fights::new(20.0);
     let actor = |id: u64, kind: v1::ActorKind| ev(Kind::Actor(v1::Actor { id, kind: kind as i32, name: Some("me".into()), ..Default::default() }));

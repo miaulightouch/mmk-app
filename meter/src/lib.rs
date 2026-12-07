@@ -157,7 +157,8 @@ impl Fights {
             Some(Kind::Zone(z)) => {
                 // A fight never spans zones; ids are given anew in each, also in the zone we were in when it is
                 // entered again (the same dungeon once more): the decoder tells a zone only when it starts.
-                self.zone = Some(z.zone);
+                // Key 0: a zone not known, as before any was told.
+                self.zone = (z.zone != 0).then_some(z.zone);
                 c.updated = true;
                 c.closed = self.split();
                 self.current.zone = self.zone;

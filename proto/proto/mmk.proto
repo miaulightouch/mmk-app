@@ -559,7 +559,7 @@ message Status {
 // dungeon once more).
 message Zone {
   double t = 1;
-  // Zone key.
+  // Zone key; 0: a zone was entered but which is not known (its start was not seen).
   uint32 zone = 2;
 }
 
