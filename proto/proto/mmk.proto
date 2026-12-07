@@ -555,7 +555,8 @@ message Status {
   uint64 unreadable = 9;
 }
 
-// We entered a zone: entity ids start over.
+// We entered a zone: entity ids start over. Told each time one is entered, also the one we were in (the same
+// dungeon once more).
 message Zone {
   double t = 1;
   // Zone key.
