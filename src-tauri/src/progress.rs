@@ -1,0 +1,402 @@
+//! Daily and weekly missions of each of our characters, and their abyss, raid and dimension hole records,
+//! as last told, kept between runs.
+//!
+//! The decoder tells each whole when a connection opens, before our character is known on it, and whole
+//! again after each change. Those told on opening are held until our character is named on that
+//! connection; changes after it are our character's of the moment.
+
+use mmk_proto::v1::{self, ActorKind, event::Kind};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+/// One mission: its mission key (names and goals are in `GameNames::missions`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct MissionState {
+    pub key: u32,
+    pub count: u32,
+    /// Its reward was taken.
+    pub rewarded: bool,
+}
+
+/// A character's missions as last told.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterProgress {
+    pub name: String,
+    /// When they were last told (Unix seconds).
+    pub updated: f64,
+    pub daily: Vec<MissionState>,
+    pub weekly: Vec<MissionState>,
+    /// Milestone rewards taken (milestone numbers).
+    pub daily_milestones: Vec<u32>,
+    pub weekly_milestones: Vec<u32>,
+    /// When daily and weekly missions start over (Unix seconds; 0: not known). Past it, what is here is
+    /// of the time before.
+    pub daily_reset: f64,
+    pub weekly_reset: f64,
+    /// Abyss, raid and dimension hole records, once told.
+    #[serde(default)]
+    pub records: Option<Records>,
+}
+
+/// A character's abyss, raid and dimension hole records as last told (names in `GameNames`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct Records {
+    /// When they were last told (Unix seconds).
+    pub updated: f64,
+    pub abyss_seasons: Vec<AbyssSeasonState>,
+    pub abyss_dungeons: Vec<AbyssStageState>,
+    pub raid_groups: Vec<RaidGroupState>,
+    pub raids: Vec<RaidState>,
+    pub dimension: Option<DimensionState>,
+    /// The account's memberships (one that includes others is listed with them).
+    #[serde(default)]
+    pub memberships: Vec<MembershipState>,
+    /// Summoning barrier rewards the character can still take.
+    #[serde(default)]
+    pub summon_circle_rewards: Option<u32>,
+    /// The part-time job board, once told.
+    #[serde(default)]
+    pub arbeit: Option<ArbeitBoardState>,
+}
+
+/// The part-time job board (names in `GameNames::arbeits`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ArbeitBoardState {
+    pub jobs: Vec<ArbeitJobState>,
+    /// When it was last renewed (Unix seconds; 0: not known).
+    pub renewed: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ArbeitJobState {
+    /// Its quest, as in `GameNames::arbeits`.
+    pub quest: u64,
+    /// Its title as the game told it (for a job the names lack).
+    pub title: String,
+    pub status: ArbeitStatus,
+    /// When it was accepted (Unix seconds; 0: not yet).
+    pub accepted: f64,
+    /// When it must be done by (Unix seconds; 0: no limit or not accepted).
+    pub deadline: f64,
+    /// Its reward was taken.
+    pub rewarded: bool,
+    /// Who gives it (internal name; shown as `GameNames::npcs` names it).
+    #[serde(default)]
+    pub npc: String,
+}
+
+/// Where a part-time job is (`open`: on the board, not taken).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum ArbeitStatus {
+    #[default]
+    Open,
+    Accepted,
+    Done,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct MembershipState {
+    pub key: u32,
+    /// When it began and ends (Unix seconds).
+    pub start: f64,
+    pub expire: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AbyssSeasonState {
+    pub key: u32,
+    /// When its reward cycle began (Unix seconds; 0: not known).
+    pub cycle_start: f64,
+    /// Cycle rewards taken in it.
+    pub rewards_taken: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AbyssStageState {
+    pub key: u32,
+    pub clears: u32,
+    pub cycle_clears: u32,
+    /// Last entered in the current cycle (Unix seconds; 0: not in it).
+    pub cycle_entered: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct RaidGroupState {
+    pub key: u32,
+    /// Extra rewards on top of the group's own.
+    pub extra_rewards: u32,
+    pub extra_reward_increments: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct RaidState {
+    pub key: u32,
+    pub clears: u32,
+    /// Rewards taken from it in the current schedule.
+    pub rewards_taken: u32,
+}
+
+/// Dimension hole entries, as the game counts them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct DimensionState {
+    pub available_today: u32,
+    pub available_total: u32,
+    pub daily: u32,
+    pub weekly: u32,
+}
+
+impl From<&v1::Records> for Records {
+    fn from(r: &v1::Records) -> Self {
+        Records {
+            updated: r.t,
+            abyss_seasons: r.abyss_seasons.iter().map(|x| AbyssSeasonState { key: x.key, cycle_start: x.cycle_start, rewards_taken: x.rewards_taken }).collect(),
+            abyss_dungeons: r.abyss_dungeons.iter().map(|x| AbyssStageState { key: x.key, clears: x.clears, cycle_clears: x.cycle_clears, cycle_entered: x.cycle_entered }).collect(),
+            raid_groups: r.raid_groups.iter().map(|x| RaidGroupState { key: x.key, extra_rewards: x.extra_rewards, extra_reward_increments: x.extra_reward_increments }).collect(),
+            raids: r.raids.iter().map(|x| RaidState { key: x.key, clears: x.clears, rewards_taken: x.rewards_taken }).collect(),
+            memberships: r.memberships.iter().map(|m| MembershipState { key: m.key, start: m.start, expire: m.expire }).collect(),
+            dimension: r.dimension.map(|d| DimensionState { available_today: d.available_today, available_total: d.available_total, daily: d.daily, weekly: d.weekly }),
+            summon_circle_rewards: r.summon_circle_rewards,
+            arbeit: r.arbeit.as_ref().map(|b| ArbeitBoardState {
+                jobs: b
+                    .jobs
+                    .iter()
+                    .map(|j| ArbeitJobState {
+                        quest: j.quest,
+                        title: j.title.clone(),
+                        status: match j.status() {
+                            v1::ArbeitStatus::Accepted => ArbeitStatus::Accepted,
+                            v1::ArbeitStatus::Done => ArbeitStatus::Done,
+                            v1::ArbeitStatus::Open | v1::ArbeitStatus::Unspecified => ArbeitStatus::Open,
+                        },
+                        accepted: j.accepted,
+                        deadline: j.deadline,
+                        rewarded: j.rewarded,
+                        npc: j.npc.clone(),
+                    })
+                    .collect(),
+                renewed: b.renewed,
+            }),
+        }
+    }
+}
+
+/// Every character's, the one told of last first.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct Progress {
+    pub characters: Vec<CharacterProgress>,
+}
+
+#[derive(Debug, Default)]
+pub struct Book {
+    pub progress: Progress,
+    /// Missions and records told on a connection whose character is not named yet.
+    pending: Option<v1::Missions>,
+    pending_records: Option<v1::Records>,
+    /// Our character on the connection in use, once named.
+    me: Option<String>,
+}
+
+impl Book {
+    pub fn new(progress: Progress) -> Self {
+        Self { progress, ..Default::default() }
+    }
+
+    /// Take in an event; true if what is kept changed.
+    pub fn event(&mut self, e: &v1::Event) -> bool {
+        match e.kind.as_ref() {
+            Some(Kind::Missions(m)) => {
+                // Told on opening a connection: perhaps of another character.
+                if m.snapshot {
+                    self.me = None;
+                }
+                match self.me.clone() {
+                    Some(name) => self.put(&name, m),
+                    None => {
+                        self.pending = Some(m.clone());
+                        false
+                    }
+                }
+            }
+            Some(Kind::Records(r)) => {
+                if r.snapshot {
+                    self.me = None;
+                }
+                match self.me.clone() {
+                    Some(name) => self.put_records(&name, r),
+                    None => {
+                        self.pending_records = Some(r.clone());
+                        false
+                    }
+                }
+            }
+            Some(Kind::Actor(a)) if a.kind == ActorKind::Self_ as i32 => a.name.as_deref().is_some_and(|n| self.named(n)),
+            Some(Kind::SelfNamed(n)) => self.named(&n.name),
+            _ => false,
+        }
+    }
+
+    fn named(&mut self, name: &str) -> bool {
+        self.me = Some(name.to_string());
+        let missions = self.pending.take().is_some_and(|m| self.put(name, &m));
+        let records = self.pending_records.take().is_some_and(|r| self.put_records(name, &r));
+        missions || records
+    }
+
+    /// `name`'s entry, moved first (made if new).
+    fn character(&mut self, name: &str) -> &mut CharacterProgress {
+        let v = &mut self.progress.characters;
+        let c = v.iter().position(|x| x.name == name).map(|i| v.remove(i)).unwrap_or_else(|| CharacterProgress { name: name.to_string(), ..Default::default() });
+        v.insert(0, c);
+        &mut v[0]
+    }
+
+    fn put_records(&mut self, name: &str, r: &v1::Records) -> bool {
+        let new = Records::from(r);
+        let c = self.character(name);
+        let old = c.records.replace(new.clone());
+        // Told again unchanged on each new connection: not worth saving again.
+        old.is_none_or(|o| Records { updated: new.updated, ..o.clone() } != new || o.updated + 3600.0 < new.updated)
+    }
+
+    fn put(&mut self, name: &str, m: &v1::Missions) -> bool {
+        let list = |v: &[v1::Mission]| v.iter().map(|x| MissionState { key: x.key, count: x.count, rewarded: x.rewarded }).collect();
+        let records = self.progress.characters.iter().find(|x| x.name == name).and_then(|x| x.records.clone());
+        let c = CharacterProgress {
+            records,
+            name: name.to_string(),
+            updated: m.t,
+            daily: list(&m.daily),
+            weekly: list(&m.weekly),
+            daily_milestones: m.daily_milestones.clone(),
+            weekly_milestones: m.weekly_milestones.clone(),
+            daily_reset: m.daily_reset,
+            weekly_reset: m.weekly_reset,
+        };
+        let v = &mut self.progress.characters;
+        let old = v.iter().position(|x| x.name == name).map(|i| v.remove(i));
+        // Told again unchanged on each new connection: not worth saving again.
+        let changed = old.as_ref().is_none_or(|o| CharacterProgress { updated: c.updated, ..o.clone() } != c);
+        v.insert(0, c);
+        changed || old.is_some_and(|o| o.updated + 3600.0 < m.t)
+    }
+}
+
+/// Read what an earlier run kept (nothing if there is none or it does not read).
+pub fn load(path: &Path) -> Progress {
+    std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// Write `p` whole or not at all.
+pub fn save(path: &Path, p: &Progress) {
+    let Ok(b) = serde_json::to_vec(p) else { return };
+    if let Err(e) = crate::fs::write_atomic(path, &b) {
+        crate::log::warn(format_args!("progress: {e}"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ev(k: Kind) -> v1::Event {
+        v1::Event { kind: Some(k) }
+    }
+
+    fn missions(t: f64, snapshot: bool, count: u32) -> v1::Event {
+        ev(Kind::Missions(v1::Missions { t, snapshot, daily: vec![v1::Mission { key: 7, count, rewarded: false }], daily_reset: 100.0, ..Default::default() }))
+    }
+
+    fn me(name: &str) -> v1::Event {
+        ev(Kind::Actor(v1::Actor { id: 1, kind: ActorKind::Self_ as i32, name: Some(name.into()), ..Default::default() }))
+    }
+
+    fn counts(b: &Book) -> Vec<(String, u32)> {
+        b.progress.characters.iter().map(|c| (c.name.clone(), c.daily[0].count)).collect()
+    }
+
+    #[test]
+    fn told_on_opening_waits_for_the_character() {
+        let mut b = Book::default();
+        assert!(!b.event(&missions(1.0, true, 0)));
+        assert!(b.event(&me("甲")));
+        assert!(b.event(&missions(2.0, false, 1)));
+        // Another character: told again on its connection, before it is named.
+        assert!(!b.event(&missions(3.0, true, 5)));
+        assert!(b.event(&me("乙")));
+        assert_eq!(counts(&b), [("乙".into(), 5), ("甲".into(), 1)]);
+        // Back to the first, told unchanged: kept, not worth saving.
+        b.event(&missions(4.0, true, 1));
+        assert!(!b.event(&me("甲")));
+        assert_eq!(counts(&b), [("甲".into(), 1), ("乙".into(), 5)]);
+        assert_eq!(b.progress.characters[0].updated, 4.0);
+    }
+
+    #[test]
+    fn a_change_before_the_character_is_named_waits_too() {
+        let mut b = Book::default();
+        assert!(!b.event(&missions(1.0, false, 2)));
+        assert!(b.event(&ev(Kind::SelfNamed(v1::SelfNamed { t: 1.5, name: "甲".into(), job: None }))));
+        assert_eq!(counts(&b), [("甲".into(), 2)]);
+    }
+
+    fn records(t: f64, snapshot: bool, today: u32) -> v1::Event {
+        let dimension = Some(v1::DimensionCounts { available_today: today, ..Default::default() });
+        ev(Kind::Records(v1::Records { t, snapshot, raids: vec![v1::RaidRecord { key: 3, clears: 1, rewards_taken: 1 }], dimension, ..Default::default() }))
+    }
+
+    #[test]
+    fn records_are_kept_with_the_missions() {
+        let mut b = Book::default();
+        b.event(&missions(1.0, true, 0));
+        assert!(!b.event(&records(1.0, true, 3)));
+        assert!(b.event(&me("甲")));
+        assert!(b.event(&records(2.0, false, 2)));
+        assert!(!b.event(&records(2.5, false, 2)));
+        // The missions told again keep the records.
+        b.event(&missions(3.0, false, 1));
+        let c = &b.progress.characters[0];
+        assert_eq!((c.name.as_str(), c.daily[0].count), ("甲", 1));
+        let r = c.records.as_ref().unwrap();
+        assert_eq!((r.dimension.as_ref().unwrap().available_today, r.raids[0].rewards_taken), (2, 1));
+    }
+
+    #[test]
+    fn kept_between_runs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("progress.json");
+        let mut b = Book::default();
+        b.event(&missions(1.0, true, 3));
+        b.event(&me("甲"));
+        save(&p, &b.progress);
+        assert_eq!(load(&p), b.progress);
+        assert_eq!(load(&dir.join("none.json")), Progress::default());
+    }
+}

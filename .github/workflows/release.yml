@@ -1,0 +1,85 @@
+# Build MMK.exe, attach it to the release of the pushed tag, and publish that release. MMK ships as that one
+# portable exe (no installer); the running app replaces itself with the latest release's.
+#
+# Releasing:
+#   1. Draft a GitHub release for tag vX.Y.Z (= [workspace.package] version in Cargo.toml)
+#      and write its notes, grouped by Conventional Commits type (Features, Bug Fixes, BREAKING CHANGES).
+#   2. Push the tag vX.Y.Z. This workflow builds, uploads the assets to the draft, then publishes it,
+#      so the "latest" release the app's self-update reads always has its files.
+#
+# Release assets: MMK.exe, MMK.exe.sig (signed with its version; checked by the app's self-update,
+# src-tauri/src/update.rs) and latest.json {"version"}.
+# Repository settings (Settings > Secrets and variables > Actions):
+#   secrets.TAURI_SIGNING_PRIVATE_KEY, secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD   signing key
+#   vars.TAURI_UPDATER_PUBKEY                                                       its public key
+# The app downloads updates from this repository's releases without signing in, so the releases must
+# be public.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      MMK_REPO: ${{ github.repository }}
+      MMK_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check tag, release and configuration
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          echo "$version" | grep -qE '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || { echo "not MAJOR.MINOR.PATCH: $version"; exit 1; }
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME != src-tauri/Cargo.toml version $version"; exit 1; }
+          gh release view "$GITHUB_REF_NAME" > /dev/null || { echo "draft the release $GITHUB_REF_NAME with its notes first"; exit 1; }
+          [ -n "$MMK_UPDATER_PUBKEY" ] || { echo "set repository variable TAURI_UPDATER_PUBKEY"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+
+      - run: npm ci
+      - run: npm run type-check
+      - run: npm run test:ui
+      # Builds the frontend the app embeds, then the app (release profile, without the dev feature).
+      - run: npm run build:release
+      - run: npm run test:rust
+
+      # Release size is measured here only, on the CI build. Baseline: 10,546,176 bytes.
+      - name: Exe size
+        run: |
+          size=$(stat -c %s target/release/MMK.exe)
+          base=10546176
+          line=$(awk -v s="$size" -v b="$base" 'BEGIN { printf "MMK.exe: %d bytes (%.2f MiB), %+d bytes against the baseline %d (%+.2f%%)", s, s/1048576, s-b, b, (s-b)*100/b }')
+          echo "$line"
+          echo "$line" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Sign, upload and publish
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          mkdir dist-release
+          cp target/release/MMK.exe dist-release/
+          # The version goes into the signature: the app takes the exe only as that version.
+          npx tauri signer sign --app-version "$VERSION" dist-release/MMK.exe
+          echo "{\"version\": \"$VERSION\"}" > dist-release/latest.json
+          gh release upload "$GITHUB_REF_NAME" dist-release/MMK.exe dist-release/MMK.exe.sig dist-release/latest.json --clobber
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

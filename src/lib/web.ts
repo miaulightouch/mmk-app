@@ -1,0 +1,143 @@
+// The backend over HTTP, for the UI opened from another device: commands are POSTs to /api/<command>,
+// events arrive as server-sent events from /api/events. Read-only; the access key comes from the
+// opened link (?k=) and is remembered.
+import type { Backend } from '@/lib/backend'
+import { t } from '@/lib/i18n'
+import type { Tail } from '@/lib/tail'
+import type { Command } from '@/types'
+
+const KEY = 'mmk.webKey'
+
+export function createWeb(): Backend {
+  const fromUrl = new URLSearchParams(location.search).get('k')
+  if (fromUrl) {
+    localStorage.setItem(KEY, fromUrl)
+    // Remembered now: off the address bar (and the history, and a link copied from it).
+    const url = new URL(location.href)
+    url.searchParams.delete('k')
+    history.replaceState(history.state, '', url.pathname + url.search + url.hash)
+  }
+  const key = fromUrl || localStorage.getItem(KEY) || ''
+  const k = encodeURIComponent(key)
+
+  const handlers = new Map<string, Set<(payload: unknown) => void>>()
+  const fire = (name: string, payload: unknown) => handlers.get(name)?.forEach((h) => h(payload))
+
+  // After a dropped connection the browser reconnects by itself; what changed meanwhile (a fight
+  // that ended, say) is fetched again, as events may not come until the next hit. A browser may also
+  // give the connection up for good (a phone's browser put in the background, or MMK restarting into a
+  // new version as it retries): then it is opened again here, after a pause, and when the page is shown.
+  let source: EventSource | null = null
+  let lost = false
+  let retry = 0
+  /** Event names listened for, so a new connection listens for them too. */
+  const names = new Set<string>()
+  const listenTo = (s: EventSource, name: string) => s.addEventListener(name, (e) => fire(name, JSON.parse((e as MessageEvent).data || 'null')))
+  const events = () => {
+    if (source) return source
+    const s = (source = new EventSource(`/api/events?k=${k}`))
+    for (const name of names) listenTo(s, name)
+    s.addEventListener('error', () => {
+      lost = true
+      if (s.readyState === EventSource.CLOSED) reopen()
+    })
+    s.addEventListener('open', () => {
+      clearTimeout(retry)
+      void reloadIfUpdated()
+      if (!lost) return
+      lost = false
+      void catchUp()
+    })
+    return s
+  }
+  function reopen(delay = 3000) {
+    clearTimeout(retry)
+    retry = window.setTimeout(() => {
+      if (source?.readyState !== EventSource.CLOSED) return
+      source = null
+      events()
+    }, delay)
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !source) return
+    void reloadIfUpdated()
+    if (source.readyState === EventSource.CLOSED) reopen(0)
+  })
+
+  async function invoke<T>(cmd: Command, args?: Record<string, unknown>) {
+    const r = await fetch(`/api/${cmd}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-mmk-key': key },
+      body: JSON.stringify(args ?? {}),
+    })
+    if (!r.ok) throw new Error(r.status === 401 ? t('存取密鑰不對，請重新掃描 QR code') : await r.text())
+    return (await r.json()) as T
+  }
+
+  // MMK updated while this page was open (its script file name changes with every build): load the new one.
+  async function reloadIfUpdated() {
+    const script = (html: ParentNode) => html.querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute('src')
+    const mine = script(document)
+    if (!mine) return
+    try {
+      const html = await (await fetch('./', { cache: 'no-store' })).text()
+      const theirs = script(new DOMParser().parseFromString(html, 'text/html'))
+      if (theirs && theirs !== mine) location.reload()
+    } catch {
+      // Checked again on the next reconnect.
+    }
+  }
+
+  async function catchUp() {
+    try {
+      fire('status', await invoke('status'))
+      const prefs = (await invoke<{ prefs?: unknown }>('get_config')).prefs
+      if (prefs) fire('prefs', prefs)
+      const history = await invoke<{ id: number; current: boolean }[]>('fights')
+      fire('history', history)
+      const cur = history.find((h) => h.current)
+      if (cur) {
+        const v = await invoke<Tail | null>('fight', { id: cur.id })
+        if (v) fire('meter', v)
+      }
+    } catch {
+      // The next reconnect tries again.
+    }
+  }
+
+  void upgrade(key, invoke)
+
+  return {
+    readOnly: true,
+    invoke,
+    listen: async <T>(name: string, cb: (payload: T) => void) => {
+      const h = cb as (payload: unknown) => void
+      let set = handlers.get(name)
+      if (!set) {
+        handlers.set(name, (set = new Set()))
+        names.add(name)
+        listenTo(events(), name)
+      }
+      set.add(h)
+      return () => set.delete(h)
+    },
+    icon: (kind, name) => `/icon/${kind}/${name}.png?k=${k}`,
+    ext: (id, path) => `/ext/${id}/${path}?k=${k}`,
+  }
+}
+
+/** Over http, move to https on the tailnet when this device can reach it there: only a secure page keeps a phone's
+ * screen on. The server names the place (this PC's Tailscale name); the page checks it answers before going. */
+async function upgrade(key: string, invoke: <T>(cmd: Command) => Promise<T>) {
+  if (location.protocol !== 'http:' || window.isSecureContext) return
+  const origin = await invoke<string | null>('web_https').catch(() => null)
+  if (!origin || !/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net:\d+$/.test(origin)) return
+  try {
+    await fetch(`${origin}/`, { mode: 'no-cors', cache: 'no-store' })
+  } catch {
+    return
+  }
+  const to = new URL(location.pathname + location.search + location.hash, origin)
+  if (key) to.searchParams.set('k', key)
+  location.replace(to.href)
+}

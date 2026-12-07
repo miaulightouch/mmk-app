@@ -1,0 +1,324 @@
+//! `MMK.exe --rebuild <capture>... --out <folder>`: the fights of saved captures (.pcap) made again with this
+//! version, into a history folder of their own, as live capturing would have saved them: through the same loop
+//! (`Tracker::connect` and `Tracker::apply`), with the app's own settings, extensions and decoder.
+//!
+//! ```text
+//! MMK.exe --rebuild <file.pcap | folder>... --out <folder>
+//!         [--config <config.json>] [--log <mmk.log>]... [--first-id <n>] [--idle <seconds>] [--fields on|off]
+//!         [--region tw|jp]
+//! ```
+//!
+//! - Captures are read oldest first (a folder: its .pcap files in name order, which is time order). Packets a file
+//!   shares with the one before (captures made at the same time) are skipped.
+//! - The app starts a new capture each time it starts capturing, which is not always a new run of the app (the
+//!   game started again, say): one capture goes on from the one before, a fight going on included, unless the
+//!   app's log says the app started between the two. Then it goes on as the app starts: the fight going on closes,
+//!   and who is who (the zone too) is taken over as the run before left it, as world.pb does.
+//! - Settings: the app's config.json (`--config` for another), else its defaults: the idle seconds that end a
+//!   fight (`--idle` instead), whether open-world fights are kept (`--fields` instead; leaving them out needs the
+//!   game's field zones, so the game client installed here) and the game's port.
+//! - The game's service the captures are of (`--region`, default tw): its client's game data is read, and the
+//!   fights carry it.
+//! - The log: the app's mmk.log and mmk.old.log (`--log` for others).
+//! - Extensions: as the settings say, from the app's extensions folder; unpacked into, and their data kept in,
+//!   `.mmk-ext` inside the output folder, so the app's own are left alone.
+//! - The decoder: as the app finds it (core_dl.rs: `MMK_CORE_DLL`, beside the exe, or the one downloaded).
+//!
+//! It runs without a window and leaves the running MMK alone; it will not write into the app's own history. What
+//! it does goes to `rebuild.log` in the output folder, and the exit code is 0 when it finished.
+use crate::config::Config;
+use crate::decoder::Decoder;
+use crate::history::History;
+use crate::tracker::{News, Tracker};
+use mmk_proto::v1::{self, request, response};
+use parking_lot::Mutex;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+const IDENTIFIER: &str = "net.lightouch.mmk";
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Args {
+    pub captures: Vec<PathBuf>,
+    pub out: PathBuf,
+    pub config: Option<PathBuf>,
+    pub logs: Vec<PathBuf>,
+    pub first_id: Option<u32>,
+    pub idle: Option<f64>,
+    pub fields: Option<bool>,
+    /// `region::REGIONS`; empty: tw.
+    pub region: String,
+}
+
+/// The arguments of `--rebuild`, when given.
+pub fn args(argv: &[String]) -> Option<Result<Args, String>> {
+    let i = argv.iter().position(|a| a == "--rebuild")?;
+    Some(parse(&argv[i + 1..]))
+}
+
+fn parse(rest: &[String]) -> Result<Args, String> {
+    let mut a = Args::default();
+    let mut out = None;
+    let mut it = rest.iter();
+    while let Some(x) = it.next() {
+        let mut val = |name: &str| it.next().cloned().ok_or(format!("{name} needs a value"));
+        match x.as_str() {
+            "--out" => out = Some(PathBuf::from(val("--out")?)),
+            "--config" => a.config = Some(PathBuf::from(val("--config")?)),
+            "--log" => a.logs.push(PathBuf::from(val("--log")?)),
+            "--region" => a.region = crate::region::known(&val("--region")?).ok_or("--region: tw or jp")?.into(),
+            "--first-id" => a.first_id = Some(val("--first-id")?.parse().map_err(|e| format!("--first-id: {e}"))?),
+            "--idle" => a.idle = Some(val("--idle")?.parse().map_err(|e| format!("--idle: {e}"))?),
+            "--fields" => {
+                a.fields = Some(match val("--fields")?.as_str() {
+                    "on" => true,
+                    "off" => false,
+                    v => return Err(format!("--fields: on or off, not {v}")),
+                })
+            }
+            _ if x.starts_with("--") => return Err(format!("unknown option {x}")),
+            _ => a.captures.push(PathBuf::from(x)),
+        }
+    }
+    a.out = out.ok_or("--out <folder> is needed")?;
+    if a.captures.is_empty() {
+        return Err("no capture given".into());
+    }
+    Ok(a)
+}
+
+/// The app's folders, as Tauri gives them on Windows: where versions that kept the settings apart from the data
+/// kept them, and data (settings, fights, log, decoder, extensions).
+fn app_dirs() -> Option<(PathBuf, PathBuf)> {
+    #[cfg(feature = "dev")]
+    if let Some(d) = crate::dev::dev_data_dir() {
+        return Some((d.clone(), d));
+    }
+    let dir = |var: &str| std::env::var_os(var).filter(|d| !d.is_empty()).map(|d| PathBuf::from(d).join(IDENTIFIER));
+    Some((dir("APPDATA")?, dir("LOCALAPPDATA")?))
+}
+
+/// The app's settings: in its data folder, or where a version that has not moved them there yet keeps them.
+fn own_settings(old_config_dir: &Path, data_dir: &Path) -> PathBuf {
+    let new = data_dir.join("config.json");
+    if new.is_file() { new } else { old_config_dir.join("config.json") }
+}
+
+/// Run `--rebuild`: the exit code.
+pub fn main(a: Args) -> i32 {
+    let _ = std::fs::create_dir_all(&a.out);
+    let mut log = std::fs::File::create(a.out.join("rebuild.log")).ok();
+    let mut say = |line: &str| {
+        eprintln!("{line}");
+        if let Some(f) = log.as_mut() {
+            let _ = writeln!(f, "{line}");
+        }
+    };
+    match run(&a, &mut say) {
+        Ok(n) => {
+            say(&format!("done: {n} fights"));
+            0
+        }
+        Err(e) => {
+            say(&format!("error: {e}"));
+            1
+        }
+    }
+}
+
+/// The captures named, in order: a folder's .pcap files by name.
+fn captures(named: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+    let mut v = vec![];
+    for p in named {
+        if p.is_dir() {
+            let mut f: Vec<PathBuf> = std::fs::read_dir(p).map_err(|e| format!("{}: {e}", p.display()))?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "pcap")).collect();
+            f.sort();
+            v.extend(f);
+        } else {
+            v.push(p.clone());
+        }
+    }
+    Ok(v)
+}
+
+fn same_place(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
+    let (old_config_dir, data_dir) = app_dirs().ok_or("the app's folders are not known (APPDATA, LOCALAPPDATA)")?;
+    let region = crate::region::known(&a.region).unwrap_or("tw");
+    if crate::region::REGIONS.iter().any(|r| same_place(&a.out, &data_dir.join(r).join("fights"))) {
+        return Err(format!("{} is the app's own history: rebuild into another folder", a.out.display()));
+    }
+    let pcaps = captures(&a.captures)?;
+    say(&format!("MMK {} (commit {}): {} captures → {}", env!("CARGO_PKG_VERSION"), crate::COMMIT, pcaps.len(), a.out.display()));
+
+    // The settings as live; --idle and --fields stand in for theirs.
+    let config = settings(a.config.as_deref().map_or_else(|| own_settings(&old_config_dir, &data_dir), Path::to_path_buf), a.config.is_some(), say)?;
+    let idle = a.idle.unwrap_or(config.idle_secs);
+    let record_fields = a.fields.unwrap_or(config.record_fields);
+    let port = config.port;
+    say(&format!("idle {idle} s, open-world fights {}, port {port}", if record_fields { "kept" } else { "left out" }));
+
+    let dec = crate::core_dl::local(&data_dir.join("core"))?.ok_or("no decoder: the app has not downloaded one yet (or set MMK_CORE_DLL)")?;
+    say(&format!("decoder {} ({})", dec.info.core_version, dec.path.display()));
+
+    let h = History::open(a.out.clone(), 100_000, region);
+    let mut tracker = Tracker::new(idle);
+    if config.extensions {
+        let work = a.out.join(".mmk-ext");
+        let folders = mmk_ext::host::Folders { extensions: &data_dir.join("extensions"), unpack: &work.join("unpack"), data: &work.join("data") };
+        tracker.ext = mmk_ext::host::Host::load(&folders, env!("CARGO_PKG_VERSION"), &config.extensions_off, &config.extension_order);
+        for i in tracker.ext.list() {
+            match &i.error {
+                None if !i.enabled => say(&format!("extension {} turned off", i.id)),
+                None => say(&format!("extension {} {} loaded", i.id, i.version)),
+                Some(e) => return Err(format!("extension {}: {e}", i.source)),
+            }
+        }
+        let order = tracker.ext.order();
+        say(&format!("preprocessors: {:?}; middleware: {:?}", order.preprocessor, order.middleware));
+    }
+    // The game's tables, with its field zones: without them every open-world fight would be kept.
+    say(&format!("service {region}"));
+    let game = match dec.call(crate::game::load_request(String::new(), region)) {
+        Ok(response::Kind::GameData(g)) => Some(g),
+        Ok(_) => return Err("game data: unexpected answer".into()),
+        Err(e) if record_fields => {
+            say(&format!("game data: {e}"));
+            None
+        }
+        Err(e) => return Err(format!("game data: {e}; leaving open-world fights out needs the game's field zones")),
+    };
+    match &game {
+        Some(g) if g.field_zones.is_empty() && !record_fields => return Err("game data has no field zones; leaving open-world fights out needs them".into()),
+        Some(g) => {
+            say(&format!("game data: {} field zones", g.field_zones.len()));
+            tracker.use_game(g);
+        }
+        None => {}
+    }
+    tracker.fights.record_fields = record_fields;
+    tracker.fights.number_from(a.first_id.unwrap_or_else(|| h.next_id()));
+    tracker.fights.set_recording(true);
+    let tracker = Arc::new(Mutex::new(tracker));
+
+    // A decoder as the app's at its start.
+    let ready = |dec: &Decoder, resume: v1::Resume| -> Result<std::sync::mpsc::Receiver<v1::Events>, String> {
+        let rx = Tracker::connect(&tracker, dec, false)?;
+        if let Some(g) = &game {
+            dec.ask(request::Kind::UseGameData(v1::UseGameData { game: Some(g.clone()) }))?;
+        }
+        dec.ask(request::Kind::Resume(resume))?;
+        Ok(rx)
+    };
+    let mut rx = ready(&dec, v1::Resume::default())?;
+    let mut dec = dec;
+    let starts = app_starts(if a.logs.is_empty() { vec![data_dir.join("mmk.log"), data_dir.join("mmk.old.log")] } else { a.logs.clone() }, say);
+    let mut files = crate::pcap::Files::new(pcaps)?;
+    let mut news = News::default();
+    // The last packet's time, once one was read.
+    let mut last: Option<f64> = None;
+    while let Some((ts, data, start)) = files.next_packet()? {
+        if let (true, Some(prev)) = (start, last) {
+            let (a, b) = (crate::engine::local_stamp(prev), crate::engine::local_stamp(ts));
+            let restarted = starts.iter().any(|s| a <= *s && *s <= b);
+            say(&format!("{a} → {b}: {}", if restarted { "the app started again" } else { "goes on" }));
+            if restarted {
+                // As the app restarts: the fight going on is saved and closed, and a new decoder takes over who is
+                // who as the last one left it (world.pb) when that is recent enough. It tells the zone again once
+                // the game's connection shows it is the same one; until then, as live, the zone is not known.
+                tracker.lock().apply(rx.try_iter(), &mut news).save(&h);
+                let world = dec.resume_state().filter(|_| ts - prev < crate::engine::WORLD_MAX_AGE.as_secs_f64()).unwrap_or_default();
+                tracker.lock().restart().save(&h);
+                Tracker::disconnect(&dec);
+                // SAFETY: the decoder loaded above, again.
+                let next = unsafe { Decoder::load(&dec.path) }?;
+                rx = ready(&next, world)?;
+                dec = next;
+            }
+        }
+        last = Some(last.map_or(ts, |l| l.max(ts)));
+        dec.feed(ts, data, start, port)?;
+        tracker.lock().apply(rx.try_iter(), &mut news).save(&h);
+        if let Some(e) = news.ended.take() {
+            return Err(e);
+        }
+    }
+    tracker.lock().finish().save(&h);
+    Tracker::disconnect(&dec);
+    h.wait();
+    let saved = h.summaries(vec![]);
+    for s in &saved {
+        say(&format!("{} {} {:.0}s {}", s.id, h.path(s.id).map_or_else(String::new, |p| p.display().to_string()), s.duration, s.total));
+    }
+    Ok(saved.len())
+}
+
+/// When the app started, as its logs tell, as local times YYYYMMDD-HHMMSS (`engine::local_stamp`), sorted. A log
+/// not there is left out (mmk.old.log is there only once mmk.log grew past its size).
+fn app_starts(logs: Vec<PathBuf>, say: &mut dyn FnMut(&str)) -> Vec<String> {
+    let mut v = vec![];
+    for p in logs {
+        match std::fs::read(&p) {
+            Ok(text) => v.extend(String::from_utf8_lossy(&text).lines().filter_map(start_stamp)),
+            Err(e) => say(&format!("log {}: {e}", p.display())),
+        }
+    }
+    v.sort();
+    say(&format!("app starts in the log: {}", v.len()));
+    v
+}
+
+/// The local time of a log line telling the app started (log.rs: "MMK <version> started"), as YYYYMMDD-HHMMSS.
+fn start_stamp(line: &str) -> Option<String> {
+    // "<YYYY-MM-DD HH:MM:SS.mmm> <LEVEL> <message>"
+    let (time, msg) = (line.get(..19)?, line.get(24..)?.split_once(' ')?.1);
+    if !(msg.starts_with("MMK ") && msg.ends_with(" started")) {
+        return None;
+    }
+    let d: String = time.chars().filter(char::is_ascii_digit).collect();
+    (d.len() == 14).then(|| format!("{}-{}", &d[..8], &d[8..]))
+}
+
+/// The settings captures are read with, as live: `path` (which has to be there when `named`), else the app's
+/// defaults. Read only (not through `load_config`, which sets an unreadable file aside).
+fn settings(path: PathBuf, named: bool, say: &mut dyn FnMut(&str)) -> Result<Config, String> {
+    if !named && !path.is_file() {
+        say("settings: the app's defaults");
+        return Ok(Config::default());
+    }
+    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let config: Config = serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    say(&format!("settings from {}", path.display()));
+    Ok(config.clamped())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_starts_are_read_from_the_log() {
+        assert_eq!(start_stamp("2026-12-07 11:35:31.042 INFO MMK 0.1.0 started").as_deref(), Some("20261207-113531"));
+        assert_eq!(start_stamp("2026-12-07 11:35:31.042 INFO build: commit abc, pid 1"), None);
+        assert_eq!(start_stamp("short"), None);
+    }
+
+    #[test]
+    fn arguments() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(args(&s(&["MMK.exe"])), None);
+        let a = args(&s(&["MMK.exe", "--rebuild", "a.pcap", "caps", "--out", "o", "--log", "x.log", "--first-id", "7", "--fields", "off"])).unwrap().unwrap();
+        assert_eq!(a.captures, vec![PathBuf::from("a.pcap"), PathBuf::from("caps")]);
+        assert_eq!((a.out, a.logs, a.first_id, a.fields, a.idle), (PathBuf::from("o"), vec![PathBuf::from("x.log")], Some(7), Some(false), None));
+        assert!(args(&s(&["MMK.exe", "--rebuild", "a.pcap"])).unwrap().is_err());
+        assert!(args(&s(&["MMK.exe", "--rebuild", "--out", "o"])).unwrap().is_err());
+        assert!(args(&s(&["MMK.exe", "--rebuild", "a.pcap", "--out", "o", "--fields", "maybe"])).unwrap().is_err());
+    }
+}

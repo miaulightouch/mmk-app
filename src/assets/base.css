@@ -1,0 +1,63 @@
+/* The page frame, and what utilities cannot say: the scrollbars, number fields without spinners, and the
+   insets of a phone's screen. Everything else is UnoCSS utilities in the components (uno.config.ts). */
+
+:root { color-scheme: dark; }
+html, body { height: 100%; }
+body {
+  @apply bg-bg text-text text-sm font-sans select-none overflow-hidden;
+}
+/* Top bar, the side menu and the page, replay bar, status bar. */
+#app { height: 100%; display: grid; grid-template-rows: auto 1fr auto auto; grid-template-columns: minmax(0, 1fr); }
+#app > .body { display: flex; min-height: 0; min-width: 0; }
+#app > .body > .page { flex: 1; min-width: 0; }
+
+/* The side menu's drawer on a phone (components/SideNav.vue): it slides in from the left, clear of the notch and the home bar. */
+.drawer { padding-left: env(safe-area-inset-left); width: calc(16.5rem + env(safe-area-inset-left)); }
+.drawer-head { box-sizing: content-box; padding-top: env(safe-area-inset-top); }
+.drawer-foot { padding-bottom: max(calc(var(--spacing) * 2), env(safe-area-inset-bottom)); }
+.drawer[data-state='open'] { animation: drawer-in 0.2s ease-out; }
+.drawer[data-state='closed'] { animation: drawer-out 0.15s ease-in; }
+.drawer-scrim[data-state='open'] { animation: fade-in 0.2s ease-out; }
+.drawer-scrim[data-state='closed'] { animation: fade-in 0.15s ease-in reverse; }
+@keyframes drawer-in { from { transform: translateX(-100%); } }
+@keyframes drawer-out { to { transform: translateX(-100%); } }
+@keyframes fade-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .drawer, .drawer-scrim { animation: none !important; } }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { @apply bg-hover rounded-lg; border: 2px solid var(--colors-panel); }
+::-webkit-scrollbar-corner { background: transparent; }
+
+input[type='number']::-webkit-inner-spin-button, input[type='number']::-webkit-outer-spin-button { appearance: none; margin: 0; }
+input[type='number'] { appearance: textfield; }
+
+/* Opened from a phone's home screen (main.ts marks it): the page runs edge to edge.
+   Pinned to the screen: turning the phone can leave the page scrolled, which pushed the top bar under the system bar. */
+:root.app-mode #app { position: fixed; inset: 0; height: auto; }
+/* Side insets (a phone held sideways) go inside the page (each page's <main> has .page), so backgrounds still reach the edges. */
+:root.app-mode .page { padding-left: max(calc(var(--spacing) * 2), env(safe-area-inset-left)); padding-right: max(calc(var(--spacing) * 2), env(safe-area-inset-right)); }
+/* Keep clear of the notch, a little more than the top inset, clear of the system's blur. */
+:root.app-mode .topbar { padding-top: max(calc(var(--spacing) * 2), env(safe-area-inset-top)); padding-left: max(calc(var(--spacing) * 2), env(safe-area-inset-left)); padding-right: max(calc(var(--spacing) * 2), env(safe-area-inset-right)); }
+/* Clear of the rounded screen corners. */
+:root.app-mode .statusbar { padding-left: max(calc(var(--spacing) * 9), env(safe-area-inset-left)); padding-right: max(calc(var(--spacing) * 9), env(safe-area-inset-right)); }
+
+/* The replay bar's position: a thick track filled up to a large handle (larger still to a finger). --done is how far in. */
+.seek { appearance: none; background: transparent; height: 28px; cursor: pointer; --track: 6px; --thumb: 18px; }
+.seek:disabled { opacity: 0.5; cursor: default; }
+.seek::-webkit-slider-runnable-track {
+  height: var(--track); border-radius: 9999px;
+  background: linear-gradient(to right, var(--colors-accent) var(--done, 0%), var(--colors-hover) var(--done, 0%));
+}
+.seek::-webkit-slider-thumb {
+  appearance: none; width: var(--thumb); height: var(--thumb); border-radius: 9999px; margin-top: calc((var(--track) - var(--thumb)) / 2);
+  background: var(--colors-accent); border: 2px solid var(--colors-text); box-shadow: 0 1px 3px rgb(0 0 0 / 0.5);
+}
+.seek::-moz-range-track { height: var(--track); border-radius: 9999px; background: var(--colors-hover); }
+.seek::-moz-range-progress { height: var(--track); border-radius: 9999px; background: var(--colors-accent); }
+.seek::-moz-range-thumb { width: var(--thumb); height: var(--thumb); border-radius: 9999px; background: var(--colors-accent); border: 2px solid var(--colors-text); }
+.seek:focus-visible { outline: none; }
+.seek:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--colors-accent); outline-offset: 2px; }
+/* As high as the replay bar's buttons; a larger handle for a finger. */
+@media (pointer: coarse), (max-width: 639.98px) { .seek { height: 32px; --track: 8px; --thumb: 22px; } }
+/* Sideways on a phone, clear of the notch. */
+:root.app-mode .replaybar { padding-left: max(calc(var(--spacing) * 2), env(safe-area-inset-left)); padding-right: max(calc(var(--spacing) * 2), env(safe-area-inset-right)); }

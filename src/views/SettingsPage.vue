@@ -1,0 +1,692 @@
+<script setup lang="ts">
+// Settings, one page in tabs so nothing scrolls. Saving stays on the page, in the same tab, and says so.
+// The form starts as a copy of the app's settings: their defaults live in the app only (src-tauri/src/lib.rs).
+import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import SettingRow from '@/components/SettingRow.vue'
+import Icon from '@/components/Icon.vue'
+import NumberField from '@/components/ui/NumberField.vue'
+import Select from '@/components/ui/Select.vue'
+import Toggle from '@/components/ui/Toggle.vue'
+import { api } from '@/lib/backend'
+import type { DevReplayInfo, RegionInfo } from '@/types'
+import type { Units } from '@/lib/format'
+import { useNarrow } from '@/lib/media'
+import { useExtensions } from '@/lib/extensions'
+import ExtensionSettings from '@/components/ExtensionSettings.vue'
+import { useBack, useEscape } from '@/lib/nav'
+import { useAppStore } from '@/stores/app'
+import { useMeterStore } from '@/stores/meter'
+import { usePrefsStore } from '@/stores/prefs'
+import { useUpdateStore } from '@/stores/update'
+import type { Config, DeviceInfo } from '@/types'
+import { host, LANGS, N, t, type LangPref } from '@/lib/i18n'
+
+const app = useAppStore()
+const meter = useMeterStore()
+const prefs = usePrefsStore()
+const update = useUpdateStore()
+const back = useBack()
+useEscape(back)
+const narrow = useNarrow()
+
+const TABS = [
+  { key: 'capture', text: N('擷取'), title: N('網路擷取') },
+  { key: 'display', text: N('顯示'), title: N('顯示') },
+  { key: 'window', text: N('視窗'), title: N('視窗與系統匣') },
+  { key: 'web', text: N('遠端檢視'), title: N('遠端檢視') },
+  { key: 'ext', text: N('擴充'), title: N('擴充') },
+  { key: 'dev', text: N('開發'), title: N('開發用') },
+  { key: 'about', text: N('關於'), title: N('關於 MMK') },
+] as const
+const tab = ref<string>('capture')
+/** The dev tab in dev builds (where `dev` is known), and in others while recordings are left to find. */
+const tabs = computed(() => TABS.filter((x) => x.key !== 'dev' || dev.value || hasCaptures.value))
+
+/** Tailscale is installed here, so its integration can be turned on; asked when the 遠端檢視 tab opens. */
+const tailscale = ref(false)
+watch(tab, (now) => {
+  if (now === 'web')
+    void api.tailscaleInstalled().then(
+      (x) => (tailscale.value = x),
+      () => {},
+    )
+})
+/** Under the Tailscale button. */
+const tailscaleHint = computed(() => {
+  if (!tailscale.value && !form.value?.webTailscale) return t('這台電腦沒有安裝 Tailscale。')
+  return form.value?.webTailscale
+    ? t('已啟用：從 Tailscale 網路以安全連線（https）開啟，手機可以保持螢幕常亮。需要在 Tailscale 管理後台開啟 HTTPS。')
+    : t('啟用後，從 Tailscale 網路以安全連線（https）開啟，手機可以保持螢幕常亮。需要在 Tailscale 管理後台開啟 HTTPS。')
+})
+
+// The app looks for updates at start and every few hours; again here if no look has got through yet.
+watch(tab, (now) => {
+  if (now !== 'about') return
+  void update.loadVersion()
+  if (!update.checked) void update.check()
+})
+/** Where the update stands, under 更新. */
+const updateText = computed(() => {
+  if (update.reopen) return t('已更新到 v{v}，但無法自動重新啟動：請關閉後重新開啟 MMK。', { v: update.latest ?? '' })
+  if (update.installing)
+    return update.progress === null ? t('下載中…') : t('下載中 {n}%', { n: Math.round(update.progress * 100) })
+  if (update.error) return host(update.error)
+  if (update.checking) return t('檢查中…')
+  if (update.latest) return t('有新版本 v{v}，會下載並替換這個 MMK.exe，再重新啟動。', { v: update.latest })
+  return update.checked ? t('已是最新版本。') : ''
+})
+
+/** The game's services: which one MMK follows this run, and which clients run. */
+const region = ref<RegionInfo | null>(null)
+const regionName = (x: string) => (x === 'tw' ? t('台版') : x === 'jp' ? t('日版') : x)
+const REGIONS = computed(() => [
+  { value: 'auto', text: t('自動') },
+  { value: 'tw', text: t('台版') },
+  { value: 'jp', text: t('日版') },
+])
+/** Under 遊戲版本. */
+const regionHint = computed(() => {
+  const r = region.value
+  if (!r) return t('自動：跟隨執行中的遊戲。各版本的戰鬥紀錄與遊戲資料分開存放。')
+  const running = r.running.length ? t('（執行中：{names}）', { names: r.running.map(regionName).join(t('、')) }) : ''
+  const change =
+    form.value && form.value.region !== r.setting ? t('儲存後 MMK 會重新啟動。') : t('切換版本時 MMK 會重新啟動。')
+  return t('目前跟隨{name}{running}。各版本的戰鬥紀錄與遊戲資料分開存放；{change}', {
+    name: regionName(r.active),
+    running,
+    change,
+  })
+})
+
+const HINT = N('自動偵測：找出有遊戲流量的網卡。')
+const devices = ref<DeviceInfo[]>([])
+/** Under the network adapter: a text kept as what it says is, so a change of language reaches it. */
+const msg = ref<() => string>(() => t(HINT))
+/** What went wrong with the last action on this page, shown above the buttons. */
+const error = ref('')
+/** Saved just now: shown beside the buttons until the form is changed again or a few seconds pass. */
+const saved = ref(false)
+let savedTimer: ReturnType<typeof setTimeout> | undefined
+
+/** The app's settings, and this device's display preferences. */
+type Form = Config & {
+  showPets: boolean
+  smoothSecs: number
+  units: Units
+  foldPets: boolean
+  hideSmall: boolean
+  hideMembershipMissions: boolean
+}
+const form = ref<Form | null>(null)
+/** The extensions found at start (none while they were off). */
+const extensions = useExtensions()
+
+function fill(c: Config) {
+  form.value = {
+    ...(JSON.parse(JSON.stringify(c)) as Config),
+    // Empty: detected each time the game starts.
+    device: (c.deviceManual && c.device) || '',
+    recordFields: !!c.recordFields,
+    showPets: prefs.showPets,
+    smoothSecs: prefs.smoothSecs,
+    units: prefs.units,
+    foldPets: prefs.foldPets,
+    hideSmall: prefs.hideSmall,
+    hideMembershipMissions: prefs.hideMembershipMissions,
+  }
+}
+// Opened straight from a link, the settings may come a moment later.
+if (app.config) fill(app.config)
+else {
+  const stop = watch(
+    () => app.config,
+    (c) => {
+      if (!c) return
+      fill(c)
+      stop()
+    },
+  )
+}
+
+async function detect() {
+  msg.value = () => t('偵測中…')
+  try {
+    const found = await api.detectDevices()
+    const names = found.map((d) => d.description).join('、')
+    msg.value = found.length ? () => t('有遊戲流量：{names}', { names }) : () => t('沒有遊戲流量，請先進入遊戲世界。')
+  } catch (e) {
+    msg.value = () => host(String(e))
+  }
+}
+
+/** A number typed in the form; what was saved before when the field is empty or zero. */
+const or = (v: unknown, prev: number) => Number(v) || prev
+const atLeast1 = (v: unknown, prev: number) => Math.max(1, Math.round(or(v, prev)))
+
+async function save() {
+  const f = form.value
+  const c = app.config
+  if (!f || !c) return
+  const { showPets, smoothSecs, units, foldPets, hideSmall, hideMembershipMissions, ...cfg } = f
+  const chartActors = Math.min(32, atLeast1(cfg.chartActors, c.chartActors))
+  const restep = cfg.chartStep !== c.chartStep || chartActors !== c.chartActors
+  error.value = ''
+  try {
+    await prefs.setPrefs({ showPets, smoothSecs, units, foldPets, hideSmall, hideMembershipMissions })
+    await app.saveConfig({
+      ...cfg,
+      device: cfg.device || null,
+      deviceManual: !!cfg.device,
+      deviceDescription: devices.value.find((d) => d.name === cfg.device)?.description || null,
+      port: or(cfg.port, c.port),
+      idleSecs: or(cfg.idleSecs, c.idleSecs),
+      chartActors,
+      historyDays: atLeast1(cfg.historyDays, c.historyDays),
+      recordFields: !!cfg.recordFields,
+      captureDays: atLeast1(cfg.captureDays, c.captureDays),
+      captureCount: atLeast1(cfg.captureCount, c.captureCount),
+      captureDir: (cfg.captureDir ?? '').trim(),
+      webPort: Math.min(65535, Math.max(1024, Math.round(or(cfg.webPort, c.webPort)))),
+      prefs: c.prefs ?? null,
+    })
+    if (restep) await meter.refresh()
+  } catch (e) {
+    error.value = t('儲存失敗：{e}', { e: host(String(e)) })
+    return
+  }
+  // What was kept (numbers put back in range, the key made), and the page stays where it is.
+  if (app.config) fill(app.config)
+  saved.value = true
+  clearTimeout(savedTimer)
+  savedTimer = setTimeout(() => (saved.value = false), 3000)
+}
+// Changed again after saving: no longer what was saved. (The form put back after saving is a new object.)
+watch(
+  form,
+  (now, old) => {
+    if (now === old && saved.value) {
+      saved.value = false
+      clearTimeout(savedTimer)
+    }
+  },
+  { deep: true },
+)
+onBeforeUnmount(() => clearTimeout(savedTimer))
+
+/** A new access key: links made with the old one stop working once saved. */
+function newKey() {
+  if (form.value)
+    form.value.webKey = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+      b.toString(16).padStart(2, '0'),
+    ).join('')
+}
+
+async function openCaptures() {
+  error.value = ''
+  try {
+    await api.openCapturesDir()
+  } catch (e) {
+    error.value = t('無法開啟錄檔資料夾：{e}', { e: host(String(e)) })
+  }
+}
+
+/** Choices of the selects below. */
+const deviceOptions = computed(() => [
+  { value: '', text: t('自動偵測') },
+  ...devices.value.map((d) => ({ value: d.name, text: d.description || d.name })),
+])
+const STEPS = computed(() => [1, 0.5, 0.2, 0.1].map((s) => ({ value: s, text: t('每 {n} 秒一點', { n: s }) })))
+const SMOOTH = computed(() => [
+  { value: 1, text: t('1 秒（最短）') },
+  { value: 3, text: t('{n} 秒', { n: 3 }) },
+  { value: 5, text: t('{n} 秒', { n: 5 }) },
+])
+const UNITS = computed<{ value: Units; text: string }[]>(() => [
+  { value: 'cjk', text: t('萬、億') },
+  { value: 'en', text: 'K、M、B' },
+])
+const CLOSE_ACTIONS = computed(() => [
+  { value: 'tray' as const, text: t('收進系統匣') },
+  { value: 'exit' as const, text: t('結束程式') },
+])
+const LIMIT_BY = computed(() => [
+  { value: 'days' as const, text: t('最近幾天') },
+  { value: 'count' as const, text: t('最近幾份') },
+])
+/** The app's language (the tray menu follows it); `auto` follows the system. */
+const LANG_OPTIONS = computed<{ value: LangPref; text: string }[]>(() => [
+  { value: 'auto', text: t('自動（依系統）') },
+  ...LANGS,
+])
+
+// Replaying a recording in place of capturing: dev builds only (devRecordings fails in others).
+/** What can be replayed; null in release builds, where the section is left out. */
+const dev = ref<DevReplayInfo | null>(null)
+/** The recordings folder holds files (kept by a dev build or an earlier version). */
+const hasCaptures = ref(false)
+const recording = ref('')
+const speed = ref(1)
+const SPEEDS = [1, 2, 4, 8, 16].map((s) => ({ value: s, text: `×${s}` }))
+// A name in both folders is marked with the one it is in.
+const recordingOptions = computed(() => {
+  const list = dev.value?.recordings ?? []
+  const twice = new Set(list.filter((r, i) => list.findIndex((o) => o.name === r.name) !== i).map((r) => r.name))
+  const dir = dev.value?.dataDir
+  return list.map((r) => {
+    const where = twice.has(r.name) ? (dir && r.path.startsWith(dir) ? t('・本次資料夾') : t('・平常的資料夾')) : ''
+    return {
+      value: r.path,
+      text: t('{name}（{mb} MB{where}）', { name: r.name, mb: (r.bytes / 1048576).toFixed(1), where }),
+    }
+  })
+})
+/** What the last replay action did, or why it failed. */
+const replayMsg = ref('')
+const replayFailed = ref(false)
+async function replay(path: string | null) {
+  replayFailed.value = false
+  try {
+    await api.devReplay(path, speed.value)
+    replayMsg.value = path ? t('開始重播。') : t('已回到擷取。')
+  } catch (e) {
+    replayMsg.value = host(String(e))
+    replayFailed.value = true
+  }
+}
+
+onMounted(async () => {
+  api
+    .regionInfo()
+    .then((r) => (region.value = r))
+    .catch(() => {})
+  api
+    .hasCaptures()
+    .then((h) => (hasCaptures.value = h))
+    .catch(() => {})
+  api
+    .devRecordings()
+    .then((d) => {
+      dev.value = d
+      recording.value = d.recordings[0]?.path ?? ''
+    })
+    .catch(() => (dev.value = null))
+  devices.value = await api.listDevices().catch((e) => {
+    msg.value = () => host(String(e))
+    return []
+  })
+})
+</script>
+
+<template>
+  <!-- A side list of sections (a row of tabs on top when narrow), each a group of rows: text left, control right. -->
+  <TabsRoot
+    v-model="tab"
+    as="main"
+    :orientation="narrow ? 'horizontal' : 'vertical'"
+    class="page max-sm:flex-col"
+    min-h-0
+    flex
+    overflow-hidden
+  >
+    <TabsList
+      :aria-label="t('設定分類')"
+      flex
+      flex-col
+      gap-0.5
+      w-32
+      shrink-0
+      px-2
+      py-3
+      bg-panel
+      border-r
+      border-line
+      class="max-sm:(flex-row w-auto px-2 py-1 overflow-x-auto border-r-0 border-b)"
+    >
+      <TabsTrigger
+        v-for="tb in tabs"
+        :key="tb.key"
+        :value="tb.key"
+        relative
+        text-left
+        rounded-lg
+        px-3
+        py-2
+        text-muted
+        cursor-pointer
+        whitespace-nowrap
+        class="hover:(bg-raised text-text) data-[state=active]:(bg-raised text-text) before:(content-empty absolute left-0 inset-y-2 w-1 rounded-full) data-[state=active]:before:bg-accent max-sm:before:(inset-y-auto bottom-0 inset-x-3 w-auto h-0.5)"
+      >
+        {{ t(tb.text) }}
+      </TabsTrigger>
+    </TabsList>
+    <form flex-1 flex flex-col min-w-0 min-h-0 @submit.prevent="save">
+      <div flex-1 min-h-0 overflow-auto px-6 py-4 max-sm:p-3>
+        <p v-if="!form" class="empty">{{ t('讀取設定中…') }}</p>
+        <template v-else>
+          <TabsContent v-for="tb in tabs" :key="tb.key" :value="tb.key" max-w-2xl outline-none>
+            <h3 mb-3 text-base font-semibold>{{ t(tb.title) }}</h3>
+            <div class="card" rounded-xl divide-y divide-line>
+              <template v-if="tb.key === 'capture'">
+                <SettingRow :title="t('遊戲版本')" :hint="regionHint">
+                  <Select v-model="form.region" :options="REGIONS" :label="t('遊戲版本')" w-40 />
+                </SettingRow>
+                <SettingRow :title="t('網路卡')" :hint="msg()" one-line wrap>
+                  <button type="button" class="btn" @click="detect">{{ t('測試') }}</button>
+                  <Select v-model="form.device" :options="deviceOptions" :label="t('網路卡')" w-56 max-sm:flex-1 />
+                </SettingRow>
+                <SettingRow :title="t('伺服器連接埠')" :hint="t('遊戲伺服器使用的 TCP 連接埠。')">
+                  <input
+                    v-model.number="form.port"
+                    class="field"
+                    w-20
+                    text-right
+                    font-mono
+                    type="number"
+                    min="1"
+                    max="65535"
+                    :aria-label="t('伺服器連接埠')"
+                  />
+                </SettingRow>
+                <SettingRow :title="t('分成新戰鬥')" :hint="t('沒有傷害多久後，下一擊算新的一場。')">
+                  <NumberField v-model="form.idleSecs" :unit="t('秒')" :min="1" :max="600" :label="t('分成新戰鬥')" />
+                </SettingRow>
+                <SettingRow :title="t('戰鬥紀錄保留')" :hint="t('更早的紀錄會自動刪除。')">
+                  <NumberField
+                    v-model="form.historyDays"
+                    :unit="t('天')"
+                    :min="1"
+                    :max="3650"
+                    :label="t('戰鬥紀錄保留')"
+                  />
+                </SettingRow>
+                <SettingRow :title="t('記錄野外戰鬥')" :hint="t('關閉時只記錄副本、深淵與團隊副本。')" toggle>
+                  <Toggle v-model="form.recordFields" />
+                </SettingRow>
+              </template>
+
+              <template v-else-if="tb.key === 'display'">
+                <SettingRow
+                  :title="t('語言')"
+                  :hint="
+                    t(
+                      '介面與系統匣選單的語言。遊戲內的名稱（技能、怪物等）依遊戲客戶端而定，不會翻譯。遠端檢視的裝置可以在自己的設定頁選擇。',
+                    )
+                  "
+                >
+                  <Select v-model="form.language" :options="LANG_OPTIONS" :label="t('語言')" w-40 />
+                </SettingRow>
+                <SettingRow :title="t('列出寵物')" :hint="t('在輸出排行與 DPS 圖中顯示寵物。')" toggle>
+                  <Toggle v-model="form.showPets" />
+                </SettingRow>
+                <SettingRow :title="t('限制更新頻率')" :hint="t('每秒最多約 10 次，減輕大型戰鬥時的負擔。')" toggle>
+                  <Toggle v-model="form.throttleUi" />
+                </SettingRow>
+                <SettingRow :title="t('DPS 圖精細度')" :hint="t('越細越耗資源。')">
+                  <Select v-model="form.chartStep" :options="STEPS" :label="t('DPS 圖精細度')" w-40 />
+                </SettingRow>
+                <SettingRow
+                  :title="t('DPS 圖畫幾名')"
+                  :hint="
+                    t('即時 DPS 圖只畫輸出前幾名，其餘不畫；戰鬥分析的全體圖把其餘合成一層「其他」。自己一定會畫。')
+                  "
+                >
+                  <NumberField
+                    v-model="form.chartActors"
+                    :unit="t('名')"
+                    :min="1"
+                    :max="32"
+                    :label="t('DPS 圖畫幾名')"
+                  />
+                </SettingRow>
+                <SettingRow :title="t('召喚物併入主人')" :hint="t('戰鬥分析的名單把寵物與NPC算進主人那一列。')" toggle>
+                  <Toggle v-model="form.foldPets" />
+                </SettingRow>
+                <SettingRow
+                  :title="t('隱藏 <1%')"
+                  :hint="t('戰鬥分析的名單超過 12 列時，占比不到 1% 的先不列出，名單底下可點開。')"
+                  toggle
+                >
+                  <Toggle v-model="form.hideSmall" />
+                </SettingRow>
+                <SettingRow
+                  :title="t('隱藏會員任務')"
+                  :hint="t('帳號沒有任務所需的會籍時，每日／每週不列出這些任務。每日／每週頁上的開關是同一個設定。')"
+                  toggle
+                >
+                  <Toggle v-model="form.hideMembershipMissions" />
+                </SettingRow>
+                <SettingRow :title="t('曲線平滑')" :hint="t('取最近幾秒的平均。')">
+                  <Select v-model="form.smoothSecs" :options="SMOOTH" :label="t('曲線平滑')" w-40 />
+                </SettingRow>
+                <SettingRow :title="t('數字單位')" :hint="t('顯示設定也會套用到遠端檢視。')">
+                  <Select v-model="form.units" :options="UNITS" :label="t('數字單位')" w-40 />
+                </SettingRow>
+                <SettingRow :title="t('GPU 加速')" :hint="t('讓介面用顯示卡繪圖。重新啟動 MMK 後生效。')" toggle>
+                  <Toggle v-model="form.gpuAcceleration" />
+                </SettingRow>
+              </template>
+
+              <template v-else-if="tb.key === 'window'">
+                <SettingRow
+                  :title="t('關閉視窗時')"
+                  :hint="
+                    t(
+                      '預設收進系統匣：按 X 不會結束 MMK，仍會擷取、記錄戰鬥並提供遠端檢視，關閉的視窗不佔資源。點系統匣圖示叫回視窗；要結束請用系統匣選單的「結束」。',
+                    )
+                  "
+                >
+                  <Select v-model="form.closeAction" :options="CLOSE_ACTIONS" :label="t('關閉視窗時')" w-40 />
+                </SettingRow>
+                <SettingRow :title="t('啟動時收進系統匣')" :hint="t('開啟 MMK 時不顯示視窗。')" toggle>
+                  <Toggle v-model="form.startInTray" />
+                </SettingRow>
+              </template>
+
+              <template v-else-if="tb.key === 'ext'">
+                <SettingRow
+                  :title="t('載入擴充')"
+                  :hint="
+                    t(
+                      '啟動時載入資料夾 %LOCALAPPDATA%\\net.lightouch.mmk\\extensions 內的擴充（.zip 或資料夾）。擴充的程式在 MMK 裡執行，能讀到擷取的資料：只放你信任的擴充。重新啟動 MMK 後生效。',
+                    )
+                  "
+                  toggle
+                >
+                  <Toggle v-model="form.extensions" />
+                </SettingRow>
+                <ExtensionSettings
+                  v-if="extensions.length"
+                  v-model:off="form.extensionsOff"
+                  v-model:order="form.extensionOrder"
+                  :list="extensions"
+                />
+                <p v-else-if="app.config?.extensions" class="empty">{{ t('extensions 資料夾裡沒有擴充。') }}</p>
+              </template>
+
+              <template v-else-if="tb.key === 'web'">
+                <SettingRow
+                  :title="t('讓其他裝置查看')"
+                  :hint="t('用手機瀏覽器開啟，唯讀。開啟後按標題列的 QR 按鈕取得連結。')"
+                  toggle
+                >
+                  <Toggle v-model="form.webEnabled" />
+                </SettingRow>
+                <SettingRow
+                  :title="t('連接埠')"
+                  :hint="t('第一次開啟時 Windows 防火牆會詢問，請允許。')"
+                  :off="!form.webEnabled"
+                >
+                  <input
+                    v-model.number="form.webPort"
+                    class="field"
+                    w-20
+                    text-right
+                    font-mono
+                    type="number"
+                    min="1024"
+                    max="65535"
+                    :disabled="!form.webEnabled"
+                    :aria-label="t('連接埠')"
+                  />
+                </SettingRow>
+                <SettingRow :title="t('存取密鑰')" :hint="t('重新產生後，舊連結就會失效。')" :off="!form.webEnabled">
+                  <code font-mono text-xs select-all>{{ form.webKey || '—' }}</code>
+                  <button type="button" class="btn" :disabled="!form.webEnabled" @click="newKey">
+                    {{ t('重新產生') }}
+                  </button>
+                </SettingRow>
+                <SettingRow :title="t('Tailscale 安全連線')" :hint="tailscaleHint" :off="!form.webEnabled">
+                  <div flex flex-col items-end gap-1>
+                    <button
+                      type="button"
+                      class="btn"
+                      :disabled="!form.webEnabled || (!tailscale && !form.webTailscale)"
+                      @click="form.webTailscale = !form.webTailscale"
+                    >
+                      {{ form.webTailscale ? t('停用') : t('啟用') }}
+                    </button>
+                    <!-- The certificate is public: its name goes into the Certificate Transparency logs for good. -->
+                    <small v-if="tailscale || form.webTailscale" max-w-60 text-right text-xs leading-snug text-warn>{{
+                      t('啟用後，這台電腦在 Tailscale 的名稱會出現在公開的憑證紀錄，而且無法撤回。')
+                    }}</small>
+                  </div>
+                </SettingRow>
+              </template>
+
+              <template v-else-if="tb.key === 'dev'">
+                <!-- Raw packets are kept by dev builds only. -->
+                <template v-if="dev">
+                  <SettingRow
+                    :title="t('保存封包錄檔')"
+                    :hint="t('擷取時自動保存原始封包。錄檔含帳號資料，只存在本機，請勿外流。')"
+                    toggle
+                  >
+                    <Toggle v-model="form.saveCaptures" />
+                  </SettingRow>
+                  <SettingRow
+                    :title="t('錄檔保留')"
+                    :hint="t('更早的錄檔會在下次開始擷取時刪除。')"
+                    :off="!form.saveCaptures"
+                  >
+                    <Select
+                      v-model="form.captureLimitBy"
+                      :options="LIMIT_BY"
+                      :label="t('錄檔保留方式')"
+                      :disabled="!form.saveCaptures"
+                      w-32
+                    />
+                    <NumberField
+                      v-if="form.captureLimitBy === 'days'"
+                      v-model="form.captureDays"
+                      :unit="t('天')"
+                      :min="1"
+                      :max="365"
+                      :label="t('保留天數')"
+                      :disabled="!form.saveCaptures"
+                    />
+                    <NumberField
+                      v-else
+                      v-model="form.captureCount"
+                      :unit="t('份')"
+                      :min="1"
+                      :max="10000"
+                      :label="t('保留份數')"
+                      :disabled="!form.saveCaptures"
+                    />
+                  </SettingRow>
+                  <SettingRow
+                    :title="t('錄檔存放位置')"
+                    :hint="
+                      t(
+                        '完整路徑；留空存在資料夾內的 captures。資料夾內超出保留範圍的 .pcap 會被刪除，請用專用資料夾。',
+                      )
+                    "
+                    :off="!form.saveCaptures"
+                    below
+                  >
+                    <input
+                      v-model="form.captureDir"
+                      class="field"
+                      w-80
+                      max-sm:basis-full
+                      font-mono
+                      type="text"
+                      spellcheck="false"
+                      :placeholder="t('（預設）')"
+                      :disabled="!form.saveCaptures"
+                      :aria-label="t('錄檔存放位置')"
+                    />
+                  </SettingRow>
+                </template>
+                <SettingRow
+                  v-if="dev || hasCaptures"
+                  :title="t('錄檔資料夾')"
+                  :hint="dev ? '' : t('先前保存的封包錄檔，含帳號資料；不需要可以開啟資料夾刪除。')"
+                >
+                  <button type="button" class="btn" @click="openCaptures">{{ t('開啟') }}</button>
+                </SettingRow>
+                <!-- Dev builds only. -->
+                <SettingRow
+                  v-if="dev"
+                  :title="t('重播錄檔')"
+                  :hint="
+                    replayMsg ||
+                    (dev.dataDir
+                      ? t('資料存在 {dir}，不影響正式的設定與紀錄。', { dir: dev.dataDir })
+                      : t('需要以 MMK_DATA_DIR 指定獨立資料夾啟動 MMK 才能重播。'))
+                  "
+                  :error="replayFailed"
+                  below
+                >
+                  <Select
+                    v-model="recording"
+                    :options="recordingOptions"
+                    :label="t('錄檔')"
+                    :disabled="!recordingOptions.length"
+                    w-56
+                    max-sm:basis-full
+                  />
+                  <Select v-model="speed" :options="SPEEDS" :label="t('速度')" w-20 />
+                  <button type="button" class="btn" :disabled="!recording" @click="replay(recording)">
+                    <Icon name="play" :size="12" />{{ t('重播') }}
+                  </button>
+                  <button type="button" class="btn" @click="replay(null)">
+                    <Icon name="stop" :size="12" />{{ t('停止') }}
+                  </button>
+                </SettingRow>
+              </template>
+
+              <template v-else-if="tb.key === 'about'">
+                <SettingRow :title="t('版本')">
+                  <code font-mono text-xs select-all>{{ update.version ? `v${update.version}` : '—' }}</code>
+                </SettingRow>
+                <SettingRow :title="t('更新')" :hint="updateText" live :error="!!update.error && !update.installing">
+                  <button
+                    v-if="update.latest"
+                    type="button"
+                    class="btn-primary"
+                    :disabled="update.installing || update.reopen"
+                    @click="update.install()"
+                  >
+                    {{ t('更新並重新啟動') }}
+                  </button>
+                  <button v-else type="button" class="btn" :disabled="update.checking" @click="update.check()">
+                    {{ t('檢查更新') }}
+                  </button>
+                </SettingRow>
+              </template>
+            </div>
+          </TabsContent>
+        </template>
+      </div>
+
+      <footer flex items-center justify-end gap-2 px-6 py-2 bg-panel border-t border-line max-sm:px-3>
+        <p v-if="error" role="alert" flex-1 min-w-0 text-xs text-bad wrap-anywhere>{{ error }}</p>
+        <p v-else role="status" flex-1 min-w-0 text-xs text-good text-right>{{ saved ? t('已儲存') : '' }}</p>
+        <button type="button" class="btn" min-w-20 @click="back">{{ t('關閉') }}</button>
+        <button type="submit" class="btn-primary" min-w-20 :disabled="!form">{{ t('儲存') }}</button>
+      </footer>
+    </form>
+  </TabsRoot>
+</template>

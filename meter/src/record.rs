@@ -1,0 +1,258 @@
+//! Fight records: what a fight is made of, as the decoder's own events, so a saved fight can be made again
+//! (by this version's rules, or a later one's).
+//!
+//! A record is a snapshot taken as the fight's first hit is about to be counted (the zone, who is who,
+//! skill grades, status effects on, skill uses just before), then the events of the fight that can change it or who is who in
+//! it, until it closes. Both are length-delimited `v1::Event`s; feeding them to a fresh [`Fights`] gives the
+//! fight again ([`replay`]).
+
+use crate::{Fights, LEAD_IN};
+use mmk_proto::Message;
+use mmk_proto::v1::{self, ActorKind, event::Kind};
+use std::collections::HashSet;
+
+/// Version of the encoding of snapshots and events (1 was the decoder's own records).
+/// (Format counter, not a release version: CONTRIBUTING.md.)
+pub const CODEC_VERSION: u16 = 2;
+/// Version of how events turn into numbers: bumped when the same record would give other numbers, so what
+/// was worked out from records before (summaries) is worked out again.
+pub const RULES_VERSION: u32 = 4;
+
+/// What recording gives, in order.
+#[derive(Debug, PartialEq)]
+pub enum Out {
+    /// Fight `id` started at `start` (time of its first hit); `snapshot` is where its events start from.
+    Open { id: u32, start: f64, snapshot: Vec<u8> },
+    /// More of fight `id`'s events, to append to those before.
+    Events { id: u32, bytes: Vec<u8>, count: u32 },
+    /// Fight `id` closed: no more events.
+    Close { id: u32 },
+}
+
+/// Records the fight being tracked (part of [`Fights`]).
+#[derive(Debug, Default)]
+pub(crate) struct Recorder {
+    /// The fight being recorded, and its events not yet taken.
+    open: Option<(u32, Vec<u8>, u32)>,
+    out: Vec<Out>,
+}
+
+impl Recorder {
+    pub(crate) fn open(&mut self, id: u32, start: f64, snapshot: &[v1::Event]) {
+        self.close();
+        self.out.push(Out::Open { id, start, snapshot: encode(snapshot) });
+        self.open = Some((id, vec![], 0));
+    }
+
+    pub(crate) fn close(&mut self) {
+        self.flush();
+        if let Some((id, ..)) = self.open.take() {
+            self.out.push(Out::Close { id });
+        }
+    }
+
+    pub(crate) fn is_open(&self, id: u32) -> bool {
+        self.open.as_ref().is_some_and(|o| o.0 == id)
+    }
+
+    pub(crate) fn event(&mut self, e: &v1::Event) {
+        if let Some((_, b, n)) = &mut self.open {
+            e.encode_length_delimited(b).expect("a Vec grows");
+            *n += 1;
+        }
+    }
+
+    fn flush(&mut self) {
+        if let Some((id, b, n)) = &mut self.open {
+            if *n > 0 {
+                self.out.push(Out::Events { id: *id, bytes: std::mem::take(b), count: std::mem::take(n) });
+            }
+        }
+    }
+
+    /// What was recorded since last asked, in order.
+    pub(crate) fn take(&mut self) -> Vec<Out> {
+        self.flush();
+        std::mem::take(&mut self.out)
+    }
+}
+
+impl Fights {
+    /// Record each fight from now on ([`Fights::take_records`]), or stop.
+    pub fn set_recording(&mut self, on: bool) {
+        match (on, self.rec.is_some()) {
+            (true, false) => self.rec = Some(Recorder::default()),
+            (false, true) => self.rec = None,
+            _ => {}
+        }
+    }
+
+    /// What was recorded since last asked, in order.
+    pub fn take_records(&mut self) -> Vec<Out> {
+        self.rec.as_mut().map_or_else(Vec::new, |r| r.take())
+    }
+
+    /// Where the fight whose first hit comes at `t` starts from: the zone, who is who, grades, and the skill
+    /// uses just before.
+    pub(crate) fn snapshot(&self, t: f64) -> Vec<v1::Event> {
+        let ev = |k| v1::Event { kind: Some(k) };
+        let mut v = vec![];
+        if let Some(z) = self.zone {
+            v.push(ev(Kind::Zone(v1::Zone { t, zone: z })));
+        }
+        let r = &self.roster;
+        let mut ids: Vec<u64> = r
+            .names
+            .keys()
+            .chain(r.self_ids.iter())
+            .chain(r.npc_kinds.keys())
+            .chain(r.companions.keys())
+            .chain(r.pets.keys())
+            .chain(r.jobs.keys())
+            .chain(r.attack.keys())
+            .chain(r.defence.keys())
+            .chain(r.hp_hidden.iter())
+            .copied()
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        v.extend(ids.into_iter().map(|id| ev(Kind::Actor(r.actor(t, id)))));
+        if !r.grades.is_empty() {
+            v.push(ev(Kind::SkillGrades(v1::SkillGrades { grades: r.grades.clone() })));
+        }
+        // Status effects already on, in the order they came.
+        let mut on: Vec<&v1::Effect> = self.effects.values().collect();
+        on.sort_by(|a, b| a.t.total_cmp(&b.t).then(a.entity.cmp(&b.entity)).then(a.instance.cmp(&b.instance)));
+        v.extend(on.into_iter().map(|x| ev(Kind::Effect(x.clone()))));
+        v.extend(self.lead.iter().filter(|l| t - l.0 <= LEAD_IN).map(|&(lt, src, skill)| ev(Kind::Cast(v1::Cast { t: lt, src, skill }))));
+        v
+    }
+
+    /// Add `e` (just handled) to the fight being recorded, when it can still change that fight's numbers or
+    /// who is who in it. `corrected`: a HitCorrected that named one of its hits.
+    pub(crate) fn record(&mut self, e: &v1::Event, corrected: bool) {
+        let f = &self.current;
+        if !self.rec.as_ref().is_some_and(|r| r.is_open(f.id)) {
+            return;
+        }
+        let live = |t: f64| !f.is_empty() && t - f.last <= self.idle;
+        let in_fight = |id: &u64| f.actors.contains_key(id) || f.actors.values().any(|a| a.targets.contains_key(id));
+        // Also the owners of pets in it (who may have fought through them only).
+        let ours = |id: &u64| in_fight(id) || self.roster.pets.iter().any(|(pet, (owner, _))| owner == id && in_fight(pet));
+        let keep = match e.kind.as_ref() {
+            Some(Kind::Hit(_)) => true,
+            Some(Kind::HitCorrected(_)) => corrected,
+            Some(Kind::Cast(c)) => live(c.t),
+            // For why a hit did what it did; they change no numbers. On anyone: who is hit later in the
+            // fight may have had it put on before.
+            Some(Kind::Effect(x)) => live(x.t),
+            Some(Kind::EffectEnd(x)) => live(x.t),
+            Some(Kind::Actor(a)) => live(a.t) || ours(&a.id) || a.owner.is_some_and(|o| ours(&o)),
+            Some(Kind::IdChanged(x)) => live(x.t) || ours(&x.old) || ours(&x.new),
+            Some(Kind::SkillGrades(_)) => true,
+            // A zone change closes the fight; the rest is not about fights.
+            _ => false,
+        };
+        if keep {
+            self.rec.as_mut().unwrap().event(e);
+        }
+    }
+}
+
+pub(crate) fn encode(events: &[v1::Event]) -> Vec<u8> {
+    let mut b = vec![];
+    for e in events {
+        e.encode_length_delimited(&mut b).expect("a Vec grows");
+    }
+    b
+}
+
+/// The events in `b`.
+pub fn decode(mut b: &[u8]) -> Result<Vec<v1::Event>, String> {
+    let mut v = vec![];
+    while !b.is_empty() {
+        v.push(v1::Event::decode_length_delimited(&mut b).map_err(|e| format!("event {}: {e}", v.len()))?);
+    }
+    Ok(v)
+}
+
+/// The fight a record is of, numbered `id`, made again with the `idle` time it was made with: the returned
+/// `current` (empty for a record cut off before its first hit was written). Its hits are kept.
+pub fn replay(snapshot: &[u8], events: &[u8], id: u32, idle: f64) -> Result<Fights, String> {
+    // No field zones: a record holds only hits that were counted.
+    let mut f = Fights::new(idle);
+    f.keep_hits();
+    f.number_from(id);
+    for e in decode(snapshot)?.iter().chain(&decode(events)?) {
+        f.event(e);
+    }
+    Ok(f)
+}
+
+/// `b`'s events with `change` applied to each Actor; None when none changed.
+fn map_actors(b: &[u8], mut change: impl FnMut(&mut v1::Actor) -> bool) -> Result<Option<Vec<u8>>, String> {
+    let mut evs = decode(b)?;
+    let mut changed = false;
+    for e in &mut evs {
+        if let Some(Kind::Actor(a)) = &mut e.kind {
+            changed |= change(a);
+        }
+    }
+    Ok(changed.then(|| encode(&evs)))
+}
+
+/// Our character's name, learned after the fight was saved: given to our own ids that have none.
+/// None when nothing changed.
+pub fn name_self(snapshot: &[u8], events: &[u8], name: &str, job: Option<u32>) -> Result<Option<(Vec<u8>, Vec<u8>)>, String> {
+    let mut f = |a: &mut v1::Actor| {
+        if a.kind != ActorKind::Self_ as i32 || a.name.is_some() {
+            return false;
+        }
+        a.name = Some(name.to_string());
+        a.job = a.job.or(job);
+        true
+    };
+    let s = map_actors(snapshot, &mut f)?;
+    let e = map_actors(events, &mut f)?;
+    if s.is_none() && e.is_none() {
+        return Ok(None);
+    }
+    Ok(Some((s.unwrap_or_else(|| snapshot.to_vec()), e.unwrap_or_else(|| events.to_vec()))))
+}
+
+/// The snapshot with only who takes part in the fight: those hitting or hit, using skills, our own, and the
+/// pets and owners of those.
+pub fn trim(snapshot: &[u8], events: &[u8]) -> Result<Vec<u8>, String> {
+    let snap = decode(snapshot)?;
+    let mut used: HashSet<u64> = HashSet::new();
+    for e in snap.iter().chain(&decode(events)?) {
+        match e.kind.as_ref() {
+            Some(Kind::Hit(h)) => used.extend([h.src, h.dst]),
+            Some(Kind::Cast(c)) => {
+                used.insert(c.src);
+            }
+            Some(Kind::Actor(a)) if a.kind == ActorKind::Self_ as i32 => {
+                used.insert(a.id);
+            }
+            Some(Kind::IdChanged(x)) => used.extend([x.old, x.new]),
+            _ => {}
+        }
+    }
+    // Pets of those taking part, and the owners of pets that do.
+    for e in &snap {
+        if let Some(Kind::Actor(a)) = &e.kind {
+            if let Some(o) = a.owner.filter(|o| used.contains(&a.id) || used.contains(o)) {
+                used.extend([a.id, o]);
+            }
+        }
+    }
+    let kept: Vec<v1::Event> = snap
+        .into_iter()
+        .filter(|e| match &e.kind {
+            Some(Kind::Actor(a)) => used.contains(&a.id),
+            Some(Kind::Effect(x)) => used.contains(&x.entity),
+            _ => true,
+        })
+        .collect();
+    Ok(encode(&kept))
+}

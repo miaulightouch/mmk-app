@@ -1,0 +1,96 @@
+// Messages between MMK and an extension's backend.
+
+syntax = "proto3";
+
+package mmk.ext.v1;
+
+import "mmk.proto";
+
+// Given once, when the backend is loaded.
+message Init {
+  // The extension's id (manifest.json).
+  string id = 1;
+  // A folder of the extension's own.
+  string data_dir = 2;
+  // The decoder contract MMK was built with (mmk.proto).
+  uint32 contract_major = 3;
+  uint32 contract_minor = 4;
+  // MMK's version.
+  string app_version = 5;
+}
+
+// The backend's answer to Init: its hooks.
+message Registration {
+  repeated Hook hooks = 1;
+}
+
+enum HookKind {
+  LISTEN = 0;
+  PREPROCESSOR = 1;
+  MIDDLEWARE = 2;
+}
+
+message Hook {
+  // Unique within the extension.
+  string id = 1;
+  HookKind kind = 2;
+  // Fact kinds, by their names in mmk.proto's Event.kind.
+  repeated string events = 3;
+  // Game message kinds.
+  repeated uint32 raw_opcodes = 4;
+  // Shown in the settings; the id if empty.
+  string name = 5;
+  string description = 6;
+}
+
+// What a hook is given.
+message Input {
+  repeated Item items = 1;
+  // Which hook this is for: its kind and id, as registered.
+  HookKind kind = 2;
+  string hook = 3;
+}
+
+message Item {
+  oneof kind {
+    mmk.v1.Event event = 1;
+    RawMessage raw = 2;
+  }
+}
+
+// One game message, whole.
+message RawMessage {
+  // Packet time, Unix seconds.
+  double t = 1;
+  mmk.v1.Flow flow = 2;
+  uint32 opcode = 3;
+  bytes body = 4;
+  // The body could not be read; `body` is empty.
+  bool unreadable = 5;
+}
+
+// The backend's answer to an Input.
+message Output {
+  repeated Publish publish = 1;
+  // MIDDLEWARE: the facts MMK goes on with.
+  repeated mmk.v1.Event events = 2;
+  // PREPROCESSOR: the messages the decoder reads in place of the one given.
+  repeated RawMessage messages = 3;
+}
+
+// Something for the extension's page, under `topic`.
+message Publish {
+  string topic = 1;
+  string json = 2;
+}
+
+// The extension's page asks its backend something.
+message Call {
+  string method = 1;
+  string json = 2;
+}
+
+message CallReply {
+  // The answer, as JSON (`null` for none).
+  string json = 1;
+}

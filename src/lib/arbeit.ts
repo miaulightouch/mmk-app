@@ -1,0 +1,73 @@
+// The character's part-time job board: the jobs on it, where each is, and when it is renewed. The board is as last
+// told: past its renewal it is of the time before (the game gives other jobs then).
+import { N } from '@/lib/i18n'
+import type { ArbeitDifficulty, ArbeitKind, ArbeitStatus, GameNames, Records } from '@/types'
+
+export type ArbeitRow = {
+  quest: number
+  title: string
+  npc: string
+  place: string
+  kind: ArbeitKind
+  difficulty: ArbeitDifficulty
+  status: ArbeitStatus
+  rewarded: boolean
+  /** When it must be done by (Unix seconds; 0: no limit or not accepted). */
+  deadline: number
+}
+
+export type ArbeitBoard = {
+  rows: ArbeitRow[]
+  done: number
+  /** When it is renewed next (Unix seconds; 0: not known). */
+  next: number
+  /** Renewed since it was told: what is here is of the board before. */
+  stale: boolean
+}
+
+export const DIFFICULTY: Record<ArbeitDifficulty, string> = {
+  unknown: '',
+  easy: N('簡單'),
+  normal: N('普通'),
+  hard: N('困難'),
+}
+export const STATUS: Record<ArbeitStatus, string> = {
+  open: N('可接'),
+  accepted: N('進行中'),
+  done: N('完成'),
+}
+
+/**
+ * A title as shown: the game's own `$...$` markers (a moon gate's or an item's name, filled in by the game in ways
+ * not known yet) become an ellipsis.
+ */
+export const shownTitle = (t: string) => t.replace(/\$[^$]*\$/g, '…')
+
+const ORDER: Record<ArbeitStatus, number> = { accepted: 0, open: 1, done: 2 }
+
+export function arbeitBoard(
+  r: Records,
+  names: Pick<GameNames, 'arbeits' | 'arbeitRenewMinutes' | 'npcs'>,
+  now: number,
+): ArbeitBoard | null {
+  const b = r.arbeit
+  if (!b) return null
+  const rows = b.jobs
+    .map((j) => {
+      const info = names.arbeits[j.quest]
+      return {
+        quest: j.quest,
+        title: shownTitle(info?.title || j.title),
+        npc: names.npcs[j.npc] || info?.npc || '',
+        place: info?.place ?? '',
+        kind: info?.kind ?? 'unknown',
+        difficulty: info?.difficulty ?? 'unknown',
+        status: j.status,
+        rewarded: j.rewarded,
+        deadline: j.deadline,
+      }
+    })
+    .sort((a, c) => ORDER[a.status] - ORDER[c.status])
+  const next = b.renewed && names.arbeitRenewMinutes ? b.renewed + names.arbeitRenewMinutes * 60 : 0
+  return { rows, done: rows.filter((x) => x.status === 'done').length, next, stale: next > 0 && now >= next }
+}

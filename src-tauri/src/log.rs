@@ -1,0 +1,75 @@
+//! A plain log file (`mmk.log` in the app's local data folder), so problems can be looked into
+//! afterwards: one line per entry with the local time. The file is started over when it grows past
+//! `MAX`, keeping the one before as `mmk.old.log`.
+
+use parking_lot::Mutex;
+use std::fmt::Arguments;
+use std::fs::File;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+const MAX: u64 = 1 << 20;
+
+struct Log {
+    path: PathBuf,
+    file: File,
+    len: u64,
+}
+
+static LOG: Mutex<Option<Log>> = Mutex::new(None);
+
+fn open(path: &Path) -> std::io::Result<Log> {
+    let file = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
+    let len = file.metadata()?.len();
+    Ok(Log { path: path.to_path_buf(), file, len })
+}
+
+/// Log to `dir/mmk.log` from now on; a panic is logged too before the program ends.
+pub fn init(dir: &Path) {
+    let _ = std::fs::create_dir_all(dir);
+    let path = dir.join("mmk.log");
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > MAX) {
+        let _ = std::fs::rename(&path, dir.join("mmk.old.log"));
+    }
+    match open(&path) {
+        Ok(l) => *LOG.lock() = Some(l),
+        Err(e) => eprintln!("log: {e}"),
+    }
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |p| {
+        error(format_args!("panic: {p}"));
+        default(p);
+    }));
+    info(format_args!("MMK {} started", env!("CARGO_PKG_VERSION")));
+    info(format_args!("build: commit {}, pid {}", crate::COMMIT, std::process::id()));
+}
+
+fn write(level: &str, msg: Arguments) {
+    let line = format!("{} {level} {msg}\n", crate::engine::local_time(mmk_meter::view::unix_now()));
+    if cfg!(debug_assertions) {
+        eprint!("{line}");
+    }
+    let mut g = LOG.lock();
+    if g.as_ref().is_some_and(|l| l.len + line.len() as u64 > MAX) {
+        // Closed first: an open file cannot be renamed on Windows.
+        let path = g.take().unwrap().path;
+        let _ = std::fs::rename(&path, path.with_file_name("mmk.old.log"));
+        *g = open(&path).ok();
+    }
+    let Some(l) = g.as_mut() else { return };
+    if l.file.write_all(line.as_bytes()).is_ok() {
+        l.len += line.len() as u64;
+    }
+}
+
+pub fn info(msg: Arguments) {
+    write("INFO", msg);
+}
+
+pub fn warn(msg: Arguments) {
+    write("WARN", msg);
+}
+
+pub fn error(msg: Arguments) {
+    write("ERROR", msg);
+}

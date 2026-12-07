@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.app.json",
+  "include": ["env.d.ts", "src/**/__tests__/*"],
+  "exclude": [],
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.vitest.tsbuildinfo",
+    // DOM: modules under test may touch the page in functions the tests do not call (lib/columns.ts).
+    "lib": ["ESNext", "DOM"],
+    "types": ["node"]
+  }
+}

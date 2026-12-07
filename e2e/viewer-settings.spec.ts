@@ -1,0 +1,27 @@
+// A viewer's settings page (the phone's remote view): its own display preferences, kept on the device, applied
+// at once, and not the host's. Phone-sized projects open the page as a viewer (e2e/lib.ts); the others add &viewer.
+import { expect, open, test } from './lib'
+
+test('a viewer has display settings of its own', async ({ page }) => {
+  await open(page)
+  const viewer = await page.evaluate(() => new URLSearchParams(location.search).has('viewer'))
+  test.skip(!viewer, 'only a viewer has this page')
+  await page.evaluate(() => (location.hash = '#/settings'))
+  await expect(page.getByRole('heading', { name: '顯示' })).toBeVisible()
+  // The app's own settings are not here.
+  await expect(page.getByRole('tab')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '儲存' })).toHaveCount(0)
+
+  const pets = page.getByRole('switch', { name: '列出寵物' })
+  const was = await pets.getAttribute('aria-checked')
+  await pets.click()
+  await expect(pets).not.toHaveAttribute('aria-checked', was ?? '')
+  // Kept on this device, and again after a reload.
+  expect(await page.evaluate(() => localStorage.getItem('mmk.showPets'))).toBe(was === 'true' ? 'false' : 'true')
+  await page.reload()
+  await page.evaluate(() => (location.hash = '#/settings'))
+  await expect(page.getByRole('switch', { name: '列出寵物' })).not.toHaveAttribute('aria-checked', was ?? '')
+
+  await page.getByRole('button', { name: '關閉' }).click()
+  await expect.poll(() => page.evaluate(() => location.hash)).not.toBe('#/settings')
+})

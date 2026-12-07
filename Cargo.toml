@@ -1,0 +1,27 @@
+# One workspace: one lock file, one target folder and one rustfmt.toml for the app and its crates.
+[workspace]
+resolver = "3"
+# The app and the crates it is made of.
+members = ["src-tauri", "proto", "meter", "ext"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Dependencies for size; our crates (and what they run per event) for speed. The decoder is a DLL of its own.
+[profile.release.package."*"]
+opt-level = "s"
+
+[profile.release.package.miniz_oxide]
+opt-level = 3
+
+[profile.release.package.serde_json]
+opt-level = 3

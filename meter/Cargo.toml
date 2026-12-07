@@ -1,0 +1,18 @@
+[package]
+name = "mmk-meter"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Fights from the decoder's facts: splitting, per-actor and per-skill numbers, timelines, breaks, who was who"
+
+[dependencies]
+mmk-proto = { path = "../proto" }
+serde = { version = "1", features = ["derive"] }
+ts-rs = { version = "12", optional = true }
+
+[dev-dependencies]
+serde_json = "1"
+
+[features]
+# TypeScript declarations of the views (for the app's src/types_ts.rs).
+ts = ["dep:ts-rs"]

@@ -1,0 +1,423 @@
+//! What the decoder reads out of the installed game client (names, the tables hits are worked out from,
+//! icons), kept by MMK: read once per client update, then from MMK's own cache.
+//!
+//! - `<dir>/game.pb`: one line with `GameData.version`, then the contract's `GameData`.
+//! - `<dir>/icons/<skill|job>/<name>.png`, and `<dir>/icons/stamp` = `GameData.icons_version`.
+use crate::decoder::Decoder;
+use crate::{log, tracker, web};
+use mmk_proto::Message;
+use mmk_proto::v1::{self, request, response};
+use parking_lot::Mutex;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+use tauri::AppHandle;
+
+const FILE: &str = "game.pb";
+
+/// The game data of the installed client: from the cache in `dir` while the client is unchanged (handed to the
+/// decoder), otherwise read by the decoder (a few seconds) and cached.
+pub fn load(dec: &Decoder, dir: &Path, region: &str) -> Result<v1::GameData, String> {
+    let path = dir.join(FILE);
+    let known = std::fs::read(&path).ok().and_then(|b| Some(String::from_utf8_lossy(&b[..b.iter().position(|&c| c == b'\n')?]).into_owned())).unwrap_or_default();
+    let game = match dec.call(load_request(known.clone(), region))? {
+        response::Kind::GameData(g) => g,
+        _ => return Err("decoder: unexpected answer".into()),
+    };
+    if game.unchanged {
+        if let Some(mut g) = cached(&path, &known) {
+            g.icons_version = game.icons_version;
+            dec.ask(request::Kind::UseGameData(v1::UseGameData { game: Some(g.clone()) }))?;
+            return Ok(g);
+        }
+        // The cache went bad since: read it all.
+        return match dec.call(load_request(String::new(), region))? {
+            response::Kind::GameData(g) => keep(&path, g),
+            _ => Err("decoder: unexpected answer".into()),
+        };
+    }
+    keep(&path, game)
+}
+
+/// Asks for the game data of `region`'s client (`region::REGIONS`); `known`: the version of the copy kept, if any.
+pub fn load_request(known: String, region: &str) -> request::Kind {
+    request::Kind::LoadGameData(v1::LoadGameData { client_root: String::new(), region: region.into(), known_version: known, calc_keys: None })
+}
+
+fn keep(path: &Path, game: v1::GameData) -> Result<v1::GameData, String> {
+    if !game.version.is_empty() {
+        let mut b = format!("{}\n", game.version).into_bytes();
+        game.encode(&mut b).map_err(|e| e.to_string())?;
+        if let Some(d) = path.parent() {
+            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        }
+        crate::fs::write_atomic(path, &b).map_err(|e| e.to_string())?;
+    }
+    Ok(game)
+}
+
+fn cached(path: &Path, version: &str) -> Option<v1::GameData> {
+    let b = std::fs::read(path).ok()?;
+    let nl = b.iter().position(|&c| c == b'\n')?;
+    (&b[..nl] == version.as_bytes()).then(|| v1::GameData::decode(&b[nl + 1..]).ok()).flatten()
+}
+
+/// Where the icons are kept.
+pub fn icon_dir(dir: &Path) -> PathBuf {
+    dir.join("icons")
+}
+
+/// Copy the client's icons into the cache unless they are current (the decoder reads them all once: tens of
+/// seconds). Returns how many were written.
+pub fn extract_icons(dec: &Decoder, game: &v1::GameData, dir: &Path) -> Result<usize, String> {
+    let dir = icon_dir(dir);
+    let stamp = dir.join("stamp");
+    if game.icons_version.is_empty() || std::fs::read_to_string(&stamp).is_ok_and(|s| s == game.icons_version) {
+        return Ok(0);
+    }
+    let mut names: Vec<(v1::IconKind, &str)> = game.skill_icons.values().map(|n| (v1::IconKind::Skill, n.as_str())).collect();
+    names.extend(game.job_icons.values().map(|n| (v1::IconKind::Job, n.as_str())));
+    names.extend(game.abyss_groups.values().filter(|g| !g.icon.is_empty()).map(|g| (v1::IconKind::Abyss, g.icon.as_str())));
+    names.extend(game.raid_groups.values().filter(|g| !g.icon.is_empty()).map(|g| (v1::IconKind::Raid, g.icon.as_str())));
+    names.extend([&game.dimension_hole_icon, &game.summon_circle_icon].into_iter().filter(|n| !n.is_empty()).map(|n| (v1::IconKind::Field, n.as_str())));
+    names.sort_unstable();
+    names.dedup();
+    let mut n = 0;
+    for (kind, name) in names {
+        let sub = match kind {
+            v1::IconKind::Skill => "skill",
+            v1::IconKind::Abyss => "abyss",
+            v1::IconKind::Raid => "raid",
+            v1::IconKind::Field => "field",
+            _ => "job",
+        };
+        // Only names a file can have (they come from the client).
+        if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.') || name.contains("..") {
+            continue;
+        }
+        if let Ok(response::Kind::Png(p)) = dec.call(request::Kind::GetIcon(v1::GetIcon { kind: kind as i32, name: name.into() })) {
+            std::fs::create_dir_all(dir.join(sub)).map_err(|e| e.to_string())?;
+            std::fs::write(dir.join(sub).join(format!("{name}.png")), p.data).map_err(|e| e.to_string())?;
+            n += 1;
+        }
+    }
+    std::fs::write(&stamp, &game.icons_version).map_err(|e| e.to_string())?;
+    Ok(n)
+}
+
+/// Names as the UI reads them (`game_names`).
+#[derive(Default, Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GameNames {
+    pub skills: HashMap<u32, String>,
+    pub monsters: HashMap<u32, String>,
+    pub jobs: HashMap<u32, String>,
+    pub companions: HashMap<u32, String>,
+    pub pets: HashMap<u32, String>,
+    /// Zone names by zone key.
+    pub zones: HashMap<u32, String>,
+    /// Skill button ("1".."6") by skill key, for skills that sit on one.
+    pub slots: HashMap<u32, String>,
+    /// Icon name (`icon://localhost/skill/<name>.png`) by skill key.
+    pub skill_icons: HashMap<u32, String>,
+    /// Icon name (`icon://localhost/job/<name>.png`) by job key.
+    pub job_icons: HashMap<u32, String>,
+    /// Names of all status effects, by Status effect key.
+    pub buffs: HashMap<u32, String>,
+    /// Daily and weekly missions by mission key.
+    pub missions: HashMap<u32, MissionInfo>,
+    /// Abyss dungeon seasons' names by key.
+    pub abyss_seasons: HashMap<u32, String>,
+    /// Raid groups (one boss, all its difficulties) by key.
+    pub raid_groups: HashMap<u32, RaidGroupInfo>,
+    /// Raids (a boss at one difficulty) by key.
+    pub raids: HashMap<u32, RaidInfo>,
+    /// Abyss dungeon groups (one place of a season, at every tier) by key.
+    pub abyss_groups: HashMap<u32, AbyssGroupInfo>,
+    /// Abyss dungeons (a group at one tier, party or solo) by key.
+    pub abyss_dungeons: HashMap<u32, AbyssStageInfo>,
+    /// When each abyss season runs, a week at a time, earliest first.
+    pub abyss_schedules: Vec<AbyssSchedule>,
+    /// Limits of black hole entries, once read.
+    pub dimension_hole: Option<DimensionHoleLimits>,
+    /// Summoning barrier rewards a character can hold (0: not read).
+    pub summon_circle_max_rewards: u32,
+    /// Abyss difficulties by tier (`AbyssStageInfo.tier`).
+    pub abyss_difficulties: HashMap<u32, AbyssDifficulty>,
+    /// Icons of black holes and summoning barriers: icon `field/<name>.png` (empty: none).
+    pub dimension_hole_icon: String,
+    pub summon_circle_icon: String,
+    /// Part-time jobs by quest (`ArbeitJobState.quest`).
+    pub arbeits: HashMap<u64, ArbeitInfo>,
+    /// How often the job board is renewed (minutes; 0: not known).
+    pub arbeit_renew_minutes: u32,
+    /// NPC names as the game shows them, by internal name (`ArbeitJobState.npc`).
+    pub npcs: HashMap<String, String>,
+}
+
+/// A part-time job as the client describes it.
+#[derive(Default, Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ArbeitInfo {
+    /// As the game shows it (it may hold the game's own `$...$` markers).
+    pub title: String,
+    /// Who gives it.
+    pub npc: String,
+    /// Where.
+    pub place: String,
+    pub kind: ArbeitKind,
+    pub difficulty: ArbeitDifficulty,
+    /// What it is about (empty for some).
+    pub reward: String,
+}
+
+/// A part-time job's kind (`dayOfWeek`: offered on given days of the week).
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum ArbeitKind {
+    #[default]
+    Unknown,
+    Basic,
+    DayOfWeek,
+    Special,
+}
+
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum ArbeitDifficulty {
+    #[default]
+    Unknown,
+    Easy,
+    Normal,
+    Hard,
+}
+
+#[derive(Default, Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AbyssDifficulty {
+    /// As the game shows it.
+    pub name: String,
+    /// The color the game shows it in ("#RRGGBB").
+    pub color: String,
+}
+
+#[derive(Default, Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AbyssGroupInfo {
+    pub name: String,
+    /// As in `abyss_seasons`.
+    pub season: u32,
+    /// Its boss thumbnail: icon `abyss/<icon>.png` (empty: none).
+    pub icon: String,
+}
+
+#[derive(Default, Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AbyssStageInfo {
+    /// As in `abyss_groups`.
+    pub group: u32,
+    /// Its tier, as the client numbers it (higher is harder).
+    pub tier: u32,
+    pub solo: bool,
+}
+
+#[derive(Default, Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AbyssSchedule {
+    pub season: u32,
+    /// When it runs (Unix seconds).
+    pub start: f64,
+    pub end: f64,
+    /// The groups open in it.
+    pub groups: Vec<u32>,
+    /// Cycle rewards a character can take in it.
+    pub max_weekly_rewards: u32,
+}
+
+#[derive(Default, Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct DimensionHoleLimits {
+    pub max_daily: u32,
+    pub max_weekly: u32,
+}
+
+#[derive(Default, Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct RaidGroupInfo {
+    pub name: String,
+    /// Rewards a character can take from its raids in one schedule, before extra ones.
+    pub max_rewards: u32,
+    /// Its boss thumbnail: icon `raid/<icon>.png` (empty: none).
+    pub icon: String,
+}
+
+#[derive(Default, Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct RaidInfo {
+    pub group: u32,
+    pub difficulty: String,
+}
+
+/// A daily or weekly mission as the client describes it.
+#[derive(Default, Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct MissionInfo {
+    pub title: String,
+    pub description: String,
+    /// Count at which it is done.
+    pub goal: u32,
+    /// The membership it needs (membership key, as in `Records::memberships`; 0: none) and its name.
+    pub membership: u32,
+    pub membership_name: String,
+}
+
+impl From<&v1::GameData> for GameNames {
+    fn from(g: &v1::GameData) -> Self {
+        let m = |m: &HashMap<u32, String>| m.clone();
+        Self {
+            skills: m(&g.skills),
+            monsters: m(&g.monsters),
+            jobs: m(&g.jobs),
+            companions: m(&g.companions),
+            pets: m(&g.pets),
+            zones: m(&g.zones),
+            slots: m(&g.slots),
+            skill_icons: m(&g.skill_icons),
+            job_icons: m(&g.job_icons),
+            buffs: m(&g.buffs),
+            missions: g
+                .missions
+                .iter()
+                .map(|(k, x)| (*k, MissionInfo { title: x.title.clone(), description: x.description.clone(), goal: x.goal, membership: x.membership, membership_name: x.membership_name.clone() }))
+                .collect(),
+            abyss_seasons: m(&g.abyss_seasons),
+            raid_groups: g.raid_groups.iter().map(|(k, x)| (*k, RaidGroupInfo { name: x.name.clone(), max_rewards: x.max_rewards, icon: x.icon.clone() })).collect(),
+            raids: g.raids.iter().map(|(k, x)| (*k, RaidInfo { group: x.group, difficulty: x.difficulty.clone() })).collect(),
+            abyss_groups: g.abyss_groups.iter().map(|(k, x)| (*k, AbyssGroupInfo { name: x.name.clone(), season: x.season, icon: x.icon.clone() })).collect(),
+            abyss_dungeons: g.abyss_dungeons.iter().map(|(k, x)| (*k, AbyssStageInfo { group: x.group, tier: x.tier, solo: x.solo })).collect(),
+            abyss_schedules: g
+                .abyss_schedules
+                .iter()
+                .map(|s| AbyssSchedule { season: s.season, start: s.start, end: s.end, groups: s.groups.clone(), max_weekly_rewards: s.max_weekly_rewards })
+                .collect(),
+            dimension_hole: g.dimension_hole.map(|d| DimensionHoleLimits { max_daily: d.max_daily, max_weekly: d.max_weekly }),
+            summon_circle_max_rewards: g.summon_circle_max_rewards,
+            dimension_hole_icon: g.dimension_hole_icon.clone(),
+            summon_circle_icon: g.summon_circle_icon.clone(),
+            abyss_difficulties: g.abyss_difficulties.iter().map(|(k, d)| (*k, AbyssDifficulty { name: d.name.clone(), color: d.color.clone() })).collect(),
+            arbeits: g.arbeits.iter().map(|(k, a)| (*k, ArbeitInfo::from(a))).collect(),
+            arbeit_renew_minutes: g.arbeit_renew_minutes,
+            npcs: g.npcs.clone(),
+        }
+    }
+}
+
+impl From<&v1::ArbeitInfo> for ArbeitInfo {
+    fn from(a: &v1::ArbeitInfo) -> Self {
+        let kind = match a.kind() {
+            v1::ArbeitKind::Basic => ArbeitKind::Basic,
+            v1::ArbeitKind::DayOfWeek => ArbeitKind::DayOfWeek,
+            v1::ArbeitKind::Special => ArbeitKind::Special,
+            v1::ArbeitKind::Unspecified => ArbeitKind::Unknown,
+        };
+        let difficulty = match a.difficulty() {
+            v1::ArbeitDifficulty::Easy => ArbeitDifficulty::Easy,
+            v1::ArbeitDifficulty::Normal => ArbeitDifficulty::Normal,
+            v1::ArbeitDifficulty::Hard => ArbeitDifficulty::Hard,
+            v1::ArbeitDifficulty::Unspecified => ArbeitDifficulty::Unknown,
+        };
+        ArbeitInfo { title: a.title.clone(), npc: a.npc.clone(), place: a.place.clone(), kind, difficulty, reward: a.reward.clone() }
+    }
+}
+
+/// The game data and the UI's copy of its names.
+pub struct Game {
+    pub data: v1::GameData,
+    pub names: GameNames,
+}
+
+impl From<v1::GameData> for Game {
+    fn from(data: v1::GameData) -> Self {
+        Self { names: GameNames::from(&data), data }
+    }
+}
+
+// ---------- in the app ----------
+
+pub(crate) fn load_game(app: AppHandle, slot: Arc<OnceLock<Arc<Game>>>, dir: PathBuf, region: &'static str, icons: Arc<AtomicBool>, tracker: Arc<Mutex<tracker::Tracker>>) {
+    std::thread::spawn(move || {
+        let Some(dec) = crate::decoder::get() else { return };
+        let g = match load(&dec, &dir, region) {
+            Ok(g) => g,
+            Err(e) => return log::warn(format_args!("game data ({region}): {e}")),
+        };
+        // A decoder of an older contract (no GameData.region) reads the TW client only.
+        if g.region != region && !(g.region.is_empty() && region == "tw") {
+            return log::warn(format_args!("game data: the decoder read the {:?} client, not the {region} one; not used", g.region));
+        }
+        tracker.lock().use_game(&g);
+        let game = Arc::new(Game::from(g));
+        let _ = slot.set(game.clone());
+        web::emit(&app, "names", ());
+        // A one-off copy per client update.
+        match extract_icons(&dec, &game.data, &dir) {
+            Ok(_) => {
+                icons.store(true, Ordering::Relaxed);
+                web::emit(&app, "icons", ());
+            }
+            Err(e) => log::warn(format_args!("icons: {e}")),
+        }
+    });
+}
+
+/// Where the game data is cached, icons included ([`game`]); set once at start.
+pub(crate) static GAME_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// `<skill|job|abyss|raid|field>/<name>.png` from the icon cache.
+pub(crate) fn icon_bytes(path: &str) -> Option<Vec<u8>> {
+    let path = path.trim_start_matches('/');
+    let ok = path.split('/').count() == 2 && path.bytes().all(|c| c.is_ascii_alphanumeric() || b"_/.".contains(&c)) && !path.contains("..");
+    ok.then(|| std::fs::read(icon_dir(GAME_DIR.get()?).join(path)).ok()).flatten()
+}
+
+/// icon://localhost/<skill|job|abyss|raid|field>/<name>.png, from the icon cache.
+pub(crate) fn icon_response(path: &str) -> tauri::http::Response<Vec<u8>> {
+    match icon_bytes(path) {
+        Some(body) => tauri::http::Response::builder().header("Content-Type", "image/png").header("Cache-Control", "max-age=86400").body(body).unwrap(),
+        None => tauri::http::Response::builder().status(404).body(Vec::new()).unwrap(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cache_holds_while_the_version_does() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut g = v1::GameData::default();
+        g.jobs.insert(3, "法師".into());
+        g.named_effects.push(9);
+        let mut b = b"11-1-2\n".to_vec();
+        g.encode(&mut b).unwrap();
+        crate::fs::write_atomic(&dir.join(FILE), &b).unwrap();
+        assert_eq!(cached(&dir.join(FILE), "11-1-2"), Some(g));
+        assert_eq!(cached(&dir.join(FILE), "12-1-2"), None);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    }
+}

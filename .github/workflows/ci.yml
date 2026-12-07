@@ -1,0 +1,208 @@
+name: CI
+
+# A pull request runs what its changes can affect: the UI checks for UI files, the Rust tests (Windows) for
+# src-tauri, and the e2e specs whose pages are built from a changed module (tools/affected-e2e.mjs), plus the e2e
+# smoke test every time. A push to main runs everything. `ci-ok` is the one required check.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      ui: ${{ steps.scope.outputs.ui }}
+      rust: ${{ steps.scope.outputs.rust }}
+      e2e: ${{ steps.scope.outputs.e2e }}
+      crates: ${{ steps.scope.outputs.crates }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - id: scope
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" != pull_request ]; then
+            { echo ui=true; echo rust=true; echo e2e=all; echo crates=true; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base="origin/${{ github.base_ref }}"
+          files=$(git diff --name-only "$base...HEAD")
+          echo "$files"
+          # Rust (the app, and the crates it builds with), and what is made from it or checked against it (src/types.ts).
+          if grep -qE '^(src-tauri/|meter/|proto/|ext/|Cargo\.(toml|lock)$|rustfmt\.toml$|src/types\.ts$|\.github/workflows/)' <<< "$files"; then echo rust=true >> "$GITHUB_OUTPUT"; fi
+          # Crates that build anywhere: the contract with the decoder (proto/), fights from its facts (meter/),
+          # extensions (ext/).
+          if grep -qE '^(proto/|meter/|ext/|Cargo\.(toml|lock)$|rustfmt\.toml$|\.github/workflows/)' <<< "$files"; then echo crates=true >> "$GITHUB_OUTPUT"; fi
+          # Anything else that is not only words.
+          if grep -vE '^src-tauri/|^proto/|^meter/|^ext/|^Cargo\.(toml|lock)$|^rustfmt\.toml$|\.md$|^LICENSE$' <<< "$files" | grep -q .; then echo ui=true >> "$GITHUB_OUTPUT"; fi
+          e2e=$(node tools/affected-e2e.mjs "$base" | tr '\n' ' ')
+          echo "e2e specs: ${e2e:-none (smoke only)}"
+          echo "e2e=$e2e" >> "$GITHUB_OUTPUT"
+
+  ui:
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run type-check
+      # All of them: the whole unit suite takes about a second.
+      - run: npm run test:ui
+      # Also the frontend the Rust app embeds (tauri.conf.json frontendDist).
+      - run: npm run build-only
+
+  e2e:
+    needs: changes
+    runs-on: ubuntu-latest
+    # One job per engine: they run side by side, and each downloads only its own browser.
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [webkit, chromium]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - id: pw
+        shell: bash
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ matrix.engine }}-${{ steps.pw.outputs.version }}
+      # The CJK font, kept in the cache: its 61 MB package once took 12 minutes from the Ubuntu mirror, which was
+      # all of that run's install time. (The monospace fonts the number columns are tried in are in e2e/fonts/.)
+      - id: cjk
+        uses: actions/cache@v4
+        with:
+          path: ~/.fonts/noto-cjk
+          key: fonts-noto-cjk-v1
+      - name: Fonts
+        if: steps.cjk.outputs.cache-hit != 'true'
+        run: |
+          cd "$(mktemp -d)"
+          apt-get download fonts-noto-cjk
+          dpkg -x ./*.deb pkg
+          mkdir -p ~/.fonts/noto-cjk
+          cp pkg/usr/share/fonts/opentype/noto/*.ttc ~/.fonts/noto-cjk/
+      - run: fc-cache -f ~/.fonts && fc-list | grep -c 'Noto Sans CJK'
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - name: Smoke
+        run: npx playwright test --grep @smoke --project='${{ matrix.engine }}-*'
+      # Also after a failed smoke test, so one run shows everything that fails.
+      - name: Affected specs
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          # No affected specs is empty here (a lone space once ran every spec: `playwright test` with no file
+          # arguments means all of them).
+          specs=$(echo ${{ needs.changes.outputs.e2e }})
+          if [ -z "$specs" ]; then echo "no affected specs (smoke only)"; exit 0; fi
+          if [ "$specs" = all ]; then specs=''; fi
+          npx playwright test --project='${{ matrix.engine }}-*' $specs
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ matrix.engine }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    # The app is Windows only (capture driver, process stats).
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # The app embeds the built frontend (tauri.conf.json frontendDist); it has to be there to compile.
+      - run: npm run build-only
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      # Formatting (rustfmt.toml), of the whole workspace.
+      - run: cargo fmt --all --check
+      # The app builds without the decoder's source: it loads mmk_core.dll at run time (src/decoder.rs).
+      - name: No decoder source
+        shell: bash
+        run: |
+          names=$(sed -n 's/^name = "\(mmk.*\)"$/\1/p' Cargo.lock | tr '\n' ' ')
+          [ "$names" = "mmk mmk-ext mmk-meter mmk-proto " ] || { echo "unexpected mmk packages: $names"; exit 1; }
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+      # The whole workspace (the crates below also run on their own, without the app's dependencies).
+      - run: cargo test --workspace --locked
+      # Release builds leave out the dev-only parts (the `dev` feature, on by default).
+      - run: cargo check -p mmk --no-default-features --locked
+      # src/types.ts is made from the Rust types.
+      - run: npm run types:check
+
+  crates:
+    needs: changes
+    if: needs.changes.outputs.crates == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: [proto, meter, ext]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --check -p mmk-${{ matrix.crate }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.crate }}
+      - run: cargo test --locked -p mmk-${{ matrix.crate }} ${{ matrix.crate == 'ext' && '--features host' || '' }}
+
+  # Nothing that must stay out of this public repository (tools/public-scan.mjs). Always runs.
+  public-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node tools/public-scan.mjs
+
+  # The required check: every job above passed or had nothing to do.
+  ci-ok:
+    needs: [changes, ui, e2e, rust, crates, public-scan]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo '${{ toJSON(needs) }}'
+          [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = false ]

@@ -1,0 +1,242 @@
+//! What capturing tracks: the fights made of the decoder's facts ([mmk_meter::Fights]), with extensions in
+//! between.
+//!
+//! [`Tracker::connect`] and [`Tracker::apply`] are the one way the decoder's output becomes fights and saved
+//! records: live capture (engine.rs), a history made again from captures (rebuild.rs) and the history tests all
+//! go through them, so a history made again is what live would have saved.
+
+use crate::decoder::Decoder;
+use crate::history::{History, Pending};
+use mmk_ext::host::Published;
+use mmk_meter::Fights;
+use mmk_proto::v1::{self, event::Kind, request};
+use parking_lot::Mutex;
+use std::sync::Arc;
+use std::sync::mpsc::Receiver;
+
+/// What handling a message changed.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Change {
+    /// Numbers of the fight going on.
+    pub updated: bool,
+    /// A fight closed.
+    pub closed: bool,
+    /// Where we are or who is who (worth saving for the next run).
+    pub world: bool,
+    /// Our characters' missions (worth saving and showing).
+    pub progress: bool,
+}
+
+impl Change {
+    fn add(&mut self, e: &v1::Event, c: mmk_meter::Change) {
+        self.updated |= c.updated;
+        self.closed |= c.closed;
+        self.world |= matches!(e.kind, Some(Kind::Zone(_) | Kind::Actor(_) | Kind::IdChanged(_) | Kind::SelfNamed(_)));
+    }
+}
+
+/// What the decoder sent besides facts.
+#[derive(Debug, Default)]
+pub struct News {
+    /// How it goes, the latest.
+    pub status: Option<v1::Status>,
+    /// Captured packets, to record (`SetOptions.tap`).
+    pub raw: Vec<v1::RawPacket>,
+    /// Capturing ended with this error.
+    pub ended: Option<String>,
+}
+
+/// What [`Tracker::apply`] changed, and what it leaves to save once the tracker is unlocked ([`Applied::save`]).
+#[derive(Default)]
+pub struct Applied {
+    pub change: Change,
+    /// Packet time of the last facts.
+    pub last_t: Option<f64>,
+    /// Our characters' missions, when they changed.
+    pub progress: Option<crate::progress::Progress>,
+    /// What extensions' backends published, for the UI.
+    pub published: Vec<Published>,
+    pending: Option<Pending>,
+    named: Vec<(u32, String, Option<u32>)>,
+}
+
+impl Applied {
+    /// The saved fights changed (one closed, or ours was named).
+    pub fn history_changed(&self) -> bool {
+        self.change.closed || !self.named.is_empty()
+    }
+
+    /// Write what the facts closed or named to `history` (its own thread does the writing).
+    pub fn save(&mut self, history: &History) {
+        if let Some(p) = self.pending.take() {
+            history.record(p);
+        }
+        let named = std::mem::take(&mut self.named);
+        if !named.is_empty() {
+            history.name_self(named);
+        }
+    }
+}
+
+pub struct Tracker {
+    /// Extensions (ext.rs): those that rewrite facts get them before the app counts them; the others after. Both
+    /// get the game messages they asked for.
+    pub ext: mmk_ext::host::Host,
+    pub fights: Fights,
+    /// Our characters' daily and weekly missions.
+    pub progress: crate::progress::Book,
+}
+
+impl Tracker {
+    pub fn new(idle: f64) -> Self {
+        Self { fights: Fights::new(idle), progress: Default::default(), ext: mmk_ext::host::Host::none() }
+    }
+
+    /// What the decoder read from one game message (or of a connection already open): extensions' middleware gets
+    /// it first (with the message itself, if one asked for its kind), then it is counted.
+    pub fn events(&mut self, b: v1::Events) -> Change {
+        let mut evs = b.events;
+        let raw = b.message.as_ref().map(|m| (m.t, m.flow.clone().unwrap_or_default(), m.kind, m.body.as_deref()));
+        self.ext.process(raw, &mut evs);
+        self.count(&mut evs)
+    }
+
+    /// Have `dec` send its facts to the returned receiver, extensions' preprocessors rewriting the game messages
+    /// they asked for on its call back (while it holds its own lock: nothing calls the decoder while holding the
+    /// tracker's), and the messages middleware asked for coming with their facts. `tap`: the captured packets too.
+    pub fn connect(this: &Arc<Mutex<Tracker>>, dec: &Decoder, tap: bool) -> Result<Receiver<v1::Events>, String> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        dec.set_sink(Some(tx));
+        let (rewrite, raw) = {
+            let t = this.lock();
+            (t.ext.rewritten_kinds(), t.ext.raw_kinds())
+        };
+        if !rewrite.is_empty() {
+            let tracker = this.clone();
+            dec.set_rewriter(Some(Box::new(move |m: v1::GameMessage| {
+                let flow = m.flow.unwrap_or_default();
+                let out = tracker.lock().ext.rewrite_message(m.t, flow.clone(), m.kind, m.body.as_deref());
+                Some(out.into_iter().map(|(kind, body)| v1::GameMessage { flow: Some(flow.clone()), kind, body: Some(body), t: m.t }).collect())
+            })));
+        } else {
+            dec.set_rewriter(None);
+        }
+        dec.ask(request::Kind::SetOptions(v1::SetOptions { tap, rewrite, raw }))?;
+        Ok(rx)
+    }
+
+    /// Undo [`Tracker::connect`].
+    pub fn disconnect(dec: &Decoder) {
+        dec.set_sink(None);
+        dec.set_rewriter(None);
+    }
+
+    /// What the decoder sent, in order: its facts counted, the records of the fights they open, grow or close
+    /// made ready to save, and its other news set aside.
+    pub fn apply(&mut self, batches: impl IntoIterator<Item = v1::Events>, news: &mut News) -> Applied {
+        let mut a = Applied::default();
+        let mut progress = false;
+        for mut b in batches {
+            b.events.retain_mut(|e| match &mut e.kind {
+                Some(Kind::Status(s)) => {
+                    news.status = Some(std::mem::take(s));
+                    false
+                }
+                Some(Kind::RawPacket(p)) => {
+                    news.raw.push(std::mem::take(p));
+                    false
+                }
+                Some(Kind::CaptureEnded(c)) => {
+                    news.ended = Some(std::mem::take(&mut c.error));
+                    false
+                }
+                _ => true,
+            });
+            if b.events.is_empty() && b.message.is_none() {
+                continue;
+            }
+            a.last_t = Some(b.t);
+            let c = self.events(b);
+            a.change.updated |= c.updated;
+            a.change.closed |= c.closed;
+            a.change.world |= c.world;
+            progress |= c.progress;
+        }
+        a.change.progress = progress;
+        a.progress = progress.then(|| self.progress.progress.clone());
+        a.named = self.fights.take_named();
+        let outs = self.fights.take_records();
+        a.pending = (!outs.is_empty()).then(|| History::pending(outs, &self.fights));
+        a.published = self.ext.flush();
+        a
+    }
+
+    /// As the app starts anew (rebuild.rs): the fight going on closes, and who is who is not known until told
+    /// again. What it closed is to be saved.
+    pub fn restart(&mut self) -> Applied {
+        self.fights.restart();
+        let outs = self.fights.take_records();
+        Applied { pending: (!outs.is_empty()).then(|| History::pending(outs, &self.fights)), ..Default::default() }
+    }
+
+    /// The end of capturing for good (rebuild.rs): the fight going on closes, to be saved.
+    pub fn finish(&mut self) -> Applied {
+        self.fights.split();
+        let outs = self.fights.take_records();
+        Applied { pending: (!outs.is_empty()).then(|| History::pending(outs, &self.fights)), ..Default::default() }
+    }
+
+    /// The game's tables came: which zones are open-world fields (not counted unless `record_fields`). Live
+    /// (game.rs) and rebuild.rs both go through here, so a history made again from captures leaves out the
+    /// fights live leaves out.
+    pub fn use_game(&mut self, g: &v1::GameData) {
+        self.fights.fields = g.field_zones.iter().copied().collect();
+    }
+
+    /// Facts made by hand (tests), counted as the decoder's.
+    #[cfg(test)]
+    pub fn facts(&mut self, evs: Vec<v1::Event>) -> Change {
+        self.events(v1::Events { t: 0.0, events: evs, message: None })
+    }
+
+    fn count(&mut self, evs: &mut Vec<v1::Event>) -> Change {
+        let mut c = Change::default();
+        for e in evs.drain(..) {
+            let x = self.fights.event(&e);
+            c.add(&e, x);
+            c.progress |= self.progress.event(&e);
+            self.ext.event(&e);
+        }
+        c
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn zone(t: f64, zone: u32) -> v1::Event {
+        v1::Event { kind: Some(Kind::Zone(v1::Zone { t, zone })) }
+    }
+
+    fn hit(seq: u64, t: f64) -> v1::Event {
+        v1::Event { kind: Some(Kind::Hit(v1::Hit { seq, t, src: 1, dst: 9, skill: 5, amount: 10, ..Default::default() })) }
+    }
+
+    #[test]
+    fn the_games_field_zones_are_left_out_unless_recorded() {
+        let game = v1::GameData { field_zones: vec![7], ..Default::default() };
+        let mut t = Tracker::new(20.0);
+        t.use_game(&game);
+        t.facts(vec![zone(0.0, 7), hit(1, 1.0)]);
+        assert!(t.fights.current.is_empty());
+        t.facts(vec![zone(2.0, 8), hit(2, 3.0)]);
+        assert_eq!(t.fights.current.total(), 10);
+
+        let mut t = Tracker::new(20.0);
+        t.use_game(&game);
+        t.fights.record_fields = true;
+        t.facts(vec![zone(0.0, 7), hit(1, 1.0)]);
+        assert_eq!(t.fights.current.total(), 10);
+    }
+}

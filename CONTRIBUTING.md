@@ -1,0 +1,53 @@
+# Contributing
+
+## Build
+
+Rust (stable) and Node.js.
+
+```powershell
+npm install
+npm run dev        # Tauri app (starts the Vite dev server)
+npm run dev:ui     # UI only, in a normal browser on saved fights (e2e/fixtures)
+npm run build      # dev build
+npm run build:release
+npm run type-check
+npm test           # UI and Rust tests
+npm run types      # regenerate src/types.ts from the Rust types (CI checks it is current)
+```
+
+## Layout
+
+- `src/` — UI: Vue 3 + TypeScript, Pinia stores, Vue Router (Vite). `src/dev/fixture.ts` stands in for the backend in a normal browser during `npm run dev:ui` and the e2e tests.
+- `src-tauri/` — Tauri app (capture thread, UI events, settings, history, remote view, tray, self-update).
+- `proto/` — `mmk-proto`: the message contract the app speaks.
+- `meter/` — `mmk-meter`: fights from decoded events (splitting, per-actor and per-skill numbers, timelines, each hit's breakdown, the saved record).
+- `e2e/` — Playwright tests against saved views (see `e2e/README.md`).
+
+Each source file starts with a comment that says what it is for.
+
+## Tests and CI
+
+`cargo test --workspace` (the app's tests run on Windows only), `npm run test:ui` (Vitest), `npm run e2e` (Playwright).
+CI runs the parts a pull request touches; `ci-ok` is the check to require. Commit messages use Conventional Commits.
+
+## Versioning
+
+Every version that names a release is [SemVer](https://semver.org) `MAJOR.MINOR.PATCH`, with no prefix in files and a `v`
+in git tags only.
+
+- **The app** (`MMK.exe`): `[workspace.package] version` in `Cargo.toml`, tag `vX.Y.Z`. Until `1.0.0` it is `0.Y.Z`:
+  MINOR for features and any breaking change (saved-data format, a setting), PATCH for fixes. From
+  `1.0.0`: MAJOR for what breaks users, MINOR for features, PATCH for fixes. `feat` → minor, `fix` → patch.
+
+Format counters are plain integers, not SemVer, and only go up: `CODEC_VERSION`, `RULES_VERSION` (`meter/src/record.rs`;
+raise `RULES_VERSION` when the same events would give other numbers, so saved fights are worked out again),
+`CONTAINER_VERSION` (`src-tauri/src/history.rs`). While there is no stable release
+these formats may break without a migration.
+
+## Release
+
+MMK ships as one portable `MMK.exe` that updates itself (Settings → About):
+
+1. Set `[workspace.package] version` in `Cargo.toml` and draft a GitHub release for tag `vX.Y.Z` with its notes.
+2. Push the tag. `.github/workflows/release.yml` builds, signs and uploads `MMK.exe`, `MMK.exe.sig` and `latest.json`,
+   then publishes the release. It refuses a tag that differs from `src-tauri/Cargo.toml`.

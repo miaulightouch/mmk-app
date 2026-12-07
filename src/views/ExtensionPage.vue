@@ -1,0 +1,54 @@
+<script setup lang="ts">
+// An extension's page: its own module draws into the element below (lib/extensions.ts).
+import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
+import { loadPage, makeHost, useExtensions } from '@/lib/extensions'
+import { t } from '@/lib/i18n'
+
+const props = defineProps<{ id: string; page: string }>()
+const list = useExtensions()
+const info = computed(() => list.value.find((e) => e.id === props.id && !e.error && e.ui))
+const el = useTemplateRef<HTMLElement>('el')
+const error = ref('')
+let cleanup: (() => void) | null = null
+
+function close() {
+  try {
+    cleanup?.()
+  } catch (e) {
+    console.error(e)
+  }
+  cleanup = null
+  if (el.value) el.value.replaceChildren()
+}
+
+watch(
+  [info, () => props.page, el],
+  async ([i, page, target]) => {
+    close()
+    error.value = ''
+    if (!i || !target) return
+    const { host, dispose } = makeHost(i.id, page)
+    cleanup = dispose
+    try {
+      const m = await loadPage(i)
+      const done = await m.mount(target, host)
+      cleanup = () => {
+        if (typeof done === 'function') done()
+        dispose()
+      }
+    } catch (e) {
+      error.value = t('擴充 {name} 無法顯示：{e}', { name: i.name, e: String(e) })
+    }
+  },
+  { immediate: true },
+)
+onBeforeUnmount(close)
+</script>
+
+<template>
+  <main class="page" min-h-0 overflow-auto data-extension-page :data-extension="id">
+    <p v-if="error" p-4 text-bad>{{ error }}</p>
+    <p v-else-if="!info && list.length" p-4 text-muted>{{ t('沒有這個擴充頁面。') }}</p>
+    <div ref="el"></div>
+  </main>
+</template>

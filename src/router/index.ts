@@ -1,0 +1,27 @@
+import { createRouter, createWebHashHistory } from 'vue-router'
+import MeterPage from '@/views/MeterPage.vue'
+import { readOnly } from '@/lib/backend'
+import { N } from '@/lib/i18n'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    title?: string
+    /** About fights: the top bar's fight field and the replay bar show on it. */
+    combat?: boolean
+  }
+}
+
+const router = createRouter({
+  history: createWebHashHistory(),
+  routes: [
+    { path: '/', name: 'meter', component: MeterPage, meta: { combat: true } },
+    { path: '/analysis', name: 'analysis', component: () => import('@/views/AnalysisPage.vue'), meta: { title: N('戰鬥分析'), combat: true } },
+    { path: '/progress', name: 'progress', component: () => import('@/views/ProgressPage.vue'), meta: { title: N('每日／每週') } },
+    // An extension's page (lib/extensions.ts).
+    { path: '/ext/:id/:page', name: 'extension', component: () => import('@/views/ExtensionPage.vue'), props: true, meta: { title: N('擴充') } },
+    // A viewer's settings are its own display preferences; the app's are the host's alone.
+    { path: '/settings', name: 'settings', component: () => (readOnly() ? import('@/views/ViewerSettingsPage.vue') : import('@/views/SettingsPage.vue')), meta: { title: N('設定') } },
+  ],
+})
+
+export default router

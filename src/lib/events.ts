@@ -1,0 +1,78 @@
+// Backend events → stores. Meter updates are joined as they come and shown once per animation frame.
+import { api, listen, readOnly } from '@/lib/backend'
+import type { Tail } from '@/lib/tail'
+import { useAppStore } from '@/stores/app'
+import { useMeterStore } from '@/stores/meter'
+import { useNamesStore } from '@/stores/names'
+import { usePrefsStore } from '@/stores/prefs'
+import { useProgressStore } from '@/stores/progress'
+import type { FightSummary, MeterView, Prefs, Progress, Status } from '@/types'
+
+export async function connect() {
+  const app = useAppStore()
+  const meter = useMeterStore()
+  const names = useNamesStore()
+  const prefs = usePrefsStore()
+  const progress = useProgressStore()
+
+  let pending: MeterView | null = null
+  let frame = 0
+  const show = (v: MeterView) => {
+    pending = v
+    if (!frame)
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        meter.setLive(pending!)
+      })
+  }
+  // An update that cannot be joined onto what we have (a fight we have not seen whole): fetch the
+  // whole fight, once at a time; updates after it join onto it.
+  let fetching = false
+  function fetchWhole(id: number) {
+    if (fetching) return
+    fetching = true
+    api
+      .fight(id)
+      .then((v) => {
+        const j = v && meter.join(v)
+        if (j) show(j)
+      })
+      .catch(() => {})
+      .finally(() => (fetching = false))
+  }
+
+  await Promise.all([
+    listen<Tail>('meter', (t) => {
+      const v = meter.join(t)
+      if (v) show(v)
+      else fetchWhole(t.id)
+    }),
+    listen<FightSummary[]>('history', (h) => (meter.history = h)),
+    listen<Status>('status', (s) => (app.status = s)),
+    listen('names', () => names.load()),
+    listen('icons', () => (names.iconsReady = true)),
+    listen<Progress>('progress', (p) => (progress.progress = p)),
+    // A viewer's display preferences are its own (its settings page); only the host's own characters carry over.
+    listen<Prefs>('prefs', (p) => (readOnly() ? (prefs.selfNames = p.selfNames) : prefs.applyPrefs(p))),
+    // Changed outside the settings page (`MMK.exe --web on|off`).
+    listen('config', async () => (app.config = await api.getConfig())),
+  ])
+
+  app.config = await api.getConfig()
+  // Saved by the app; on its first run, what this window starts with is saved.
+  if (readOnly()) {
+    // A viewer keeps its own display preferences; only the host's own characters carry over.
+    if (app.config.prefs) prefs.selfNames = app.config.prefs.selfNames
+  } else if (app.config.prefs) prefs.applyPrefs(app.config.prefs)
+  else void prefs.setPrefs({})
+  void names.load()
+  names.iconsReady = await api.iconsReady()
+  app.status = await api.status()
+  meter.history = await api.fights()
+  const cur = meter.current
+  if (cur) {
+    const v = await api.fight(cur.id)
+    const j = v && meter.join(v)
+    if (j) show(j)
+  }
+}

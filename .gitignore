@@ -1,0 +1,22 @@
+/target
+/captures
+/notes
+*.pcap
+*.pcapng
+/src-tauri/.cargo/
+/src-tauri/gen/
+/node_modules
+/src/dev/*.jsonl
+/dist
+
+/.cargo/
+/src/dev/names.json
+/src/dev/icons/
+
+# Playwright (e2e/)
+/playwright-report
+/test-results
+/*.zip
+
+# Real data copied from an install for previews (src/dev/fixture.ts)
+src/dev/local/

@@ -1,0 +1,10 @@
+// The end-to-end tests (e2e/): Node code that drives the browser, and functions it runs in the page.
+{
+  "extends": "./tsconfig.app.json",
+  "include": ["env.d.ts", "e2e/**/*"],
+  "exclude": [],
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.e2e.tsbuildinfo",
+    "types": ["node"]
+  }
+}

@@ -1,0 +1,127 @@
+<script setup lang="ts">
+// The settings' extension list: each extension with its switch and hooks, and the order the preprocessors and
+// middleware run in (dragged, or moved with the arrows), across extensions.
+import { computed, ref } from 'vue'
+import Icon from '@/components/Icon.vue'
+import Toggle from '@/components/ui/Toggle.vue'
+import { chain, moved } from '@/lib/extensionOrder'
+import type { ExtensionInfo, HookKind, HookOrder } from '@/lib/extensions'
+import { host, N, t } from '@/lib/i18n'
+
+const props = defineProps<{ list: ExtensionInfo[] }>()
+/** Ids turned off. */
+const off = defineModel<string[]>('off', { required: true })
+const order = defineModel<HookOrder>('order', { required: true })
+
+const KINDS: { kind: Exclude<HookKind, 'listen'>; title: string; hint: string }[] = [
+  { kind: 'preprocessor', title: N('前處理（preprocessor）'), hint: N('解碼前改寫遊戲訊息，由上往下依序執行。') },
+  { kind: 'middleware', title: N('中介（middleware）'), hint: N('解碼後、計算前改寫戰鬥資料，由上往下依序執行。') },
+]
+const KIND_TEXT: Record<HookKind, string> = { listen: N('讀取'), preprocessor: N('前處理'), middleware: N('中介') }
+
+const chains = computed(() =>
+  KINDS.map((k) => ({ ...k, entries: chain(props.list, k.kind, order.value[k.kind]) })).filter((k) => k.entries.length),
+)
+
+/** An extension that could not be read has no id of its own: no switch. */
+const switchable = (e: ExtensionInfo) => e.enabled === false || !e.error || e.version !== ''
+
+function setOn(id: string, on: boolean) {
+  off.value = on ? off.value.filter((x) => x !== id) : [...off.value.filter((x) => x !== id), id]
+}
+
+function move(kind: Exclude<HookKind, 'listen'>, from: number, to: number) {
+  const shown = chain(props.list, kind, order.value[kind]).map((c) => c.hook.key)
+  if (from === to || to < 0 || to >= shown.length) return
+  order.value = { ...order.value, [kind]: moved(shown, order.value[kind], from, to) }
+}
+
+/** The row being dragged, and where it would go. */
+const drag = ref<{ kind: HookKind; from: number; over: number } | null>(null)
+function drop(kind: Exclude<HookKind, 'listen'>) {
+  const d = drag.value
+  drag.value = null
+  if (d && d.kind === kind) move(kind, d.from, d.over)
+}
+</script>
+
+<template>
+  <ul flex flex-col px-4 py-1 data-extension-list>
+    <li v-for="e in list" :key="e.source" flex items-start gap-3 py-2 text-sm :data-extension-row="e.id">
+      <div flex-1 min-w-0 flex flex-col gap-0.5 :class="{ 'opacity-60': !e.enabled }">
+        <span>
+          {{ e.name }} <span v-if="e.version" text-muted>v{{ e.version }}</span>
+        </span>
+        <span v-if="e.error" text-xs text-bad>{{ t('未載入：{e}', { e: host(e.error) }) }}</span>
+        <span v-else-if="!e.enabled" class="hint">{{ t('已關閉') }}</span>
+        <span v-else-if="e.description" class="hint">{{ e.description }}</span>
+        <span v-for="h in e.hooks" :key="h.key" class="hint" data-extension-hook>
+          {{ t(KIND_TEXT[h.kind]) }}・{{ h.name }}<template v-if="h.description">：{{ h.description }}</template>
+        </span>
+        <span class="hint" font-mono break-all>{{ e.source }}</span>
+      </div>
+      <Toggle
+        v-if="switchable(e)"
+        :model-value="!off.includes(e.id)"
+        :label="t('啟用 {name}', { name: e.name })"
+        mt-0.5
+        @update:model-value="(v) => setOn(e.id, !!v)"
+      />
+    </li>
+  </ul>
+  <p px-4 pb-2 class="hint">{{ t('個別開關在重新啟動 MMK 後生效。') }}</p>
+
+  <section v-for="c in chains" :key="c.kind" px-4 py-3 border-t border-line :data-hook-chain="c.kind">
+    <b font-medium text-sm>{{ t(c.title) }}</b>
+    <p class="hint" mb-2>{{ t('{hint}可拖曳或用箭頭調整，跨擴充也可以交錯；儲存後立即生效。', { hint: t(c.hint) }) }}</p>
+    <ol flex flex-col gap-1 @dragover.prevent @drop.prevent="drop(c.kind)">
+      <li
+        v-for="(x, i) in c.entries"
+        :key="x.hook.key"
+        draggable="true"
+        flex
+        items-center
+        gap-2
+        px-2
+        py-1.5
+        rounded
+        border
+        border-line
+        bg-raised
+        text-sm
+        cursor-grab
+        :class="{ 'outline-2 outline-accent/60': drag?.kind === c.kind && drag.over === i && drag.from !== i }"
+        :data-hook="x.hook.key"
+        @dragstart="drag = { kind: c.kind, from: i, over: i }"
+        @dragenter="drag && drag.kind === c.kind && (drag.over = i)"
+        @dragend="drag = null"
+      >
+        <Icon name="grip" text-muted />
+        <span text-muted tabular-nums w-5 text-right>{{ i + 1 }}</span>
+        <span flex-1 min-w-0 truncate :title="x.hook.description || undefined">
+          {{ x.hook.name }} <span text-muted>・{{ x.ext.name }}</span>
+        </span>
+        <button
+          type="button"
+          class="btn-icon"
+          :disabled="i === 0"
+          :aria-label="t('{name} 往上', { name: x.hook.name })"
+          disabled:opacity-30
+          @click="move(c.kind, i, i - 1)"
+        >
+          <Icon name="chevron" class="rotate-180" />
+        </button>
+        <button
+          type="button"
+          class="btn-icon"
+          :disabled="i === c.entries.length - 1"
+          :aria-label="t('{name} 往下', { name: x.hook.name })"
+          disabled:opacity-30
+          @click="move(c.kind, i, i + 1)"
+        >
+          <Icon name="chevron" />
+        </button>
+      </li>
+    </ol>
+  </section>
+</template>

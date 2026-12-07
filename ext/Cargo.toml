@@ -1,0 +1,26 @@
+[package]
+name = "mmk-ext"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Extensions for MMK: the interface an extension's backend implements (C ABI, protobuf), and, with `host`, loading them"
+
+[dependencies]
+mmk-proto = { path = "../proto" }
+prost = "0.14"
+# Loading extensions (the app's side).
+libloading = { version = "0.9", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
+ts-rs = { version = "12", optional = true }
+
+[build-dependencies]
+prost-build = "0.14"
+# Compiles the .proto files in Rust, so building needs no protoc.
+protox = "0.10"
+
+[features]
+host = ["dep:libloading", "dep:serde", "dep:serde_json", "dep:zip"]
+# TypeScript declarations of what the settings show (for the app's src/types_ts.rs).
+ts = ["host", "dep:ts-rs"]

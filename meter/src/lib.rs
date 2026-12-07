@@ -1,0 +1,307 @@
+//! Fights from the decoder's facts ([`mmk_proto::v1::Event`]): where one fight ends and the next begins, and
+//! each fight's numbers (per actor and skill, over time), breaks, skill uses and who was who in it.
+//!
+//! The decoder tells what happened; everything made of it is here.
+
+pub mod calc;
+mod fight;
+pub mod hits;
+pub mod record;
+mod roster;
+pub mod view;
+
+pub use fight::{ActorStats, Fight, Hit, SkillStats};
+pub use roster::Roster;
+
+use mmk_proto::v1::{self, event::Kind};
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+/// Width of a timeline slot, in seconds. Views add slots up to the resolution they show.
+pub const TICK: f64 = 0.1;
+/// Skill uses this long (seconds) before a fight's first hit belong to it.
+pub(crate) const LEAD_IN: f64 = 3.0;
+/// Fights waiting for our character's name, at most (the oldest are left nameless).
+const MAX_UNNAMED: usize = 200;
+
+/// What an event changed.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Change {
+    /// The current fight's numbers, or who is who in it, changed.
+    pub updated: bool,
+    /// The fight before was closed (moved to `done`).
+    pub closed: bool,
+}
+
+/// Splits hits into fights separated by `idle` seconds without a hit, or by a change of zone.
+pub struct Fights {
+    pub idle: f64,
+    /// Open-world field zones, whose hits are not counted unless `record_fields`.
+    pub fields: HashSet<u32>,
+    pub record_fields: bool,
+    /// Oldest finished fights are dropped beyond this many.
+    pub keep: usize,
+    /// Keep every hit of each fight (`Fight::hits`).
+    keep_hits: bool,
+    pub current: Fight,
+    pub done: Vec<Fight>,
+    next_id: u32,
+    /// Who is who in the zone we are in; shared with the fights closed in it until it changes.
+    pub roster: Arc<Roster>,
+    /// Zone key of the zone we are in.
+    pub zone: Option<u32>,
+    /// Recent skill uses outside any running fight: (time, entity, skill).
+    pub(crate) lead: Vec<(f64, u64, u32)>,
+    /// Records each fight, when on (`set_recording`).
+    pub(crate) rec: Option<record::Recorder>,
+    /// The fights closed last, oldest first, whose own character has no name yet.
+    unnamed: Vec<u32>,
+    /// Fights whose own character got its name only later, since last asked: (fight, name, job).
+    named: Vec<(u32, String, Option<u32>)>,
+    /// Corrections of hits no longer in the current fight (left as they were).
+    pub late: u32,
+    /// Status effects on now, by (entity, instance), while recording: a record starts with them.
+    pub(crate) effects: HashMap<(u64, u64), v1::Effect>,
+}
+
+impl Fights {
+    pub fn new(idle: f64) -> Self {
+        Self {
+            idle,
+            fields: HashSet::new(),
+            record_fields: false,
+            keep: 100,
+            keep_hits: false,
+            current: Fight::new(1, None),
+            done: vec![],
+            next_id: 2,
+            roster: Arc::default(),
+            zone: None,
+            lead: vec![],
+            rec: None,
+            unnamed: vec![],
+            named: vec![],
+            late: 0,
+            effects: HashMap::new(),
+        }
+    }
+
+    /// Keep every hit of each fight from the next one on (of the current one too, while it has none).
+    pub fn keep_hits(&mut self) {
+        self.keep_hits = true;
+        if self.current.is_empty() {
+            self.current.hits.get_or_insert_with(Vec::new);
+        }
+    }
+
+    /// Number fights from `id` on (e.g. after those kept by an earlier run).
+    pub fn number_from(&mut self, id: u32) {
+        self.current.id = id;
+        self.next_id = id + 1;
+    }
+
+    /// Close the current fight (if it has hits) and start a fresh one.
+    pub fn split(&mut self) -> bool {
+        if self.current.is_empty() {
+            return false;
+        }
+        let mut fresh = Fight::new(self.next_id, self.zone);
+        fresh.hits = self.keep_hits.then(Vec::new);
+        self.next_id += 1;
+        let mut closed = std::mem::replace(&mut self.current, fresh);
+        if let Some(r) = &mut self.rec {
+            r.close();
+        }
+        closed.roster = Some(self.roster.clone());
+        closed.close();
+        if self.roster.self_ids.iter().any(|id| !self.roster.names.contains_key(id)) {
+            if self.unnamed.len() >= MAX_UNNAMED {
+                self.unnamed.remove(0);
+            }
+            self.unnamed.push(closed.id);
+        } else {
+            self.unnamed.clear();
+        }
+        self.done.push(closed);
+        if self.done.len() > self.keep {
+            self.done.remove(0);
+        }
+        true
+    }
+
+    /// As the app starts anew: the fight going on closes (true if it had hits), and where we are and who is who
+    /// are not known until told again. Numbering and settings go on.
+    pub fn restart(&mut self) -> bool {
+        let closed = self.split();
+        self.zone = None;
+        self.current.zone = None;
+        self.roster = Arc::default();
+        self.lead.clear();
+        self.effects.clear();
+        self.unnamed.clear();
+        closed
+    }
+
+    pub fn event(&mut self, e: &v1::Event) -> Change {
+        let mut corrected = false;
+        let c = self.handle(e, &mut corrected);
+        if self.rec.is_some() {
+            self.record(e, corrected);
+        }
+        c
+    }
+
+    fn handle(&mut self, e: &v1::Event, corrected: &mut bool) -> Change {
+        let mut c = Change::default();
+        match e.kind.as_ref() {
+            Some(Kind::Zone(z)) => {
+                // A fight never spans zones; ids are given anew in each.
+                if self.zone != Some(z.zone) {
+                    self.zone = Some(z.zone);
+                    c.updated = true;
+                    c.closed = self.split();
+                    self.current.zone = self.zone;
+                    let grades = std::mem::take(&mut Arc::make_mut(&mut self.roster).grades);
+                    self.roster = Arc::new(Roster { grades, ..Default::default() });
+                    self.lead.clear();
+                    self.effects.clear();
+                }
+            }
+            Some(Kind::Actor(a)) => {
+                Arc::make_mut(&mut self.roster).learn(a);
+                c.updated = self.current.actors.contains_key(&a.id) || self.roster.self_ids.contains(&a.id);
+            }
+            Some(Kind::IdChanged(x)) => {
+                if x.old != x.new {
+                    Arc::make_mut(&mut self.roster).rename(x.old, x.new);
+                    self.current.rename(x.old, x.new);
+                    let moved: Vec<(u64, u64)> = self.effects.keys().filter(|k| k.0 == x.old).copied().collect();
+                    for k in moved {
+                        let mut v = self.effects.remove(&k).unwrap();
+                        v.entity = x.new;
+                        self.effects.insert((x.new, k.1), v);
+                    }
+                    for l in &mut self.lead {
+                        if l.1 == x.old {
+                            l.1 = x.new;
+                        }
+                    }
+                    c.updated = self.current.actors.contains_key(&x.new);
+                }
+            }
+            Some(Kind::SkillGrades(g)) => {
+                Arc::make_mut(&mut self.roster).grades.extend(g.grades.iter().map(|(k, v)| (*k, *v)));
+            }
+            Some(Kind::SelfNamed(n)) => self.name_earlier(&n.name, n.job),
+            Some(Kind::Cast(x)) => {
+                let f = &self.current;
+                if !f.is_empty() && x.t - f.last <= self.idle {
+                    self.current.cast(x.t, x.src, x.skill);
+                    // Shown live too, also a use that hits nothing.
+                    c.updated = true;
+                } else {
+                    self.lead.retain(|&(t, _, _)| x.t - t <= LEAD_IN);
+                    self.lead.push((x.t, x.src, x.skill));
+                }
+            }
+            Some(Kind::Hit(h)) => {
+                if self.untracked() {
+                    return c;
+                }
+                c.closed = self.close_if_idle(h.t);
+                if self.rec.is_some() && self.current.is_empty() {
+                    let snapshot = self.snapshot(h.t);
+                    let id = self.current.id;
+                    self.rec.as_mut().unwrap().open(id, h.t, &snapshot);
+                }
+                self.take_lead(h.t);
+                self.current.hit(h);
+                c.updated = true;
+            }
+            Some(Kind::Effect(x)) if self.rec.is_some() => {
+                self.effects.insert((x.entity, x.instance), x.clone());
+            }
+            Some(Kind::EffectEnd(x)) => {
+                self.effects.remove(&(x.entity, x.instance));
+            }
+            Some(Kind::HitCorrected(x)) => {
+                if self.current.correct(x.seq, x.skill) {
+                    *corrected = true;
+                    c.updated = true;
+                } else {
+                    self.late += 1;
+                }
+            }
+            _ => {}
+        }
+        c
+    }
+
+    fn untracked(&self) -> bool {
+        !self.record_fields && self.zone.is_some_and(|z| self.fields.contains(&z))
+    }
+
+    fn close_if_idle(&mut self, t: f64) -> bool {
+        let f = &self.current;
+        !f.is_empty() && t - f.last > self.idle && self.split()
+    }
+
+    /// When the current fight is about to start, give it the skill uses just before.
+    fn take_lead(&mut self, t: f64) {
+        if self.current.is_empty() {
+            for (lt, src, skill) in self.lead.drain(..) {
+                if t - lt <= LEAD_IN {
+                    self.current.cast(lt, src, skill);
+                }
+            }
+        }
+    }
+
+    /// Our character's name, learned now, for the fights just before whose own character had none.
+    fn name_earlier(&mut self, name: &str, job: Option<u32>) {
+        for fight in std::mem::take(&mut self.unnamed).into_iter().rev() {
+            if let Some(r) = self.done.iter_mut().find(|f| f.id == fight).and_then(|f| f.roster.as_mut()) {
+                let nameless: Vec<u64> = r.self_ids.iter().filter(|id| !r.names.contains_key(id)).copied().collect();
+                let r = Arc::make_mut(r);
+                for id in nameless {
+                    r.names.insert(id, name.to_string());
+                    if let Some(j) = job {
+                        r.jobs.entry(id).or_insert(j);
+                    }
+                }
+            }
+            self.named.push((fight, name.to_string(), job));
+        }
+    }
+
+    /// Fights whose own character got its name only later, since last asked: (fight, name, job).
+    pub fn take_named(&mut self) -> Vec<(u32, String, Option<u32>)> {
+        std::mem::take(&mut self.named)
+    }
+
+    /// Who was who in `f`.
+    pub fn roster_of<'a>(&'a self, f: &'a Fight) -> &'a Roster {
+        f.roster.as_deref().unwrap_or(&self.roster)
+    }
+
+    /// Drop the closed fights `ids` (deleted); the current one stays.
+    pub fn forget(&mut self, ids: &[u32]) {
+        self.done.retain(|f| !ids.contains(&f.id));
+        self.unnamed.retain(|id| !ids.contains(id));
+    }
+
+    pub fn get(&self, id: u32) -> Option<&Fight> {
+        if self.current.id == id {
+            return Some(&self.current);
+        }
+        self.done.iter().find(|f| f.id == id)
+    }
+
+    /// All fights with hits, oldest first, current last.
+    pub fn all(&self) -> impl Iterator<Item = &Fight> {
+        self.done.iter().chain((!self.current.is_empty()).then_some(&self.current))
+    }
+}
+
+#[cfg(test)]
+mod tests;

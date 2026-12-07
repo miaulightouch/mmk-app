@@ -1,0 +1,155 @@
+<script setup lang="ts">
+import { vFit } from '@/lib/fit'
+import { t } from '@/lib/i18n'
+
+// One tile of the progress page, laid out like the game's life skill grid: a framed tile with a ring for how far
+// it is, the count (or a picture) inside it and the name under it. Taken rewards grey out, keeping their count;
+// one that can be taken shows green; one not started yet can be tinted. A name too long for one line shrinks, its line keeping its height. Tiles of a grid are as tall as the tallest (the grid's rows stretch them).
+const props = defineProps<{
+  title: string
+  count: number
+  goal: number
+  /** Its reward was taken (or nothing is left to take). */
+  rewarded?: boolean
+  /** Needs a membership: its name, shown as an M at the tile's top left corner. */
+  membership?: string
+  /** It needs a membership the account lacks. */
+  locked?: boolean
+  /** A picture inside the ring; the count (or the label) then goes on a line under the name. */
+  image?: string
+  /** Where the picture is cropped to (CSS object-position), or `glyph`: a small icon, whole, in the middle. */
+  imagePos?: string
+  /** In place of the count: under the name with a picture, else inside the ring. */
+  label?: string
+  /** A line under the name, in small muted letters (who gives a job). */
+  sub?: string
+  /** The ring's and the label's color, in place of the usual ones. */
+  color?: string
+  /** Not started yet: tinted in the accent color, as a reminder. */
+  warn?: boolean
+  /** Shown on hover. */
+  hint?: string
+}>()
+
+const R = 23
+const C = 2 * Math.PI * R
+const done = () => props.goal > 0 && props.count >= props.goal
+const filled = () => (props.goal > 0 ? Math.min(1, props.count / props.goal) : 0)
+const ring = () => (props.color ? '' : props.rewarded ? 'stroke-muted' : done() ? 'stroke-good' : 'stroke-accent')
+</script>
+
+<template>
+  <li
+    relative
+    h-full
+    min-w-0
+    flex
+    flex-col
+    items-center
+    justify-center
+    gap-1
+    px-1
+    pt-2
+    pb-1.5
+    rounded-lg
+    border
+    text-center
+    :class="warn ? 'border-accent/50 bg-accent/8' : 'border-line'"
+    :data-locked="locked || undefined"
+    :data-rewarded="rewarded || undefined"
+    :title="locked ? t('沒有{name}：做了也領不到獎勵', { name: membership ?? '' }) : hint || undefined"
+  >
+    <span
+      v-if="membership"
+      data-membership
+      absolute
+      left-1
+      top-1
+      size-4
+      grid
+      place-items-center
+      rounded-sm
+      bg-accent
+      text-on-accent
+      text-xs
+      font-bold
+      leading-none
+      :class="locked ? 'opacity-40' : ''"
+      :title="t('需要{name}', { name: membership })"
+      >M</span
+    >
+    <div w-full flex flex-col items-center gap-1 :class="locked || rewarded ? 'opacity-40' : ''">
+      <div relative size-18 shrink-0>
+        <div v-if="image" absolute class="inset-[9.5%]" rounded-full overflow-hidden>
+          <img
+            :src="image"
+            alt=""
+            size-full
+            :class="imagePos === 'glyph' ? 'object-contain p-3 opacity-80' : 'object-cover'"
+            :style="imagePos && imagePos !== 'glyph' ? { objectPosition: imagePos } : undefined"
+          />
+        </div>
+        <svg viewBox="0 0 52 52" absolute inset-0 size-full class="-rotate-90">
+          <circle cx="26" cy="26" :r="R" fill="none" stroke-width="3.5" class="stroke-raised" />
+          <circle
+            v-if="filled() > 0"
+            cx="26"
+            cy="26"
+            :r="R"
+            fill="none"
+            stroke-width="3.5"
+            stroke-linecap="round"
+            :stroke-dasharray="`${C * filled()} ${C}`"
+            :class="ring()"
+            :style="color ? { stroke: color } : undefined"
+          />
+        </svg>
+        <span
+          v-if="!image"
+          absolute
+          inset-0
+          grid
+          place-items-center
+          tabular-nums
+          tracking-tight
+          :class="[
+            !rewarded && done() ? 'text-good' : '',
+            (label ?? `${count}/${goal}`).length > 5 ? 'text-sm' : 'text-base',
+          ]"
+          data-count
+          >{{ label ?? `${count}/${goal}` }}</span
+        >
+      </div>
+      <span v-fit block w-full text-xs leading-[0.9375rem] whitespace-nowrap overflow-hidden>{{ title }}</span>
+      <span
+        v-if="sub"
+        v-fit
+        block
+        w-full
+        text-xs
+        leading-[0.9375rem]
+        whitespace-nowrap
+        overflow-hidden
+        text-muted
+        data-sub
+        >{{ sub }}</span
+      >
+      <span
+        v-if="image"
+        v-fit
+        block
+        w-full
+        text-sm
+        font-semibold
+        leading-[1.09375rem]
+        whitespace-nowrap
+        overflow-hidden
+        tabular-nums
+        data-count
+        :class="!color && !rewarded && done() ? 'text-good' : ''"
+        :style="color ? { color } : undefined"
+        >{{ label ?? `${count}/${goal}` }}</span
+      >
+    </div>
+  </li>
+</template>

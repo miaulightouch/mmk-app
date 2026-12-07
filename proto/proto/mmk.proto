@@ -1,0 +1,848 @@
+// The contract between MMK (the app) and its decoder.
+//
+// The app sends a Request and gets one Response back; the decoder sends Events as they happen. Everything the
+// decoder hands over is a fact the app can use without knowing the game's protocol: who hit whom, with which
+// skill, for how much, and who is who. What the app makes of them (fights, totals, timelines, the breakdown of
+// a hit) is the app's own.
+//
+// Versioning (CONTRACT_MAJOR / CONTRACT_MINOR in src/lib.rs): a minor version only adds fields, messages and
+// oneof cases, which an older reader skips. Anything else (removing, renumbering, changing a meaning) is a new
+// major version, and the app loads only a decoder of its own major version.
+//
+// Times are packet times in Unix seconds. Entity ids are the game's, and hold only within one zone (a new
+// Zone event starts them over).
+
+syntax = "proto3";
+
+package mmk.v1;
+
+// ---------- requests ----------
+
+message Request {
+  oneof kind {
+    Hello hello = 1;
+    ListDevices list_devices = 2;
+    DetectDevices detect_devices = 3;
+    StartCapture start_capture = 4;
+    StopCapture stop_capture = 5;
+    FeedPackets feed_packets = 6;
+    SetOptions set_options = 7;
+    Resume resume = 8;
+    LoadGameData load_game_data = 9;
+    GetIcon get_icon = 10;
+    UseGameData use_game_data = 11;
+    GetResume get_resume = 12;
+    // Since contract 1.8.
+    ListClients list_clients = 13;
+  }
+}
+
+// First call after loading the decoder: the app's contract version.
+message Hello {
+  uint32 major = 1;
+  uint32 minor = 2;
+}
+
+// Network adapters that can capture.
+message ListDevices {}
+
+// Adapters that see game traffic within `wait_ms`.
+message DetectDevices {
+  uint32 wait_ms = 1;
+  // Game server port; 0: the default. Since contract 1.4.
+  uint32 port = 2;
+}
+
+message StartCapture {
+  // As in Device.name.
+  string device = 1;
+  // Game server port; 0: the default.
+  uint32 port = 2;
+}
+
+message StopCapture {}
+
+// Raw link-layer packets to decode as if captured (development: playing a recording). The decoder reads no
+// files; the app reads the recording and feeds it.
+message FeedPackets {
+  repeated RawPacket packets = 1;
+  // These packets begin a capture of their own (another recording): connections followed so far are forgotten,
+  // and those already open are taken up as at the start of a capture. Since contract 1.4.
+  bool start = 2;
+  // Game server port of a capture they begin; 0: the default. Since contract 1.4.
+  uint32 port = 3;
+}
+
+message SetOptions {
+  // Also send every captured packet as a RawPacket event (recording).
+  bool tap = 1;
+  // Kinds of game message the app rewrites before the decoder reads them (extensions' preprocessors): each one
+  // of these kinds goes to the host's rewrite callback (see src/abi.rs), and the decoder reads what comes back
+  // instead. Since contract 1.4.
+  repeated uint32 rewrite = 2;
+  // Kinds of game message the app gets whole, in the Events of the facts read from them (extensions' hooks that
+  // read game messages). Since contract 1.4.
+  repeated uint32 raw = 3;
+}
+
+// Who is who and where we are, as the app kept it from the last run: lets a connection that was already open
+// when capture began go on with names.
+message Resume {
+  optional uint32 zone = 1;
+  repeated Actor actors = 2;
+  // Connections whose first player was our own character.
+  repeated Flow flows = 3;
+}
+
+// Read names, calculation tables and the icon list from the game client installed on this PC.
+message LoadGameData {
+  // The client's folder; empty: find it.
+  string client_root = 1;
+  // GameData.version of the copy the app keeps: while the client's data is still that version, the answer is a
+  // GameData with only version, icons_version and unchanged set (and the app hands its copy over with
+  // UseGameData). Since contract 1.4.
+  string known_version = 2;
+  // Not sent since contract 1.10: the decoder resolves what damage receipts need (CalcRules). Since contract 1.5.
+  CalcKeys calc_keys = 3;
+  // The service whose client to read ("tw", "jp"; Client.region) when client_root is empty; empty: the client
+  // running, else one installed. Since contract 1.8.
+  string region = 4;
+}
+
+// The game's clients on this PC (ListClients → Clients). Since contract 1.8.
+message ListClients {}
+
+message Clients {
+  repeated Client clients = 1;
+}
+
+// A client of one of the game's services. Since contract 1.8.
+message Client {
+  // The service: a stable short id, "tw" or "jp".
+  string region = 1;
+  // Its game data folder (LoadGameData.client_root), where its launcher installed it.
+  string root = 2;
+  // It runs now.
+  bool running = 3;
+}
+
+// Not sent by the app since contract 1.10: the decoder resolves what it needs from its tables (CalcRules).
+message CalcKeys {
+  repeated uint32 skill_args = 1;
+  repeated uint32 skill_effects = 2;
+  repeated uint32 magic_effects = 3;
+  repeated uint32 effect_rows = 4;
+}
+
+// Game data the app kept from an earlier LoadGameData, for the decoder to use as if it had read it again. Since
+// contract 1.4.
+message UseGameData {
+  GameData game = 1;
+}
+
+// Who is who and where we are now, for the app to keep and hand back with Resume on its next run. Answered with
+// a Resume. Since contract 1.4.
+message GetResume {}
+
+// One icon as PNG (names as in GameData.skill_icons / job_icons).
+message GetIcon {
+  IconKind kind = 1;
+  string name = 2;
+}
+
+enum IconKind {
+  ICON_KIND_UNSPECIFIED = 0;
+  ICON_KIND_SKILL = 1;
+  ICON_KIND_JOB = 2;
+  // Abyss dungeon group thumbnails (names as in AbyssGroupInfo.icon). Since contract 1.7.
+  ICON_KIND_ABYSS = 3;
+  // Raid group thumbnails (names as in RaidGroupInfo.icon). Since contract 1.7.
+  ICON_KIND_RAID = 4;
+  // Field content icons (names as in GameData.dimension_hole_icon, summon_circle_icon). Since contract 1.7.
+  ICON_KIND_FIELD = 5;
+}
+
+// ---------- responses ----------
+
+message Response {
+  oneof kind {
+    Ack ack = 1;
+    Error error = 2;
+    CoreInfo core_info = 3;
+    Devices devices = 4;
+    GameData game_data = 5;
+    Png png = 6;
+    Resume resume = 7;
+    // Since contract 1.8.
+    Clients clients = 8;
+  }
+}
+
+message Ack {}
+
+message Error {
+  string message = 1;
+}
+
+message CoreInfo {
+  string core_version = 1;
+  uint32 major = 2;
+  uint32 minor = 3;
+  // Optional abilities, e.g. "capture" where this platform can capture.
+  repeated string features = 4;
+}
+
+message Devices {
+  repeated Device devices = 1;
+}
+
+message Device {
+  string name = 1;
+  string description = 2;
+}
+
+message Png {
+  bytes data = 1;
+}
+
+// What the game client says, by table key.
+message GameData {
+  map<uint32, string> skills = 1;
+  map<uint32, string> monsters = 2;
+  map<uint32, string> jobs = 3;
+  map<uint32, string> companions = 4;
+  map<uint32, string> pets = 5;
+  // Zone names by zone key.
+  map<uint32, string> zones = 6;
+  // Open-world field zones (not dungeons, abyss or raids), by zone key.
+  repeated uint32 field_zones = 7;
+  // Status effect names by status effect key.
+  map<uint32, string> buffs = 8;
+  // Status effect keys of damage-over-time effects and of effects named on the hit itself; their damage comes as
+  // skill ids with the high bit set (see Hit.skill).
+  repeated uint32 named_effects = 9;
+  // Skill button ("1".."6") by skill key.
+  map<uint32, string> slots = 10;
+  // Icon names by skill key and by job key.
+  map<uint32, string> skill_icons = 11;
+  map<uint32, string> job_icons = 12;
+  CalcTables calc = 13;
+  // Daily and weekly missions by mission key.
+  map<uint32, MissionInfo> missions = 14;
+  // Abyss dungeon seasons' names by abyss season key.
+  map<uint32, string> abyss_seasons = 15;
+  // Raid groups (one boss, all its difficulties) by raid group key.
+  map<uint32, RaidGroupInfo> raid_groups = 16;
+  // Raids (a boss at one difficulty) by raid key.
+  map<uint32, RaidInfo> raids = 17;
+  // Changes whenever the client's data is updated, or the decoder reads it differently. Since contract 1.4.
+  string version = 18;
+  // Changes whenever the client's icons do (GetIcon). Since contract 1.4.
+  string icons_version = 19;
+  // The client's data is LoadGameData.known_version still: nothing else is set. Since contract 1.4.
+  bool unchanged = 20;
+  // Abyss dungeon groups (one place of a season, at every tier) by abyss group key. Since contract 1.6.
+  map<uint32, AbyssGroupInfo> abyss_groups = 21;
+  // Abyss dungeons (a group at one tier, party or solo) by abyss dungeon key. Since contract 1.6.
+  map<uint32, AbyssStageInfo> abyss_dungeons = 22;
+  // When each abyss season runs, a week at a time. Since contract 1.6.
+  repeated AbyssSchedule abyss_schedules = 23;
+  // Limits of dimension hole (black hole) entries. Since contract 1.6.
+  DimensionHoleLimits dimension_hole = 24;
+  // Summoning barrier rewards a character can hold (INFERRED: it matches the count the game shows
+  // when none were taken). Since contract 1.6.
+  uint32 summon_circle_max_rewards = 25;
+  // Abyss dungeon difficulties by tier (AbyssStageInfo.tier). Since contract 1.7.
+  map<uint32, AbyssDifficulty> abyss_difficulties = 26;
+  // Icons of black holes and summoning barriers, for GetIcon with ICON_KIND_FIELD (empty: none). Since
+  // contract 1.7.
+  string dimension_hole_icon = 27;
+  string summon_circle_icon = 28;
+  // The service of the client read ("tw", "jp"; Client.region); empty: not known. Since contract 1.8.
+  string region = 29;
+  // Part-time jobs by quest (ArbeitJob.quest). Since contract 1.11.
+  map<uint64, ArbeitInfo> arbeits = 30;
+  // How often the job board is renewed (minutes; 0: not known). Since contract 1.11.
+  uint32 arbeit_renew_minutes = 31;
+  // NPC names as the game shows them, by internal name (ArbeitJob.npc). Since contract 1.11.
+  map<string, string> npcs = 32;
+}
+
+// A part-time job as the client describes it. Since contract 1.11.
+message ArbeitInfo {
+  // As the game shows it (it may hold the game's own $...$ markers, not filled in yet).
+  string title = 1;
+  // Who gives it, as the game shows the name (empty: not known from the client alone; see ArbeitJob.npc).
+  string npc = 2;
+  // Where, as the game shows it.
+  string place = 3;
+  ArbeitKind kind = 4;
+  ArbeitDifficulty difficulty = 5;
+  // What it is about, as the game shows it (empty for some).
+  string reward = 6;
+}
+
+enum ArbeitKind {
+  ARBEIT_KIND_UNSPECIFIED = 0;
+  ARBEIT_KIND_BASIC = 1;
+  // Offered on given days of the week.
+  ARBEIT_KIND_DAY_OF_WEEK = 2;
+  ARBEIT_KIND_SPECIAL = 3;
+}
+
+enum ArbeitDifficulty {
+  ARBEIT_DIFFICULTY_UNSPECIFIED = 0;
+  ARBEIT_DIFFICULTY_EASY = 1;
+  ARBEIT_DIFFICULTY_NORMAL = 2;
+  ARBEIT_DIFFICULTY_HARD = 3;
+}
+
+message AbyssDifficulty {
+  // As the game shows it.
+  string name = 1;
+  // The color the game shows it in, as "#RRGGBB".
+  string color = 2;
+}
+
+message AbyssGroupInfo {
+  string name = 1;
+  // As in GameData.abyss_seasons.
+  uint32 season = 2;
+  // Its boss thumbnail, for GetIcon with ICON_KIND_ABYSS (empty: none). Since contract 1.7.
+  string icon = 3;
+}
+
+message AbyssStageInfo {
+  // As in GameData.abyss_groups.
+  uint32 group = 1;
+  // Its tier, as the client numbers it (higher is harder).
+  uint32 tier = 2;
+  bool solo = 3;
+}
+
+message AbyssSchedule {
+  // As in GameData.abyss_seasons.
+  uint32 season = 1;
+  // When it runs (Unix seconds).
+  double start = 2;
+  double end = 3;
+  // The groups open in it (GameData.abyss_groups).
+  repeated uint32 groups = 4;
+  // Cycle rewards a character can take in it.
+  uint32 max_weekly_rewards = 5;
+}
+
+message DimensionHoleLimits {
+  uint32 max_daily = 1;
+  uint32 max_weekly = 2;
+}
+
+message RaidGroupInfo {
+  string name = 1;
+  // Rewards a character can take from the group's raids in one schedule, before extra ones.
+  uint32 max_rewards = 2;
+  // Its boss thumbnail, for GetIcon with ICON_KIND_RAID (empty: none). Since contract 1.7.
+  string icon = 3;
+}
+
+message RaidInfo {
+  // As in GameData.raid_groups.
+  uint32 group = 1;
+  // Its difficulty's name.
+  string difficulty = 2;
+}
+
+// One daily or weekly mission as the client describes it.
+message MissionInfo {
+  string title = 1;
+  // What to do, e.g. how many dungeons to clear.
+  string description = 2;
+  // Count at which it is done.
+  uint32 goal = 3;
+  // The membership it needs (membership key, as in Records.memberships; 0: none) and its name. Since contract 1.4.
+  uint32 membership = 4;
+  string membership_name = 5;
+}
+
+// What a hit's damage is worked out from.
+message CalcTables {
+  // What each status effect changes while on, by status effect key.
+  map<uint32, BuffParams> buffs = 1;
+  // A skill that puts each of those effects on, by status effect key.
+  map<uint32, uint32> buff_skills = 2;
+  // Attack coefficients by skill key: the effective ones, as the decoder resolved them.
+  map<uint32, Numbers> coefs = 3;
+  // Coefficient multiplier by enhancement grade, by skill key.
+  map<uint32, GradeTable> enhance = 4;
+  // Not read by the app since contract 1.10 (the decoder resolves them into `coefs` and `rules`).
+  map<uint32, double> skill_effects = 5;
+  map<uint32, Strings> magic_args = 6;
+  map<uint32, string> skill_args = 7;
+  double variance = 8;
+  // The standard defence factor.
+  double defence = 9;
+  double extend_break = 10;
+  uint32 level_cap = 11;
+  // A monster's defence by level.
+  map<uint32, double> armor_scale = 12;
+  map<uint32, EffectRows> effect_rows = 13;
+  // What the decoder knows about hits beyond the tables. Absent: none. Since contract 1.10.
+  CalcRules rules = 14;
+}
+
+// What the decoder tells the app about hits, for its damage receipts. Since contract 1.10.
+message CalcRules {
+  // Multipliers of hit kinds (0: not known: no step).
+  double crit = 1;
+  double multi_hit = 2;
+  double counter = 3;
+  double rapid = 4;
+  double on_broken = 5;
+  // Skills enhanced as another skill: skill key → the skill key whose enhancement and grade it takes.
+  map<uint32, uint32> enhance_as = 6;
+  // A skill's own extra multiplier by skill key.
+  map<uint32, SkillBonus> skill_bonus = 7;
+  // Skills whose killing hit ignores the target's defence.
+  repeated uint32 ignores_defence_on_kill = 8;
+  // Notes the app shows with a hit's receipt: by skill key, and by HitFlag number (shown for hits with that flag;
+  // the one of HIT_FLAG_KILLED not on a killing hit that ignores defence).
+  map<uint32, string> skill_notes = 9;
+  map<uint32, string> flag_notes = 10;
+  // Skills whose coefficient depends on the kind of hit, by skill key: the first case whose flags the hit all has
+  // is its coefficient; with none, the one in CalcTables.coefs.
+  map<uint32, FlagCoefs> coef_by_flags = 11;
+}
+
+message FlagCoefs {
+  repeated FlagCoef cases = 1;
+}
+
+message FlagCoef {
+  // Bit n set for HitFlag n, as in Hit.flags.
+  uint64 flags = 1;
+  double coef = 2;
+}
+
+message SkillBonus {
+  double factor = 1;
+  // The factor on a hit whose break was made to last longer (HIT_FLAG_BREAK_EXTENDED), applied on top of `factor`; 0: none.
+  double extended = 2;
+}
+
+message BuffParams {
+  repeated BuffParam params = 1;
+}
+
+message BuffParam {
+  // Not read by the app since contract 1.10 (`effect` says what it does).
+  string parameter = 1;
+  // Per stack.
+  double value = 2;
+  // What it does to a hit, as the decoder classified it; unspecified: nothing the receipt counts. Since contract 1.10.
+  BuffEffect effect = 3;
+  // Of the effects of one kind on a hit that have this set, only the largest counts. Since contract 1.10.
+  bool largest_only = 4;
+}
+
+// What a status effect changes about a hit. 1–5 count on the attacker, 6–8 on the target. Since contract 1.10.
+enum BuffEffect {
+  BUFF_EFFECT_UNSPECIFIED = 0;
+  // Attack power, by a share of it.
+  BUFF_EFFECT_ATTACK = 1;
+  // Attack power, by a flat amount.
+  BUFF_EFFECT_ATTACK_FLAT = 2;
+  // Damage dealt: shares add up.
+  BUFF_EFFECT_DAMAGE = 3;
+  // Final damage: each multiplies.
+  BUFF_EFFECT_FINAL = 4;
+  // A further damage bonus, apart from BUFF_EFFECT_DAMAGE.
+  BUFF_EFFECT_BONUS = 5;
+  // Damage the target takes: shares add up.
+  BUFF_EFFECT_TAKEN = 6;
+  // Damage the target takes off: shares add up.
+  BUFF_EFFECT_REDUCTION = 7;
+  // The target's defence, by a share of it (below 0 lowers it).
+  BUFF_EFFECT_DEFENCE = 8;
+}
+
+message Numbers {
+  repeated double values = 1;
+}
+
+message Strings {
+  repeated string values = 1;
+}
+
+message GradeTable {
+  map<uint32, double> by_grade = 1;
+}
+
+message EffectRows {
+  // Four numbers per row, rows one after another.
+  repeated double values = 1;
+}
+
+// ---------- events ----------
+
+message Event {
+  // 10 was Break: grouping hits on a broken target is the app's (from the hit flags).
+  reserved 10;
+  oneof kind {
+    Status status = 1;
+    Zone zone = 2;
+    Actor actor = 3;
+    IdChanged id_changed = 4;
+    Hit hit = 5;
+    HitCorrected hit_corrected = 6;
+    Cast cast = 7;
+    Effect effect = 8;
+    EffectEnd effect_end = 9;
+    SkillGrades skill_grades = 11;
+    RawPacket raw_packet = 12;
+    Flow joined = 13;
+    SelfNamed self_named = 14;
+    Missions missions = 15;
+    Records records = 16;
+    CaptureEnded capture_ended = 17;
+  }
+}
+
+// What the decoder hands the app at once (the host's events callback, see src/abi.rs): the facts read from one
+// game message, those of a connection found already open, a captured packet (tap), a status. Since contract 1.4.
+message Events {
+  // Packet time.
+  double t = 1;
+  repeated Event events = 2;
+  // The game message the events were read from, when its kind is one SetOptions.raw names.
+  optional GameMessage message = 3;
+}
+
+// One game message, as the game sent it (decompressed). Since contract 1.4.
+message GameMessage {
+  Flow flow = 1;
+  uint32 kind = 2;
+  // Absent: it could not be decompressed.
+  optional bytes body = 3;
+  // Packet time.
+  double t = 4;
+}
+
+// What the host's rewrite callback answers: the messages to read in place of the one it was given. Since
+// contract 1.4.
+message GameMessages {
+  repeated GameMessage messages = 1;
+}
+
+// Capturing stopped by itself (StopCapture was not asked for). Since contract 1.4.
+message CaptureEnded {
+  string error = 1;
+}
+
+// About once a second while capturing.
+message Status {
+  uint64 packets = 1;
+  uint64 frames = 2;
+  uint64 messages = 3;
+  uint32 flows = 4;
+  // Times bytes were lost.
+  uint64 gaps = 5;
+  // Packets the capture driver dropped.
+  uint64 dropped = 6;
+  // Capture → decoded, milliseconds.
+  double latency_avg_ms = 7;
+  double latency_max_ms = 8;
+  // Messages of known kinds that could not be read: rising after a game update means the decoder needs one too.
+  uint64 unreadable = 9;
+}
+
+// We entered a zone: entity ids start over.
+message Zone {
+  double t = 1;
+  // Zone key.
+  uint32 zone = 2;
+}
+
+// Who an entity is. Sent when it is first seen and whenever something about it is learned; fields left out are
+// not known (yet), and a later Actor for the same id fills them in.
+message Actor {
+  double t = 1;
+  uint64 id = 2;
+  ActorKind kind = 3;
+  optional string name = 4;
+  // Job key (players).
+  optional uint32 job = 5;
+  // Monster key (NPCs).
+  optional uint32 npc = 6;
+  // Companion key (NPCs fighting with us).
+  optional uint32 companion = 7;
+  // Pet key and its owner's id (pets).
+  optional uint32 pet = 8;
+  optional uint64 owner = 9;
+  // Attack power when it came into view, before effects (players).
+  optional uint64 attack = 10;
+  // Defence power when it came into view (monsters).
+  optional uint64 defence = 11;
+  // The game hides its hit points from us (monsters): hits by others on it can't be sized from what it loses,
+  // so only our own hits on it are known. Since contract 1.3.
+  optional bool hp_hidden = 12;
+}
+
+enum ActorKind {
+  ACTOR_KIND_UNSPECIFIED = 0;
+  // Our own character.
+  ACTOR_KIND_SELF = 1;
+  ACTOR_KIND_PLAYER = 2;
+  ACTOR_KIND_NPC = 3;
+  ACTOR_KIND_COMPANION = 4;
+  ACTOR_KIND_PET = 5;
+}
+
+// Entity `old` goes on as `new` (same zone).
+message IdChanged {
+  double t = 1;
+  uint64 old = 2;
+  uint64 new = 3;
+}
+
+// One hit.
+message Hit {
+  // Rises by one with each hit for as long as the decoder runs; HitCorrected names a hit by it.
+  uint64 seq = 1;
+  double t = 2;
+  uint64 src = 3;
+  uint64 dst = 4;
+  // Skill key; 0: not known (yet). With the high bit set: damage of the status effect whose status effect key is the
+  // rest. 1: extra damage of no skill or effect. (EFFECT_SKILL and EXTRA_SKILL in mmk-proto's lib.rs.)
+  uint32 skill = 5;
+  uint64 amount = 6;
+  // Taken by a shield instead (not in amount).
+  uint64 absorbed = 7;
+  // What kind of hit it was: bit n set for HitFlag n (the contract's own numbering, not the game's).
+  uint64 flags = 8;
+  // Not told by the game: worked out from the target's loss of hit points (other players' hits).
+  bool estimated = 9;
+}
+
+// Bits of Hit.flags: bit n is the flag numbered n.
+enum HitFlag {
+  HIT_FLAG_CRITICAL = 0;
+  // The target was broken when hit.
+  HIT_FLAG_ON_BROKEN = 1;
+  // This hit broke the target.
+  HIT_FLAG_BREAK = 2;
+  // This skill hit broke the target.
+  HIT_FLAG_SKILL_BREAK = 3;
+  // The break was made to last longer.
+  HIT_FLAG_BREAK_EXTENDED = 4;
+  HIT_FLAG_KILLED = 5;
+  // A basic attack.
+  HIT_FLAG_DEFAULT_ATTACK = 6;
+  HIT_FLAG_MULTI_HIT = 7;
+  HIT_FLAG_DOUBLE_HIT = 8;
+  HIT_FLAG_POWERFUL = 9;
+  HIT_FLAG_RAPID = 10;
+  HIT_FLAG_COUNTER = 11;
+  // An extra hit that comes with another.
+  HIT_FLAG_ADDITIONAL = 12;
+  // A hit that does not set off effects that hits do.
+  HIT_FLAG_NOT_TRIGGERING = 13;
+  // Damage over time.
+  HIT_FLAG_DOT = 14;
+  HIT_FLAG_BLEED = 15;
+  HIT_FLAG_DARK = 16;
+  HIT_FLAG_FIRE = 17;
+  HIT_FLAG_HOLY = 18;
+  HIT_FLAG_ICE = 19;
+  HIT_FLAG_LIGHTNING = 20;
+  HIT_FLAG_POISON = 21;
+  HIT_FLAG_SOUL = 22;
+}
+
+// What was learned about a hit after it was sent.
+message HitCorrected {
+  uint64 seq = 1;
+  uint32 skill = 2;
+}
+
+// An entity used a skill (also one that hits nothing).
+message Cast {
+  double t = 1;
+  uint64 src = 2;
+  uint32 skill = 3;
+}
+
+// A status effect put on, or its stacks changed.
+message Effect {
+  double t = 1;
+  uint64 entity = 2;
+  // Tells it apart from other effects on the same entity.
+  uint64 instance = 3;
+  // Status effect key.
+  uint32 key = 4;
+  uint32 stacks = 5;
+  // Who put it on (0: not told).
+  uint64 caster = 6;
+}
+
+message EffectEnd {
+  double t = 1;
+  uint64 entity = 2;
+  uint64 instance = 3;
+}
+
+// Our character, whose name was not known in the fights just before (a connection already open when capture
+// began), turned out to be this one: the fights since the last one whose own character had a name are its.
+message SelfNamed {
+  double t = 1;
+  string name = 2;
+  optional uint32 job = 3;
+}
+
+// Our character's daily and weekly missions, whole, each time something about them is told. The game tells
+// them all when a connection opens (before its Zone, so before our character is known on it) and then each
+// change; `snapshot` tells the two apart.
+message Missions {
+  double t = 1;
+  bool snapshot = 2;
+  repeated Mission daily = 3;
+  repeated Mission weekly = 4;
+  // Milestone rewards already taken (milestone numbers).
+  repeated uint32 daily_milestones = 5;
+  repeated uint32 weekly_milestones = 6;
+  // When daily and weekly missions start over (Unix seconds; 0: not known).
+  double daily_reset = 7;
+  double weekly_reset = 8;
+}
+
+message Mission {
+  // As in GameData.missions.
+  uint32 key = 1;
+  uint32 count = 2;
+  // Its reward was taken.
+  bool rewarded = 3;
+}
+
+// What our character has done of the content with limited rewards (abyss dungeons, raids, dimension holes),
+// whole, each time something about it is told: all of it when a connection opens, then each change.
+message Records {
+  double t = 1;
+  bool snapshot = 2;
+  repeated AbyssSeasonRecord abyss_seasons = 3;
+  repeated AbyssStageRecord abyss_dungeons = 4;
+  repeated RaidGroupRecord raid_groups = 5;
+  repeated RaidRecord raids = 6;
+  // Not told yet when absent.
+  DimensionCounts dimension = 7;
+  // The memberships the account has (one that includes others is listed with them). Since contract 1.4.
+  repeated MembershipRecord memberships = 8;
+  // Summoning barrier (monster summon circle) rewards the character can still take; absent: not told yet.
+  // Since contract 1.6.
+  optional uint32 summon_circle_rewards = 9;
+  // The part-time job board; absent: not told yet. Since contract 1.11.
+  ArbeitBoard arbeit = 10;
+}
+
+// The character's part-time job board. Since contract 1.11.
+message ArbeitBoard {
+  repeated ArbeitJob jobs = 1;
+  // When it was last renewed (Unix seconds; 0: not known).
+  double renewed = 2;
+}
+
+message ArbeitJob {
+  // Its quest, as in GameData.arbeits.
+  uint64 quest = 1;
+  // Its title as the game told it (for a job GameData.arbeits lacks).
+  string title = 2;
+  ArbeitStatus status = 3;
+  // When it was accepted (Unix seconds; 0: not yet).
+  double accepted = 4;
+  // When it must be done by (Unix seconds; 0: no limit or not accepted).
+  double deadline = 5;
+  // Its reward was taken.
+  bool rewarded = 6;
+  // Who gives it, as the game told it (internal name; shown as GameData.npcs names it).
+  string npc = 7;
+}
+
+enum ArbeitStatus {
+  ARBEIT_STATUS_UNSPECIFIED = 0;
+  // On the board, not taken.
+  ARBEIT_STATUS_OPEN = 1;
+  ARBEIT_STATUS_ACCEPTED = 2;
+  ARBEIT_STATUS_DONE = 3;
+}
+
+message MembershipRecord {
+  // Membership key.
+  uint32 key = 1;
+  // When it began and ends (Unix seconds).
+  double start = 2;
+  double expire = 3;
+}
+
+message AbyssSeasonRecord {
+  // As in GameData.abyss_seasons.
+  uint32 key = 1;
+  // When its current reward cycle began (Unix seconds; 0: not known).
+  double cycle_start = 2;
+  // Cycle rewards taken in it.
+  uint32 rewards_taken = 3;
+}
+
+message AbyssStageRecord {
+  // Abyss dungeon key.
+  uint32 key = 1;
+  uint32 clears = 2;
+  // Clears in the current reward cycle.
+  uint32 cycle_clears = 3;
+  // Last entered in the current cycle (Unix seconds; 0: not in it).
+  double cycle_entered = 4;
+}
+
+message RaidGroupRecord {
+  // As in GameData.raid_groups.
+  uint32 key = 1;
+  // Extra rewards the character may take on top of the group's max_rewards.
+  uint32 extra_rewards = 2;
+  uint32 extra_reward_increments = 3;
+}
+
+message RaidRecord {
+  // As in GameData.raids.
+  uint32 key = 1;
+  uint32 clears = 2;
+  // Rewards taken from it in the current schedule.
+  uint32 rewards_taken = 3;
+}
+
+// Dimension hole (black hole) entries, as the game counts them.
+message DimensionCounts {
+  uint32 available_today = 1;
+  uint32 available_total = 2;
+  uint32 daily = 3;
+  uint32 weekly = 4;
+}
+
+// Enhancement grades of our own skills (they are the character's: they hold across zones).
+message SkillGrades {
+  map<uint32, uint32> grades = 1;
+}
+
+// A captured packet, when SetOptions.tap is on.
+message RawPacket {
+  double ts = 1;
+  bytes data = 2;
+}
+
+message Endpoint {
+  // IPv4, big-endian as on the wire.
+  fixed32 ip = 1;
+  uint32 port = 2;
+}
+
+// A game connection (server → client direction).
+message Flow {
+  Endpoint server = 1;
+  Endpoint client = 2;
+}

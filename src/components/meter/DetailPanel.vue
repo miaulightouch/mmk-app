@@ -1,0 +1,166 @@
+<script setup lang="ts">
+// Damage by skill, or by target, of the actor selected in the ranking (or of everyone in it).
+import { computed, ref } from 'vue'
+import Icon from '@/components/Icon.vue'
+import LabelSwitch from '@/components/LabelSwitch.vue'
+import { compact, fmt, pct } from '@/lib/format'
+import { hideBroken } from '@/lib/nav'
+import { mix } from '@/lib/theme'
+import { useMeterStore } from '@/stores/meter'
+import { useNamesStore } from '@/stores/names'
+import { N, t } from '@/lib/i18n'
+
+type Tab = 'skills' | 'targets'
+const HEADS: Record<Tab, string[]> = {
+  skills: [N('技能'), N('傷害'), N('次數'), N('爆擊'), N('平均'), N('最高')],
+  targets: [N('目標'), N('傷害')],
+}
+
+const meter = useMeterStore()
+const names = useNamesStore()
+const targets = ref(false)
+const tab = computed<Tab>(() => (targets.value ? 'targets' : 'skills'))
+const actor = computed(() => meter.selectedActor)
+// Without a selected actor, everyone in the ranking is summed.
+const sources = computed(() => (actor.value ? [actor.value] : meter.actors))
+const panes = computed<Tab[]>(() => [tab.value])
+const title = computed(() => {
+  const name = actor.value ? names.actorName(actor.value) : ''
+  if (tab.value === 'skills') return actor.value ? t('{name} 的技能明細', { name }) : t('全體技能明細')
+  return actor.value ? t('{name} 的目標明細', { name }) : t('全體目標明細')
+})
+
+interface Row {
+  key: string | number
+  name: string
+  slot?: string
+  /** owner's color (skills; targets of one actor) and name (skills) */
+  color?: string
+  owner?: string
+  icon?: string
+  total: number
+  extra: string[]
+}
+
+function rowsOf(kind: Tab): Row[] {
+  const list = sources.value
+  if (!list.length) return []
+  if (kind === 'targets') {
+    const t = new Map<number, { total: number; kind: number | null }>()
+    for (const a of list)
+      for (const [id, total, kind] of a.targets) {
+        const g = t.get(id)
+        if (g) g.total += total
+        else t.set(id, { total, kind })
+      }
+    return [...t]
+      .sort((x, y) => y[1].total - x[1].total)
+      .map(([id, g]) => ({ key: id, name: names.monsterName(g.kind) || `#${id}`, color: actor.value ? meter.colorOf(actor.value) : undefined, total: g.total, extra: [] }))
+  }
+  // Variants of one skill share its name; show them as one row.
+  const m = new Map<string, { name: string; color: string; owner: string; total: number; hits: number; crits: number; max: number; slot?: string; icon?: string }>()
+  // Kept apart per actor, so each row has one owner.
+  for (const a of list)
+    for (const s of a.skills) {
+      const name = names.skillName(s.id)
+      const key = `${a.id}:${name}`
+      const g = m.get(key)
+      if (!g) m.set(key, { name, color: meter.colorOf(a), owner: names.actorName(a), total: s.total, hits: s.hits, crits: s.crits, max: s.max, slot: names.skillSlot(s.id), icon: names.skillIcon(s.id) })
+      else {
+        g.slot ??= names.skillSlot(s.id)
+        g.icon ??= names.skillIcon(s.id)
+        g.total += s.total
+        g.hits += s.hits
+        g.crits += s.crits
+        g.max = Math.max(g.max, s.max)
+      }
+    }
+  return [...m]
+    .sort((x, y) => y[1].total - x[1].total)
+    .map(([key, s]) => ({
+      key,
+      name: s.name,
+      color: s.color,
+      owner: s.owner,
+      slot: s.slot,
+      icon: s.icon,
+      total: s.total,
+      extra: [fmt(s.hits), s.hits ? pct(s.crits / s.hits) : '—', compact(s.total / s.hits), compact(s.max)],
+    }))
+}
+
+/** A bar in its owner's color, darker at its start (as the accent bars of rows with no one owner). */
+const bar = (c: string) => ({ background: `linear-gradient(to right, ${mix(c, '#000000', 0.3)}, ${c})` })
+
+const TH = 'sticky top-0 z-1 bg-panel font-medium text-left whitespace-nowrap px-2 py-1 short:py-0.5 after:(content-empty absolute inset-x-0 bottom-0 h-px bg-line) @max-xl:px-1'
+const TD = 'px-2 py-0.5 border-b border-line/60 whitespace-nowrap overflow-hidden text-ellipsis @max-xl:px-1'
+// Names on one line, as wide as they are (so the damage bar never squeezes the column below them), up to a cap;
+// one longer is cut short with …, whole in its tooltip.
+const WRAP = 'w-max max-w-32 truncate @md:max-w-40'
+// The skill icon's width is a minimum too: Safari leaves an image out of the column's width (as if it could shrink
+// to nothing), and the name was cut by as much.
+const ICON = 'shrink-0 size-5 min-w-5'
+/** Name, damage and share stay; the rest only where the panel is wide enough (by its own width: a phone, or a small or split window). */
+const EXTRA = 'w-px text-right font-mono @max-xl:hidden'
+
+const views = computed(() => {
+  const total = sources.value.reduce((s, a) => s + a.total, 0) || 1
+  return panes.value.map((kind) => {
+    const rows = rowsOf(kind)
+    const top = Math.max(1, ...rows.map((r) => r.total))
+    return { kind, rows: rows.map((r) => ({ ...r, width: (r.total / top) * 100 + '%', amount: fmt(r.total), share: pct(r.total / total) })) }
+  })
+})
+</script>
+
+<template>
+  <section class="card @container" flex flex-col overflow-hidden>
+    <div class="card-head">
+      <h2 class="card-title" flex items-center gap-1 min-w-0>
+        <span>{{ title }}</span>
+        <button v-if="actor" type="button" class="btn-ghost pointer-coarse:(min-w-8 min-h-8)" h-5 px-1 rounded-full :title="t('移除過濾，顯示全體')" :aria-label="t('移除過濾')" @click="meter.selected = null"><Icon name="close" :size="10" /></button>
+      </h2>
+      <LabelSwitch v-model="targets" :off-text="t('技能')" :on-text="t('目標')" :label="t('切換技能／目標明細')" :title="t('切換明細：技能／目標')" />
+    </div>
+    <div v-for="v in views" :key="v.kind" overflow-auto min-h-0 class="max-sm:max-h-96 short:max-h-60">
+      <!-- Columns fit their content; the damage bar takes the rest. Header cells stick on their own (a sticky
+           header row leaves a gap on iOS); the line under them is drawn inside, so it moves with them. -->
+      <table w-full text-xs class="border-separate border-spacing-0">
+        <thead>
+          <tr text-muted>
+            <th v-for="(h, i) in HEADS[v.kind]" :key="h" :class="[TH, i === 0 ? 'w-px' : i === 1 ? '' : EXTRA]">{{ t(h) }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="r in v.rows" :key="r.key">
+            <td :class="[TD, 'w-px']">
+              <span v-if="v.kind === 'skills'" flex items-center gap-1 min-w-0>
+                <b
+                  v-if="r.slot"
+                  shrink-0 size-4 rounded text-center font-mono font-semibold leading-4 text-bg
+                  :style="{ background: r.color }"
+                  :title="r.owner"
+                >{{ r.slot }}</b>
+                <b v-else shrink-0 size-3 min-w-3 mx-0.5 rounded border-2 :style="{ borderColor: r.color }" :title="r.owner"></b>
+                <img v-if="r.icon" :class="ICON" rounded-full :src="r.icon" alt="" @error="hideBroken" />
+                <i v-else-if="names.iconsReady" :class="ICON"></i>
+                <span :class="WRAP" :title="r.name">{{ r.name }}</span>
+              </span>
+              <span v-else block :class="WRAP" :title="r.name">{{ r.name }}</span>
+            </td>
+            <td :class="TD" pr-1>
+              <div relative flex justify-between h-5 rounded bg-raised overflow-hidden font-mono leading-5 text-shadow-sm>
+                <i absolute inset-y-0 left-0 rounded transition-all duration-100 ease-linear :class="{ 'bg-gradient-to-r from-accent-2 to-accent': !r.color }" :style="[{ width: r.width }, r.color ? bar(r.color) : {}]"></i>
+                <span relative px-1 text-strong>{{ r.amount }}</span>
+                <!-- Share at the bar's right end. -->
+                <em relative px-1 not-italic text-strong opacity-80>{{ r.share }}</em>
+              </div>
+            </td>
+            <td v-for="(x, i) in r.extra" :key="i" :class="[TD, EXTRA]">{{ x }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-if="!v.rows.length" class="empty">{{ t('等待戰鬥資料…') }}</p>
+    </div>
+  </section>
+</template>

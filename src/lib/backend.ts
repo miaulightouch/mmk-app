@@ -1,0 +1,97 @@
+// One seam to the Tauri backend, so the UI can also run in a plain browser against a stand-in (src/dev/fixture.ts).
+import { convertFileSrc, invoke as tauriInvoke } from '@tauri-apps/api/core'
+import type { Tail } from '@/lib/tail'
+import type { Command, Config, DeviceInfo, DevReplayInfo, FightSummary, ExtensionInfo, GameNames, HitLog, MeterView, Prefs, Progress, RegionInfo, ReplayFrame, Status, TimelineDetail, UpdateState, WebAccess } from '@/types'
+
+export interface Backend {
+  invoke<T>(cmd: Command, args?: Record<string, unknown>): Promise<T>
+  listen<T>(event: string, cb: (payload: T) => void): Promise<() => void>
+  /** URL of a cached game icon. */
+  icon(kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field', name: string): string
+  /** URL of a file of an extension's page (lib/extensions.ts). */
+  ext(id: string, path: string): string
+  /** Viewing only: no settings, no starting or stopping the capture. */
+  readOnly?: boolean
+}
+
+const tauri: Backend = {
+  invoke: (cmd, args) => tauriInvoke(cmd, args),
+  // Events sent to this window (and those sent to all), not those meant for other windows. Loaded on first
+  // use, so pages opened from other devices don't carry the window code.
+  listen: async (event, cb) => {
+    const { getCurrentWebviewWindow } = await import('@tauri-apps/api/webviewWindow')
+    return getCurrentWebviewWindow().listen(event, (e) => cb(e.payload as never))
+  },
+  icon: (kind, name) => `${convertFileSrc('', 'icon')}${kind}/${name}.png`,
+  ext: (id, path) => `${convertFileSrc('', 'ext')}${id}/${path}`,
+}
+
+let backend: Backend = tauri
+export const inTauri = '__TAURI_INTERNALS__' in window
+export function useBackend(b: Backend) {
+  backend = b
+}
+
+/** The UI is a viewer (opened from another device). */
+export const readOnly = () => backend.readOnly === true
+
+export const extUrl = (id: string, path: string) => backend.ext(id, path)
+export const iconUrl = (kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field', name: string) => backend.icon(kind, name)
+export const listen = <T>(event: string, cb: (payload: T) => void) => backend.listen<T>(event, cb)
+const call = <T>(cmd: Command, args?: Record<string, unknown>) => backend.invoke<T>(cmd, args)
+
+export const api = {
+  getConfig: () => call<Config>('get_config'),
+  setConfig: (config: Config) => call<void>('set_config', { config }),
+  setPrefs: (prefs: Prefs) => call<void>('set_prefs', { prefs }),
+  status: () => call<Status>('status'),
+  /** Which of the game's services MMK follows this run, and whose clients run. */
+  regionInfo: () => call<RegionInfo>('region_info'),
+  fights: () => call<FightSummary[]>('fights'),
+  /** The live fight's carries the number of the last update it includes (see lib/tail.ts). */
+  fight: (id: number) => call<Tail | null>('fight', { id }),
+  /** With `from`, the live fight's detail from that point on only, for the actors in `have` (others
+   * whole); see src/lib/detail.ts. */
+  fightDetail: (id: number, from?: number, have?: number[]) => call<TimelineDetail | null>('fight_detail', { id, from, have }),
+  listDevices: () => call<DeviceInfo[]>('list_devices'),
+  detectDevices: () => call<DeviceInfo[]>('detect_devices'),
+  startLive: () => call<void>('start_live'),
+  openCapturesDir: () => call<void>('open_captures_dir'),
+  /** The recordings folder holds files. */
+  hasCaptures: () => call<boolean>('has_captures'),
+  gameNames: () => call<GameNames | null>('game_names'),
+  iconsReady: () => call<boolean>('icons_ready'),
+  /** Our characters' daily and weekly missions as last heard (changes: `progress` events). */
+  progress: () => call<Progress>('progress'),
+  /** The extensions found, loaded or not (none while they are off in the settings). */
+  extensions: () => call<ExtensionInfo[]>('extensions'),
+  /** An extension's page asks its backend something (the app's window only). */
+  extCall: (id: string, method: string, args?: unknown) => call<unknown>('ext_call', { id, method, args: args ?? null }),
+  webAccess: () => call<WebAccess>('web_access'),
+  tailscaleInstalled: () => call<boolean>('tailscale_installed'),
+  appVersion: () => call<string>('app_version'),
+  /** What the app's last look for an update found (it looks at start and every few hours; changes come as `update-state` events). */
+  updateState: () => call<UpdateState>('update_state'),
+  /** Look for an update now. */
+  checkUpdate: () => call<UpdateState>('check_update'),
+  /** Install the newer version and restart into it (progress: `update-progress` events). False: installed,
+   * but it could not be started; MMK has to be opened again by hand. */
+  installUpdate: () => call<boolean>('install_update'),
+  /** Delete saved fights (never the live one); returns how many were. */
+  deleteFights: (ids: number[]) => call<number>('delete_fights', { ids }),
+  /** Save a fight as JSON in Downloads and show it there; returns the file's path. */
+  exportFight: (id: number) => call<string>('export_fight', { id }),
+  /** Open the folder the fights' record files (.mmkr) are in. */
+  openRecordsDir: () => call<void>('open_records_dir'),
+  /** A saved fight as it stood `at` seconds in, for playing it again in this viewer only (each keeps its own
+   * clock; the live fight and other viewers are not affected). */
+  replayView: (id: number, at: number) => call<ReplayFrame>('replay_view', { id, at }),
+  /** A saved fight's per-skill timeline as it stood `at` seconds in. */
+  replayDetail: (id: number, at: number) => call<TimelineDetail>('replay_detail', { id, at }),
+  /** A saved fight's hits by `who` (a player and their pets), and the status effects on them and whom they hit. */
+  fightHits: (id: number, who: number[]) => call<HitLog>('fight_hits', { id, who }),
+  /** Dev builds only (the call fails in others): the recordings that can be replayed, newest first. */
+  devRecordings: () => call<DevReplayInfo>('dev_recordings'),
+  /** Dev builds only: play a recording at `speed` times its pace in place of capturing, or capture again (no path). */
+  devReplay: (path: string | null, speed = 1) => call<void>('dev_replay', { path, speed }),
+}
