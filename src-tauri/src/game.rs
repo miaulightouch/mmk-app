@@ -155,6 +155,63 @@ pub struct GameNames {
     pub arbeit_renew_minutes: u32,
     /// NPC names as the game shows them, by internal name (`ArbeitJobState.npc`).
     pub npcs: HashMap<String, String>,
+    /// Barter shops and what they sell.
+    pub barter_shops: Vec<BarterShop>,
+}
+
+/// One NPC's barter shop.
+#[derive(Default, Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BarterShop {
+    pub npc: String,
+    pub name: String,
+    pub cycle: BarterCycle,
+    pub products: Vec<BarterProduct>,
+}
+
+/// How often a barter shop's stock comes back.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum BarterCycle {
+    #[default]
+    Unknown,
+    Daily,
+    Weekly,
+}
+
+/// Who a purchase limit counts for.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum BarterScope {
+    #[default]
+    Unknown,
+    Character,
+    Account,
+}
+
+#[derive(Default, Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BarterProduct {
+    /// As in `BarterPurchaseState.product`.
+    pub key: u32,
+    /// What is got (empty: name not known) and how many.
+    pub item: String,
+    pub amount: u32,
+    /// What is paid: how many of what.
+    pub price: u32,
+    pub price_item: String,
+    /// Times it can be bought in a cycle (0: no limit).
+    pub limit: u32,
+    pub scope: BarterScope,
+    /// When it is on sale (Unix seconds; 0: no start or no end).
+    pub start: f64,
+    pub end: f64,
+    /// Can be bought only on a condition that is not checked.
+    pub conditional: bool,
 }
 
 /// A part-time job as the client describes it.
@@ -321,6 +378,39 @@ impl From<&v1::GameData> for GameNames {
             arbeits: g.arbeits.iter().map(|(k, a)| (*k, ArbeitInfo::from(a))).collect(),
             arbeit_renew_minutes: g.arbeit_renew_minutes,
             npcs: g.npcs.clone(),
+            barter_shops: g
+                .barter_shops
+                .iter()
+                .map(|s| BarterShop {
+                    npc: s.npc.clone(),
+                    name: s.name.clone(),
+                    cycle: match s.cycle() {
+                        v1::BarterCycle::Daily => BarterCycle::Daily,
+                        v1::BarterCycle::Weekly => BarterCycle::Weekly,
+                        v1::BarterCycle::Unspecified => BarterCycle::Unknown,
+                    },
+                    products: s
+                        .products
+                        .iter()
+                        .map(|p| BarterProduct {
+                            key: p.key,
+                            item: p.item.clone(),
+                            amount: p.amount,
+                            price: p.price,
+                            price_item: p.price_item.clone(),
+                            limit: p.limit,
+                            scope: match p.scope() {
+                                v1::BarterScope::Character => BarterScope::Character,
+                                v1::BarterScope::Account => BarterScope::Account,
+                                v1::BarterScope::Unspecified => BarterScope::Unknown,
+                            },
+                            start: p.start,
+                            end: p.end,
+                            conditional: p.conditional,
+                        })
+                        .collect(),
+                })
+                .collect(),
         }
     }
 }

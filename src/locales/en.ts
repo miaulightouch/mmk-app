@@ -505,6 +505,15 @@ export default {
   係數: 'coef.',
   分成新戰鬥: 'Split into a new fight',
   '整場第 {n} 大': '#{n} biggest in the fight',
+  以物易物: 'Barter',
+  '還沒有以物易物資料：這個角色換一次區域後就會出現。':
+    'No barter data yet: it shows once this character changes zones.',
+  '（名稱未知）': '(name unknown)',
+  不限購: 'No limit',
+  '每個帳號限購 {n} 次': 'Limit {n} per account',
+  '每個角色限購 {n} 次': 'Limit {n} per character',
+  需符合購買條件: 'Has a condition to buy',
+  不限: '∞',
   兼職: 'Part-time Jobs',
   簡單: 'Easy',
   普通: 'Normal',
@@ -524,10 +533,11 @@ export default {
     'Change the settings on the host; they apply to every device. The remote view itself, the network adapter, recordings and extensions can be changed on the host only.',
   '這一頁只能在主機上修改。': 'This page can be changed on the host only.',
   '只能在主機上修改。': 'Can be changed on the host only.',
-  '管理模式': 'Admin mode',
-  '檢視模式': 'View mode',
-  '模式': 'Mode',
-  '用管理模式的連結開啟的裝置，也能修改 MMK 的設定。遠端檢視本身（開關、連接埠、密鑰、Tailscale）、網路卡、錄檔與擴充只能在這台電腦上修改。關閉時所有遠端裝置都只能看。': 'Devices opened with the admin-mode link can change MMK’s settings too. The remote view itself (switch, port, keys, Tailscale), the network adapter, recordings and extensions can be changed on this PC only. When off, every remote device can only look.',
+  管理模式: 'Admin mode',
+  檢視模式: 'View mode',
+  模式: 'Mode',
+  '用管理模式的連結開啟的裝置，也能修改 MMK 的設定。遠端檢視本身（開關、連接埠、密鑰、Tailscale）、網路卡、錄檔與擴充只能在這台電腦上修改。關閉時所有遠端裝置都只能看。':
+    'Devices opened with the admin-mode link can change MMK’s settings too. The remote view itself (switch, port, keys, Tailscale), the network adapter, recordings and extensions can be changed on this PC only. When off, every remote device can only look.',
   '要用管理模式的連結開啟，才能修改主機設定。': 'Open the admin-mode link to change the host’s settings.',
 } as Record<string, string>
 

@@ -12,6 +12,7 @@ const records = (r: Partial<Records>): Records => ({
   memberships: [],
   summonCircleRewards: null,
   arbeit: null,
+  barter: null,
   ...r,
 })
 

@@ -729,6 +729,10 @@ export type GameNames = {
    * NPC names as the game shows them, by internal name (`ArbeitJobState.npc`).
    */
   npcs: { [key in string]: string }
+  /**
+   * Barter shops and what they sell.
+   */
+  barterShops: Array<BarterShop>
 }
 
 /**
@@ -848,6 +852,52 @@ export type ArbeitKind = 'unknown' | 'basic' | 'dayOfWeek' | 'special'
 export type ArbeitDifficulty = 'unknown' | 'easy' | 'normal' | 'hard'
 
 /**
+ * One NPC's barter shop.
+ */
+export type BarterShop = { npc: string; name: string; cycle: BarterCycle; products: Array<BarterProduct> }
+
+/**
+ * How often a barter shop's stock comes back.
+ */
+export type BarterCycle = 'unknown' | 'daily' | 'weekly'
+
+/**
+ * Who a purchase limit counts for.
+ */
+export type BarterScope = 'unknown' | 'character' | 'account'
+
+export type BarterProduct = {
+  /**
+   * As in `BarterPurchaseState.product`.
+   */
+  key: number
+  /**
+   * What is got (empty: name not known) and how many.
+   */
+  item: string
+  amount: number
+  /**
+   * What is paid: how many of what.
+   */
+  price: number
+  priceItem: string
+  /**
+   * Times it can be bought in a cycle (0: no limit).
+   */
+  limit: number
+  scope: BarterScope
+  /**
+   * When it is on sale (Unix seconds; 0: no start or no end).
+   */
+  start: number
+  end: number
+  /**
+   * Can be bought only on a condition that is not checked.
+   */
+  conditional: boolean
+}
+
+/**
  * Every character's, the one told of last first.
  */
 export type Progress = { characters: Array<CharacterProgress> }
@@ -917,6 +967,10 @@ export type Records = {
    * The part-time job board, once told.
    */
   arbeit: ArbeitBoardState | null
+  /**
+   * What was bought in the barter shops, once told.
+   */
+  barter: Array<BarterPurchaseState> | null
 }
 
 export type AbyssSeasonState = {
@@ -1016,6 +1070,21 @@ export type ArbeitJobState = {
  * Where a part-time job is (`open`: on the board, not taken).
  */
 export type ArbeitStatus = 'open' | 'accepted' | 'done'
+
+/**
+ * The last purchase of a barter shop product (names in `GameNames::barter_shops`).
+ */
+export type BarterPurchaseState = {
+  /**
+   * `BarterProduct.key`.
+   */
+  product: number
+  /**
+   * When it was last bought (Unix seconds), and how many times in the cycle that was in.
+   */
+  lastBuy: number
+  count: number
+}
 
 /**
  * What the last look for an update found. Kept here, so a window made again (from the tray) shows it

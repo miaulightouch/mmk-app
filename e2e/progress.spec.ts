@@ -42,3 +42,25 @@ test('daily and weekly missions', async ({ page }, info) => {
   await expect(page.getByRole('button', { name: '戰鬥紀錄' })).toHaveCount(1)
   await expect(page.locator('header [data-updated]')).toHaveCount(0)
 })
+
+test('barter shops: the stock left this cycle, the weekly ones first', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => (location.hash = '#/progress'))
+  if (page.viewportSize()!.width < 640) await page.getByRole('tab', { name: /以物易物|Barter/ }).click()
+  const card = page.locator('[data-kind=barter]')
+  // Four are on sale (one ended), one bought to its limit this week, one bought last week (back in stock).
+  await expect(card.locator('[data-barter]')).toHaveCount(4)
+  await expect(card.locator('[data-rewarded]')).toHaveCount(1)
+  await expect(card.locator('[data-reset]')).toHaveCount(1)
+  await card.getByRole('button', { name: /每日|Daily/ }).click()
+  await expect(card.locator('[data-barter]')).toHaveCount(2)
+  // The one bought today is at its limit of 1.
+  await expect(card.locator('[data-rewarded]')).toHaveCount(1)
+  await page.getByRole('button', { name: '小號' }).click()
+  await expect(card.getByText(/還沒有以物易物資料|No barter data/)).toHaveCount(1)
+  const wide = await page.evaluate(() => {
+    const m = document.querySelector('main')!
+    return m.scrollWidth - m.clientWidth
+  })
+  expect(wide, 'wider than the page').toBe(0)
+})

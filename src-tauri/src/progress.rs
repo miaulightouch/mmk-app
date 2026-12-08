@@ -63,6 +63,21 @@ pub struct Records {
     /// The part-time job board, once told.
     #[serde(default)]
     pub arbeit: Option<ArbeitBoardState>,
+    /// What was bought in the barter shops, once told.
+    #[serde(default)]
+    pub barter: Option<Vec<BarterPurchaseState>>,
+}
+
+/// The last purchase of a barter shop product (names in `GameNames::barter_shops`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BarterPurchaseState {
+    /// `BarterProduct.key`.
+    pub product: u32,
+    /// When it was last bought (Unix seconds), and how many times in the cycle that was in.
+    pub last_buy: f64,
+    pub count: u32,
 }
 
 /// The part-time job board (names in `GameNames::arbeits`).
@@ -200,6 +215,7 @@ impl From<&v1::Records> for Records {
                     .collect(),
                 renewed: b.renewed,
             }),
+            barter: r.barter.as_ref().map(|b| b.purchases.iter().map(|p| BarterPurchaseState { product: p.product, last_buy: p.last_buy, count: p.count }).collect()),
         }
     }
 }
