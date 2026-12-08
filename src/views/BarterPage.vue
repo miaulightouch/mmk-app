@@ -248,7 +248,9 @@ function step(shown: number[], i: number, by: -1 | 1) {
                     <template v-if="arranging">
                       <button
                         type="button"
-                        class="btn-icon"
+                        class="btn-ghost"
+                        p-1
+                        disabled:opacity-30
                         :disabled="i === 0"
                         :aria-label="t('{name} 往上', { name: x.shop.name })"
                         @click="
@@ -263,7 +265,9 @@ function step(shown: number[], i: number, by: -1 | 1) {
                       </button>
                       <button
                         type="button"
-                        class="btn-icon"
+                        class="btn-ghost"
+                        p-1
+                        disabled:opacity-30
                         :disabled="i === g.items.length - 1"
                         :aria-label="t('{name} 往下', { name: x.shop.name })"
                         @click="
