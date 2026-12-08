@@ -30,3 +30,6 @@ export function adopt(link: ScannedLink, here: Location = location) {
     here.reload()
   } else here.href = link.url.href
 }
+
+/** The host refused the access key (none yet, or one it no longer uses): a new one is to be scanned. */
+export class KeyRejected extends Error {}

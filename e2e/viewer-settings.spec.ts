@@ -34,13 +34,11 @@ test('a viewer can open the QR scanner again, and take a pasted link instead', a
   await page.getByRole('button', { name: '掃描' }).click()
   const dialog = page.getByRole('dialog', { name: '重新掃描 QR code' })
   await expect(dialog).toBeVisible()
-  // No camera here: the reason is shown, and a link that is not the host's is refused.
+  // No camera here: the reason is shown (once it is, it cannot replace what comes next), and a link that is not the host's is refused.
+  await expect(dialog.getByRole('alert')).toBeVisible()
   await dialog.getByRole('textbox', { name: '貼上連結' }).fill('hello')
   await dialog.getByRole('button', { name: '使用' }).click()
-  await expect(dialog.getByRole('alert').filter({ hasText: '這不是 MMK 的連結。' }))
-    .toBeVisible()
-    .toBeDisabled()
-    .catch(() => {})
+  await expect(dialog.getByRole('alert')).toHaveText('這不是 MMK 的連結。')
   await dialog.getByRole('button', { name: '取消' }).click()
   await expect(dialog).toHaveCount(0)
 })
