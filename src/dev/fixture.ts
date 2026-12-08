@@ -10,7 +10,7 @@
 // &oldui               the viewer's page is of an older build than its host
 // &captures            as if recordings were left in their folder
 // With no ?fixture (the dev server opened as it is): a few saved fights and a live one (DEFAULT).
-import { queryChat, sampleChat } from '@/dev/chat'
+import { queryChat, sampleChat, sampleGuilds } from '@/dev/chat'
 import { SAMPLE_BARTER_SHOPS, SAMPLE_MISSIONS, SAMPLE_RECORD_NAMES, sampleProgress } from '@/dev/progress'
 import type { Backend } from '@/lib/backend'
 import { UI_COMMIT } from '@/lib/build'
@@ -40,7 +40,12 @@ const LOCAL_BARTER = local['./local/barter.json']?.default as
   { shops: BarterShop[]; dailyReset: number; weeklyReset: number; purchases: BarterPurchaseState[] } | undefined
 
 /** The guild chat the stand-in answers with (src/dev/chat.ts). */
-const CHAT = sampleChat(450)
+const CHAT: Record<string, ReturnType<typeof sampleChat>> = {
+  '1': sampleChat(450),
+  '2': sampleChat(40, Date.UTC(2026, 11, 7, 12, 0)),
+  '3': sampleChat(40, Date.UTC(2026, 11, 8, 11, 0)),
+  '0': sampleChat(12, Date.UTC(2026, 11, 3, 12, 0)),
+}
 
 /** One fight, as the app answers for it. */
 export interface Fixture {
@@ -201,7 +206,12 @@ export async function createFixture(): Promise<Backend> {
         })),
       }
     },
-    guild_chat: ({ q }) => queryChat(CHAT, q as ChatQuery),
+    guild_chat: ({ q }) => {
+      const c = q as ChatQuery
+      const g = c.guild ?? '1'
+      return queryChat(CHAT[g] ?? [], c, g)
+    },
+    guild_chat_guilds: () => sampleGuilds(),
     icons_ready: () => true,
     region_info: () => ({ active: params.get('region') === 'jp' ? 'jp' : 'tw', setting: 'auto', running: [params.get('region') === 'jp' ? 'jp' : 'tw'] }),
     web_access: () => ({ running: false, error: null, urls: [] }),

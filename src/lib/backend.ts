@@ -3,6 +3,7 @@ import { convertFileSrc, invoke as tauriInvoke } from '@tauri-apps/api/core'
 import type { Tail } from '@/lib/tail'
 import type {
   BuildInfo,
+  ChatGuilds,
   ChatPage,
   ChatQuery,
   Command,
@@ -90,7 +91,9 @@ export const api = {
   progress: () => call<Progress>('progress'),
   /** The guild channel's lines heard (new ones come as `guild-chat` events). */
   guildChat: (q: Partial<ChatQuery>) =>
-    call<ChatPage>('guild_chat', { q: { limit: null, before: null, search: null, fromMs: null, toMs: null, ...q } }),
+    call<ChatPage>('guild_chat', { q: { region: null, guild: null, limit: null, before: null, search: null, fromMs: null, toMs: null, ...q } }),
+  /** The guilds whose lines are kept, by game service. */
+  guildChatGuilds: () => call<ChatGuilds>('guild_chat_guilds'),
   /** The extensions found, loaded or not (none while they are off in the settings). */
   extensions: () => call<ExtensionInfo[]>('extensions'),
   /** Remove an extension's file or folder (the window only); takes effect at the next start. */

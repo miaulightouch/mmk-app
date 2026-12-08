@@ -57,7 +57,7 @@ pub struct Applied {
     /// Our characters' missions, when they changed.
     pub progress: Option<crate::progress::Progress>,
     /// Guild channel lines new to the log (to keep and show).
-    pub chat: Vec<crate::chat::ChatLine>,
+    pub chat: Vec<crate::chat::Fresh>,
     /// What extensions' backends published, for the UI.
     pub published: Vec<Published>,
     pending: Option<Pending>,
