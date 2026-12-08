@@ -437,7 +437,7 @@ message MeasuredBonus {
   // Shown with the hit's receipt.
   string note = 4;
   // With on_target: only when the hit's dealer put that effect on the target just before the hit, in the same
-  // moment; each putting-on counts for the first such hit after it. Since contract 1.14.
+  // moment (every such hit of that moment). Since contract 1.14.
   bool fresh = 5;
   // The hit ignores the target's defence (no defence step), as a killing execute does. Since contract 1.14.
   bool ignores_defence = 6;

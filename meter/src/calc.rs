@@ -251,7 +251,9 @@ pub struct HitCalc {
     pub rest: f64,
     /// Known gaps, in words.
     pub missing: Vec<String>,
-    /// The measured case the hit fits, (skill, case, factor): it learns a target factor of its own.
+    /// The measured case the hit fits, (skill, case, scale): it learns a target factor of its own. Its kind's
+    /// factor counts it as actual / (predicted / scale), what it would come to without the case (its factor, and
+    /// the defence step it skips).
     #[serde(skip)]
     pub(crate) own: Option<(u32, usize, f64)>,
 }
@@ -293,7 +295,7 @@ pub(crate) struct HitIn<'a> {
     /// Effects on the attacker and on the target: (status effect key, stacks), each key once.
     pub on_self: &'a [(u32, u32)],
     pub on_target: &'a [(u32, u32)],
-    /// Effects the dealer put on the target just before the hit, not yet counted for an earlier hit.
+    /// Effects the dealer put on the target just before the hit ([`inferred::FRESH_WITHIN`]).
     pub fresh: &'a [u32],
 }
 
@@ -439,6 +441,14 @@ pub(crate) fn work_out(d: &CalcData, h: &HitIn, actual: u64) -> Option<HitCalc> 
         // Taken back out of the target's factor at the standard defence.
         (None, true) if d.defence > 0.0 => flagged(true, StepKind::Execute, round(1.0 / d.defence, 6)),
         _ => {}
+    }
+    // A case that skips the defence step: its kind's factor sees the hit with that step.
+    if let Some(o) = own.as_mut().filter(|_| ignores_defence && !execute) {
+        match def {
+            Some(f) if f > 0.0 => o.2 /= f,
+            Some(_) => {}
+            None => o.2 *= steps.iter().find(|s| s.kind == StepKind::Execute).map_or(1.0, |s| s.factor),
+        }
     }
     let predicted = base * steps.iter().map(|s| s.factor).product::<f64>();
     let rest = if predicted > 0.0 { actual as f64 / predicted } else { 0.0 };
@@ -771,6 +781,10 @@ mod tests {
         let steps = |h: &HitIn| work_out(&d, h, 1).unwrap().steps.iter().map(|s| s.kind).collect::<Vec<_>>();
         assert_eq!(steps(&hit(0, &under)), [StepKind::Defence], "on, but not just put on by the dealer");
         assert_eq!(steps(&HitIn { fresh: &[300], ..hit(0, &under) }), [StepKind::Measured]);
+        // Its kind's factor sees it with the defence step it skipped.
+        let f = defence_factor(&d, Some(1)).unwrap();
+        let own = work_out(&d, &HitIn { fresh: &[300], ..hit(0, &under) }, 1).unwrap().own.unwrap();
+        assert!((own.2 - 1.2 / f).abs() < 1e-12);
 
         // The kind's factor is as without the extra; the hits with one learn their own.
         let calc = |p: f64, own| Some(HitCalc { attack: 1.0, coef: 1.0, enhance: 1.0, base: p, steps: vec![], predicted: p, defence: Some(1), target: None, rest: 0.0, missing: vec![], own });
