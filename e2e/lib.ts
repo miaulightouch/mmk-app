@@ -117,6 +117,8 @@ export async function open(
     font?: Font
     viewer?: boolean
     hostSettings?: boolean
+    /** A viewer page older than its host (the fixture's host has a build it was not made from). */
+    oldui?: boolean
   } = {},
 ) {
   const q = new URLSearchParams({ fixture: (opts.fights ?? [BOSS]).join(',') })
@@ -124,13 +126,14 @@ export async function open(
   if (opts.speed) q.set('speed', String(opts.speed))
   if (isPhone(page) || opts.viewer) q.set('viewer', '')
   if (opts.hostSettings) q.set('hostSettings', '')
+  if (opts.oldui) q.set('oldui', '')
   if (opts.font) await useFont(page, opts.font)
   // Icons arrive after the page is laid out, as from the app over the network.
   await page.route('**/__e2e_icon/**', async (route) => {
     await new Promise((r) => setTimeout(r, 150))
     await route.fulfill({ contentType: 'image/png', body: ICON })
   })
-  await page.goto('/?' + q.toString().replace('viewer=', 'viewer').replace('hostSettings=', 'hostSettings'))
+  await page.goto('/?' + q.toString().replace('viewer=', 'viewer').replace('hostSettings=', 'hostSettings').replace('oldui=', 'oldui'))
   // The dev server's first page waits for Vite to bundle the dependencies (and may reload once).
   await page.waitForFunction(() => !!document.querySelector('#app')?.children.length, null, { timeout: 45_000 })
   if (opts.font) {

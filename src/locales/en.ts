@@ -529,6 +529,14 @@ export default {
   '模式': 'Mode',
   '用管理模式的連結開啟的裝置，也能修改 MMK 的設定。遠端檢視本身（開關、連接埠、密鑰、Tailscale）、網路卡、錄檔與擴充只能在這台電腦上修改。關閉時所有遠端裝置都只能看。': 'Devices opened with the admin-mode link can change MMK’s settings too. The remote view itself (switch, port, keys, Tailscale), the network adapter, recordings and extensions can be changed on this PC only. When off, every remote device can only look.',
   '要用管理模式的連結開啟，才能修改主機設定。': 'Open the admin-mode link to change the host’s settings.',
+  開發版: 'Development build',
+  建置: 'Build',
+  'MMK 建置來源的 commit。': 'The commit MMK was built from.',
+  解碼元件: 'Decoder',
+  '契約 {v}': 'Contract {v}',
+  '尚未載入。': 'Not loaded yet.',
+  這個頁面的建置: 'This page’s build',
+  '比主機舊：重新整理後會換成主機的版本。': 'Older than the host’s. Reload the page to get the host’s.',
 } as Record<string, string>
 
 /** Texts the app's backend writes (errors, status); `{e}` stands for a part that varies. */

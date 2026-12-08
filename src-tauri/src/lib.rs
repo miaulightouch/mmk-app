@@ -488,7 +488,8 @@ commands::commands! {
     // Whether this caller has the admin key (the app's own window always does).
     web_role => |app, args| commands::ok(args.admin()),
     tailscale_installed,
-    update::app_version,
+    // For 關於, which a viewer shows too: what the host runs.
+    build_info => |app, args| commands::ok(build_info()),
     update::check_update,
     update::update_state,
     update::install_update,
@@ -533,6 +534,45 @@ struct RegionInfo {
     setting: String,
     /// The services whose client runs now.
     running: Vec<String>,
+}
+
+/// What this run is: the app's build and the decoder it loaded (for 關於, on the host and in a viewer).
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+struct BuildInfo {
+    /// The app's version (semver).
+    version: String,
+    /// The commit it was built from.
+    commit: String,
+    /// A build with the development features.
+    dev: bool,
+    /// The decoder in use; none while there is none.
+    decoder: Option<DecoderBuild>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+struct DecoderBuild {
+    /// The decoder's own version (semver).
+    version: String,
+    /// The contract it speaks, as `major.minor`.
+    contract: String,
+}
+
+fn build_info_of(decoder: Option<&v1::CoreInfo>) -> BuildInfo {
+    BuildInfo {
+        version: env!("CARGO_PKG_VERSION").into(),
+        commit: COMMIT.into(),
+        dev: cfg!(feature = "dev"),
+        decoder: decoder.map(|i| DecoderBuild { version: i.core_version.clone(), contract: format!("{}.{}", i.major, i.minor) }),
+    }
+}
+
+#[tauri::command]
+fn build_info() -> BuildInfo {
+    build_info_of(decoder::get().as_deref().map(|d| &d.info))
 }
 
 #[tauri::command]
@@ -751,6 +791,16 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_build_says_its_decoder_and_contract() {
+        let none = build_info_of(None);
+        assert_eq!((none.version.as_str(), none.commit.as_str()), (env!("CARGO_PKG_VERSION"), COMMIT));
+        assert!(none.decoder.is_none());
+        let info = v1::CoreInfo { core_version: "1.8.0".into(), major: 1, minor: 13, ..Default::default() };
+        let d = build_info_of(Some(&info)).decoder.unwrap();
+        assert_eq!((d.version.as_str(), d.contract.as_str()), ("1.8.0", "1.13"));
+    }
 
     #[test]
     fn web_arg_reads_on_and_off_only() {

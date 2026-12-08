@@ -9,6 +9,7 @@ import NumberField from '@/components/ui/NumberField.vue'
 import Select from '@/components/ui/Select.vue'
 import Toggle from '@/components/ui/Toggle.vue'
 import { api, readOnly } from '@/lib/backend'
+import { UI_COMMIT } from '@/lib/build'
 import type { DevReplayInfo, RegionInfo } from '@/types'
 import type { Units } from '@/lib/format'
 import { useNarrow } from '@/lib/media'
@@ -69,9 +70,12 @@ const tailscaleHint = computed(() => {
 // The app looks for updates at start and every few hours; again here if no look has got through yet.
 watch(tab, (now) => {
   if (now !== 'about') return
-  void update.loadVersion()
+  void update.loadBuild()
   if (!update.checked) void update.check()
 })
+/** What the host runs (a viewer is shown the host's), and whether this page is of another build than the host. */
+const build = computed(() => update.build)
+const staleUi = computed(() => !!build.value && build.value.commit !== UI_COMMIT)
 /** Where the update stands, under 更新. */
 const updateText = computed(() => {
   if (update.reopen) return t('已更新到 v{v}，但無法自動重新啟動：請關閉後重新開啟 MMK。', { v: update.latest ?? '' })
@@ -715,10 +719,20 @@ onMounted(async () => {
               </template>
 
               <template v-else-if="tb.key === 'about'">
+                <!-- The build is read, not changed: shown in a viewer too. -->
+                <SettingRow :title="t('版本')" :hint="build?.dev ? t('開發版') : ''">
+                  <code font-mono text-xs select-all>{{ build ? `v${build.version}` : '—' }}</code>
+                </SettingRow>
+                <SettingRow :title="t('建置')" :hint="t('MMK 建置來源的 commit。')">
+                  <code font-mono text-xs select-all>{{ build?.commit ?? '—' }}</code>
+                </SettingRow>
+                <SettingRow :title="t('解碼元件')" :hint="build?.decoder ? t('契約 {v}', { v: build.decoder.contract }) : t('尚未載入。')">
+                  <code font-mono text-xs select-all>{{ build?.decoder ? `v${build.decoder.version}` : '—' }}</code>
+                </SettingRow>
+                <SettingRow v-if="staleUi" :title="t('這個頁面的建置')" :hint="t('比主機舊：重新整理後會換成主機的版本。')">
+                  <code font-mono text-xs select-all>{{ UI_COMMIT }}</code>
+                </SettingRow>
                 <fieldset class="contents" :disabled="remote">
-                  <SettingRow :title="t('版本')">
-                    <code font-mono text-xs select-all>{{ update.version ? `v${update.version}` : '—' }}</code>
-                  </SettingRow>
                   <SettingRow :title="t('更新')" :hint="updateText" live :error="!!update.error && !update.installing">
                     <button
                       v-if="update.latest"

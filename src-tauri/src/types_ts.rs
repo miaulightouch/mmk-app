@@ -14,7 +14,7 @@ use crate::replay::ReplayFrame;
 use crate::sysstat::Usage;
 use crate::update::UpdateState;
 use crate::web::{Access, AccessUrl, Update};
-use crate::{CloseAction, Config as AppConfig, DeviceInfo, Language, LimitBy, Prefs, RegionInfo};
+use crate::{BuildInfo, CloseAction, Config as AppConfig, DecoderBuild, DeviceInfo, Language, LimitBy, Prefs, RegionInfo};
 use mmk_ext::host::{HookInfo, Info as ExtensionInfo, Order as HookOrder, Page as ExtensionPage, Ui as ExtensionUi};
 use mmk_meter::calc::{CalcSource, CalcStep, HitCalc, StepKind};
 use mmk_meter::hits::{EffectSpan, HitLog, HitView};
@@ -92,6 +92,8 @@ fn generate() -> String {
         ArbeitJobState,
         ArbeitStatus,
         UpdateState,
+        BuildInfo,
+        DecoderBuild,
         ReplayFrame,
         ExtensionInfo,
         ExtensionUi,
