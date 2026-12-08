@@ -41,6 +41,7 @@ const names = {
     { season: 200, start: 1000, end: 2000, groups: [7, 8], maxWeeklyRewards: 3 },
   ],
   summonCircleMaxRewards: 7,
+  raidSchedules: [],
 }
 
 describe('raidRows', () => {
@@ -56,7 +57,7 @@ describe('raidRows', () => {
         { key: 21, clears: 1, rewardsTaken: 0 },
       ],
     })
-    expect(raidRows(r, { ...names, raidSchedules: [] }, 0)).toEqual([
+    expect(raidRows(r, names, 0)).toEqual([
       { key: 2, name: '乙', taken: 0, max: 1, icon: '' },
       { key: 1, name: '甲', taken: 2, max: 2, icon: '' },
     ])
