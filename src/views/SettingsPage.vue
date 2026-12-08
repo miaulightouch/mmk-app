@@ -3,6 +3,7 @@
 // The form starts as a copy of the app's settings: their defaults live in the app only (src-tauri/src/lib.rs).
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import BuildRows from '@/components/BuildRows.vue'
 import SettingRow from '@/components/SettingRow.vue'
 import Icon from '@/components/Icon.vue'
 import NumberField from '@/components/ui/NumberField.vue'
@@ -69,7 +70,6 @@ const tailscaleHint = computed(() => {
 // The app looks for updates at start and every few hours; again here if no look has got through yet.
 watch(tab, (now) => {
   if (now !== 'about') return
-  void update.loadVersion()
   if (!update.checked) void update.check()
 })
 /** Where the update stands, under 更新. */
@@ -715,10 +715,8 @@ onMounted(async () => {
               </template>
 
               <template v-else-if="tb.key === 'about'">
+                <BuildRows />
                 <fieldset class="contents" :disabled="remote">
-                  <SettingRow :title="t('版本')">
-                    <code font-mono text-xs select-all>{{ update.version ? `v${update.version}` : '—' }}</code>
-                  </SettingRow>
                   <SettingRow :title="t('更新')" :hint="updateText" live :error="!!update.error && !update.installing">
                     <button
                       v-if="update.latest"

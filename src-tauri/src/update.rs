@@ -179,12 +179,6 @@ fn wait_exit(pid: u32, timeout: Duration) {
     }
 }
 
-/// This build's version.
-#[tauri::command]
-pub fn app_version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
-}
-
 /// What the last look for an update found. Kept here, so a window made again (from the tray) shows it
 /// without looking again.
 #[derive(Clone, Default, Serialize)]

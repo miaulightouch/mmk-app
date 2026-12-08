@@ -1,7 +1,7 @@
 // One seam to the Tauri backend, so the UI can also run in a plain browser against a stand-in (src/dev/fixture.ts).
 import { convertFileSrc, invoke as tauriInvoke } from '@tauri-apps/api/core'
 import type { Tail } from '@/lib/tail'
-import type { Command, Config, DeviceInfo, DevReplayInfo, FightSummary, ExtensionInfo, GameNames, HitLog, MeterView, Prefs, Progress, RegionInfo, ReplayFrame, Status, TimelineDetail, UpdateState, WebAccess } from '@/types'
+import type { BuildInfo, Command, Config, DeviceInfo, DevReplayInfo, FightSummary, ExtensionInfo, GameNames, HitLog, MeterView, Prefs, Progress, RegionInfo, ReplayFrame, Status, TimelineDetail, UpdateState, WebAccess } from '@/types'
 
 export interface Backend {
   invoke<T>(cmd: Command, args?: Record<string, unknown>): Promise<T>
@@ -71,7 +71,8 @@ export const api = {
   extCall: (id: string, method: string, args?: unknown) => call<unknown>('ext_call', { id, method, args: args ?? null }),
   webAccess: () => call<WebAccess>('web_access'),
   tailscaleInstalled: () => call<boolean>('tailscale_installed'),
-  appVersion: () => call<string>('app_version'),
+  /** What the host runs: the app's build and its decoder (a viewer gets the host's). */
+  buildInfo: () => call<BuildInfo>('build_info'),
   /** What the app's last look for an update found (it looks at start and every few hours; changes come as `update-state` events). */
   updateState: () => call<UpdateState>('update_state'),
   /** Look for an update now. */

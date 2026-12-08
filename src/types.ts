@@ -1107,6 +1107,39 @@ export type UpdateState = {
 }
 
 /**
+ * What this run is: the app's build and the decoder it loaded (for 關於, on the host and in a viewer).
+ */
+export type BuildInfo = {
+  /**
+   * The app's version (semver).
+   */
+  version: string
+  /**
+   * The commit it was built from.
+   */
+  commit: string
+  /**
+   * A build with the development features.
+   */
+  dev: boolean
+  /**
+   * The decoder in use; none while there is none.
+   */
+  decoder: DecoderBuild | null
+}
+
+export type DecoderBuild = {
+  /**
+   * The decoder's own version (semver).
+   */
+  version: string
+  /**
+   * The contract it speaks, as `major.minor`.
+   */
+  contract: string
+}
+
+/**
  * A saved fight as it stood `at` seconds in.
  */
 export type ReplayFrame = {
@@ -1252,7 +1285,7 @@ export type Command =
   | 'web_https'
   | 'web_role'
   | 'tailscale_installed'
-  | 'app_version'
+  | 'build_info'
   | 'check_update'
   | 'update_state'
   | 'install_update'

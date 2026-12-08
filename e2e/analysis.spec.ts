@@ -133,10 +133,30 @@ test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the c
   // The chart's padding: 48 px left, 10 right, 10 top, 22 under.
   const at = (t: number, amount: number) => ({ x: b.x + 48 + (t / end) * (b.width - 58), y: b.y + 10 + (b.height - 32) * (1 - amount / ymax) })
   const p = at(boom.t, boom.amount)
+  // This tap has missed now and then on CI (chromium, 375 wide) and never where it can be run again and again: what the
+  // canvas received, and where it was then, go on the failure, so the next miss says why.
+  await page.evaluate(() => {
+    const w = window as unknown as { __taps: string[] }
+    w.__taps = []
+    const el = document.querySelector('main [role=tabpanel][data-state=active] canvas')!
+    for (const type of ['pointerdown', 'pointerup', 'pointercancel'])
+      el.addEventListener(type, (e) => {
+        const r = el.getBoundingClientRect()
+        w.__taps.push(`${type} at ${Math.round(performance.now())}ms (${(e as PointerEvent).clientX}, ${(e as PointerEvent).clientY}), canvas at (${r.x}, ${r.y}) ${r.width}×${r.height}`)
+      })
+  })
   if (isPhone(page)) await page.touchscreen.tap(p.x, p.y)
   else await page.mouse.click(p.x, p.y)
   const used = page.locator('main section', { hasText: '用掉' }).first()
-  await expect(used).toContainText('25 層')
+  try {
+    await expect(used).toContainText('25 層')
+  } catch (e) {
+    const seen = await page.evaluate(() => (window as unknown as { __taps: string[] }).__taps)
+    const box = await c.boundingBox()
+    throw new Error(
+      `${(e as Error).message}\naimed at (${p.x.toFixed(1)}, ${p.y.toFixed(1)}), canvas measured at (${b.x}, ${b.y}) ${b.width}×${b.height}, now ${JSON.stringify(box)}\nreceived: ${seen.join(' | ') || 'nothing'}`,
+    )
+  }
   await expect(used).toContainText('來自 14 擊')
   await checkPage(page, 'shatter')
 
