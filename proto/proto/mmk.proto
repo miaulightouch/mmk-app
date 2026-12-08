@@ -160,7 +160,8 @@ enum IconKind {
   ICON_KIND_RAID = 4;
   // Field content icons (names as in GameData.dimension_hole_icon, summon_circle_icon). Since contract 1.7.
   ICON_KIND_FIELD = 5;
-  // Item icons (names as in BarterProduct.item_icon, price_icon). Since contract 1.16.
+  // Item icons (names as in BarterProduct.item_icon, price_icon, and since contract 1.18 AlteringItem.icon). Since
+  // contract 1.16.
   ICON_KIND_ITEM = 6;
   // NPC portraits (names as in BarterShop.npc_icon). Since contract 1.16.
   ICON_KIND_NPC = 7;
@@ -287,6 +288,19 @@ message GameData {
   // Icon names (IconKind::Rune) by status effect key, for the effects a rune puts on: the rune's own icon. Since
   // contract 1.18.
   map<uint32, string> rune_icons = 37;
+  // What the altering facilities make, by AlteringWork.item: its name and icon. Since contract 1.18.
+  map<uint32, AlteringItem> altering_items = 40;
+  // The altering facilities' names as the game shows them, by AlteringFacility (absent: not known). Since
+  // contract 1.18.
+  map<uint32, string> altering_facilities = 41;
+}
+
+// What an altering facility makes. Since contract 1.18.
+message AlteringItem {
+  // As the game shows it (empty: not known).
+  string name = 1;
+  // Its icon, for GetIcon with ICON_KIND_ITEM (empty: none).
+  string icon = 2;
 }
 
 // One NPC's barter shop. Since contract 1.15.
@@ -858,6 +872,38 @@ message Records {
   ArbeitBoard arbeit = 10;
   // What was bought in the barter shops; absent: not told yet. Since contract 1.15.
   BarterRecords barter = 11;
+  // What the altering (processing) facilities are making; absent: not told yet. Since contract 1.18.
+  AlteringBoard altering = 20;
+}
+
+// The character's altering facilities, each with its queue. Since contract 1.18.
+message AlteringBoard {
+  repeated AlteringQueue queues = 1;
+}
+
+message AlteringQueue {
+  AlteringFacility facility = 1;
+  // In the order they are made: each starts when the one before it ends. One done stays until its result is
+  // taken.
+  repeated AlteringWork works = 2;
+}
+
+message AlteringWork {
+  // What it makes, as in GameData.altering_items.
+  uint32 item = 1;
+  // When it starts and ends (Unix seconds, on the clock of the packet times).
+  double start = 2;
+  double end = 3;
+}
+
+enum AlteringFacility {
+  ALTERING_FACILITY_UNSPECIFIED = 0;
+  ALTERING_FACILITY_METAL = 1;
+  ALTERING_FACILITY_WOOD = 2;
+  ALTERING_FACILITY_CLOTH = 3;
+  ALTERING_FACILITY_LEATHER = 4;
+  ALTERING_FACILITY_MEDICINE = 5;
+  ALTERING_FACILITY_FOOD = 6;
 }
 
 // The last purchase of each product ever bought (the game keeps them past a reset: it is for the app to tell

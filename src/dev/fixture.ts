@@ -16,6 +16,7 @@ import type { Backend } from '@/lib/backend'
 import { UI_COMMIT } from '@/lib/build'
 import { DEFAULT_CONFIG } from '@/types'
 import type {
+  AlteringState,
   BarterPurchaseState,
   BarterShop,
   ChatGuilds,
@@ -42,7 +43,10 @@ const LOCAL_NAMES = local['./local/names.json']?.default as Partial<GameNames> |
 // Real barter shops and what a character bought (src/dev/local/barter.json): shown in place of the samples.
 const LOCAL_BARTER = local['./local/barter.json']?.default as
   { shops: BarterShop[]; dailyReset: number; weeklyReset: number; purchases: BarterPurchaseState[] } | undefined
-
+// Real altering queues as told at `t` (src/dev/local/altering.json, from mmk-cli altering --dump), with their names:
+// shown in place of the samples, moved in time so that `t` is now.
+const LOCAL_ALTERING = local['./local/altering.json']?.default as
+  { t: number; names: Pick<GameNames, 'alteringItems' | 'alteringFacilities'>; altering: AlteringState } | undefined
 /** The guild chat the stand-in answers with (src/dev/chat.ts). */
 const CHAT: Record<string, ChatLine[]> = LOCAL_CHAT?.lines ?? {
   '1': sampleChat(450),
@@ -194,21 +198,35 @@ export async function createFixture(): Promise<Backend> {
       missions: SAMPLE_MISSIONS,
       barterShops: LOCAL_BARTER?.shops ?? SAMPLE_BARTER_SHOPS,
       ...SAMPLE_RECORD_NAMES,
+      ...LOCAL_ALTERING?.names,
       ...LOCAL_NAMES,
     }),
     progress: () => {
-      const p = LOCAL_PROGRESS ?? sampleProgress()
+      let p = LOCAL_PROGRESS ?? sampleProgress()
       const b = LOCAL_BARTER
-      if (!b) return p
-      return {
-        ...p,
-        characters: p.characters.map((c) => ({
-          ...c,
-          dailyReset: b.dailyReset,
-          weeklyReset: b.weeklyReset,
-          records: c.records && { ...c.records, barter: b.purchases },
-        })),
+      if (b) {
+        p = {
+          ...p,
+          characters: p.characters.map((c) => ({
+            ...c,
+            dailyReset: b.dailyReset,
+            weeklyReset: b.weeklyReset,
+            records: c.records && { ...c.records, barter: b.purchases },
+          })),
+        }
       }
+      const a = LOCAL_ALTERING
+      if (a) {
+        const by = Date.now() / 1000 - a.t
+        const altering = {
+          queues: a.altering.queues.map((q) => ({
+            ...q,
+            works: q.works.map((w) => ({ ...w, start: w.start + by, end: w.end + by })),
+          })),
+        }
+        p = { ...p, characters: p.characters.map((c, i) => (i ? c : { ...c, records: c.records && { ...c.records, altering } })) }
+      }
+      return p
     },
     guild_chat: ({ q }) => {
       const c = q as ChatQuery

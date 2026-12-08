@@ -747,6 +747,14 @@ export type GameNames = {
    * Icon name (`icon://localhost/rune/<name>.png`) by status effect key, for the effects a rune puts on.
    */
   runeIcons: { [key in number]: string }
+  /**
+   * What the altering facilities make, by `AlteringWorkState.item`.
+   */
+  alteringItems: { [key in number]: AlteringItem }
+  /**
+   * The altering facilities' names as the game shows them, by `AlteringFacility` (missing: not known).
+   */
+  alteringFacilities: Partial<Record<AlteringFacility, string>>
 }
 
 /**
@@ -935,6 +943,20 @@ export type BarterProduct = {
 }
 
 /**
+ * What an altering facility makes.
+ */
+export type AlteringItem = {
+  /**
+   * As the game shows it ('': not known).
+   */
+  name: string
+  /**
+   * Its icon (`IconKind::Item`; '': none).
+   */
+  icon: string
+}
+
+/**
  * Every character's, the one told of last first.
  */
 export type Progress = { characters: Array<CharacterProgress> }
@@ -1008,6 +1030,10 @@ export type Records = {
    * What was bought in the barter shops, once told.
    */
   barter: Array<BarterPurchaseState> | null
+  /**
+   * What the altering (processing) facilities are making, once told.
+   */
+  altering: AlteringState | null
 }
 
 export type AbyssSeasonState = {
@@ -1122,6 +1148,36 @@ export type BarterPurchaseState = {
   lastBuy: number
   count: number
 }
+
+/**
+ * The altering facilities, each with its queue (names in `GameNames::altering_items`).
+ */
+export type AlteringState = { queues: Array<AlteringQueueState> }
+
+export type AlteringQueueState = {
+  facility: AlteringFacility
+  /**
+   * In the order they are made: each starts when the one before it ends. One done stays until its result is taken.
+   */
+  works: Array<AlteringWorkState>
+}
+
+export type AlteringWorkState = {
+  /**
+   * What it makes (`GameNames::altering_items`).
+   */
+  item: number
+  /**
+   * When it starts and ends (Unix seconds).
+   */
+  start: number
+  end: number
+}
+
+/**
+ * An altering facility, by what it works.
+ */
+export type AlteringFacility = 'unknown' | 'metal' | 'wood' | 'cloth' | 'leather' | 'medicine' | 'food'
 
 /**
  * One line said in a guild channel.
