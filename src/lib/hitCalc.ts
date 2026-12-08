@@ -13,6 +13,7 @@ export const STEP_NAME: Record<StepKind, string> = {
   reduction: N('目標減傷'),
   final: N('最終傷害'),
   skillBonus: N('技能額外倍率'),
+  measured: N('實測係數'),
   crit: N('爆擊'),
   multiHit: N('多段'),
   counter: N('反擊'),

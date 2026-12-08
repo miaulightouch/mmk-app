@@ -253,6 +253,7 @@ export default {
   全隊: 'Team',
   'extensions 資料夾裡沒有擴充。': 'The extensions folder holds no extensions.',
   技能額外倍率: 'Skill extra multiplier',
+  實測係數: 'Measured factor',
   沒有其他動作: 'No other actions',
   開發用: 'For development',
   '取最近幾秒的平均。': 'Average over the last few seconds.',
