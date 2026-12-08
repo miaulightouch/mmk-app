@@ -785,6 +785,10 @@ export type GameNames = {
    * The altering facilities' names as the game shows them, by `AlteringFacility` (missing: not known).
    */
   alteringFacilities: Partial<Record<AlteringFacility, string>>
+  /**
+   * Words in a quest's text as the game shows them, by marker (`world,<area>`, `fakeitem,<id>`).
+   */
+  questWords: { [key in string]: string }
 }
 
 /**

@@ -129,7 +129,7 @@ const pct = (x: number) => `${Math.round(x * 100)}%`
                 <ul flex flex-col gap-1.5 px-2>
                   <li
                     v-for="q in g.rows"
-                    :key="q.instance"
+                    :key="q.quest"
                     rounded
                     border
                     border-line

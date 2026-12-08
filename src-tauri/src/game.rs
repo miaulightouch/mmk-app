@@ -184,6 +184,8 @@ pub struct GameNames {
     /// The altering facilities' names as the game shows them, by `AlteringFacility` (missing: not known).
     #[cfg_attr(test, ts(type = "Partial<Record<AlteringFacility, string>>"))]
     pub altering_facilities: HashMap<AlteringFacility, String>,
+    /// Words in a quest's text as the game shows them, by marker (`world,<area>`, `fakeitem,<id>`).
+    pub quest_words: HashMap<String, String>,
 }
 
 /// What an altering facility makes.
@@ -503,6 +505,7 @@ impl From<&v1::GameData> for GameNames {
                 .filter_map(|(k, v)| Some((AlteringFacility::from_proto(v1::AlteringFacility::try_from(*k as i32).ok()?), v.clone())))
                 .filter(|(f, _)| *f != AlteringFacility::Unknown)
                 .collect(),
+            quest_words: g.quest_words.clone(),
         }
     }
 }

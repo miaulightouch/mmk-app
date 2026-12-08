@@ -27,6 +27,8 @@ describe('questText', () => {
     const npcs = { Duncan_Male: '鄧肯' }
     expect(questText('向%npc,Duncan%說話', npcs)).toBe('向鄧肯說話')
     expect(questText('在$world,Tir$找<color=#fff>%item,X%</color>', npcs)).toBe('在…找…')
+    const words = { 'world,Tir': '堤爾', 'fakeitem,Q_Gem': '小珠子' }
+    expect(questText('在$world, Tir$找%fakeitem,Sub_X,Q_Gem%與%world,Nowhere%', npcs, words)).toBe('在堤爾找小珠子與…')
     expect(questText('在%甲%與%乙%使用')).toBe('在甲與乙使用')
     expect(questText('<custom=a/>一\\n二')).toBe('一\n二')
   })
@@ -41,7 +43,7 @@ describe('questLog', () => {
         quest({ instance: 3, kind: 'main' }),
         quest({ instance: 4, status: 'open', step: -1 }),
       ]),
-      { npcs: {} },
+      { npcs: {}, questWords: {} },
       0,
     )!
     expect(log.map((g) => g.key)).toEqual(['accepted', 'open', 'done'])
@@ -49,8 +51,8 @@ describe('questLog', () => {
   })
 
   it('knows none told, and an empty log', () => {
-    expect(questLog(records(null), { npcs: {} }, 0)).toBeNull()
-    expect(questLog(records([]), { npcs: {} }, 0)).toEqual([])
+    expect(questLog(records(null), { npcs: {}, questWords: {} }, 0)).toBeNull()
+    expect(questLog(records([]), { npcs: {}, questWords: {} }, 0)).toEqual([])
   })
 
   it('marks one past its deadline, and counts the progress of its objectives', () => {
@@ -65,7 +67,7 @@ describe('questLog', () => {
           ],
         }),
       ]),
-      { npcs: {} },
+      { npcs: {}, questWords: {} },
       200,
     )!
     const r = g!.rows[0]!
