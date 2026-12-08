@@ -733,6 +733,12 @@ export type GameNames = {
    * Barter shops and what they sell.
    */
   barterShops: Array<BarterShop>
+  /**
+   * The client's icons as they were read (`GameData.icons_version`): another client (the other service, or this
+   * one updated) may hold another image under the same icon name, so icon URLs carry it and none is kept from
+   * before.
+   */
+  iconsVersion: string
 }
 
 /**

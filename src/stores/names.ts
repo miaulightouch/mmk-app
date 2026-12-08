@@ -1,7 +1,7 @@
 // Display names and icons of skills, monsters, jobs and so on, read by the app from the game client.
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
-import { api, iconUrl } from '@/lib/backend'
+import { api, iconUrl, useIconsVersion } from '@/lib/backend'
 import { t } from '@/lib/i18n'
 import { EXTRA_SKILL, type ActorView, type GameNames } from '@/types'
 
@@ -32,6 +32,7 @@ const EMPTY: GameNames = {
   npcs: {},
   barterShops: [],
   summonCircleMaxRewards: 0,
+  iconsVersion: '',
 }
 
 export const useNamesStore = defineStore('names', () => {
@@ -41,6 +42,7 @@ export const useNamesStore = defineStore('names', () => {
 
   async function load() {
     const n = await api.gameNames()
+    useIconsVersion(n?.iconsVersion ?? '')
     names.value = { ...EMPTY, ...n }
   }
 
