@@ -80,12 +80,21 @@ fn certificate(exe: &Path, dir: &Path, domain: &str) -> Result<Arc<rustls::Serve
     Ok(Arc::new(config))
 }
 
-/// HTTPS for the web view, with its certificate kept in `dir` (a folder of its own in the data folder). Blocks
-/// (the first certificate can take half a minute).
-pub fn https(dir: &Path) -> Https {
+/// This PC's name on its tailnet right now (a quick local call), or why there is none. The name changes when
+/// the PC moves to another tailnet.
+pub fn current_domain() -> Result<String, String> {
+    let exe = exe().ok_or_else(|| "沒有安裝 Tailscale".to_string())?;
+    domain(&exe)
+}
+
+/// HTTPS for `domain` (from [`current_domain`]), with its certificate kept in `dir` (a folder of its own in the
+/// data folder). Blocks (the first certificate can take half a minute).
+pub fn https_for(dir: &Path, domain: &str) -> Https {
     let Some(exe) = exe() else { return Https::Off("沒有安裝 Tailscale".into()) };
-    let result = domain(&exe).and_then(|domain| certificate(&exe, dir, &domain).map(|config| Https::Ready { domain, config }));
-    result.unwrap_or_else(Https::Off)
+    match certificate(&exe, dir, domain) {
+        Ok(config) => Https::Ready { domain: domain.to_string(), config },
+        Err(why) => Https::Off(why),
+    }
 }
 
 /// A Tailscale address (100.64.0.0/10, or fd7a:115c:a1e0::/48).
