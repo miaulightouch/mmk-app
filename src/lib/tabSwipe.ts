@@ -4,7 +4,7 @@
 //   - anything that scrolled sideways during the swipe (a wide table), sliders, text fields, two fingers
 //   - a swipe that starts at the screen's edge (the browser's own back gesture)
 // A list scrolled to its end does not hold the swipe back: only a scroll that moved it does.
-import { computed, nextTick, toValue, type MaybeRefOrGetter, type Ref } from 'vue'
+import { computed, nextTick, toValue, watch, type MaybeRefOrGetter, type Ref } from 'vue'
 import { unrefElement, useEventListener, type MaybeElementRef } from '@vueuse/core'
 
 /** How far (px) the finger must travel sideways. */
@@ -82,15 +82,24 @@ export function useTabSwipe<T extends string>(
       const next = keys[i + (dx < 0 ? 1 : -1)]
       if (i < 0 || next === undefined) return
       current.value = next
-      // The tab strip may scroll sideways: bring the new tab into view.
-      const root = target.value
-      void nextTick(() => {
-        const scope = root?.closest('main') ?? root
-        scope
-          ?.querySelector('[role="tab"][aria-selected="true"], [role="tab"][data-state="active"]')
-          ?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
-      })
     },
     { passive: true },
   )
+
+  // Whichever way the tab changed (a swipe, a tap): the new one starts at its top, and its tab shows in a tab strip
+  // that scrolls sideways. A page left scrolled down would show the new tab from the middle, or from below its end.
+  watch(current, () => {
+    if (!toValue(enabled)) return
+    void nextTick(() => {
+      const root = target.value
+      if (!root) return
+      for (const n of [root, ...root.querySelectorAll<HTMLElement>('*')]) {
+        if (n.scrollTop > 0 && /auto|scroll/.test(getComputedStyle(n).overflowY)) n.scrollTop = 0
+      }
+      const scope = root.closest('main') ?? root
+      scope
+        .querySelector('[role="tab"][aria-selected="true"], [role="tab"][data-state="active"]')
+        ?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+    })
+  })
 }
