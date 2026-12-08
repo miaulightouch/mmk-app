@@ -164,7 +164,7 @@ const clear = () => ((search.value = ''), (day.value = ''))
         v-if="choices.length"
         :value="key"
         class="field"
-        min-w-0 max-w-full
+        flex-1 min-w-0
         :aria-label="t('公會')"
         data-guild
         @change="choose(($event.target as HTMLSelectElement).value)"
