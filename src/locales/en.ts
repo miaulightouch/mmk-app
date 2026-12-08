@@ -388,7 +388,7 @@ export default {
   '偵測到無法解析的資料，僅提供個人戰鬥數據': 'Some data could not be parsed, so only your own combat data is shown',
   '刪除 {n} 場': 'Delete {n}',
   '目標防禦力 {n}': 'Target defence {n}',
-  '關閉時只記錄副本、深淵與團隊副本。開啟時，自己沒有出手的野外戰鬥結束後不保留。': 'When off, only dungeons, abyss and raids are recorded. When on, a field fight you never hit in is not kept once it is over.',
+  '關閉時只記錄副本、深淵與團隊副本。': 'When off, only dungeons, abyss and raids are recorded.',
   連擊: 'Rapid',
   強擊: 'Strong hit',
   點兩下還原: 'Double-click to reset',

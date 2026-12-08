@@ -341,22 +341,18 @@ fn one_hit_is_no_fight() {
     // One hit by another with us and none of ours: the only one of our side.
     run(&mut f, &[me.clone(), hit(9, 40.0, 2, 9, 5, 10, 0), zone(41.0, 8)]);
     assert!(f.done.is_empty());
-    // Two of ours are a fight, and so are two by those with us and none of ours (not in a field); their numbers
-    // are not ones given before.
-    run(&mut f, &[me.clone(), hit(10, 42.0, 1, 9, 5, 10, 0), hit(11, 43.0, 1, 9, 5, 10, 0), zone(44.0, 7)]);
-    run(&mut f, &[me, hit(12, 45.0, 2, 9, 5, 10, 0), hit(13, 46.0, 2, 9, 5, 10, 0)]);
+    // Two of ours are a fight; its number is not one given before.
+    run(&mut f, &[me, hit(10, 42.0, 1, 9, 5, 10, 0), hit(11, 43.0, 1, 9, 5, 10, 0)]);
     assert!(f.split());
-    assert_eq!(f.done.iter().map(|d| d.id).collect::<Vec<_>>(), [6, 7]);
+    assert_eq!(f.done.iter().map(|d| d.id).collect::<Vec<_>>(), [6]);
 }
 
 #[test]
-fn a_field_fight_ours_never_hit_in_is_not_kept() {
+fn a_fight_ours_never_hit_in_is_not_kept() {
     let me = |id| ev(Kind::Actor(actor(id, ActorKind::Self_, Some("me"))));
     let other = |seq, t| hit(seq, t, 2, 9, 5, 10, 0);
     let mut f = Fights::new(20.0);
-    f.fields.insert(7);
-    f.record_fields = true;
-    // Others fight next to us: shown while it goes on, gone once it is over.
+    // Others fight next to us, and we are hit: shown while it goes on, gone once it is over.
     run(&mut f, &[zone(0.0, 7), me(1), other(1, 1.0), other(2, 2.0), hit(3, 2.5, 9, 1, 5, 3, 0)]);
     assert_eq!(f.current.hit_count(), 3);
     run(&mut f, &[other(4, 30.0), hit(5, 31.0, 1, 9, 5, 10, 0), hit(15, 31.5, 1, 9, 5, 10, 0)]);
@@ -364,7 +360,7 @@ fn a_field_fight_ours_never_hit_in_is_not_kept() {
     // We hit in this one: kept.
     run(&mut f, &[other(6, 60.0), other(7, 61.0)]);
     assert_eq!(f.done.iter().map(|d| d.id).collect::<Vec<_>>(), [2]);
-    // Not in a field: kept without us. Nor when which one is ours is not known.
-    run(&mut f, &[zone(70.0, 8), me(1), other(8, 71.0), other(9, 72.0), zone(80.0, 7), other(10, 81.0), other(11, 82.0), zone(90.0, 8)]);
-    assert_eq!(f.done.iter().map(|d| (d.id, d.zone)).collect::<Vec<_>>(), [(2, Some(7)), (4, Some(8)), (5, Some(7))]);
+    // While which one is ours is not known, what others fought is kept.
+    run(&mut f, &[zone(70.0, 8), other(8, 71.0), other(9, 72.0), zone(80.0, 7)]);
+    assert_eq!(f.done.iter().map(|d| (d.id, d.zone)).collect::<Vec<_>>(), [(2, Some(7)), (4, Some(8))]);
 }
