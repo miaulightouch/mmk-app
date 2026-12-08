@@ -7,10 +7,12 @@
 // &live=106            this one played as the live fight, from its start (&speed=4: four times its pace)
 // &viewer              a page opened from another device (the phone's remote view)
 // &hostSettings        the viewer has the admin key (changes the host's settings)
+// &oldui               the viewer's page is of an older build than its host
 // &captures            as if recordings were left in their folder
 // With no ?fixture (the dev server opened as it is): a few saved fights and a live one (DEFAULT).
 import { SAMPLE_MISSIONS, SAMPLE_RECORD_NAMES, sampleProgress } from '@/dev/progress'
 import type { Backend } from '@/lib/backend'
+import { UI_COMMIT } from '@/lib/build'
 import { DEFAULT_CONFIG } from '@/types'
 import type {
   Command,
@@ -170,7 +172,13 @@ export async function createFixture(): Promise<Backend> {
     icons_ready: () => true,
     region_info: () => ({ active: 'tw', setting: 'auto', running: ['tw'] }),
     web_access: () => ({ running: false, error: null, urls: [] }),
-    app_version: () => '0.0.0-fixture',
+    build_info: () => ({
+      version: '0.0.0-fixture',
+      // A viewer page older than its host (`?oldui`): the host was updated since the page was loaded.
+      commit: params.has('oldui') ? '0000000' : UI_COMMIT,
+      dev: false,
+      decoder: { version: '1.0.0', contract: '1.13' },
+    }),
     update_state: () => ({ latest: null, checked: true, checking: false, error: null }),
     check_update: () => ({ latest: null, checked: true, checking: false, error: null }),
     install_update: () => false,

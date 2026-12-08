@@ -4,11 +4,11 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { api, listen } from '@/lib/backend'
-import type { UpdateState } from '@/types'
+import type { BuildInfo, UpdateState } from '@/types'
 
 export const useUpdateStore = defineStore('update', () => {
-  /** This build's version. */
-  const version = ref('')
+  /** What the host runs. */
+  const build = ref<BuildInfo | null>(null)
   /** A newer version on offer. */
   const latest = ref<string | null>(null)
   const checked = ref(false)
@@ -33,8 +33,8 @@ export const useUpdateStore = defineStore('update', () => {
     apply(await api.updateState())
   }
 
-  async function loadVersion() {
-    if (!version.value) version.value = await api.appVersion().catch(() => '')
+  async function loadBuild() {
+    if (!build.value) build.value = await api.buildInfo().catch(() => null)
   }
 
   /** Look again now. */
@@ -70,5 +70,5 @@ export const useUpdateStore = defineStore('update', () => {
     }
   }
 
-  return { version, latest, checked, checking, installing, reopen, progress, error, follow, loadVersion, check, install }
+  return { build, latest, checked, checking, installing, reopen, progress, error, follow, loadBuild, check, install }
 })
