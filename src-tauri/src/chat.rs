@@ -154,6 +154,7 @@ impl ChatBook {
         migrate(dir);
         let mut b = Self::load_files(dir);
         b.attribute_legacy(dir);
+        b.compact_unknown(dir);
         b
     }
 
@@ -316,6 +317,30 @@ impl ChatBook {
     }
 }
 
+impl ChatBook {
+    /// Keep in guild 0's file only the lines kept under no other guild: those moved to a guild (given theirs later, or
+    /// told again with it) leave it, and the file with them when none is left.
+    fn compact_unknown(&self, dir: &Path) {
+        let path = file(dir, 0);
+        let Ok(text) = std::fs::read_to_string(&path) else { return };
+        let keep: BTreeSet<&str> = self.guilds.get(&0).map(|l| l.lines.iter().map(|x| x.id.as_str()).collect()).unwrap_or_default();
+        let rows: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+        let kept: Vec<&str> = rows.iter().copied().filter(|l| serde_json::from_str::<ChatLine>(l).is_ok_and(|x| keep.contains(x.id.as_str()))).collect();
+        if kept.len() == rows.len() {
+            return;
+        }
+        if kept.is_empty() {
+            let _ = std::fs::remove_file(&path);
+            return;
+        }
+        let tmp = path.with_extension("jsonl.tmp");
+        let body = kept.join("\n") + "\n";
+        if std::fs::write(&tmp, body).is_ok() && std::fs::rename(&tmp, &path).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+}
+
 /// Move the lines of the older single file (`guild-chat.jsonl`) to guild 0's file.
 fn migrate(dir: &Path) {
     let old = dir.join("guild-chat.jsonl");
@@ -459,10 +484,16 @@ mod tests {
         // One guild kept: both old lines are its (one seen, one inferred); the one after the first told is left.
         assert_eq!(q("7"), ["1", "2", "10"]);
         assert_eq!(q("0"), ["11"]);
+        // The two moved leave guild 0's file: only the one left is in it.
+        assert_eq!(std::fs::read_to_string(file(&dir, 0)).unwrap().lines().count(), 1);
         assert_eq!(std::fs::read_to_string(dir.join("guild-chat").join(LEGACY_MARK)).unwrap(), "10000 1 1");
         // Once: a line put with none now stays.
         append(&dir, 0, None, &[old("3", 3_000, "丙")]).unwrap();
         assert_eq!(ids(&ChatBook::load(&dir).query(&ChatQuery { guild: Some("0".into()), ..Default::default() })), ["3", "11"]);
+        // None left: no file.
+        append(&dir, 7, None, &[old("3", 3_000, "丙"), old("11", 11_000, "丙")]).unwrap();
+        let b = ChatBook::load(&dir);
+        assert!(!file(&dir, 0).exists() && b.query(&ChatQuery { guild: Some("0".into()), ..Default::default() }).lines.is_empty());
         let _ = std::fs::remove_dir_all(dir);
     }
 
