@@ -23,6 +23,7 @@ const pct = (x: number) => `${Math.round(x * 100)}%`
   >
     <div flex items-baseline gap-2>
       <b flex-1 min-w-0 text-sm break-words data-title>{{ row.title }}</b>
+      <span v-if="row.badge" shrink-0 text-xs text-muted data-badge>{{ row.badge }}</span>
       <span
         v-if="row.deadline"
         shrink-0

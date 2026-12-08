@@ -15,6 +15,8 @@ export type QuestRow = {
   kind: QuestKind
   title: string
   description: string
+  /** A word at the right of the title for where it is (a job tells no progress), if it is taken or done. */
+  badge: string
   /** The line under the title: who gives it, and where it is at. */
   sub: string
   status: QuestStatus
@@ -61,7 +63,12 @@ const KIND: Record<QuestKind, number> = { main: 0, lowMain: 1, side: 2, event: 3
  * no kind is its word; the others (an item's: filled in by the game in ways not known yet) an ellipsis; its
  * `<color=…>` / `<custom=…/>` tags go.
  */
-export function questText(s: string, npcs: Record<string, string> = {}, words: Record<string, string> = {}): string {
+export function questText(
+  s: string,
+  npcs: Record<string, string> = {},
+  words: Record<string, string> = {},
+  depth = 0,
+): string {
   return s
     .replace(/<[^>]*>/g, '')
     .replace(/[%$]([^%$]*)[%$]/g, (_, m: string) => {
@@ -73,7 +80,9 @@ export function questText(s: string, npcs: Record<string, string> = {}, words: R
       // A quest item is named by the last of its arguments (its quest's name comes first).
       // A rune's tier is a star and its number (the client's `NoRichText_RuneTierFormat`: `★{0}`).
       if (k === 'runetier') return `★${args.at(-1) ?? ''}`
-      return words[`${k},${k === 'fakeitem' ? args.at(-1) : args.join(',')}`] || '…'
+      const w = words[`${k},${k === 'fakeitem' ? args.at(-1) : args.join(',')}`]
+      // An item's name can hold a marker of its own (a rune's tier).
+      return w ? (depth < 2 ? questText(w, npcs, words, depth + 1) : w) : '…'
     })
     .replace(/\\n/g, '\n')
     .trim()
@@ -102,6 +111,7 @@ function row(
     kind: q.kind,
     title: text(q.title),
     description: text(q.description),
+    badge: q.status === 'done' ? t('已完成') : '',
     sub: [npcs[q.npc] || npcName(npcs, q.npc) || '', text(q.stepTitle)].filter(Boolean).join('・'),
     status: q.status,
     objectives: q.objectives.map((o) => ({
@@ -158,7 +168,8 @@ export function arbeitLog(b: ArbeitBoard, now: number): QuestGroup[] {
     description: j.reward,
     sub: [j.npc, j.place, j.difficulty === 'unknown' ? '' : t(DIFFICULTY[j.difficulty])].filter(Boolean).join('・'),
     status: j.status === 'accepted' ? 'accepted' : j.status === 'done' ? 'done' : 'open',
-    objectives: j.reward ? [{ text: j.reward, count: 0, goal: 1, done: false }] : [],
+    badge: j.status === 'accepted' ? t('進行中') : j.status === 'done' ? t('已完成') : '',
+    objectives: [],
     deadline: j.deadline,
     expired: j.deadline > 0 && now >= j.deadline && j.status === 'accepted',
     repeatable: false,
