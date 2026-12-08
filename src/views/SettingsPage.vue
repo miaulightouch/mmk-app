@@ -267,9 +267,10 @@ const LIMIT_BY = computed(() => [
   { value: 'days' as const, text: t('最近幾天') },
   { value: 'count' as const, text: t('最近幾份') },
 ])
-/** The app's language (the tray menu follows it); `auto` follows the system. */
+/** The app's language (the tray menu follows it); `auto` follows the system, `region` the game's service. */
 const LANG_OPTIONS = computed<{ value: LangPref; text: string }[]>(() => [
   { value: 'auto', text: t('自動（依系統）') },
+  { value: 'region', text: t('自動（跟隨遊戲版本）') },
   ...LANGS,
 ])
 
@@ -435,7 +436,7 @@ onMounted(async () => {
                   :title="t('語言')"
                   :hint="
                     t(
-                      '介面與系統匣選單的語言。遊戲內的名稱（技能、怪物等）依遊戲客戶端而定，不會翻譯。遠端檢視的裝置可以在自己的設定頁選擇。',
+                      '介面與系統匣選單的語言；「跟隨遊戲版本」是台版用正體中文、日版用日本語。遊戲內的名稱（技能、怪物等）依遊戲客戶端而定，不會翻譯。遠端檢視的裝置可以在自己的設定頁選擇。',
                     )
                   "
                 >

@@ -91,6 +91,8 @@ export function createWeb(): Backend {
   async function catchUp() {
     try {
       fire('status', await invoke('status'))
+      // MMK may have started again to follow the other service (the language can follow it).
+      fire('region', await invoke('region_info'))
       const prefs = (await invoke<{ prefs?: unknown }>('get_config')).prefs
       if (prefs) fire('prefs', prefs)
       const history = await invoke<{ id: number; current: boolean }[]>('fights')

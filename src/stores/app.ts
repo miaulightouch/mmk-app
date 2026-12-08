@@ -1,8 +1,8 @@
 // Engine status and settings.
 import { defineStore } from 'pinia'
 import { ref, shallowRef, watch } from 'vue'
-import { api, readOnly } from '@/lib/backend'
-import { setLangPref } from '@/lib/i18n'
+import { api, listen, readOnly } from '@/lib/backend'
+import { setGameRegion, setLangPref } from '@/lib/i18n'
 import type { Config, Status } from '@/types'
 
 /** The engine's status; only its state until the app first sends one, or when the app cannot be reached. */
@@ -16,6 +16,16 @@ export const useAppStore = defineStore('app', () => {
 
   // The app's window speaks the language set in its config (a viewer keeps its own: its settings page).
   watch(config, (c) => c && !readOnly() && setLangPref(c.language))
+
+  // The service MMK follows decides the language when that is chosen. It changes only as MMK starts again, so a
+  // viewer asks again whenever it reconnects (lib/web.ts sends `region` then).
+  const loadRegion = () =>
+    api
+      .regionInfo()
+      .then((r) => setGameRegion(r.active))
+      .catch(() => {})
+  void loadRegion()
+  void listen<{ active: string }>('region', (r) => setGameRegion(r.active))
 
   async function saveConfig(next: Config) {
     const prev = config.value

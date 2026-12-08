@@ -126,13 +126,15 @@ pub enum CloseAction {
     Exit,
 }
 
-/// The language the UI is shown in; `auto` follows the system's.
+/// The language the UI is shown in; `auto` follows the system's, `region` the game's service (台版 正體中文, 日版 日本語).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub enum Language {
     #[default]
     #[serde(rename = "auto")]
     Auto,
+    #[serde(rename = "region")]
+    Region,
     #[serde(rename = "zh-TW")]
     ZhTw,
     #[serde(rename = "ja")]
@@ -142,10 +144,13 @@ pub enum Language {
 }
 
 impl Language {
-    /// What `Auto` stands for: the language Windows is shown in (any Chinese is 正體中文; English for the rest).
-    pub fn resolved(self) -> Self {
-        if self != Self::Auto {
-            return self;
+    /// What `Auto` and `Region` stand for: the language of the service followed (`region`: "jp" is Japanese, any
+    /// other 正體中文), or the one Windows is shown in (any Chinese is 正體中文; English for the rest).
+    pub fn resolved(self, region: &str) -> Self {
+        match self {
+            Self::Region => return if region == "jp" { Self::Ja } else { Self::ZhTw },
+            Self::Auto => {}
+            _ => return self,
         }
         #[cfg(windows)]
         {

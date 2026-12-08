@@ -119,6 +119,8 @@ export async function open(
     hostSettings?: boolean
     /** A viewer page older than its host (the fixture's host has a build it was not made from). */
     oldui?: boolean
+    /** The game's service the host follows (default tw). */
+    region?: 'tw' | 'jp'
   } = {},
 ) {
   const q = new URLSearchParams({ fixture: (opts.fights ?? [BOSS]).join(',') })
@@ -127,6 +129,7 @@ export async function open(
   if (isPhone(page) || opts.viewer) q.set('viewer', '')
   if (opts.hostSettings) q.set('hostSettings', '')
   if (opts.oldui) q.set('oldui', '')
+  if (opts.region) q.set('region', opts.region)
   if (opts.font) await useFont(page, opts.font)
   // Icons arrive after the page is laid out, as from the app over the network.
   await page.route('**/__e2e_icon/**', async (route) => {
