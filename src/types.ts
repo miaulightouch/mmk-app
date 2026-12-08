@@ -772,6 +772,11 @@ export type MissionInfo = {
    */
   membership: number
   membershipName: string
+  /**
+   * When it is open (Unix seconds; 0: no bound): the game shows only a mission open now.
+   */
+  start: number
+  end: number
 }
 
 export type RaidGroupInfo = {

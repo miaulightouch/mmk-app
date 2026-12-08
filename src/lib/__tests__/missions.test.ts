@@ -3,8 +3,8 @@ import { missionList, until } from '@/lib/missions'
 import type { CharacterProgress } from '@/types'
 
 const names = {
-  1: { title: 'A', description: 'A 3 次', goal: 3, membership: 0, membershipName: '' },
-  2: { title: 'B', description: '', goal: 1, membership: 7, membershipName: '會員甲' },
+  1: { title: 'A', description: 'A 3 次', goal: 3, membership: 0, membershipName: '', start: 0, end: 0 },
+  2: { title: 'B', description: '', goal: 1, membership: 7, membershipName: '會員甲', start: 0, end: 0 },
 }
 const char = (reset: number): CharacterProgress => ({
   name: 'x',
@@ -33,6 +33,23 @@ describe('missionList', () => {
       ['任務 9', 0, 1, false, false],
     ])
     expect([l.done, l.rewarded]).toEqual([2, 1])
+  })
+
+  it('leaves out a mission not open now (one that took or will take the place of another)', () => {
+    const swapped = {
+      ...names,
+      3: { title: 'C', description: '', goal: 2, membership: 0, membershipName: '', start: 0, end: 400 },
+      4: { title: 'C', description: '', goal: 1, membership: 0, membershipName: '', start: 400, end: 0 },
+    }
+    const c = {
+      ...char(1000),
+      daily: [
+        { key: 3, count: 2, rewarded: false },
+        { key: 4, count: 1, rewarded: true },
+      ],
+    }
+    expect(missionList(c, 'daily', swapped, 500).rows.map((r) => [r.key, r.goal])).toEqual([[4, 1]])
+    expect(missionList(c, 'daily', swapped, 300).rows.map((r) => [r.key, r.goal])).toEqual([[3, 2]])
   })
 
   it('marks those needing a membership the account has not', () => {

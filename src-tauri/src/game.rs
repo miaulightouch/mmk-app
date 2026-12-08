@@ -385,6 +385,9 @@ pub struct MissionInfo {
     /// The membership it needs (membership key, as in `Records::memberships`; 0: none) and its name.
     pub membership: u32,
     pub membership_name: String,
+    /// When it is open (Unix seconds; 0: no bound): the game shows only a mission open now.
+    pub start: f64,
+    pub end: f64,
 }
 
 impl From<&v1::GameData> for GameNames {
@@ -404,7 +407,7 @@ impl From<&v1::GameData> for GameNames {
             missions: g
                 .missions
                 .iter()
-                .map(|(k, x)| (*k, MissionInfo { title: x.title.clone(), description: x.description.clone(), goal: x.goal, membership: x.membership, membership_name: x.membership_name.clone() }))
+                .map(|(k, x)| (*k, MissionInfo { title: x.title.clone(), description: x.description.clone(), goal: x.goal, membership: x.membership, membership_name: x.membership_name.clone(), start: x.start, end: x.end }))
                 .collect(),
             abyss_seasons: m(&g.abyss_seasons),
             raid_groups: g.raid_groups.iter().map(|(k, x)| (*k, RaidGroupInfo { name: x.name.clone(), max_rewards: x.max_rewards, icon: x.icon.clone() })).collect(),

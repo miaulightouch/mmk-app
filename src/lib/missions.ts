@@ -63,7 +63,13 @@ export function missionList(
   // The next one after `now`: resets come a day (a week) apart.
   const period = kind === 'daily' ? DAY : 7 * DAY
   const reset = told > 0 && stale ? told + Math.ceil((now - told + 1) / period) * period : told
+  // A mission not open now (one taking another's place) the game does not show, though the server tells of it.
+  const open = (k: number) => {
+    const n = names[k]
+    return !n || ((!n.start || n.start <= now) && (!n.end || now < n.end))
+  }
   const rows = list
+    .filter((m) => open(m.key))
     .map((m) => {
       const n = names[m.key]
       const goal = Math.max(n?.goal ?? 1, 1)
