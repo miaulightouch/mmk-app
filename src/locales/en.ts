@@ -339,6 +339,7 @@ export default {
   '還有 {n} 招': '{n} more {n|skill|skills}',
   類型: 'Type',
   '這場紀錄沒有效果資料（之後錄的才有）': 'This record has no effect data (only later recordings do)',
+  '拖曳排序': 'Drag to reorder',
   '{name} 往上': 'Move {name} up',
   已儲存: 'Saved',
   儲存: 'Save',

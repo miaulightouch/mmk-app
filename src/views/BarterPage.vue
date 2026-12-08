@@ -62,11 +62,27 @@ const lacking = computed(() => {
     .sort((a, b) => at(a.n.id) - at(b.n.id) || a.i - b.i)
     .map((x) => x.n)
 })
-function stepNeed(i: number, by: -1 | 1) {
+/** Dragging a material by its handle (pointer events, so a finger does it too): it moves to where it is let go. */
+const needDrag = ref<{ id: string; over: string } | null>(null)
+function needDown(e: PointerEvent, id: string) {
+  ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+  needDrag.value = { id, over: id }
+}
+function needMove(e: PointerEvent) {
+  const d = needDrag.value
+  if (!d) return
+  const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-lack]')?.dataset.lack
+  if (over) d.over = over
+}
+function needUp() {
+  const d = needDrag.value
+  needDrag.value = null
+  if (!d || d.over === d.id) return
   const ids = lacking.value.map((n) => n.id)
-  const at = i + by
-  if (at < 0 || at >= ids.length) return
-  ;[ids[i], ids[at]] = [ids[at]!, ids[i]!]
+  const from = ids.indexOf(d.id)
+  const to = ids.indexOf(d.over)
+  if (from < 0 || to < 0) return
+  ids.splice(to, 0, ...ids.splice(from, 1))
   needOrder.value = ids.concat(needOrder.value.filter((k) => !ids.includes(k)))
 }
 /** Wide: the materials stand as a column at the end; narrow: the page has two tabs, shops and materials. */
@@ -331,7 +347,16 @@ function step(shown: number[], i: number, by: -1 | 1) {
             <p v-if="!inventory" class="hint">{{ t('還沒有背包資料：這個角色換一次區域後就會出現。') }}</p>
             <p v-else-if="!lacking.length" class="hint">{{ t('材料都夠了') }}</p>
             <ul v-else flex flex-col gap-2>
-              <li v-for="(n, i) in lacking" :key="n.id" flex items-center gap-2 min-w-0 data-lack>
+              <li
+                v-for="n in lacking"
+                :key="n.id"
+                flex
+                items-center
+                gap-2
+                min-w-0
+                :data-lack="n.id"
+                :class="needDrag && needDrag.over === n.id && needDrag.id !== n.id ? 'outline-2 outline-accent/60' : ''"
+              >
                 <GameIcon kind="item" :name="n.icon" :size="32" />
                 <span flex-1 min-w-0>
                   <span block truncate text-sm>{{ n.name }}</span>
@@ -344,26 +369,21 @@ function step(shown: number[], i: number, by: -1 | 1) {
                 <span shrink-0 tabular-nums text-sm font-semibold text-warn>{{
                   t('缺 {n}', { n: n.missing ?? 0 })
                 }}</span>
-                <template v-if="arranging">
-                  <button
-                    type="button"
-                    class="btn-icon"
-                    :disabled="i === 0"
-                    :aria-label="t('{name} 往上', { name: n.name })"
-                    @click="stepNeed(i, -1)"
-                  >
-                    <Icon name="chevron" class="rotate-180" />
-                  </button>
-                  <button
-                    type="button"
-                    class="btn-icon"
-                    :disabled="i === lacking.length - 1"
-                    :aria-label="t('{name} 往下', { name: n.name })"
-                    @click="stepNeed(i, 1)"
-                  >
-                    <Icon name="chevron" />
-                  </button>
-                </template>
+                <span
+                  v-if="arranging"
+                  shrink-0
+                  cursor-grab
+                  touch-none
+                  text-muted
+                  :aria-label="t('拖曳排序')"
+                  data-need-grip
+                  @pointerdown="needDown($event, n.id)"
+                  @pointermove="needMove"
+                  @pointerup="needUp"
+                  @pointercancel="needDrag = null"
+                >
+                  <Icon name="updown" />
+                </span>
               </li>
             </ul>
             <p v-if="inventory && unknown.length" class="hint">
