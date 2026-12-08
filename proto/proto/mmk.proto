@@ -272,11 +272,11 @@ message GameData {
   // Those of them that are bosses of a field: met in the open, with no wait before the fight, and again right
   // after one was killed. Since contract 1.12.
   repeated uint32 field_boss_monsters = 34;
-  // Barter shops (an NPC's shop that trades goods for goods), with what they sell. Since contract 1.14.
+  // Barter shops (an NPC's shop that trades goods for goods), with what they sell. Since contract 1.15.
   repeated BarterShop barter_shops = 35;
 }
 
-// One NPC's barter shop. Since contract 1.14.
+// One NPC's barter shop. Since contract 1.15.
 message BarterShop {
   // The NPC's name as the game shows it, and the shop's.
   string npc = 1;
@@ -815,12 +815,12 @@ message Records {
   optional uint32 summon_circle_rewards = 9;
   // The part-time job board; absent: not told yet. Since contract 1.11.
   ArbeitBoard arbeit = 10;
-  // What was bought in the barter shops; absent: not told yet. Since contract 1.14.
+  // What was bought in the barter shops; absent: not told yet. Since contract 1.15.
   BarterRecords barter = 11;
 }
 
 // The last purchase of each product ever bought (the game keeps them past a reset: it is for the app to tell
-// whether one falls in the cycle now). One an account bought shows on every character. Since contract 1.14.
+// whether one falls in the cycle now). One an account bought shows on every character. Since contract 1.15.
 message BarterRecords {
   repeated BarterPurchase purchases = 1;
 }
