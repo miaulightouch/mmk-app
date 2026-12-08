@@ -400,7 +400,7 @@ onMounted(async () => {
                     :label="t('戰鬥紀錄保留')"
                   />
                 </SettingRow>
-                <SettingRow :title="t('記錄野外戰鬥')" :hint="t('關閉時只記錄副本、深淵與團隊副本。開啟時，自己沒有出手的野外戰鬥結束後不保留。')" toggle>
+                <SettingRow :title="t('記錄野外戰鬥')" :hint="t('關閉時只記錄副本、深淵與團隊副本。')" toggle>
                   <Toggle v-model="form.recordFields" />
                 </SettingRow>
               </template>
