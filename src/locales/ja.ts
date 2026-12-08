@@ -527,6 +527,8 @@ export default {
   'MMK 的設定': 'MMK の設定',
   '修改主機上的設定，所有裝置都會套用。遠端檢視本身、網路卡、錄檔與擴充只能在主機上修改。':
     'ホストの設定を変更します。すべての端末に適用されます。リモート表示自体、ネットワークカード、録画、拡張機能はホストでのみ変更できます。',
+  '這一頁只能在主機上修改。': 'このページはホストでのみ変更できます。',
+  '只能在主機上修改。': 'ホストでのみ変更できます。',
 } as Record<string, string>
 
 /** Texts the app's backend writes (errors, status); `{e}` stands for a part that varies. */

@@ -526,6 +526,8 @@ export default {
   'MMK 的設定': 'MMK settings',
   '修改主機上的設定，所有裝置都會套用。遠端檢視本身、網路卡、錄檔與擴充只能在主機上修改。':
     'Change the settings on the host; they apply to every device. The remote view itself, the network adapter, recordings and extensions can be changed on the host only.',
+  '這一頁只能在主機上修改。': 'This page can be changed on the host only.',
+  '只能在主機上修改。': 'Can be changed on the host only.',
 } as Record<string, string>
 
 /** Texts the app's backend writes (errors, status); `{e}` stands for a part that varies. */

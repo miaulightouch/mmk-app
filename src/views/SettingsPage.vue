@@ -43,13 +43,11 @@ const TABS = [
   { key: 'dev', text: N('開發'), title: N('開發用') },
   { key: 'about', text: N('關於'), title: N('關於 MMK') },
 ] as const
+/** Tabs a viewer sees but cannot change: the app refuses it too (`Config::for_remote`). */
+const HOST_ONLY: string[] = ['web', 'ext', 'dev', 'about']
 const tab = ref<string>('capture')
 /** The dev tab in dev builds (where `dev` is known), and in others while recordings are left to find. */
-const tabs = computed(() =>
-  TABS.filter((x) =>
-    remote ? ['capture', 'display', 'window'].includes(x.key) : x.key !== 'dev' || dev.value || hasCaptures.value,
-  ),
-)
+const tabs = computed(() => TABS.filter((x) => x.key !== 'dev' || dev.value || hasCaptures.value))
 
 /** Tailscale is installed here, so its integration can be turned on; asked when the 遠端檢視 tab opens. */
 const tailscale = ref(false)
@@ -181,7 +179,7 @@ async function save() {
   const restep = cfg.chartStep !== c.chartStep || chartActors !== c.chartActors
   error.value = ''
   try {
-    if (!remote) await prefs.setPrefs({ showPets, smoothSecs, units, foldPets, hideSmall, hideMembershipMissions })
+    await prefs.setPrefs({ showPets, smoothSecs, units, foldPets, hideSmall, hideMembershipMissions })
     await app.saveConfig({
       ...cfg,
       device: cfg.device || null,
@@ -304,13 +302,6 @@ async function replay(path: string | null) {
 }
 
 onMounted(async () => {
-  if (remote) {
-    api
-      .regionInfo()
-      .then((r) => (region.value = r))
-      .catch(() => {})
-    return
-  }
   api
     .regionInfo()
     .then((r) => (region.value = r))
@@ -326,6 +317,7 @@ onMounted(async () => {
       recording.value = d.recordings[0]?.path ?? ''
     })
     .catch(() => (dev.value = null))
+  if (remote) return
   devices.value = await api.listDevices().catch((e) => {
     msg.value = () => host(String(e))
     return []
@@ -384,14 +376,22 @@ onMounted(async () => {
         <template v-else>
           <TabsContent v-for="tb in tabs" :key="tb.key" :value="tb.key" max-w-2xl outline-none>
             <h3 mb-3 text-base font-semibold>{{ t(tb.title) }}</h3>
+            <p v-if="remote && HOST_ONLY.includes(tb.key)" mb-2 text-xs text-muted>{{ t('這一頁只能在主機上修改。') }}</p>
             <div class="card" rounded-xl divide-y divide-line>
               <template v-if="tb.key === 'capture'">
                 <SettingRow :title="t('遊戲版本')" :hint="regionHint">
                   <Select v-model="form.region" :options="REGIONS" :label="t('遊戲版本')" w-40 />
                 </SettingRow>
-                <SettingRow v-if="!remote" :title="t('網路卡')" :hint="msg()" one-line wrap>
-                  <button type="button" class="btn" @click="detect">{{ t('測試') }}</button>
-                  <Select v-model="form.device" :options="deviceOptions" :label="t('網路卡')" w-56 max-sm:flex-1 />
+                <SettingRow :title="t('網路卡')" :hint="remote ? t('只能在主機上修改。') : msg()" one-line wrap>
+                  <button type="button" class="btn" :disabled="remote" @click="detect">{{ t('測試') }}</button>
+                  <Select
+                    v-model="form.device"
+                    :options="deviceOptions"
+                    :label="t('網路卡')"
+                    :disabled="remote"
+                    w-56
+                    max-sm:flex-1
+                  />
                 </SettingRow>
                 <SettingRow :title="t('伺服器連接埠')" :hint="t('遊戲伺服器使用的 TCP 連接埠。')">
                   <input
@@ -434,7 +434,7 @@ onMounted(async () => {
                 >
                   <Select v-model="form.language" :options="LANG_OPTIONS" :label="t('語言')" w-40 />
                 </SettingRow>
-                <SettingRow v-if="!remote" :title="t('列出寵物')" :hint="t('在輸出排行與 DPS 圖中顯示寵物。')" toggle>
+                <SettingRow :title="t('列出寵物')" :hint="t('在輸出排行與 DPS 圖中顯示寵物。')" toggle>
                   <Toggle v-model="form.showPets" />
                 </SettingRow>
                 <SettingRow :title="t('限制更新頻率')" :hint="t('每秒最多約 10 次，減輕大型戰鬥時的負擔。')" toggle>
@@ -458,7 +458,6 @@ onMounted(async () => {
                   />
                 </SettingRow>
                 <SettingRow
-                  v-if="!remote"
                   :title="t('召喚物併入主人')"
                   :hint="t('戰鬥分析的名單把寵物與NPC算進主人那一列。')"
                   toggle
@@ -466,7 +465,6 @@ onMounted(async () => {
                   <Toggle v-model="form.foldPets" />
                 </SettingRow>
                 <SettingRow
-                  v-if="!remote"
                   :title="t('隱藏 <1%')"
                   :hint="t('戰鬥分析的名單超過 12 列時，占比不到 1% 的先不列出，名單底下可點開。')"
                   toggle
@@ -474,17 +472,16 @@ onMounted(async () => {
                   <Toggle v-model="form.hideSmall" />
                 </SettingRow>
                 <SettingRow
-                  v-if="!remote"
                   :title="t('隱藏會員任務')"
                   :hint="t('帳號沒有任務所需的會籍時，每日／每週不列出這些任務。每日／每週頁上的開關是同一個設定。')"
                   toggle
                 >
                   <Toggle v-model="form.hideMembershipMissions" />
                 </SettingRow>
-                <SettingRow v-if="!remote" :title="t('曲線平滑')" :hint="t('取最近幾秒的平均。')">
+                <SettingRow :title="t('曲線平滑')" :hint="t('取最近幾秒的平均。')">
                   <Select v-model="form.smoothSecs" :options="SMOOTH" :label="t('曲線平滑')" w-40 />
                 </SettingRow>
-                <SettingRow v-if="!remote" :title="t('數字單位')" :hint="t('顯示設定也會套用到遠端檢視。')">
+                <SettingRow :title="t('數字單位')" :hint="t('顯示設定也會套用到遠端檢視。')">
                   <Select v-model="form.units" :options="UNITS" :label="t('數字單位')" w-40 />
                 </SettingRow>
                 <SettingRow :title="t('GPU 加速')" :hint="t('讓介面用顯示卡繪圖。重新啟動 MMK 後生效。')" toggle>
@@ -509,209 +506,217 @@ onMounted(async () => {
               </template>
 
               <template v-else-if="tb.key === 'ext'">
-                <SettingRow
-                  :title="t('載入擴充')"
-                  :hint="
-                    t(
-                      '啟動時載入資料夾 %LOCALAPPDATA%\\net.lightouch.mmk\\extensions 內的擴充（.zip 或資料夾）。擴充的程式在 MMK 裡執行，能讀到擷取的資料：只放你信任的擴充。重新啟動 MMK 後生效。',
-                    )
-                  "
-                  toggle
-                >
-                  <Toggle v-model="form.extensions" />
-                </SettingRow>
-                <ExtensionSettings
-                  v-if="extensions.length"
-                  v-model:off="form.extensionsOff"
-                  v-model:order="form.extensionOrder"
-                  :list="extensions"
-                />
-                <p v-else-if="app.config?.extensions" class="empty">{{ t('extensions 資料夾裡沒有擴充。') }}</p>
+                <fieldset class="contents" :disabled="remote">
+                  <SettingRow
+                    :title="t('載入擴充')"
+                    :hint="
+                      t(
+                        '啟動時載入資料夾 %LOCALAPPDATA%\\net.lightouch.mmk\\extensions 內的擴充（.zip 或資料夾）。擴充的程式在 MMK 裡執行，能讀到擷取的資料：只放你信任的擴充。重新啟動 MMK 後生效。',
+                      )
+                    "
+                    toggle
+                  >
+                    <Toggle v-model="form.extensions" />
+                  </SettingRow>
+                  <ExtensionSettings
+                    v-if="extensions.length"
+                    v-model:off="form.extensionsOff"
+                    v-model:order="form.extensionOrder"
+                    :list="extensions"
+                  />
+                  <p v-else-if="app.config?.extensions" class="empty">{{ t('extensions 資料夾裡沒有擴充。') }}</p>
+                </fieldset>
               </template>
 
               <template v-else-if="tb.key === 'web'">
-                <SettingRow
-                  :title="t('讓其他裝置查看')"
-                  :hint="t('用手機瀏覽器開啟，唯讀。開啟後按標題列的 QR 按鈕取得連結。')"
-                  toggle
-                >
-                  <Toggle v-model="form.webEnabled" />
-                </SettingRow>
-                <SettingRow
-                  :title="t('連接埠')"
-                  :hint="t('第一次開啟時 Windows 防火牆會詢問，請允許。')"
-                  :off="!form.webEnabled"
-                >
-                  <input
-                    v-model.number="form.webPort"
-                    class="field"
-                    w-20
-                    text-right
-                    font-mono
-                    type="number"
-                    min="1024"
-                    max="65535"
-                    :disabled="!form.webEnabled"
-                    :aria-label="t('連接埠')"
-                  />
-                </SettingRow>
-                <SettingRow
-                  :title="t('允許遠端修改設定')"
-                  :hint="
-                    t(
-                      '開啟後，遠端檢視的裝置也能修改 MMK 的設定。遠端檢視本身（開關、連接埠、密鑰、Tailscale）、網路卡、錄檔與擴充只能在這台電腦上修改。',
-                    )
-                  "
-                  :off="!form.webEnabled"
-                  toggle
-                >
-                  <Toggle v-model="form.webSettings" :disabled="!form.webEnabled" />
-                </SettingRow>
-                <SettingRow :title="t('存取密鑰')" :hint="t('重新產生後，舊連結就會失效。')" :off="!form.webEnabled">
-                  <code font-mono text-xs select-all>{{ form.webKey || '—' }}</code>
-                  <button type="button" class="btn" :disabled="!form.webEnabled" @click="newKey">
-                    {{ t('重新產生') }}
-                  </button>
-                </SettingRow>
-                <SettingRow :title="t('Tailscale 安全連線')" :hint="tailscaleHint" :off="!form.webEnabled">
-                  <div flex flex-col items-end gap-1>
-                    <button
-                      type="button"
-                      class="btn"
-                      :disabled="!form.webEnabled || (!tailscale && !form.webTailscale)"
-                      @click="form.webTailscale = !form.webTailscale"
-                    >
-                      {{ form.webTailscale ? t('停用') : t('啟用') }}
+                <fieldset class="contents" :disabled="remote">
+                  <SettingRow
+                    :title="t('讓其他裝置查看')"
+                    :hint="t('用手機瀏覽器開啟，唯讀。開啟後按標題列的 QR 按鈕取得連結。')"
+                    toggle
+                  >
+                    <Toggle v-model="form.webEnabled" />
+                  </SettingRow>
+                  <SettingRow
+                    :title="t('連接埠')"
+                    :hint="t('第一次開啟時 Windows 防火牆會詢問，請允許。')"
+                    :off="!form.webEnabled"
+                  >
+                    <input
+                      v-model.number="form.webPort"
+                      class="field"
+                      w-20
+                      text-right
+                      font-mono
+                      type="number"
+                      min="1024"
+                      max="65535"
+                      :disabled="!form.webEnabled"
+                      :aria-label="t('連接埠')"
+                    />
+                  </SettingRow>
+                  <SettingRow
+                    :title="t('允許遠端修改設定')"
+                    :hint="
+                      t(
+                        '開啟後，遠端檢視的裝置也能修改 MMK 的設定。遠端檢視本身（開關、連接埠、密鑰、Tailscale）、網路卡、錄檔與擴充只能在這台電腦上修改。',
+                      )
+                    "
+                    :off="!form.webEnabled"
+                    toggle
+                  >
+                    <Toggle v-model="form.webSettings" :disabled="!form.webEnabled" />
+                  </SettingRow>
+                  <SettingRow :title="t('存取密鑰')" :hint="t('重新產生後，舊連結就會失效。')" :off="!form.webEnabled">
+                    <code font-mono text-xs select-all>{{ form.webKey || '—' }}</code>
+                    <button type="button" class="btn" :disabled="!form.webEnabled" @click="newKey">
+                      {{ t('重新產生') }}
                     </button>
-                    <!-- The certificate is public: its name goes into the Certificate Transparency logs for good. -->
-                    <small v-if="tailscale || form.webTailscale" max-w-60 text-right text-xs leading-snug text-warn>{{
-                      t('啟用後，這台電腦在 Tailscale 的名稱會出現在公開的憑證紀錄，而且無法撤回。')
-                    }}</small>
-                  </div>
-                </SettingRow>
+                  </SettingRow>
+                  <SettingRow :title="t('Tailscale 安全連線')" :hint="tailscaleHint" :off="!form.webEnabled">
+                    <div flex flex-col items-end gap-1>
+                      <button
+                        type="button"
+                        class="btn"
+                        :disabled="!form.webEnabled || (!tailscale && !form.webTailscale)"
+                        @click="form.webTailscale = !form.webTailscale"
+                      >
+                        {{ form.webTailscale ? t('停用') : t('啟用') }}
+                      </button>
+                      <!-- The certificate is public: its name goes into the Certificate Transparency logs for good. -->
+                      <small v-if="tailscale || form.webTailscale" max-w-60 text-right text-xs leading-snug text-warn>{{
+                        t('啟用後，這台電腦在 Tailscale 的名稱會出現在公開的憑證紀錄，而且無法撤回。')
+                      }}</small>
+                    </div>
+                  </SettingRow>
+                </fieldset>
               </template>
 
               <template v-else-if="tb.key === 'dev'">
-                <!-- Raw packets are kept by dev builds only. -->
-                <template v-if="dev">
+                <fieldset class="contents" :disabled="remote">
+                  <!-- Raw packets are kept by dev builds only. -->
+                  <template v-if="dev">
+                    <SettingRow
+                      :title="t('保存封包錄檔')"
+                      :hint="t('擷取時自動保存原始封包。錄檔含帳號資料，只存在本機，請勿外流。')"
+                      toggle
+                    >
+                      <Toggle v-model="form.saveCaptures" />
+                    </SettingRow>
+                    <SettingRow
+                      :title="t('錄檔保留')"
+                      :hint="t('更早的錄檔會在下次開始擷取時刪除。')"
+                      :off="!form.saveCaptures"
+                    >
+                      <Select
+                        v-model="form.captureLimitBy"
+                        :options="LIMIT_BY"
+                        :label="t('錄檔保留方式')"
+                        :disabled="!form.saveCaptures"
+                        w-32
+                      />
+                      <NumberField
+                        v-if="form.captureLimitBy === 'days'"
+                        v-model="form.captureDays"
+                        :unit="t('天')"
+                        :min="1"
+                        :max="365"
+                        :label="t('保留天數')"
+                        :disabled="!form.saveCaptures"
+                      />
+                      <NumberField
+                        v-else
+                        v-model="form.captureCount"
+                        :unit="t('份')"
+                        :min="1"
+                        :max="10000"
+                        :label="t('保留份數')"
+                        :disabled="!form.saveCaptures"
+                      />
+                    </SettingRow>
+                    <SettingRow
+                      :title="t('錄檔存放位置')"
+                      :hint="
+                        t(
+                          '完整路徑；留空存在資料夾內的 captures。資料夾內超出保留範圍的 .pcap 會被刪除，請用專用資料夾。',
+                        )
+                      "
+                      :off="!form.saveCaptures"
+                      below
+                    >
+                      <input
+                        v-model="form.captureDir"
+                        class="field"
+                        w-80
+                        max-sm:basis-full
+                        font-mono
+                        type="text"
+                        spellcheck="false"
+                        :placeholder="t('（預設）')"
+                        :disabled="!form.saveCaptures"
+                        :aria-label="t('錄檔存放位置')"
+                      />
+                    </SettingRow>
+                  </template>
                   <SettingRow
-                    :title="t('保存封包錄檔')"
-                    :hint="t('擷取時自動保存原始封包。錄檔含帳號資料，只存在本機，請勿外流。')"
-                    toggle
+                    v-if="dev || hasCaptures"
+                    :title="t('錄檔資料夾')"
+                    :hint="dev ? '' : t('先前保存的封包錄檔，含帳號資料；不需要可以開啟資料夾刪除。')"
                   >
-                    <Toggle v-model="form.saveCaptures" />
+                    <button type="button" class="btn" @click="openCaptures">{{ t('開啟') }}</button>
                   </SettingRow>
+                  <!-- Dev builds only. -->
                   <SettingRow
-                    :title="t('錄檔保留')"
-                    :hint="t('更早的錄檔會在下次開始擷取時刪除。')"
-                    :off="!form.saveCaptures"
-                  >
-                    <Select
-                      v-model="form.captureLimitBy"
-                      :options="LIMIT_BY"
-                      :label="t('錄檔保留方式')"
-                      :disabled="!form.saveCaptures"
-                      w-32
-                    />
-                    <NumberField
-                      v-if="form.captureLimitBy === 'days'"
-                      v-model="form.captureDays"
-                      :unit="t('天')"
-                      :min="1"
-                      :max="365"
-                      :label="t('保留天數')"
-                      :disabled="!form.saveCaptures"
-                    />
-                    <NumberField
-                      v-else
-                      v-model="form.captureCount"
-                      :unit="t('份')"
-                      :min="1"
-                      :max="10000"
-                      :label="t('保留份數')"
-                      :disabled="!form.saveCaptures"
-                    />
-                  </SettingRow>
-                  <SettingRow
-                    :title="t('錄檔存放位置')"
+                    v-if="dev"
+                    :title="t('重播錄檔')"
                     :hint="
-                      t(
-                        '完整路徑；留空存在資料夾內的 captures。資料夾內超出保留範圍的 .pcap 會被刪除，請用專用資料夾。',
-                      )
+                      replayMsg ||
+                      (dev.dataDir
+                        ? t('資料存在 {dir}，不影響正式的設定與紀錄。', { dir: dev.dataDir })
+                        : t('需要以 MMK_DATA_DIR 指定獨立資料夾啟動 MMK 才能重播。'))
                     "
-                    :off="!form.saveCaptures"
+                    :error="replayFailed"
                     below
                   >
-                    <input
-                      v-model="form.captureDir"
-                      class="field"
-                      w-80
+                    <Select
+                      v-model="recording"
+                      :options="recordingOptions"
+                      :label="t('錄檔')"
+                      :disabled="!recordingOptions.length"
+                      w-56
                       max-sm:basis-full
-                      font-mono
-                      type="text"
-                      spellcheck="false"
-                      :placeholder="t('（預設）')"
-                      :disabled="!form.saveCaptures"
-                      :aria-label="t('錄檔存放位置')"
                     />
+                    <Select v-model="speed" :options="SPEEDS" :label="t('速度')" w-20 />
+                    <button type="button" class="btn" :disabled="!recording" @click="replay(recording)">
+                      <Icon name="play" :size="12" />{{ t('重播') }}
+                    </button>
+                    <button type="button" class="btn" @click="replay(null)">
+                      <Icon name="stop" :size="12" />{{ t('停止') }}
+                    </button>
                   </SettingRow>
-                </template>
-                <SettingRow
-                  v-if="dev || hasCaptures"
-                  :title="t('錄檔資料夾')"
-                  :hint="dev ? '' : t('先前保存的封包錄檔，含帳號資料；不需要可以開啟資料夾刪除。')"
-                >
-                  <button type="button" class="btn" @click="openCaptures">{{ t('開啟') }}</button>
-                </SettingRow>
-                <!-- Dev builds only. -->
-                <SettingRow
-                  v-if="dev"
-                  :title="t('重播錄檔')"
-                  :hint="
-                    replayMsg ||
-                    (dev.dataDir
-                      ? t('資料存在 {dir}，不影響正式的設定與紀錄。', { dir: dev.dataDir })
-                      : t('需要以 MMK_DATA_DIR 指定獨立資料夾啟動 MMK 才能重播。'))
-                  "
-                  :error="replayFailed"
-                  below
-                >
-                  <Select
-                    v-model="recording"
-                    :options="recordingOptions"
-                    :label="t('錄檔')"
-                    :disabled="!recordingOptions.length"
-                    w-56
-                    max-sm:basis-full
-                  />
-                  <Select v-model="speed" :options="SPEEDS" :label="t('速度')" w-20 />
-                  <button type="button" class="btn" :disabled="!recording" @click="replay(recording)">
-                    <Icon name="play" :size="12" />{{ t('重播') }}
-                  </button>
-                  <button type="button" class="btn" @click="replay(null)">
-                    <Icon name="stop" :size="12" />{{ t('停止') }}
-                  </button>
-                </SettingRow>
+                </fieldset>
               </template>
 
               <template v-else-if="tb.key === 'about'">
-                <SettingRow :title="t('版本')">
-                  <code font-mono text-xs select-all>{{ update.version ? `v${update.version}` : '—' }}</code>
-                </SettingRow>
-                <SettingRow :title="t('更新')" :hint="updateText" live :error="!!update.error && !update.installing">
-                  <button
-                    v-if="update.latest"
-                    type="button"
-                    class="btn-primary"
-                    :disabled="update.installing || update.reopen"
-                    @click="update.install()"
-                  >
-                    {{ t('更新並重新啟動') }}
-                  </button>
-                  <button v-else type="button" class="btn" :disabled="update.checking" @click="update.check()">
-                    {{ t('檢查更新') }}
-                  </button>
-                </SettingRow>
+                <fieldset class="contents" :disabled="remote">
+                  <SettingRow :title="t('版本')">
+                    <code font-mono text-xs select-all>{{ update.version ? `v${update.version}` : '—' }}</code>
+                  </SettingRow>
+                  <SettingRow :title="t('更新')" :hint="updateText" live :error="!!update.error && !update.installing">
+                    <button
+                      v-if="update.latest"
+                      type="button"
+                      class="btn-primary"
+                      :disabled="update.installing || update.reopen"
+                      @click="update.install()"
+                    >
+                      {{ t('更新並重新啟動') }}
+                    </button>
+                    <button v-else type="button" class="btn" :disabled="update.checking" @click="update.check()">
+                      {{ t('檢查更新') }}
+                    </button>
+                  </SettingRow>
+                </fieldset>
               </template>
             </div>
           </TabsContent>
