@@ -58,10 +58,36 @@ test('altering: each work with how far it is and the time it has left', async ({
     '0:30:00',
   ])
 
-  // Seven works to a row at every size: all on one row, the ring inside its column, the percent and the time left
+  // Seven works to a row from sm (640 px) up; on phones four to a row, the rest going on below from the left (seven:
+  // 4 + 3, six: 4 + 2), each ring at least 64 px. Everywhere the ring inside its column, the percent and the time left
   // whole (not cut off), and no facility wider than its card.
-  const tops = await wood.locator('[data-work]').evaluateAll((ws) => ws.map((w) => w.getBoundingClientRect().top))
-  expect(new Set(tops).size, 'wood works on one row').toBe(1)
+  const rows = (f: typeof wood) =>
+    f.locator('[data-work]').evaluateAll((ws) => {
+      const by = new Map<number, number[]>()
+      for (const w of ws) {
+        const r = w.getBoundingClientRect()
+        by.set(Math.round(r.top), [...(by.get(Math.round(r.top)) ?? []), Math.round(r.left)])
+      }
+      return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([, lefts]) => lefts)
+    })
+  const phone = page.viewportSize()!.width < 640
+  const woodRows = await rows(wood)
+  const leatherRows = await rows(leather)
+  expect(
+    woodRows.map((r) => r.length),
+    'wood works to a row',
+  ).toEqual(phone ? [4, 3] : [7])
+  expect(
+    leatherRows.map((r) => r.length),
+    'leather works to a row',
+  ).toEqual(phone ? [4, 2] : [6])
+  if (phone) {
+    expect(woodRows[1]![0], 'second row from the left').toBe(woodRows[0]![0])
+    const rings = await wood
+      .locator('[data-work]')
+      .evaluateAll((ws) => ws.map((w) => w.firstElementChild!.getBoundingClientRect().width))
+    expect(Math.min(...rings), 'ring size on a phone').toBeGreaterThanOrEqual(64)
+  }
   const cut = await page
     .locator('[data-left], [data-percent]')
     .evaluateAll((ls) => ls.filter((l) => l.scrollWidth > l.clientWidth).map((l) => l.textContent))
