@@ -12,6 +12,7 @@
 # Repository settings (Settings > Secrets and variables > Actions):
 #   secrets.TAURI_SIGNING_PRIVATE_KEY, secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD   signing key
 #   vars.TAURI_UPDATER_PUBKEY                                                       its public key
+#   vars.EXTRA_UPDATER_PUBKEY                                                       public key of the `mmk-extra` extension's own signing key (src-tauri/src/extra_dl.rs)
 # The app downloads updates from this repository's releases without signing in, so the releases must
 # be public.
 name: release
@@ -33,6 +34,7 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       MMK_REPO: ${{ github.repository }}
       MMK_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+      MMK_EXTRA_PUBKEY: ${{ vars.EXTRA_UPDATER_PUBKEY }}
     steps:
       - uses: actions/checkout@v7
 
@@ -43,6 +45,7 @@ jobs:
           [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME != src-tauri/Cargo.toml version $version"; exit 1; }
           gh release view "$GITHUB_REF_NAME" > /dev/null || { echo "draft the release $GITHUB_REF_NAME with its notes first"; exit 1; }
           [ -n "$MMK_UPDATER_PUBKEY" ] || { echo "set repository variable TAURI_UPDATER_PUBKEY"; exit 1; }
+          [ -n "$MMK_EXTRA_PUBKEY" ] || { echo "set repository variable EXTRA_UPDATER_PUBKEY"; exit 1; }
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v7

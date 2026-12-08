@@ -13,7 +13,8 @@
 //!   still updated. Extensions load at start only, so the new one is used from the next start.
 //! - Present but not a readable `mmk-extra` zip (a folder, or a zip of the user's own): left alone.
 //!
-//! Without the signing key (`MMK_UPDATER_PUBKEY`; builds of one's own) nothing is downloaded.
+//! It is signed with a key of its own, apart from the app's and decoder's: `MMK_EXTRA_PUBKEY` (build setting, the
+//! public key as `tauri signer` prints it). Without it (builds of one's own) nothing is downloaded.
 use crate::{core_dl, update};
 use mmk_proto::CONTRACT_MAJOR;
 use std::path::{Path, PathBuf};
@@ -28,7 +29,7 @@ const MARKER: &str = "extra-installed";
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
 fn pubkey() -> Option<&'static str> {
-    option_env!("MMK_UPDATER_PUBKEY").filter(|k| !k.is_empty())
+    option_env!("MMK_EXTRA_PUBKEY").filter(|k| !k.is_empty())
 }
 
 /// Note that `extra` is not to be installed again (called when it is installed, found, or removed).
