@@ -138,9 +138,7 @@ const ring = () => (props.color ? '' : props.rewarded ? 'stroke-muted' : done() 
     <span
       v-if="membership"
       data-membership
-      absolute
-      left-1
-      top-1
+      class="absolute left-1 top-1"
       size-4
       grid
       place-items-center
