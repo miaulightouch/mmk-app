@@ -37,5 +37,14 @@ export const useAppStore = defineStore('app', () => {
     if (restart || !live) await api.startLive().catch(() => {})
   }
 
-  return { status, config, admin, saveConfig }
+  /** The app's language, kept at once (the settings page's form holds the rest until saved). */
+  async function setLanguage(language: Config['language']) {
+    const prev = config.value
+    if (!prev || prev.language === language) return
+    const next = { ...prev, language }
+    await api.setConfig(next)
+    config.value = next
+  }
+
+  return { status, config, admin, saveConfig, setLanguage }
 })

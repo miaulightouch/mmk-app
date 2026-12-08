@@ -19,7 +19,8 @@ import { adopt } from '@/lib/scanLink'
 import { useSideNav, type NavMode } from '@/lib/sidenav'
 import { useChartViewStore } from '@/stores/chartView'
 import { usePrefsStore } from '@/stores/prefs'
-import { LANGS, langPref, N, setLangPref, t, type LangPref } from '@/lib/i18n'
+import { useLanguage } from '@/lib/language'
+import { N, t } from '@/lib/i18n'
 
 const prefs = usePrefsStore()
 const nav = useSideNav()
@@ -39,13 +40,10 @@ const NAV = computed<{ value: NavMode; text: string }[]>(() => [
   { value: 'icon', text: t('僅圖示') },
   { value: 'hidden', text: t('隱藏') },
 ])
-/** This device's language: its own, whatever the host's is. */
-const LANG_OPTIONS = computed<{ value: LangPref; text: string }[]>(() => [
-  { value: 'auto', text: t('自動（依瀏覽器）') },
-  { value: 'region', text: t('自動（跟隨遊戲版本）') },
-  ...LANGS,
-])
-const language = computed({ get: () => langPref.value, set: (v: LangPref) => setLangPref(v) })
+/** This device's language: its own, whatever the host's is (the side menu offers the same). */
+const lang = useLanguage()
+const LANG_OPTIONS = lang.options
+const language = lang.model
 
 // Each is a switch on a preference this device remembers; a change is kept at once.
 const showPets = computed({ get: () => prefs.showPets, set: (v: boolean) => void prefs.setPrefs({ showPets: v }) })
