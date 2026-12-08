@@ -25,10 +25,23 @@ describe('series', () => {
     expect(critRate([[0, 0]], 1)[0]).toBeNaN()
   })
 
-  it('smooths over at least a second', () => {
+  it('smooths over the window asked for, no finer than a point', () => {
     expect(smoothPoints(1, 0.1)).toBe(10)
-    expect(smoothPoints(0.5, 1)).toBe(1)
     expect(smoothPoints(3, 0.5)).toBe(6)
+    expect(smoothPoints(0.5, 0.25)).toBe(2)
+    expect(smoothPoints(0.25, 0.25)).toBe(1)
+    expect(smoothPoints(0.25, 0.1)).toBe(3)
+    // Points wider than the window: one point, the same curve as a longer window of that many.
+    expect(smoothPoints(0.5, 1)).toBe(1)
+    expect(smoothPoints(0.25, 1)).toBe(1)
+    // Not under the smallest the settings offer.
+    expect(smoothPoints(0, 0.25)).toBe(1)
+  })
+
+  it('averages sub-second windows into a rate per second', () => {
+    // 0.25 s points: 4 damage in a point is 16 a second; over two points (0.5 s) 4 + 0 is 8 a second.
+    expect(smooth([4, 0, 0, 0], 1, 4)).toEqual([16, 0, 0, 0])
+    expect(smooth([4, 0, 0, 0], 2, 4)).toEqual([8, 8, 0, 0])
   })
 
   it('takes the stages of a combo as one use', () => {

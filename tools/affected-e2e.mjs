@@ -33,6 +33,7 @@ const SPECS = {
     'src/views/SettingsPage.vue',
   ],
   'e2e/viewer-settings.spec.ts': ['src/views/MeterPage.vue', 'src/views/ViewerSettingsPage.vue'],
+  'e2e/smoothing.spec.ts': ['src/views/MeterPage.vue', 'src/views/ViewerSettingsPage.vue'],
 }
 /** Changes to these reach every page, or the tests themselves: all specs run. UnoCSS makes one style sheet out of
  * every file's classes, but a class only adds its own rule, so a component's classes reach no other page; its

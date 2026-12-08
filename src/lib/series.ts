@@ -30,8 +30,12 @@ export function critRate(tl: [number, number][], k: number) {
   return out
 }
 
-/** Points smoothed over `secs` seconds at `step` seconds per point; never under a second, so a rate is never one slot scaled up. */
-export const smoothPoints = (secs: number, step: number) => Math.max(1, Math.round(Math.max(1, secs) / step))
+/** Smallest window the settings offer, seconds. */
+export const MIN_SMOOTH = 0.25
+
+/** Points smoothed over `secs` seconds at `step` seconds per point; never under one point, which is as fine as the
+ * data goes (a chart point is `step` seconds wide, so a coarse step shows a short window as the same curve). */
+export const smoothPoints = (secs: number, step: number) => Math.max(1, Math.round(Math.max(MIN_SMOOTH, secs) / step))
 
 /** Stages of a combo have ids of their own but one name; stages within COMBO_GAP of the last are one use. */
 const COMBO_GAP = 1.5

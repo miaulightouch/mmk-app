@@ -6,6 +6,7 @@ import { api, readOnly } from '@/lib/backend'
 import { units } from '@/lib/format'
 import { lang } from '@/lib/i18n'
 import { usePersisted } from '@/lib/persisted'
+import { MIN_SMOOTH } from '@/lib/series'
 import type { Prefs } from '@/types'
 
 /** Our own characters marked by hand; the oldest go past this many. */
@@ -13,9 +14,9 @@ const MAX_SELF = 8
 
 export const usePrefsStore = defineStore('prefs', () => {
   const showPets = usePersisted('mmk.showPets', true)
-  /** Chart line averaging window, seconds; at least 1. */
+  /** Chart line averaging window, seconds; at least MIN_SMOOTH. */
   const smoothSecs = usePersisted('mmk.smoothSecs', 1)
-  if (!(smoothSecs.value >= 1)) smoothSecs.value = 1
+  if (!(smoothSecs.value >= MIN_SMOOTH)) smoothSecs.value = 1
   /** Names marked as our own characters by hand (in addition to the one detected). */
   const selfNames = usePersisted<string[]>('mmk.selfNames', [])
   // Empty until chosen: then the language's (萬／億 in 正體中文 and 日本語, K／M／B in English).
@@ -47,7 +48,7 @@ export const usePrefsStore = defineStore('prefs', () => {
   })
   function applyPrefs(p: Prefs) {
     showPets.value = p.showPets
-    smoothSecs.value = Math.max(1, p.smoothSecs || 1)
+    smoothSecs.value = Math.max(MIN_SMOOTH, p.smoothSecs || 1)
     selfNames.value = p.selfNames
     foldPets.value = p.foldPets
     hideSmall.value = p.hideSmall

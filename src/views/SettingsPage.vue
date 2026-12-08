@@ -249,11 +249,9 @@ const deviceOptions = computed(() => [
   { value: '', text: t('自動偵測') },
   ...devices.value.map((d) => ({ value: d.name, text: d.description || d.name })),
 ])
-const STEPS = computed(() => [1, 0.5, 0.2, 0.1].map((s) => ({ value: s, text: t('每 {n} 秒一點', { n: s }) })))
+const STEPS = computed(() => [1, 0.5, 0.25, 0.2, 0.1].map((s) => ({ value: s, text: t('每 {n} 秒一點', { n: s }) })))
 const SMOOTH = computed(() => [
-  { value: 1, text: t('1 秒（最短）') },
-  { value: 3, text: t('{n} 秒', { n: 3 }) },
-  { value: 5, text: t('{n} 秒', { n: 5 }) },
+  ...[0.25, 0.5, 1, 3, 5].map((n) => ({ value: n, text: t('{n} 秒', { n }) })),
 ])
 const UNITS = computed<{ value: Units; text: string }[]>(() => [
   { value: 'cjk', text: t('萬、億') },
@@ -485,7 +483,7 @@ onMounted(async () => {
                 >
                   <Toggle v-model="form.hideMembershipMissions" />
                 </SettingRow>
-                <SettingRow :title="t('曲線平滑')" :hint="t('取最近幾秒的平均。')">
+                <SettingRow :title="t('曲線平滑')" :hint="t('取最近幾秒的平均。短於 DPS 圖一點的時間，曲線不會更細（見「DPS 圖精細度」）。')">
                   <Select v-model="form.smoothSecs" :options="SMOOTH" :label="t('曲線平滑')" w-40 />
                 </SettingRow>
                 <SettingRow :title="t('數字單位')" :hint="t('顯示設定也會套用到遠端檢視。')">
