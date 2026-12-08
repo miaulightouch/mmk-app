@@ -607,9 +607,9 @@ message GuildChat {
   string text = 4;
   // The line's number: it grows with each line said, and no two lines have the same one.
   uint64 id = 5;
-  // The guild the line was said in, as told by our own player record: 0 when not known. Since contract 1.18.
+  // The guild the line was said in, as told by our own player record: 0 when not known. Since contract 1.20.
   uint64 guild_id = 6;
-  // The guild's name; empty when not known. Since contract 1.18.
+  // The guild's name; empty when not known. Since contract 1.20.
   string guild_name = 7;
 }
 
