@@ -70,6 +70,8 @@ const shown = computed(() => {
     <!-- What the page shown puts here (<Teleport defer to="#topbar-page">). -->
     <div id="topbar-page" flex items-center gap-2 min-w-0 empty:hidden></div>
     <span flex-1></span>
+    <!-- A page's status or meta line, right-aligned (<PageMeta>). -->
+    <div id="topbar-meta" flex items-center min-w-0 empty:hidden></div>
     <button v-if="inTauri && app.config?.webEnabled" type="button" class="btn-icon" :title="t('用手機開啟')" :aria-label="t('用手機開啟')" @click="$emit('web')">
       <Icon name="qr" :size="18" />
     </button>
