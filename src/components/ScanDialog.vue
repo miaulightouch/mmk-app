@@ -98,7 +98,7 @@ function usePasted() {
     </p>
     <video ref="video" playsinline muted class="aspect-square w-full rounded-lg bg-black object-cover"></video>
     <p v-if="error" role="alert" text-sm class="text-red-500">{{ error }}</p>
-    <form flex gap-2 @submit.prevent="usePasted">
+    <form flex gap-2 novalidate @submit.prevent="usePasted">
       <input
         v-model="pasted"
         type="url"
