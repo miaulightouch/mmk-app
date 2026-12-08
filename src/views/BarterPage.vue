@@ -179,7 +179,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
             data-arrange
             @click="arranging = !arranging"
           >
-            <Icon name="updown" />{{ t('排序') }}
+            <Icon name="grip" />{{ t('排序') }}
           </button>
           <button type="button" class="btn-primary" data-add @click="adding = true">
             <Icon name="plus" />{{ t('新增追蹤') }}
@@ -280,7 +280,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
                       >
                         <Icon name="chevron" />
                       </button>
-                      <Icon name="updown" text-muted />
+                      <Icon name="grip" text-muted />
                     </template>
                   </header>
                   <ul flex flex-col px-2 pb-2>
@@ -386,7 +386,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
                   @pointerup="needUp"
                   @pointercancel="needDrag = null"
                 >
-                  <Icon name="updown" />
+                  <Icon name="grip" />
                 </span>
               </li>
             </ul>

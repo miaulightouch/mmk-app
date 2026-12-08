@@ -26,7 +26,6 @@ export type IconName =
   | 'tasks'
   | 'puzzle'
   | 'grip'
-  | 'updown'
   | 'search'
   | 'pin'
   | 'shop'
@@ -68,7 +67,6 @@ const ICONS = {
   list: [{ d: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01', stroke: 2 }],
   tasks: [{ d: 'M4 6.5l1.8 1.8L9 5M4 12.5l1.8 1.8L9 11M4 18.5l1.8 1.8L9 17M12 7h8M12 13h8M12 19h8', stroke: 2 }],
   grip: [{ d: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01', stroke: 3.2 }],
-  updown: [{ d: 'M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4', stroke: 2 }],
   puzzle: [{ d: 'M10 6a2 2 0 1 1 4 0h5v5a2 2 0 1 1 0 4v5H5v-5a2 2 0 1 0 0-4V6Z', stroke: 2 }],
   file: [{ d: 'M6 3h8l4 4v14H6ZM14 3v4h4M9 12h6M9 16h6', stroke: 2 }],
   star: [{ d: 'M12 2.8l2.8 5.8 6.3.8-4.6 4.4 1.2 6.3L12 17l-5.7 3.1 1.2-6.3-4.6-4.4 6.3-.8Z' }],
