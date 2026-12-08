@@ -302,6 +302,9 @@ message GameData {
   // The side quests' categories (the client's QuestSideCategory: Epic, Character, Guide, Field, Encounter, Event,
   // Repeat, Hidden, Normal), by the quest's UniqueName (QuestState.name). Since contract 1.20.
   map<string, string> quest_categories = 44;
+  // The NPCs' portraits (icon names, `IconKind::Npc`) by the key the client gives an NPC: the key an internal name
+  // makes (the same as of items; see the decoder), so a quest's or job's giver finds its portrait. Since contract 1.20.
+  map<uint32, string> npc_icons = 45;
 }
 
 // What an altering facility makes. Since contract 1.18.
@@ -929,6 +932,8 @@ message QuestState {
   repeated QuestObjective objectives = 14;
   // The quest can be done again.
   bool repeatable = 15;
+  // Its giver's portrait (`IconKind::Npc`; empty: the client has none for it).
+  string npc_icon = 16;
 }
 
 message QuestObjective {
@@ -1020,6 +1025,8 @@ message ArbeitJob {
   bool rewarded = 6;
   // Who gives it, as the game told it (internal name; shown as GameData.npcs names it).
   string npc = 7;
+  // Its giver's portrait (`IconKind::Npc`; empty: the client has none for it).
+  string npc_icon = 8;
 }
 
 enum ArbeitStatus {

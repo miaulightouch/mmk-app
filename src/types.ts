@@ -1186,6 +1186,10 @@ export type ArbeitJobState = {
    * Who gives it (internal name; shown as `GameNames::npcs` names it).
    */
   npc: string
+  /**
+   * Its giver's portrait (`IconKind::Npc`; empty: none).
+   */
+  npcIcon: string
 }
 
 /**
@@ -1287,6 +1291,10 @@ export type QuestState = {
    * It can be done again.
    */
   repeatable: boolean
+  /**
+   * Its giver's portrait (`IconKind::Npc`; empty: none).
+   */
+  npcIcon: string
 }
 
 export type QuestObjectiveState = {

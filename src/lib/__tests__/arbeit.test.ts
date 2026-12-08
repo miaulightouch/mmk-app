@@ -10,6 +10,7 @@ const job = (quest: number, status: ArbeitJobState['status'], npc = ''): ArbeitJ
   deadline: 0,
   rewarded: status === 'done',
   npc,
+  npcIcon: npc.toLowerCase(),
 })
 
 const records = (jobs: ArbeitJobState[], renewed: number) => ({ arbeit: { jobs, renewed } }) as unknown as Records

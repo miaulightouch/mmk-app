@@ -18,6 +18,7 @@ const quest = (q: Partial<QuestState>): QuestState => ({
   stepTitle: '',
   objectives: [],
   repeatable: false,
+  npcIcon: '',
   ...q,
 })
 const records = (quests: QuestState[] | null) => ({ quests }) as Records
@@ -30,7 +31,9 @@ describe('questText', () => {
     const words = { 'world,Tir': '堤爾', 'fakeitem,Q_Gem': '小珠子' }
     expect(questText('在$world, Tir$找%fakeitem,Sub_X,Q_Gem%與%world,Nowhere%', npcs, words)).toBe('在堤爾找小珠子與…')
     expect(questText('在%甲%與%乙%使用')).toBe('在甲與乙使用')
-    expect(questText('收集%item,Rune_X%', {}, { 'item,Rune_X': '符文：%RuneTier, Season01, 8% 碎片' })).toBe('收集符文：★8 碎片')
+    expect(questText('收集%item,Rune_X%', {}, { 'item,Rune_X': '符文：%RuneTier, Season01, 8% 碎片' })).toBe(
+      '收集符文：★8 碎片',
+    )
     expect(questText('是%RuneTier,Season01,8%符文')).toBe('是★8符文')
     expect(questText('<custom=a/>一\\n二')).toBe('一\n二')
   })
