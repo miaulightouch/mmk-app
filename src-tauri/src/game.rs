@@ -78,6 +78,8 @@ pub fn extract_icons(dec: &Decoder, game: &v1::GameData, dir: &Path) -> Result<u
     }
     let mut names: Vec<(v1::IconKind, &str)> = game.skill_icons.values().map(|n| (v1::IconKind::Skill, n.as_str())).collect();
     names.extend(game.job_icons.values().map(|n| (v1::IconKind::Job, n.as_str())));
+    names.extend(game.buff_icons.values().map(|n| (v1::IconKind::Buff, n.as_str())));
+    names.extend(game.rune_icons.values().map(|n| (v1::IconKind::Rune, n.as_str())));
     names.extend(game.abyss_groups.values().filter(|g| !g.icon.is_empty()).map(|g| (v1::IconKind::Abyss, g.icon.as_str())));
     names.extend(game.raid_groups.values().filter(|g| !g.icon.is_empty()).map(|g| (v1::IconKind::Raid, g.icon.as_str())));
     names.extend([&game.dimension_hole_icon, &game.summon_circle_icon].into_iter().filter(|n| !n.is_empty()).map(|n| (v1::IconKind::Field, n.as_str())));
@@ -96,6 +98,8 @@ pub fn extract_icons(dec: &Decoder, game: &v1::GameData, dir: &Path) -> Result<u
             v1::IconKind::Field => "field",
             v1::IconKind::Item => "item",
             v1::IconKind::Npc => "npc",
+            v1::IconKind::Buff => "buff",
+            v1::IconKind::Rune => "rune",
             _ => "job",
         };
         // Only names a file can have (they come from the client).
@@ -167,6 +171,10 @@ pub struct GameNames {
     /// one updated) may hold another image under the same icon name, so icon URLs carry it and none is kept from
     /// before.
     pub icons_version: String,
+    /// Icon name (`icon://localhost/buff/<name>.png`) by status effect key.
+    pub buff_icons: HashMap<u32, String>,
+    /// Icon name (`icon://localhost/rune/<name>.png`) by status effect key, for the effects a rune puts on.
+    pub rune_icons: HashMap<u32, String>,
 }
 
 /// One NPC's barter shop.
@@ -398,6 +406,8 @@ impl From<&v1::GameData> for GameNames {
             arbeits: g.arbeits.iter().map(|(k, a)| (*k, ArbeitInfo::from(a))).collect(),
             arbeit_renew_minutes: g.arbeit_renew_minutes,
             npcs: g.npcs.clone(),
+            buff_icons: m(&g.buff_icons),
+            rune_icons: m(&g.rune_icons),
             barter_shops: g
                 .barter_shops
                 .iter()
@@ -503,14 +513,14 @@ pub(crate) fn load_game(app: AppHandle, slot: Arc<OnceLock<Arc<Game>>>, dir: Pat
 /// Where the game data is cached, icons included ([`game`]); set once at start.
 pub(crate) static GAME_DIR: OnceLock<PathBuf> = OnceLock::new();
 
-/// `<skill|job|abyss|raid|field|item|npc>/<name>.png` from the icon cache.
+/// `<skill|job|abyss|raid|field|item|npc|buff|rune>/<name>.png` from the icon cache.
 pub(crate) fn icon_bytes(path: &str) -> Option<Vec<u8>> {
     let path = path.trim_start_matches('/');
     let ok = path.split('/').count() == 2 && path.bytes().all(|c| c.is_ascii_alphanumeric() || b"_/.".contains(&c)) && !path.contains("..");
     ok.then(|| std::fs::read(icon_dir(GAME_DIR.get()?).join(path)).ok()).flatten()
 }
 
-/// icon://localhost/<skill|job|abyss|raid|field|item|npc>/<name>.png, from the icon cache.
+/// icon://localhost/<skill|job|abyss|raid|field|item|npc|buff|rune>/<name>.png, from the icon cache.
 pub(crate) fn icon_response(path: &str) -> tauri::http::Response<Vec<u8>> {
     match icon_bytes(path) {
         Some(body) => tauri::http::Response::builder().header("Content-Type", "image/png").header("Cache-Control", "max-age=86400").body(body).unwrap(),

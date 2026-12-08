@@ -164,6 +164,10 @@ enum IconKind {
   ICON_KIND_ITEM = 6;
   // NPC portraits (names as in BarterShop.npc_icon). Since contract 1.16.
   ICON_KIND_NPC = 7;
+  // Status effect icons (names as in GameData.buff_icons). Since contract 1.18.
+  ICON_KIND_BUFF = 8;
+  // Rune icons (names as in GameData.rune_icons). Since contract 1.18.
+  ICON_KIND_RUNE = 9;
 }
 
 // ---------- responses ----------
@@ -227,7 +231,7 @@ message GameData {
   repeated uint32 named_effects = 9;
   // Skill button ("1".."6") by skill key.
   map<uint32, string> slots = 10;
-  // Icon names by skill key and by job key.
+  // Icon names by skill key and by job key. Since contract 1.18 the skill icons include monsters' skills.
   map<uint32, string> skill_icons = 11;
   map<uint32, string> job_icons = 12;
   CalcTables calc = 13;
@@ -278,6 +282,11 @@ message GameData {
   repeated uint32 field_boss_monsters = 34;
   // Barter shops (an NPC's shop that trades goods for goods), with what they sell. Since contract 1.15.
   repeated BarterShop barter_shops = 35;
+  // Icon names (IconKind::Buff) by status effect key: the icon the game shows the effect with. Since contract 1.18.
+  map<uint32, string> buff_icons = 36;
+  // Icon names (IconKind::Rune) by status effect key, for the effects a rune puts on: the rune's own icon. Since
+  // contract 1.18.
+  map<uint32, string> rune_icons = 37;
 }
 
 // One NPC's barter shop. Since contract 1.15.
