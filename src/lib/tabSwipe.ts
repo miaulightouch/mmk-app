@@ -47,9 +47,9 @@ export function useTabSwipe<T extends string>(
       start = null
       if (!root || !toValue(enabled) || e.touches.length !== 1) return
       const t0 = e.touches[0]!
-      const target = e.target instanceof Element ? e.target : null
-      if (!target || target.closest(SKIP) || t0.clientX < EDGE || t0.clientX > innerWidth - EDGE) return
-      start = { x: t0.clientX, y: t0.clientY, scrolls: scrollers(target, root) }
+      const hit = e.target instanceof Element ? e.target : null
+      if (!hit || hit.closest(SKIP) || t0.clientX < EDGE || t0.clientX > innerWidth - EDGE) return
+      start = { x: t0.clientX, y: t0.clientY, scrolls: scrollers(hit, root) }
     },
     { passive: true },
   )
