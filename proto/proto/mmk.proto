@@ -293,6 +293,9 @@ message GameData {
   // The altering facilities' names as the game shows them, by AlteringFacility (absent: not known). Since
   // contract 1.18.
   map<uint32, string> altering_facilities = 41;
+  // When each raid rotation runs, a week at a time, earliest first, and the raid groups open in it. Since contract
+  // 1.20.
+  repeated RaidSchedule raid_schedules = 42;
 }
 
 // What an altering facility makes. Since contract 1.18.
@@ -417,6 +420,14 @@ message AbyssSchedule {
   repeated uint32 groups = 4;
   // Cycle rewards a character can take in it.
   uint32 max_weekly_rewards = 5;
+}
+
+message RaidSchedule {
+  // When it runs (Unix seconds).
+  double start = 1;
+  double end = 2;
+  // The raid groups open in it (GameData.raid_groups).
+  repeated uint32 groups = 3;
 }
 
 message DimensionHoleLimits {

@@ -179,7 +179,7 @@ const records = computed(() => {
   const daily = c.dailyReset > 0 && now.value >= c.dailyReset
   const weekly = c.weeklyReset > 0 && now.value >= c.weeklyReset
   return {
-    raids: raidRows(r, n),
+    raids: raidRows(r, n, now.value),
     abyss: abyssWeek(r, n, now.value, weekly),
     holes: blackHoles(r, { daily, weekly }),
     summon: summonBarrier(r, n),
