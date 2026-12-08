@@ -171,10 +171,8 @@ pub fn hit_log(snapshot: &[u8], events: &[u8], idle: f64, who: &HashSet<u64>, ga
                 let fresh: Vec<u32> = fresh_spans.iter().map(|&k| spans[k].key).collect();
                 let input = HitIn { skill: h.skill, flags: h.flags, attack, defence, grades: &f.roster.grades, slots, on_self: &on_self, on_target: &on_target, fresh: &fresh };
                 // The putting-on counts for this hit only, when a case that wants it fits.
-                if let Some((_, m)) = calc::measured_case(d, &input).filter(|(_, m)| m.fresh) {
-                    if let Some(&k) = fresh_spans.iter().find(|&&k| spans[k].key == m.on_target) {
-                        used.insert(k);
-                    }
+                if let Some(&k) = calc::measured_case(d, &input).filter(|(_, m)| m.fresh).and_then(|(_, m)| fresh_spans.iter().find(|&&k| spans[k].key == m.on_target)) {
+                    used.insert(k);
                 }
                 v.calc = calc::work_out(d, &input, h.amount + h.absorbed);
             }
