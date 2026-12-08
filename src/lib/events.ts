@@ -59,6 +59,7 @@ export async function connect() {
   ])
 
   app.config = await api.getConfig()
+  app.admin = await api.webRole().catch(() => false)
   // Saved by the app; on its first run, what this window starts with is saved.
   if (readOnly()) {
     // A viewer keeps its own display preferences; only the host's own characters carry over.

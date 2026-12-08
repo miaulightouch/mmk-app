@@ -194,7 +194,6 @@ export default {
   現在保持常亮: 'Keep on now',
   破防: 'Break',
   重播速度: 'Replay speed',
-  存取密鑰: 'Access key',
   '{n} 秒平均': '{n} s average',
   '戰鬥分析的名單超過 12 列時，占比不到 1% 的先不列出，名單底下可點開。':
     'When the roster in combat analysis has more than 12 rows, those under 1% are left out first; open them from under the list.',
@@ -518,6 +517,17 @@ export default {
   '兼職板已刷新，要等這個角色上線後才會更新。':
     'The job board was renewed; it updates when this character is next online.',
   '{time}後刷新': 'renews in {time}',
+  主機設定: 'Host settings',
+  'MMK 的設定': 'MMK settings',
+  '修改主機上的設定，所有裝置都會套用。遠端檢視本身、網路卡、錄檔與擴充只能在主機上修改。':
+    'Change the settings on the host; they apply to every device. The remote view itself, the network adapter, recordings and extensions can be changed on the host only.',
+  '這一頁只能在主機上修改。': 'This page can be changed on the host only.',
+  '只能在主機上修改。': 'Can be changed on the host only.',
+  '管理模式': 'Admin mode',
+  '檢視模式': 'View mode',
+  '模式': 'Mode',
+  '用管理模式的連結開啟的裝置，也能修改 MMK 的設定。遠端檢視本身（開關、連接埠、密鑰、Tailscale）、網路卡、錄檔與擴充只能在這台電腦上修改。關閉時所有遠端裝置都只能看。': 'Devices opened with the admin-mode link can change MMK’s settings too. The remote view itself (switch, port, keys, Tailscale), the network adapter, recordings and extensions can be changed on this PC only. When off, every remote device can only look.',
+  '要用管理模式的連結開啟，才能修改主機設定。': 'Open the admin-mode link to change the host’s settings.',
 } as Record<string, string>
 
 /** Texts the app's backend writes (errors, status); `{e}` stands for a part that varies. */

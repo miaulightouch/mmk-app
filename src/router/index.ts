@@ -21,6 +21,8 @@ const router = createRouter({
     { path: '/ext/:id/:page', name: 'extension', component: () => import('@/views/ExtensionPage.vue'), props: true, meta: { title: N('擴充') } },
     // A viewer's settings are its own display preferences; the app's are the host's alone.
     { path: '/settings', name: 'settings', component: () => (readOnly() ? import('@/views/ViewerSettingsPage.vue') : import('@/views/SettingsPage.vue')), meta: { title: N('設定') } },
+    // A viewer's way into the host's settings, where the host allows it (the same page, with what is safe to change).
+    { path: '/host-settings', name: 'host-settings', component: () => import('@/views/SettingsPage.vue'), meta: { title: N('主機設定') }, beforeEnter: () => (readOnly() ? true : { name: 'settings' }) },
   ],
 })
 

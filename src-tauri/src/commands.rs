@@ -30,20 +30,33 @@ pub enum Refused {
     Args(String),
     /// What was asked for is not there.
     NotFound(String),
+    /// The command is not open to viewers now.
+    Forbidden(String),
     /// The answer could not be written.
     Failed(String),
 }
 
 /// A call's arguments by name, as the window's commands take them.
-pub struct Args(Map<String, Value>);
+pub struct Args(Map<String, Value>, bool);
 
 impl Args {
     /// From a request's body: a JSON object, or nothing.
     pub fn parse(body: &str) -> Result<Self, Refused> {
         if body.trim().is_empty() {
-            return Ok(Self(Map::new()));
+            return Ok(Self(Map::new(), false));
         }
-        serde_json::from_str(body).map(Self).map_err(|e| Refused::Args(e.to_string()))
+        serde_json::from_str(body).map(|m| Self(m, false)).map_err(|e| Refused::Args(e.to_string()))
+    }
+
+    /// The call came with the admin key (set by the server from the request, never from its body).
+    pub fn admin(&self) -> bool {
+        self.1
+    }
+
+    /// The same call, from an admin or not.
+    pub fn with_admin(mut self, admin: bool) -> Self {
+        self.1 = admin;
+        self
     }
 
     /// The argument `name`, as the type the command takes it as; one left out is `null`.
@@ -124,9 +137,11 @@ mod tests {
 
     #[test]
     fn viewers_get_nothing_that_changes_anything() {
-        for name in ["set_config", "set_prefs", "start_live", "delete_fights", "export_fight", "ext_call", "install_update", "web_access", "open_records_dir"] {
+        for name in ["set_prefs", "delete_fights", "export_fight", "ext_call", "install_update", "web_access", "open_records_dir"] {
             assert!(find(name).is_some_and(|c| c.web.is_none()), "{name}");
         }
+        // These two only with the admin key (`Args::admin`).
+        assert!(find("set_config").is_some_and(|c| c.web.is_some()) && find("start_live").is_some_and(|c| c.web.is_some()));
         assert!(find("status").is_some_and(|c| c.web.is_some()));
         assert!(find("no_such_command").is_none());
     }

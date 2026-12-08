@@ -11,6 +11,8 @@ export type ShownStatus = Partial<Status> & Pick<Status, 'state'>
 export const useAppStore = defineStore('app', () => {
   const status = shallowRef<ShownStatus>({ state: 'idle' })
   const config = ref<Config | null>(null)
+  /** A viewer opened with the admin key: it may change the host's settings (the app's own window always may). */
+  const admin = ref(false)
 
   // The app's window speaks the language set in its config (a viewer keeps its own: its settings page).
   watch(config, (c) => c && !readOnly() && setLangPref(c.language))
@@ -25,5 +27,5 @@ export const useAppStore = defineStore('app', () => {
     if (restart || !live) await api.startLive().catch(() => {})
   }
 
-  return { status, config, saveConfig }
+  return { status, config, admin, saveConfig }
 })

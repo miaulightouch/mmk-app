@@ -110,19 +110,27 @@ const ICON = (() => {
 
 export async function open(
   page: Page,
-  opts: { fights?: number[]; live?: number; speed?: number; font?: Font; viewer?: boolean } = {},
+  opts: {
+    fights?: number[]
+    live?: number
+    speed?: number
+    font?: Font
+    viewer?: boolean
+    hostSettings?: boolean
+  } = {},
 ) {
   const q = new URLSearchParams({ fixture: (opts.fights ?? [BOSS]).join(',') })
   if (opts.live !== undefined) q.set('live', String(opts.live))
   if (opts.speed) q.set('speed', String(opts.speed))
   if (isPhone(page) || opts.viewer) q.set('viewer', '')
+  if (opts.hostSettings) q.set('hostSettings', '')
   if (opts.font) await useFont(page, opts.font)
   // Icons arrive after the page is laid out, as from the app over the network.
   await page.route('**/__e2e_icon/**', async (route) => {
     await new Promise((r) => setTimeout(r, 150))
     await route.fulfill({ contentType: 'image/png', body: ICON })
   })
-  await page.goto('/?' + q.toString().replace('viewer=', 'viewer'))
+  await page.goto('/?' + q.toString().replace('viewer=', 'viewer').replace('hostSettings=', 'hostSettings'))
   // The dev server's first page waits for Vite to bundle the dependencies (and may reload once).
   await page.waitForFunction(() => !!document.querySelector('#app')?.children.length, null, { timeout: 45_000 })
   if (opts.font) {

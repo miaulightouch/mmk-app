@@ -42,6 +42,8 @@ const call = <T>(cmd: Command, args?: Record<string, unknown>) => backend.invoke
 
 export const api = {
   getConfig: () => call<Config>('get_config'),
+  /** The caller has the admin key (the app's own window always does). */
+  webRole: () => call<boolean>('web_role'),
   setConfig: (config: Config) => call<void>('set_config', { config }),
   setPrefs: (prefs: Prefs) => call<void>('set_prefs', { prefs }),
   status: () => call<Status>('status'),

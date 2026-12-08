@@ -178,8 +178,12 @@ fn set_config(app: AppHandle, state: State<'_, App>, config: Config) -> Result<(
     if config.web_key.is_empty() {
         config.web_key = state.config.lock().web_key.clone();
     }
+    // Admin mode on: an admin key, unlike the view key (made when first turned on).
+    if config.web_admin && (config.web_admin_key.is_empty() || config.web_admin_key == config.web_key) {
+        config.web_admin_key = web::new_key();
+    }
     state.engine.apply(&config);
-    web::apply(&app, config.web_enabled, config.web_port, &config.web_key, config.web_tailscale);
+    web::apply(&app, config.web_enabled, config.web_port, &config.web_key, config.admin_key(), config.web_tailscale);
     *state.config.lock() = config;
     save_config(&state)?;
     tray::refresh(&app);
@@ -189,6 +193,24 @@ fn set_config(app: AppHandle, state: State<'_, App>, config: Config) -> Result<(
         update::restart(&app);
     }
     Ok(())
+}
+
+/// A viewer may change the settings only with the admin key.
+fn admin_only(args: &commands::Args) -> Result<(), commands::Refused> {
+    if args.admin() {
+        return Ok(());
+    }
+    Err(commands::Refused::Forbidden("需要管理模式的密鑰".into()))
+}
+
+/// `set_config` for a viewer.
+fn set_config_remote(app: AppHandle, mut args: commands::Args) -> commands::Answer {
+    admin_only(&args)?;
+    let state = app.state::<App>();
+    let config: Config = args.get("config")?;
+    let config = config.for_remote(&state.config.lock());
+    set_config(app.clone(), app.state(), config).map_err(commands::Refused::Failed)?;
+    commands::ok(())
 }
 
 #[tauri::command]
@@ -404,6 +426,11 @@ fn web_https(app: AppHandle) -> Option<String> {
     web::https_origin(&app)
 }
 
+#[tauri::command]
+fn web_role() -> bool {
+    true
+}
+
 /// Tailscale is installed on this PC (its integration can be turned on).
 #[tauri::command]
 fn tailscale_installed() -> bool {
@@ -422,12 +449,17 @@ commands::commands! {
     // Nothing about this PC's adapters or the key.
     get_config => |app, args| {
         let mut c = get_config(app.state());
-        (c.device, c.device_description, c.web_key) = (None, None, String::new());
+        (c.device, c.device_description, c.web_key, c.web_admin_key) = (None, None, String::new(), String::new());
         commands::ok(c)
     },
-    set_config,
+    // Only with the admin key (`Role::Admin`), and with what must stay the host's put back (`Config::for_remote`).
+    set_config => |app, args| set_config_remote(app, args),
     set_prefs,
-    start_live,
+    // After a setting that restarts capture was saved from a viewer.
+    start_live => |app, args| {
+        admin_only(&args)?;
+        commands::ok(start_live(app.clone()).await.map_err(commands::Refused::Failed)?)
+    },
     #[cfg(feature = "dev")]
     dev::dev_replay,
     #[cfg(feature = "dev")]
@@ -453,6 +485,8 @@ commands::commands! {
     has_captures,
     web_access,
     web_https => |app, args| commands::ok(web_https(app)),
+    // Whether this caller has the admin key (the app's own window always does).
+    web_role => |app, args| commands::ok(args.admin()),
     tailscale_installed,
     update::app_version,
     update::check_update,
@@ -571,7 +605,7 @@ fn set_web_enabled(app: &AppHandle, on: bool) {
         c.web_enabled = on;
         c.clone()
     };
-    web::apply(app, c.web_enabled, c.web_port, &c.web_key, c.web_tailscale);
+    web::apply(app, c.web_enabled, c.web_port, &c.web_key, c.admin_key(), c.web_tailscale);
     if let Err(e) = save_config(&st) {
         log::warn(format_args!("config: {e}"));
     }
@@ -650,7 +684,7 @@ pub fn run() {
                 config.web_key = web::new_key();
             }
             app.manage(web::Hub::new());
-            let web = (config.web_enabled, config.web_port, config.web_key.clone(), config.web_tailscale);
+            let web = (config.web_enabled, config.web_port, config.web_key.clone(), config.admin_key().to_string(), config.web_tailscale);
             let game = Arc::new(OnceLock::new());
             let icons = Arc::new(AtomicBool::new(false));
             let cache_dir = dev::cache_dir(app.handle(), &data_dir);
@@ -677,7 +711,7 @@ pub fn run() {
             let st = App { engine, region: dirs, default_captures_dir, game, icons, config: Mutex::new(config), config_path, gpu, replays: Default::default(), ext_ui };
             app.manage(st);
             // Only now: requests from pages left open (the app restarting) use the state above.
-            web::apply(app.handle(), web.0, web.1, &web.2, web.3);
+            web::apply(app.handle(), web.0, web.1, &web.2, &web.3, web.4);
             tray::create(app.handle())?;
             if !in_tray {
                 open_main_window(app.handle(), gpu)?;
