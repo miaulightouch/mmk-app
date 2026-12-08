@@ -36,7 +36,9 @@ pub struct Change {
 /// Splits hits into fights separated by `idle` seconds without a hit, or by a change of zone.
 pub struct Fights {
     pub idle: f64,
-    /// Open-world field zones, whose hits are not counted unless `record_fields`.
+    /// Open-world field zones, whose hits are not counted unless `record_fields`. With it, a fight in one is
+    /// counted and shown like any other while it goes on, and kept once closed only if our own character hit
+    /// in it (`passing`).
     pub fields: HashSet<u32>,
     pub record_fields: bool,
     /// Oldest finished fights are dropped beyond this many.
@@ -100,7 +102,18 @@ impl Fights {
         self.next_id = id + 1;
     }
 
-    /// Close the current fight (if it has hits) and start a fresh one.
+    /// Whether `f`, closing, is not worth keeping: one hit is no fight, be it our own character's only one
+    /// (whatever others did) or the only one of our whole side; and in a field what others fought while our
+    /// character never hit is theirs, not ours. Our character's hits are told only where it is known.
+    fn passing(&self, f: &Fight) -> bool {
+        let r = &self.roster;
+        let own = (!r.self_ids.is_empty()).then(|| r.self_ids.iter().filter_map(|id| f.actors.get(id)).map(|a| a.hits).sum::<u32>());
+        let field = f.zone.is_some_and(|z| self.fields.contains(&z));
+        own == Some(1) || view::shown_numbers(self, f).hits == 1 || (field && own == Some(0))
+    }
+
+    /// Close the current fight (if it has hits) and start a fresh one. A fight not worth keeping (`passing`) is
+    /// dropped, its record too: true all the same, as what is shown changed.
     pub fn split(&mut self) -> bool {
         if self.current.is_empty() {
             return false;
@@ -109,8 +122,12 @@ impl Fights {
         fresh.hits = self.keep_hits.then(Vec::new);
         self.next_id += 1;
         let mut closed = std::mem::replace(&mut self.current, fresh);
+        let keep = !self.passing(&closed);
         if let Some(r) = &mut self.rec {
-            r.close();
+            r.close(keep);
+        }
+        if !keep {
+            return true;
         }
         closed.roster = Some(self.roster.clone());
         closed.close();

@@ -26,9 +26,9 @@ fn run(f: &mut Fights, evs: &[v1::Event]) {
 #[test]
 fn idle_and_zones_split_fights() {
     let mut f = Fights::new(20.0);
-    run(&mut f, &[zone(0.0, 7), hit(1, 0.0, 1, 9, 5, 10, 0), hit(2, 10.0, 1, 9, 5, 10, 0), hit(3, 31.0, 1, 9, 5, 10, 0), zone(32.0, 8), hit(4, 33.0, 1, 9, 5, 10, 0)]);
+    run(&mut f, &[zone(0.0, 7), hit(1, 0.0, 1, 9, 5, 10, 0), hit(2, 10.0, 1, 9, 5, 10, 0), hit(3, 31.0, 1, 9, 5, 10, 0), hit(4, 31.5, 1, 9, 5, 10, 0), zone(32.0, 8), hit(5, 33.0, 1, 9, 5, 10, 0)]);
     let ids: Vec<(u32, Option<u32>, u64)> = f.all().map(|x| (x.id, x.zone, x.total())).collect();
-    assert_eq!(ids, [(1, Some(7), 20), (2, Some(7), 10), (3, Some(8), 10)]);
+    assert_eq!(ids, [(1, Some(7), 20), (2, Some(7), 20), (3, Some(8), 10)]);
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn field_zones_count_nothing_unless_asked() {
 #[test]
 fn a_zone_not_known_is_no_zone() {
     let mut f = Fights::new(20.0);
-    run(&mut f, &[zone(0.0, 7), hit(1, 1.0, 1, 9, 5, 10, 0)]);
+    run(&mut f, &[zone(0.0, 7), hit(1, 1.0, 1, 9, 5, 10, 0), hit(11, 1.5, 1, 9, 5, 10, 0)]);
     assert_eq!(f.current.zone, Some(7));
     // Entered a zone whose start was not seen: the fight ends, and the next one is in no zone (not in 7, not in "0").
     run(&mut f, &[zone(2.0, 0), hit(2, 3.0, 1, 9, 5, 10, 0)]);
@@ -106,7 +106,7 @@ fn a_zone_not_known_is_no_zone() {
 fn a_zone_entered_again_starts_over() {
     let mut f = Fights::new(20.0);
     let actor = |id: u64, kind: v1::ActorKind| ev(Kind::Actor(v1::Actor { id, kind: kind as i32, name: Some("me".into()), ..Default::default() }));
-    run(&mut f, &[zone(0.0, 7), actor(1, v1::ActorKind::Self_), hit(1, 1.0, 1, 9, 5, 10, 0)]);
+    run(&mut f, &[zone(0.0, 7), actor(1, v1::ActorKind::Self_), hit(1, 1.0, 1, 9, 5, 10, 0), hit(11, 1.5, 1, 9, 5, 10, 0)]);
     let first = f.current.id;
     // The same dungeon once more: a new fight, and our character has a new id.
     run(&mut f, &[zone(2.0, 7), actor(3, v1::ActorKind::Self_), hit(2, 3.0, 3, 9, 5, 10, 0)]);
@@ -119,7 +119,7 @@ fn a_zone_entered_again_starts_over() {
 fn a_restart_closes_the_fight_and_forgets_the_zone() {
     let mut f = Fights::new(20.0);
     f.fields.insert(7);
-    run(&mut f, &[zone(0.0, 8), hit(1, 1.0, 1, 9, 5, 10, 0)]);
+    run(&mut f, &[zone(0.0, 8), hit(1, 1.0, 1, 9, 5, 10, 0), hit(11, 1.5, 1, 9, 5, 10, 0)]);
     let id = f.current.id;
     assert!(f.restart());
     assert_eq!(f.done.last().map(|d| d.id), Some(id));
@@ -127,7 +127,9 @@ fn a_restart_closes_the_fight_and_forgets_the_zone() {
     // Until the zone is told again, hits count (as the app does at its start).
     run(&mut f, &[hit(2, 2.0, 1, 9, 5, 10, 0)]);
     assert_eq!(f.current.total(), 10);
+    // That one hit alone is no fight: it is not kept.
     assert!(f.restart());
+    assert_eq!(f.done.len(), 1);
     run(&mut f, &[zone(3.0, 7), hit(3, 4.0, 1, 9, 5, 10, 0)]);
     assert!(f.current.is_empty());
 }
@@ -142,6 +144,7 @@ fn who_is_who_starts_over_in_each_zone_and_a_closed_fight_keeps_its_own() {
             ev(Kind::Actor(v1::Actor { job: Some(3), ..actor(1, ActorKind::Self_, Some("me")) })),
             ev(Kind::SkillGrades(v1::SkillGrades { grades: [(5, 20)].into() })),
             hit(1, 0.1, 1, 9, 5, 5, 0),
+            hit(2, 0.2, 1, 9, 5, 5, 0),
             zone(1.0, 8),
         ],
     );
@@ -176,9 +179,11 @@ fn our_name_told_later_names_the_fights_before() {
             zone(0.0, 7),
             ev(Kind::Actor(actor(1, ActorKind::Self_, None))),
             hit(1, 0.0, 1, 9, 5, 5, 0),
+            hit(11, 0.5, 1, 9, 5, 5, 0),
             zone(1.0, 8),
             ev(Kind::Actor(actor(2, ActorKind::Self_, None))),
             hit(2, 2.0, 2, 9, 5, 5, 0),
+            hit(12, 2.5, 2, 9, 5, 5, 0),
             zone(3.0, 9),
             ev(Kind::SelfNamed(v1::SelfNamed { t: 4.0, name: "me".into(), job: Some(3) })),
         ],
@@ -239,6 +244,7 @@ mod records {
             hit(4, 5.0, 1, 10, 2, 70, 8),
             cast(30.0, 1, 3),
             hit(5, 31.0, 1, 10, 3, 5, 0),
+            hit(7, 31.5, 1, 10, 3, 5, 0),
             zone(40.0, 8),
             hit(6, 41.0, 1, 3, 3, 1, 0),
         ]
@@ -267,6 +273,7 @@ mod records {
                 Out::Open { id, start, snapshot } => files.push((id, start, snapshot, vec![], false)),
                 Out::Events { id, bytes, .. } => files.iter_mut().find(|f| f.0 == id).unwrap().3.extend(bytes),
                 Out::Close { id } => files.iter_mut().find(|f| f.0 == id).unwrap().4 = true,
+                Out::Discard { id } => files.retain(|f| f.0 != id),
             }
         }
         assert_eq!(files.iter().map(|f| (f.0, f.1, f.4)).collect::<Vec<_>>(), [(1, 3.0, true), (2, 31.0, true), (3, 41.0, false)]);
@@ -314,4 +321,50 @@ mod records {
         assert_eq!(named(&snap)[0], (1, Some("me".into())));
         assert!(record::name_self(&snap, &[], "me", Some(3)).unwrap().is_none(), "named already");
     }
+}
+
+#[test]
+fn one_hit_is_no_fight() {
+    let me = ev(Kind::Actor(actor(1, ActorKind::Self_, Some("me"))));
+    let mut f = Fights::new(20.0);
+    f.set_recording(true);
+    // One hit, then nothing for longer than the idle time; and one hit before the zone changes (also in no zone).
+    run(&mut f, &[me.clone(), hit(1, 0.0, 1, 9, 5, 10, 0), hit(2, 30.0, 1, 9, 5, 10, 0), zone(31.0, 7)]);
+    // One hit of ours, however often we were hit.
+    run(&mut f, &[me.clone(), hit(3, 32.0, 1, 9, 5, 10, 0), hit(4, 33.0, 9, 1, 5, 10, 0), hit(5, 34.0, 9, 1, 5, 10, 0), zone(35.0, 8)]);
+    assert!(f.done.is_empty());
+    let outs = f.take_records();
+    assert_eq!(outs.iter().filter(|o| matches!(o, record::Out::Discard { .. })).count(), 3, "{outs:?}");
+    // One hit of ours, however often those with us hit.
+    run(&mut f, &[me.clone(), hit(6, 36.0, 1, 9, 5, 10, 0), hit(7, 37.0, 2, 9, 5, 10, 0), hit(8, 38.0, 2, 9, 5, 10, 0), zone(39.0, 7)]);
+    assert!(f.done.is_empty());
+    // One hit by another with us and none of ours: the only one of our side.
+    run(&mut f, &[me.clone(), hit(9, 40.0, 2, 9, 5, 10, 0), zone(41.0, 8)]);
+    assert!(f.done.is_empty());
+    // Two of ours are a fight, and so are two by those with us and none of ours (not in a field); their numbers
+    // are not ones given before.
+    run(&mut f, &[me.clone(), hit(10, 42.0, 1, 9, 5, 10, 0), hit(11, 43.0, 1, 9, 5, 10, 0), zone(44.0, 7)]);
+    run(&mut f, &[me, hit(12, 45.0, 2, 9, 5, 10, 0), hit(13, 46.0, 2, 9, 5, 10, 0)]);
+    assert!(f.split());
+    assert_eq!(f.done.iter().map(|d| d.id).collect::<Vec<_>>(), [6, 7]);
+}
+
+#[test]
+fn a_field_fight_ours_never_hit_in_is_not_kept() {
+    let me = |id| ev(Kind::Actor(actor(id, ActorKind::Self_, Some("me"))));
+    let other = |seq, t| hit(seq, t, 2, 9, 5, 10, 0);
+    let mut f = Fights::new(20.0);
+    f.fields.insert(7);
+    f.record_fields = true;
+    // Others fight next to us: shown while it goes on, gone once it is over.
+    run(&mut f, &[zone(0.0, 7), me(1), other(1, 1.0), other(2, 2.0), hit(3, 2.5, 9, 1, 5, 3, 0)]);
+    assert_eq!(f.current.hit_count(), 3);
+    run(&mut f, &[other(4, 30.0), hit(5, 31.0, 1, 9, 5, 10, 0), hit(15, 31.5, 1, 9, 5, 10, 0)]);
+    assert!(f.done.is_empty());
+    // We hit in this one: kept.
+    run(&mut f, &[other(6, 60.0), other(7, 61.0)]);
+    assert_eq!(f.done.iter().map(|d| d.id).collect::<Vec<_>>(), [2]);
+    // Not in a field: kept without us. Nor when which one is ours is not known.
+    run(&mut f, &[zone(70.0, 8), me(1), other(8, 71.0), other(9, 72.0), zone(80.0, 7), other(10, 81.0), other(11, 82.0), zone(90.0, 8)]);
+    assert_eq!(f.done.iter().map(|d| (d.id, d.zone)).collect::<Vec<_>>(), [(2, Some(7)), (4, Some(8)), (5, Some(7))]);
 }
