@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // The UI's icons, all SVG. `label` names it for screen readers; without one it is decoration.
 const props = defineProps<{ name: IconName; size?: number; label?: string }>()
+// In rem: the icons scale with the page zoom (lib/zoom.ts), as the text beside them does.
+const rem = `${(props.size ?? 16) / 16}rem`
 </script>
 
 <script lang="ts">
@@ -112,7 +114,7 @@ const ICONS = {
 <template>
   <svg
     class="shrink-0"
-    :style="{ minWidth: `${props.size ?? 16}px` }"
+    :style="{ width: rem, height: rem, minWidth: rem }"
     viewBox="0 0 24 24"
     :width="props.size ?? 16"
     :height="props.size ?? 16"
