@@ -89,7 +89,7 @@ async function refit() {
     await refit()
   }
 }
-const ro = new ResizeObserver(() => void refit())
+const ro = new ResizeObserver(() => requestAnimationFrame(() => void refit()))
 watch(cards, (el, old) => {
   if (old) ro.unobserve(old)
   if (el) ro.observe(el.parentElement!)
