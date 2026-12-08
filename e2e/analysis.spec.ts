@@ -218,8 +218,8 @@ test(`fight ${CALC}: a hit's damage as a receipt, whole, with the tabs still the
   // Each line starts with its icon: the skill's on the base, an effect's (a rune's own for a rune's) on its sources;
   // a source with none keeps the room, so the column stays straight.
   await expect(receipt.locator('img[data-icon=skill]')).toHaveAttribute('src', /\/skill\//)
-  const sources = receipt.locator('ul > li')
-  const icons = receipt.locator('ul > li > [data-icon]')
+  const sources = receipt.locator('ol ul > li')
+  const icons = receipt.locator('ol ul > li > [data-icon]')
   await expect(icons).toHaveCount(await sources.count())
   await expect(receipt.locator('img[data-icon=source][src*="/rune/"]').first()).toBeVisible()
   await expect(receipt.locator('img[data-icon=source][src*="/buff/"]').first()).toBeVisible()
