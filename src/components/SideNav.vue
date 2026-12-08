@@ -5,6 +5,7 @@ import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRo
 import { computed, useTemplateRef } from 'vue'
 import Icon, { type IconName } from '@/components/Icon.vue'
 import MenuLogo from '@/components/MenuLogo.vue'
+import ZoomControl from '@/components/ZoomControl.vue'
 import { inTauri, readOnly } from '@/lib/backend'
 import { extensionPages, useExtensions } from '@/lib/extensions'
 import Select from '@/components/ui/Select.vue'
@@ -76,14 +77,22 @@ const itemTitle = (i: Item) =>
       bg-panel
       border-r
       border-line
-      overflow-x-hidden
-      overflow-y-auto
+      overflow-hidden
       :class="[over ? 'w-52 shadow-2xl shadow-black/60' : 'w-full']"
     >
       <template v-for="(list, k) in [pages, foot]" :key="k">
-        <div v-if="list.length" flex flex-col gap-0.5 p-2 :class="k ? 'mt-auto border-t border-line' : ''">
+        <!-- The pages scroll when the column is short (a high zoom); the foot stays in reach. -->
+        <div
+          v-if="list.length"
+          flex
+          flex-col
+          gap-0.5
+          p-2
+          :class="k ? 'shrink-0 border-t border-line' : 'flex-1 min-h-0 overflow-y-auto'"
+        >
           <!-- The language, as on the settings page: only its icon while the column shows icons only. -->
           <template v-if="k">
+            <ZoomControl :stacked="!names" />
             <Select
               v-if="names"
               v-model="language.model.value"
@@ -201,6 +210,7 @@ const itemTitle = (i: Item) =>
           </RouterLink>
         </div>
         <div v-if="foot.length" class="drawer-foot" mt-auto flex flex-col gap-0.5 p-2 border-t border-line>
+          <ZoomControl tall mb-1 />
           <Select
             v-model="language.model.value"
             :options="language.options.value"
