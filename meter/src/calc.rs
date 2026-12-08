@@ -74,6 +74,9 @@ pub struct Measured {
     /// Not on a hit with all these flags (0: none).
     pub without_flags: u64,
     pub note: String,
+    /// `on_target` only counts when the dealer just put it on ([`HitIn::fresh`]).
+    pub fresh: bool,
+    pub ignores_defence: bool,
 }
 
 impl From<&v1::CalcTables> for CalcData {
@@ -111,7 +114,15 @@ impl From<&v1::CalcRules> for Rules {
             measured: r
                 .measured
                 .iter()
-                .map(|(k, v)| (*k, v.cases.iter().map(|c| Measured { factor: c.factor, on_target: c.on_target, without_flags: c.without_flags, note: c.note.clone() }).collect()))
+                .map(|(k, v)| {
+                    (
+                        *k,
+                        v.cases
+                            .iter()
+                            .map(|c| Measured { factor: c.factor, on_target: c.on_target, without_flags: c.without_flags, note: c.note.clone(), fresh: c.fresh, ignores_defence: c.ignores_defence })
+                            .collect(),
+                    )
+                })
                 .collect(),
         }
     }
@@ -148,9 +159,12 @@ pub(crate) mod flag {
     ];
 }
 
-mod inferred {
+pub(crate) mod inferred {
     /// Least hits on a monster kind to tell its own factor from.
     pub const TARGET_MIN_HITS: usize = 5;
+    /// How long (seconds) before a hit an effect put on by its dealer counts as put on with it ([`super::HitIn::fresh`]):
+    /// the server sends both in the same moment.
+    pub const FRESH_WITHIN: f64 = 0.05;
 }
 
 /// In the order steps are listed.
@@ -279,6 +293,8 @@ pub(crate) struct HitIn<'a> {
     /// Effects on the attacker and on the target: (status effect key, stacks), each key once.
     pub on_self: &'a [(u32, u32)],
     pub on_target: &'a [(u32, u32)],
+    /// Effects the dealer put on the target just before the hit, not yet counted for an earlier hit.
+    pub fresh: &'a [u32],
 }
 
 /// The hit worked out, without the target's factor (`target` none, `rest` against `predicted`); none when
@@ -394,8 +410,9 @@ pub(crate) fn work_out(d: &CalcData, h: &HitIn, actual: u64) -> Option<HitCalc> 
         steps.push(CalcStep { kind: StepKind::SkillBonus, factor: round(factor, 6), inferred: true, sources: vec![] });
     }
     let mut own = None;
-    let fits = |m: &&Measured| m.factor > 0.0 && (m.on_target == 0 || h.on_target.iter().any(|e| e.0 == m.on_target)) && (m.without_flags == 0 || h.flags & m.without_flags != m.without_flags);
-    if let Some((i, m)) = d.rules.measured.get(&h.skill).and_then(|cases| cases.iter().enumerate().find(|(_, m)| fits(m))) {
+    let mut ignores_defence = false;
+    if let Some((i, m)) = measured_case(d, h) {
+        ignores_defence = m.ignores_defence;
         let sources = if m.on_target == 0 { vec![] } else { vec![src(m.on_target, 1, m.factor - 1.0, true)] };
         steps.push(CalcStep { kind: StepKind::Measured, factor: round(m.factor, 6), inferred: true, sources });
         if !m.note.is_empty() {
@@ -415,7 +432,7 @@ pub(crate) fn work_out(d: &CalcData, h: &HitIn, actual: u64) -> Option<HitCalc> 
     flagged(h.flags & flag::ON_BROKEN != 0, StepKind::Break, d.rules.on_broken);
     let by: f64 = defence_by.iter().map(|s| s.value).sum();
     let def = defence_factor(d, h.defence.map(|x| (x as f64 * (1.0 + by).max(0.0)).round() as u64));
-    match (def, execute) {
+    match (def, execute || ignores_defence) {
         // The killing hit ignores defence: no defence step.
         (Some(_), true) => {}
         (Some(f), false) => steps.push(CalcStep { kind: StepKind::Defence, factor: round(f, 6), inferred: true, sources: defence_by }),
@@ -438,6 +455,13 @@ pub(crate) fn work_out(d: &CalcData, h: &HitIn, actual: u64) -> Option<HitCalc> 
         missing,
         own,
     })
+}
+
+/// The measured case a hit fits, if any: the first.
+pub(crate) fn measured_case<'d>(d: &'d CalcData, h: &HitIn) -> Option<(usize, &'d Measured)> {
+    let on = |m: &Measured| m.on_target == 0 || if m.fresh { h.fresh.contains(&m.on_target) } else { h.on_target.iter().any(|e| e.0 == m.on_target) };
+    let fits = |m: &Measured| m.factor > 0.0 && on(m) && (m.without_flags == 0 || h.flags & m.without_flags != m.without_flags);
+    d.rules.measured.get(&h.skill)?.iter().enumerate().find(|(_, m)| fits(m))
 }
 
 /// What is left of a hit after the target's defence `def`: K / (K + def), where K is the defence that takes off
@@ -551,7 +575,8 @@ mod tests {
         let d = data();
         let grades = HashMap::from([(9, 20)]);
         let slots = HashMap::from([(7, "4".to_string()), (9, "4".to_string())]);
-        let h = HitIn { skill: 7, flags: flag::CRITICAL, attack: Some(1000), defence: None, grades: &grades, slots: &slots, on_self: &[(100, 5), (101, 10), (103, 1)], on_target: &[(102, 1)] };
+        let h =
+            HitIn { skill: 7, flags: flag::CRITICAL, attack: Some(1000), defence: None, grades: &grades, slots: &slots, on_self: &[(100, 5), (101, 10), (103, 1)], on_target: &[(102, 1)], fresh: &[] };
         let c = work_out(&d, &h, 20_000).unwrap();
         assert_eq!((c.coef, c.enhance, c.base), (2.0, 1.5, 3000.0));
         let kinds: Vec<(StepKind, f64, bool)> = c.steps.iter().map(|s| (s.kind, s.factor, s.inferred)).collect();
@@ -574,7 +599,7 @@ mod tests {
         d.rules.skill_notes.insert(KILLER, "note A".into());
         d.rules.flag_notes = vec![(flag::KILLED.trailing_zeros(), "note K".into())];
         let (none, no_slots) = (HashMap::new(), HashMap::new());
-        let hit = |skill, flags| HitIn { skill, flags, attack: Some(1000), defence: None, grades: &none, slots: &no_slots, on_self: &[], on_target: &[] };
+        let hit = |skill, flags| HitIn { skill, flags, attack: Some(1000), defence: None, grades: &none, slots: &no_slots, on_self: &[], on_target: &[], fresh: &[] };
         // The coefficient is the one the decoder resolved, as it is.
         let plain = work_out(&d, &hit(KILLER, 0), 9000).unwrap();
         assert_eq!((plain.coef, plain.missing.as_slice()), (0.75, &["note A".to_string()][..]));
@@ -607,7 +632,7 @@ mod tests {
         let mut d = data();
         d.rules = Rules::default();
         let (none, no_slots) = (HashMap::new(), HashMap::new());
-        let h = HitIn { skill: 7, flags: flag::CRITICAL | flag::RAPID | flag::KILLED, attack: Some(1000), defence: None, grades: &none, slots: &no_slots, on_self: &[], on_target: &[] };
+        let h = HitIn { skill: 7, flags: flag::CRITICAL | flag::RAPID | flag::KILLED, attack: Some(1000), defence: None, grades: &none, slots: &no_slots, on_self: &[], on_target: &[], fresh: &[] };
         let c = work_out(&d, &h, 1).unwrap();
         assert!(c.steps.is_empty() && c.missing.len() == 1);
     }
@@ -636,7 +661,7 @@ mod tests {
         d.buffs.insert(201, vec![BuffParam { effect: v1::BuffEffect::Reduction, value: 0.15, largest_only: false }]);
         d.buffs.insert(202, vec![BuffParam { effect: v1::BuffEffect::Defence, value: -0.25, largest_only: false }]);
         let (g, sl) = (HashMap::new(), HashMap::new());
-        let h = HitIn { skill: 7, flags: flag::RAPID, attack: Some(1000), defence: Some(20000), grades: &g, slots: &sl, on_self: &[], on_target: &[(200, 2), (201, 1), (202, 2)] };
+        let h = HitIn { skill: 7, flags: flag::RAPID, attack: Some(1000), defence: Some(20000), grades: &g, slots: &sl, on_self: &[], on_target: &[(200, 2), (201, 1), (202, 2)], fresh: &[] };
         let c = work_out(&d, &h, 1).unwrap();
         let step = |k| c.steps.iter().find(|s| s.kind == k).unwrap();
         // 1 − (0.1 × 2 + 0.15)
@@ -662,7 +687,7 @@ mod tests {
         d.rules.enhance_as.insert(field, parent);
         let grades = HashMap::from([(parent, 20)]);
         let sl = HashMap::new();
-        let h = HitIn { skill: field, flags: 0, attack: Some(1000), defence: None, grades: &grades, slots: &sl, on_self: &[], on_target: &[] };
+        let h = HitIn { skill: field, flags: 0, attack: Some(1000), defence: None, grades: &grades, slots: &sl, on_self: &[], on_target: &[], fresh: &[] };
         assert_eq!(work_out(&d, &h, 1).unwrap().enhance, 1.5);
     }
 
@@ -671,7 +696,7 @@ mod tests {
         let mut d = data();
         d.coefs.insert(40, vec![6.0]);
         let (none, no_slots) = (HashMap::new(), HashMap::new());
-        let hit = |flags| HitIn { skill: 40, flags, attack: Some(1000), defence: None, grades: &none, slots: &no_slots, on_self: &[], on_target: &[] };
+        let hit = |flags| HitIn { skill: 40, flags, attack: Some(1000), defence: None, grades: &none, slots: &no_slots, on_self: &[], on_target: &[], fresh: &[] };
         let step = |d: &CalcData, flags| work_out(d, &hit(flags), 1).unwrap().steps.into_iter().find(|s| s.kind == StepKind::SkillBonus).map(|s| (s.factor, s.inferred));
         assert_eq!(step(&d, 0), None);
         d.rules.skill_bonus.insert(40, (1.8, 0.85));
@@ -684,7 +709,7 @@ mod tests {
         let d = data();
         let grades = HashMap::from([(9, 20)]);
         let slots = HashMap::from([(7, "4".to_string()), (9, "4".to_string())]);
-        let h = HitIn { skill: 7, flags: 0, attack: Some(1000), defence: None, grades: &grades, slots: &slots, on_self: &[], on_target: &[] };
+        let h = HitIn { skill: 7, flags: 0, attack: Some(1000), defence: None, grades: &grades, slots: &slots, on_self: &[], on_target: &[], fresh: &[] };
         assert_eq!(work_out(&d, &h, 1).unwrap().enhance, 1.5);
         let none = HashMap::new();
         let c = work_out(&d, &HitIn { grades: &none, ..h }, 1).unwrap();
@@ -728,11 +753,11 @@ mod tests {
     #[test]
     fn a_measured_extra_and_its_own_target_factor() {
         let mut d = data();
-        let marked = Measured { factor: 2.5, on_target: 300, without_flags: flag::MULTI_HIT, note: "粉碎中".into() };
+        let marked = Measured { factor: 2.5, on_target: 300, without_flags: flag::MULTI_HIT, note: "粉碎中".into(), ..Default::default() };
         let plain = Measured { factor: 1.2, note: "實測".into(), ..Default::default() };
         d.rules.measured.insert(7, vec![marked, plain]);
         let (none, no_slots) = (HashMap::new(), HashMap::new());
-        let hit = |flags, on_target| HitIn { skill: 7, flags, attack: Some(1000), defence: Some(1), grades: &none, slots: &no_slots, on_self: &[], on_target };
+        let hit = |flags, on_target| HitIn { skill: 7, flags, attack: Some(1000), defence: Some(1), grades: &none, slots: &no_slots, on_self: &[], on_target, fresh: &[] };
         let case = |c: &HitCalc| (c.steps.iter().find(|s| s.kind == StepKind::Measured).map(|s| (s.factor, s.inferred, s.sources.len())), c.own);
         let under = [(300, 1)];
         assert_eq!(case(&work_out(&d, &hit(0, &under), 1).unwrap()), (Some((2.5, true, 1)), Some((7, 0, 2.5))));
@@ -740,6 +765,12 @@ mod tests {
         assert_eq!(case(&c), (Some((1.2, true, 0)), Some((7, 1, 1.2))));
         assert!(c.missing.contains(&"實測".to_string()));
         assert_eq!(case(&work_out(&data(), &hit(0, &under), 1).unwrap()), (None, None));
+        // Only when just put on by the dealer: then also no defence step.
+        let mut d = with_armor(data());
+        d.rules.measured.insert(7, vec![Measured { factor: 1.2, on_target: 300, fresh: true, ignores_defence: true, ..Default::default() }]);
+        let steps = |h: &HitIn| work_out(&d, h, 1).unwrap().steps.iter().map(|s| s.kind).collect::<Vec<_>>();
+        assert_eq!(steps(&hit(0, &under)), [StepKind::Defence], "on, but not just put on by the dealer");
+        assert_eq!(steps(&HitIn { fresh: &[300], ..hit(0, &under) }), [StepKind::Measured]);
 
         // The kind's factor is as without the extra; the hits with one learn their own.
         let calc = |p: f64, own| Some(HitCalc { attack: 1.0, coef: 1.0, enhance: 1.0, base: p, steps: vec![], predicted: p, defence: Some(1), target: None, rest: 0.0, missing: vec![], own });
