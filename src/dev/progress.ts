@@ -41,6 +41,8 @@ export const SAMPLE_MISSIONS: Record<number, MissionInfo> = Object.fromEntries(
       goal: g,
       membership: [109, 110, 212].includes(k) ? 1 : 0,
       membershipName: [109, 110, 212].includes(k) ? '會員甲' : '',
+      start: 0,
+      end: 0,
     },
   ]),
 )

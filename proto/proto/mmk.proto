@@ -449,6 +449,10 @@ message MissionInfo {
   // The membership it needs (membership key, as in Records.memberships; 0: none) and its name. Since contract 1.4.
   uint32 membership = 4;
   string membership_name = 5;
+  // When it is open (Unix seconds; 0: no bound): one may take another's place, and the game shows only the one
+  // open now, though the server tells of both. Since contract 1.19.
+  double start = 6;
+  double end = 7;
 }
 
 // What a hit's damage is worked out from.
