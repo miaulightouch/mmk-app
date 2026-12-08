@@ -21,26 +21,74 @@ import { N, t } from '@/lib/i18n'
 const GRID = 'px-3 pb-3 grid grid-cols-3 auto-rows-fr gap-2'
 const LINES = 'px-3 pb-3 grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-1'
 
-/** The cards whose rings do not fit: they show lines instead. The page never scrolls, nor does a card. */
+/**
+ * The cards whose rings do not fit show lines instead. The cards of a row are as tall as the tallest; the rows
+ * share the page's height as their content needs (a row with room to spare lends it), and only when even lines do
+ * not fit does the page scroll. No card scrolls.
+ */
 const compact = reactive<Record<string, boolean>>({})
-const bodies = new Map<string, HTMLElement>()
 const grid = (kind: string) => (compact[kind] ? LINES : GRID)
-async function refit(kind: string) {
-  const el = bodies.get(kind)
-  if (!el || !el.clientHeight) return
-  compact[kind] = false
-  await nextTick()
-  if (el.scrollHeight > el.clientHeight + 1) compact[kind] = true
+const cards = ref<HTMLElement>()
+const rows = ref<{ gridTemplateRows?: string; minHeight?: string }>({})
+let fitting = false
+let again = false
+async function refit() {
+  const box = cards.value
+  if (!box) return
+  if (fitting) {
+    again = true
+    return
+  }
+  fitting = true
+  try {
+    const shown = [...box.querySelectorAll<HTMLElement>(':scope > section')].filter((s) => s.offsetParent)
+    const kinds = shown.map((s) => s.dataset.kind!)
+    // Each card's height in either mode, laid out at its natural height.
+    rows.value = { gridTemplateRows: 'none' }
+    box.style.alignItems = 'start'
+    const need: Record<string, [number, number]> = {}
+    for (const mode of [false, true]) {
+      kinds.forEach((k) => (compact[k] = mode))
+      await nextTick()
+      for (const s of shown) (need[s.dataset.kind!] ??= [0, 0])[+mode] = Math.ceil(s.getBoundingClientRect().height)
+    }
+    box.style.alignItems = ''
+    // The cards by row, as the grid places them.
+    const lines = new Map<number, string[]>()
+    for (const s of shown) lines.set(s.offsetTop, [...(lines.get(s.offsetTop) ?? []), s.dataset.kind!])
+    const byRow = [...lines.entries()].sort((x, y) => x[0] - y[0]).map(([, ks]) => ks)
+    const gap = parseFloat(getComputedStyle(box).rowGap) || 0
+    const room = box.clientHeight - gap * (byRow.length - 1)
+    // The most rings that fit: try every choice of modes (four cards at most), fewest lines first.
+    let best: { lined: Set<string>; heights: number[] } | null = null
+    for (let m = 0; m < 1 << kinds.length; m++) {
+      const lined = new Set(kinds.filter((_, i) => m & (1 << i)))
+      const heights = byRow.map((ks) => Math.max(...ks.map((k) => need[k]?.[+lined.has(k)] ?? 0)))
+      if (heights.reduce((x, y) => x + y, 0) > room) continue
+      if (!best || lined.size < best.lined.size) best = { lined, heights }
+    }
+    if (best) {
+      const { lined, heights } = best
+      kinds.forEach((k) => (compact[k] = lined.has(k)))
+      rows.value = { gridTemplateRows: heights.map((h) => `minmax(${h}px, ${h}fr)`).join(' ') }
+    } else {
+      // Not even lines fit: the rows take what they need, and the page scrolls.
+      const heights = byRow.map((ks) => Math.max(...ks.map((k) => need[k]?.[1] ?? 0)))
+      rows.value = { gridTemplateRows: heights.map((h) => `${h}px`).join(' '), minHeight: `${heights.reduce((x, y) => x + y, 0) + gap * (byRow.length - 1)}px` }
+    }
+  } finally {
+    fitting = false
+  }
+  if (again) {
+    again = false
+    await refit()
+  }
 }
-const ro = new ResizeObserver((entries) => {
-  for (const e of entries) void refit((e.target as HTMLElement).dataset.fit!)
+const ro = new ResizeObserver(() => void refit())
+watch(cards, (el, old) => {
+  if (old) ro.unobserve(old)
+  if (el) ro.observe(el.parentElement!)
 })
-function body(kind: string, el: unknown) {
-  if (!(el instanceof HTMLElement) || bodies.get(kind) === el) return
-  bodies.set(kind, el)
-  el.dataset.fit = kind
-  ro.observe(el)
-}
 onBeforeUnmount(() => ro.disconnect())
 
 const store = useProgressStore()
@@ -166,12 +214,12 @@ function summary(l: (typeof lists.value)[number]) {
   return l.list.reset ? t('{time}後重置', { time: until(l.list.reset, now.value) }) : ''
 }
 
-const refitAll = () => void nextTick(() => bodies.forEach((_, k) => void refit(k)))
+const refitAll = () => void nextTick(refit)
 watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
 </script>
 
 <template>
-  <main class="page" min-h-0 overflow-hidden p-2 flex flex-col gap-1.5>
+  <main class="page" min-h-0 overflow-auto p-2 flex flex-col gap-1.5>
     <p v-if="!char" class="empty" h-full grid place-items-center text-center>
       {{ t('還沒有任務資料：進遊戲後換一次區域（或傳送）就會出現。') }}
     </p>
@@ -212,7 +260,7 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
           {{ t(tb.title) }} <span tabular-nums>{{ tabCount(tb.key) }}</span>
         </button>
       </div>
-      <div flex-1 min-h-0 grid gap-1.5 sm:grid-cols-2 sm:grid-rows-2 xl:grid-cols-4 xl:grid-rows-1>
+      <div ref="cards" flex-1 min-h-0 grid gap-1.5 sm:grid-cols-2 xl:grid-cols-4 :style="rows">
         <section
           v-for="l in lists"
           :key="l.kind"
@@ -230,7 +278,7 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
               {{ t(l.title) }} <span tabular-nums data-done>{{ l.list.done }}/{{ l.list.rows.length }}</span>
             </h2>
           </div>
-          <div :ref="(el) => body(l.kind, el)" class="fit-body" data-scroll>
+          <div class="fit-body" data-scroll>
             <p v-if="l.list.stale" class="hint" px-3 pb-1 text-warn>
               {{ t('已重置，進度要等這個角色上線後才會更新。') }}
             </p>
@@ -269,7 +317,7 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
               {{ t('副本') }} <span tabular-nums>{{ recordsDone }}</span>
             </h2>
           </div>
-          <div :ref="(el) => body('records', el)" class="fit-body" data-scroll>
+          <div class="fit-body" data-scroll>
             <p v-if="!records" class="hint" px-3 pb-2>{{ t('還沒有副本資料：這個角色換一次區域後就會出現。') }}</p>
             <template v-else>
               <h3 class="hint" px-3 pt-1 pb-1.5 font-semibold>{{ t('團隊副本') }}</h3>
@@ -376,7 +424,7 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
               {{ t('兼職') }} <span v-if="arbeit" tabular-nums>{{ arbeit.done }}/{{ arbeit.rows.length }}</span>
             </h2>
           </div>
-          <div :ref="(el) => body('arbeit', el)" class="fit-body" data-scroll>
+          <div class="fit-body" data-scroll>
             <p v-if="!arbeit" class="hint" px-3 pb-2>{{ t('還沒有兼職資料：這個角色換一次區域後就會出現。') }}</p>
             <template v-else>
               <p v-if="arbeit.stale" class="hint" px-3 pb-1 text-warn>
@@ -409,10 +457,10 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
 </template>
 
 <style scoped>
-/* A card's content scrolls inside it: the page itself never does. */
+/* A card's content takes the room its card has; it is laid out to fit, so nothing scrolls in it. */
 .fit-body {
   flex: 1 1 auto;
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden;
 }
 </style>
