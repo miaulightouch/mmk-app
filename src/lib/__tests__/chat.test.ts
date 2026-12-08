@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { dayKey, dayRange, GAP_MS, join, nameHue, rows } from '@/lib/chat'
-import type { ChatLine } from '@/types'
+import { dayKey, dayRange, GAP_MS, guildLabel, join, nameHue, pick, rows } from '@/lib/chat'
+import type { ChatGuilds, ChatLine } from '@/types'
 
 const at = (y: number, mo: number, d: number, h = 12, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime()
 const line = (id: number, timeMs: number, sender: string): ChatLine => ({ id: String(id), timeMs, sender, text: `t${id}` })
@@ -48,5 +48,25 @@ describe('names and live lines', () => {
     const a = [line(1, 1, 'A')]
     expect(join(a, [line(1, 1, 'A')])).toBe(a)
     expect(join(a, [line(1, 1, 'A'), line(2, 2, 'B')]).map((l) => l.id)).toEqual(['1', '2'])
+  })
+})
+
+describe('guild choice', () => {
+  const all: ChatGuilds = {
+    regions: [
+      { region: 'tw', guilds: [{ id: '7', name: 'A', lines: 3, lastMs: 200 }, { id: '0', name: '', lines: 1, lastMs: 50 }] },
+      { region: 'jp', guilds: [{ id: '9', name: 'B', lines: 2, lastMs: 300 }] },
+    ],
+  }
+  it('keeps the remembered guild while it is kept, else takes the one heard last', () => {
+    expect(pick(all, { region: 'tw', guild: '0' })).toEqual({ region: 'tw', guild: '0' })
+    expect(pick(all, { region: 'tw', guild: '8' })).toEqual({ region: 'jp', guild: '9' })
+    expect(pick(all, null)).toEqual({ region: 'jp', guild: '9' })
+    expect(pick({ regions: [{ region: 'tw', guilds: [] }] }, null)).toBeNull()
+  })
+  it('names a guild by its name, else says it is unknown', () => {
+    expect(guildLabel({ id: '7', name: 'A' }, '?')).toBe('A')
+    expect(guildLabel({ id: '0', name: '' }, '?')).toBe('?')
+    expect(guildLabel({ id: '7', name: '' }, '?')).toBe('#7')
   })
 })

@@ -4,13 +4,25 @@
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import Icon from '@/components/Icon.vue'
 import { api } from '@/lib/backend'
-import { dayRange, join, nameHue, rows } from '@/lib/chat'
+import { dayRange, guildLabel, join, nameHue, pick, rows } from '@/lib/chat'
 import { lang, t } from '@/lib/i18n'
-import { useChatStore } from '@/stores/chat'
-import type { ChatLine } from '@/types'
+import { usePersisted } from '@/lib/persisted'
+import { chatKey, useChatStore } from '@/stores/chat'
+import type { ChatGuilds, ChatLine } from '@/types'
 
 const PAGE = 200
 const chat = useChatStore()
+
+/** The game services and guilds whose lines are kept. */
+const guilds = ref<ChatGuilds>({ regions: [] })
+/** What is chosen is remembered by this device; when it is no longer kept, the guild heard last is shown. */
+const want = usePersisted<{ region: string; guild: string } | null>('mmk.chat.guild', null)
+const region = ref('')
+const guild = ref('')
+const regionName = (x: string) => (x === 'tw' ? t('台版') : x === 'jp' ? t('日版') : x)
+const guildsOf = computed(() => guilds.value.regions.find((r) => r.region === region.value)?.guilds ?? [])
+const label = (g: { id: string; name: string }) => guildLabel(g, t('未知公會'))
+const key = computed(() => chatKey(region.value, guild.value))
 
 const lines = ref<ChatLine[]>([])
 const more = ref(false)
@@ -38,12 +50,21 @@ const toBottom = async () => {
 
 const query = (before?: string) => {
   const r = dayRange(day.value)
-  return { limit: PAGE, before: before ?? null, search: search.value.trim() || null, fromMs: r?.[0] ?? null, toMs: r?.[1] ?? null }
+  return { region: region.value || null, guild: guild.value || null, limit: PAGE, before: before ?? null, search: search.value.trim() || null, fromMs: r?.[0] ?? null, toMs: r?.[1] ?? null }
+}
+
+/** Which guilds are kept, and which of them is shown. */
+async function listGuilds() {
+  guilds.value = await api.guildChatGuilds()
+  const at = pick(guilds.value, region.value ? { region: region.value, guild: guild.value } : want.value)
+  region.value = at?.region ?? ''
+  guild.value = at?.guild ?? ''
 }
 
 /** The newest lines that match, from the top of the log. */
 async function reload() {
   try {
+    if (!region.value) await listGuilds()
     const p = await api.guildChat(query())
     lines.value = p.lines
     more.value = p.more
@@ -77,6 +98,17 @@ async function older() {
 
 onMounted(reload)
 let timer = 0
+/** Another service: its guild heard last. */
+function chooseRegion(r: string) {
+  const g = guilds.value.regions.find((x) => x.region === r)?.guilds[0]
+  region.value = r
+  guild.value = g?.id ?? ''
+  chosen()
+}
+function chosen() {
+  want.value = { region: region.value, guild: guild.value }
+  void reload()
+}
 watch([search, day], () => {
   clearTimeout(timer)
   timer = window.setTimeout(reload, 200)
@@ -85,11 +117,27 @@ watch([search, day], () => {
 // Lines heard while the page is open join the end of what is shown, when nothing narrows it.
 watch(
   () => chat.tick,
-  () => {
-    if (!loaded.value || filtered.value) return
+  async () => {
+    if (!loaded.value) return
+    // A guild (or a name) the list does not have yet.
+    const l = chat.last
+    if (l && !guilds.value.regions.some((r) => r.region === l.region && r.guilds.some((g) => g.id === l.guild && (g.name || !l.name)))) {
+      const was = key.value
+      try {
+        guilds.value = await api.guildChatGuilds()
+      } catch {
+        /* the next batch asks again */
+      }
+      if (!region.value) {
+        await listGuilds()
+        return void (await reload())
+      }
+      if (was !== key.value) return
+    }
+    if (filtered.value) return
     const before = lines.value.length
     stick.value = atBottom()
-    lines.value = join(lines.value, chat.heard)
+    lines.value = join(lines.value, chat.heard[key.value] ?? [])
     total.value += lines.value.length - before
     if (stick.value) void toBottom()
   },
@@ -107,6 +155,19 @@ const clear = () => ((search.value = ''), (day.value = ''))
 <template>
   <main class="page" min-h-0 flex flex-col>
     <div flex flex-wrap items-center gap-2 p-2 border-b border-line data-tools>
+      <select
+        v-if="guilds.regions.length"
+        :value="region"
+        class="field"
+        :aria-label="t('遊戲版本')"
+        data-region
+        @change="chooseRegion(($event.target as HTMLSelectElement).value)"
+      >
+        <option v-for="r in guilds.regions" :key="r.region" :value="r.region">{{ regionName(r.region) }}</option>
+      </select>
+      <select v-if="guildsOf.length" v-model="guild" class="field" :aria-label="t('公會')" data-guild @change="chosen">
+        <option v-for="g in guildsOf" :key="g.id" :value="g.id">{{ label(g) }}</option>
+      </select>
       <label class="field" flex items-center gap-1.5 flex-1 min-w-40>
         <Icon name="search" :size="14" />
         <input
