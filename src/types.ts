@@ -515,6 +515,11 @@ export type Config = {
    */
   webTailscale: boolean
   /**
+   * Let a viewer change the app's settings too (`for_remote` says which stay the host's). Turned on or off on this
+   * PC only.
+   */
+  webSettings: boolean
+  /**
    * What closing the window does.
    */
   closeAction: CloseAction
@@ -1208,6 +1213,7 @@ export const DEFAULT_CONFIG: Config = {
   webPort: 16800,
   webKey: '',
   webTailscale: false,
+  webSettings: false,
   closeAction: 'tray',
   startInTray: false,
   language: 'auto',

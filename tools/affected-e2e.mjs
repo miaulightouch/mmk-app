@@ -24,6 +24,11 @@ const SPECS = {
   'e2e/personal-only.spec.ts': ['src/views/MeterPage.vue', 'src/views/AnalysisPage.vue'],
   'e2e/progress.spec.ts': ['src/views/MeterPage.vue', 'src/views/ProgressPage.vue'],
   'e2e/settings.spec.ts': ['src/views/MeterPage.vue', 'src/views/SettingsPage.vue'],
+  'e2e/viewer-host-settings.spec.ts': [
+    'src/views/MeterPage.vue',
+    'src/views/ViewerSettingsPage.vue',
+    'src/views/SettingsPage.vue',
+  ],
   'e2e/viewer-settings.spec.ts': ['src/views/MeterPage.vue', 'src/views/ViewerSettingsPage.vue'],
 }
 /** Changes to these reach every page, or the tests themselves: all specs run. UnoCSS makes one style sheet out of

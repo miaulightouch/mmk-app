@@ -30,6 +30,8 @@ pub enum Refused {
     Args(String),
     /// What was asked for is not there.
     NotFound(String),
+    /// The command is not open to viewers now.
+    Forbidden(String),
     /// The answer could not be written.
     Failed(String),
 }
@@ -124,9 +126,11 @@ mod tests {
 
     #[test]
     fn viewers_get_nothing_that_changes_anything() {
-        for name in ["set_config", "set_prefs", "start_live", "delete_fights", "export_fight", "ext_call", "install_update", "web_access", "open_records_dir"] {
+        for name in ["set_prefs", "delete_fights", "export_fight", "ext_call", "install_update", "web_access", "open_records_dir"] {
             assert!(find(name).is_some_and(|c| c.web.is_none()), "{name}");
         }
+        // These two only while the host allows it (`Config::web_settings`).
+        assert!(find("set_config").is_some_and(|c| c.web.is_some()) && find("start_live").is_some_and(|c| c.web.is_some()));
         assert!(find("status").is_some_and(|c| c.web.is_some()));
         assert!(find("no_such_command").is_none());
     }

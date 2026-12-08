@@ -518,6 +518,14 @@ export default {
   '兼職板已刷新，要等這個角色上線後才會更新。':
     'The job board was renewed; it updates when this character is next online.',
   '{time}後刷新': 'renews in {time}',
+  允許遠端修改設定: 'Let remote viewers change settings',
+  '開啟後，遠端檢視的裝置也能修改 MMK 的設定。遠端檢視本身（開關、連接埠、密鑰、Tailscale）、網路卡、錄檔與擴充只能在這台電腦上修改。':
+    'When on, devices viewing remotely can change MMK’s settings too. The remote view itself (switch, port, key, Tailscale), the network adapter, recordings and extensions can be changed on this PC only.',
+  '主機沒有開放遠端修改設定。': 'The host does not allow changing settings remotely.',
+  主機設定: 'Host settings',
+  'MMK 的設定': 'MMK settings',
+  '修改主機上的設定，所有裝置都會套用。遠端檢視本身、網路卡、錄檔與擴充只能在主機上修改。':
+    'Change the settings on the host; they apply to every device. The remote view itself, the network adapter, recordings and extensions can be changed on the host only.',
 } as Record<string, string>
 
 /** Texts the app's backend writes (errors, status); `{e}` stands for a part that varies. */

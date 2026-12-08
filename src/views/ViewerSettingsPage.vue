@@ -2,6 +2,8 @@
 // A viewer's settings (the remote view opened from another device): how this device shows things, kept on the
 // device only. Nothing here reaches the app, whose own settings stay on the host. Changes apply at once.
 import { computed } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAppStore } from '@/stores/app'
 import SettingRow from '@/components/SettingRow.vue'
 import Select from '@/components/ui/Select.vue'
 import Toggle from '@/components/ui/Toggle.vue'
@@ -17,6 +19,8 @@ const prefs = usePrefsStore()
 const nav = useSideNav()
 const chart = useChartViewStore()
 const back = useBack()
+const router = useRouter()
+const app = useAppStore()
 useEscape(back)
 
 const UNITS = computed<{ value: Units; text: string }[]>(() => [
@@ -121,6 +125,18 @@ const awake = canKeepAwake()
           </SettingRow>
           <SettingRow :title="t('現在保持常亮')" :hint="t('離開頁面、切到背景後會解除。')">
             <button type="button" class="btn" @click="wake()">{{ t('保持常亮') }}</button>
+          </SettingRow>
+        </div>
+      </section>
+      <!-- Where the host has allowed it (遠端檢視 in its settings). -->
+      <section v-if="app.config?.webSettings" aria-labelledby="vs-host">
+        <h3 id="vs-host" mb-3 text-base font-semibold>{{ t('主機設定') }}</h3>
+        <div class="card" rounded-xl divide-y divide-line>
+          <SettingRow
+            :title="t('MMK 的設定')"
+            :hint="t('修改主機上的設定，所有裝置都會套用。遠端檢視本身、網路卡、錄檔與擴充只能在主機上修改。')"
+          >
+            <button type="button" class="btn" @click="router.push({ name: 'host-settings' })">{{ t('開啟') }}</button>
           </SettingRow>
         </div>
       </section>

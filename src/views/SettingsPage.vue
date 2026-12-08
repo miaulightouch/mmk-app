@@ -8,7 +8,7 @@ import Icon from '@/components/Icon.vue'
 import NumberField from '@/components/ui/NumberField.vue'
 import Select from '@/components/ui/Select.vue'
 import Toggle from '@/components/ui/Toggle.vue'
-import { api } from '@/lib/backend'
+import { api, readOnly } from '@/lib/backend'
 import type { DevReplayInfo, RegionInfo } from '@/types'
 import type { Units } from '@/lib/format'
 import { useNarrow } from '@/lib/media'
@@ -29,6 +29,10 @@ const update = useUpdateStore()
 const back = useBack()
 useEscape(back)
 const narrow = useNarrow()
+/** Opened from another device, where the host allows it: the host's settings that are safe to change from there.
+ * What could lock the viewer out is not shown, and the app refuses it too (`Config::for_remote`); the display
+ * preferences are the viewer's own page's. */
+const remote = readOnly()
 
 const TABS = [
   { key: 'capture', text: N('擷取'), title: N('網路擷取') },
@@ -41,7 +45,11 @@ const TABS = [
 ] as const
 const tab = ref<string>('capture')
 /** The dev tab in dev builds (where `dev` is known), and in others while recordings are left to find. */
-const tabs = computed(() => TABS.filter((x) => x.key !== 'dev' || dev.value || hasCaptures.value))
+const tabs = computed(() =>
+  TABS.filter((x) =>
+    remote ? ['capture', 'display', 'window'].includes(x.key) : x.key !== 'dev' || dev.value || hasCaptures.value,
+  ),
+)
 
 /** Tailscale is installed here, so its integration can be turned on; asked when the 遠端檢視 tab opens. */
 const tailscale = ref(false)
@@ -173,7 +181,7 @@ async function save() {
   const restep = cfg.chartStep !== c.chartStep || chartActors !== c.chartActors
   error.value = ''
   try {
-    await prefs.setPrefs({ showPets, smoothSecs, units, foldPets, hideSmall, hideMembershipMissions })
+    if (!remote) await prefs.setPrefs({ showPets, smoothSecs, units, foldPets, hideSmall, hideMembershipMissions })
     await app.saveConfig({
       ...cfg,
       device: cfg.device || null,
@@ -296,6 +304,13 @@ async function replay(path: string | null) {
 }
 
 onMounted(async () => {
+  if (remote) {
+    api
+      .regionInfo()
+      .then((r) => (region.value = r))
+      .catch(() => {})
+    return
+  }
   api
     .regionInfo()
     .then((r) => (region.value = r))
@@ -362,7 +377,10 @@ onMounted(async () => {
     </TabsList>
     <form flex-1 flex flex-col min-w-0 min-h-0 @submit.prevent="save">
       <div flex-1 min-h-0 overflow-auto px-6 py-4 max-sm:p-3>
-        <p v-if="!form" class="empty">{{ t('讀取設定中…') }}</p>
+        <p v-if="remote && app.config && !app.config.webSettings" class="empty">
+          {{ t('主機沒有開放遠端修改設定。') }}
+        </p>
+        <p v-else-if="!form" class="empty">{{ t('讀取設定中…') }}</p>
         <template v-else>
           <TabsContent v-for="tb in tabs" :key="tb.key" :value="tb.key" max-w-2xl outline-none>
             <h3 mb-3 text-base font-semibold>{{ t(tb.title) }}</h3>
@@ -371,7 +389,7 @@ onMounted(async () => {
                 <SettingRow :title="t('遊戲版本')" :hint="regionHint">
                   <Select v-model="form.region" :options="REGIONS" :label="t('遊戲版本')" w-40 />
                 </SettingRow>
-                <SettingRow :title="t('網路卡')" :hint="msg()" one-line wrap>
+                <SettingRow v-if="!remote" :title="t('網路卡')" :hint="msg()" one-line wrap>
                   <button type="button" class="btn" @click="detect">{{ t('測試') }}</button>
                   <Select v-model="form.device" :options="deviceOptions" :label="t('網路卡')" w-56 max-sm:flex-1 />
                 </SettingRow>
@@ -416,7 +434,7 @@ onMounted(async () => {
                 >
                   <Select v-model="form.language" :options="LANG_OPTIONS" :label="t('語言')" w-40 />
                 </SettingRow>
-                <SettingRow :title="t('列出寵物')" :hint="t('在輸出排行與 DPS 圖中顯示寵物。')" toggle>
+                <SettingRow v-if="!remote" :title="t('列出寵物')" :hint="t('在輸出排行與 DPS 圖中顯示寵物。')" toggle>
                   <Toggle v-model="form.showPets" />
                 </SettingRow>
                 <SettingRow :title="t('限制更新頻率')" :hint="t('每秒最多約 10 次，減輕大型戰鬥時的負擔。')" toggle>
@@ -439,10 +457,16 @@ onMounted(async () => {
                     :label="t('DPS 圖畫幾名')"
                   />
                 </SettingRow>
-                <SettingRow :title="t('召喚物併入主人')" :hint="t('戰鬥分析的名單把寵物與NPC算進主人那一列。')" toggle>
+                <SettingRow
+                  v-if="!remote"
+                  :title="t('召喚物併入主人')"
+                  :hint="t('戰鬥分析的名單把寵物與NPC算進主人那一列。')"
+                  toggle
+                >
                   <Toggle v-model="form.foldPets" />
                 </SettingRow>
                 <SettingRow
+                  v-if="!remote"
                   :title="t('隱藏 <1%')"
                   :hint="t('戰鬥分析的名單超過 12 列時，占比不到 1% 的先不列出，名單底下可點開。')"
                   toggle
@@ -450,16 +474,17 @@ onMounted(async () => {
                   <Toggle v-model="form.hideSmall" />
                 </SettingRow>
                 <SettingRow
+                  v-if="!remote"
                   :title="t('隱藏會員任務')"
                   :hint="t('帳號沒有任務所需的會籍時，每日／每週不列出這些任務。每日／每週頁上的開關是同一個設定。')"
                   toggle
                 >
                   <Toggle v-model="form.hideMembershipMissions" />
                 </SettingRow>
-                <SettingRow :title="t('曲線平滑')" :hint="t('取最近幾秒的平均。')">
+                <SettingRow v-if="!remote" :title="t('曲線平滑')" :hint="t('取最近幾秒的平均。')">
                   <Select v-model="form.smoothSecs" :options="SMOOTH" :label="t('曲線平滑')" w-40 />
                 </SettingRow>
-                <SettingRow :title="t('數字單位')" :hint="t('顯示設定也會套用到遠端檢視。')">
+                <SettingRow v-if="!remote" :title="t('數字單位')" :hint="t('顯示設定也會套用到遠端檢視。')">
                   <Select v-model="form.units" :options="UNITS" :label="t('數字單位')" w-40 />
                 </SettingRow>
                 <SettingRow :title="t('GPU 加速')" :hint="t('讓介面用顯示卡繪圖。重新啟動 MMK 後生效。')" toggle>
@@ -529,6 +554,18 @@ onMounted(async () => {
                     :disabled="!form.webEnabled"
                     :aria-label="t('連接埠')"
                   />
+                </SettingRow>
+                <SettingRow
+                  :title="t('允許遠端修改設定')"
+                  :hint="
+                    t(
+                      '開啟後，遠端檢視的裝置也能修改 MMK 的設定。遠端檢視本身（開關、連接埠、密鑰、Tailscale）、網路卡、錄檔與擴充只能在這台電腦上修改。',
+                    )
+                  "
+                  :off="!form.webEnabled"
+                  toggle
+                >
+                  <Toggle v-model="form.webSettings" :disabled="!form.webEnabled" />
                 </SettingRow>
                 <SettingRow :title="t('存取密鑰')" :hint="t('重新產生後，舊連結就會失效。')" :off="!form.webEnabled">
                   <code font-mono text-xs select-all>{{ form.webKey || '—' }}</code>
@@ -685,7 +722,9 @@ onMounted(async () => {
         <p v-if="error" role="alert" flex-1 min-w-0 text-xs text-bad wrap-anywhere>{{ error }}</p>
         <p v-else role="status" flex-1 min-w-0 text-xs text-good text-right>{{ saved ? t('已儲存') : '' }}</p>
         <button type="button" class="btn" min-w-20 @click="back">{{ t('關閉') }}</button>
-        <button type="submit" class="btn-primary" min-w-20 :disabled="!form">{{ t('儲存') }}</button>
+        <button type="submit" class="btn-primary" min-w-20 :disabled="!form || (remote && !app.config?.webSettings)">
+          {{ t('儲存') }}
+        </button>
       </footer>
     </form>
   </TabsRoot>

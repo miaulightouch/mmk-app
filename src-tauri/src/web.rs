@@ -666,6 +666,7 @@ async fn call(AxState(app): AxState<AppHandle>, Path(cmd): Path<String>, headers
         Ok(json) => ([(header::CONTENT_TYPE, "application/json")], json).into_response(),
         Err(Refused::Args(e)) => (StatusCode::BAD_REQUEST, e).into_response(),
         Err(Refused::NotFound(e)) => (StatusCode::NOT_FOUND, e).into_response(),
+        Err(Refused::Forbidden(e)) => (StatusCode::FORBIDDEN, e).into_response(),
         Err(Refused::Failed(e)) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
     }
 }

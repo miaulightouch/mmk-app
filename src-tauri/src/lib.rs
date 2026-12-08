@@ -191,6 +191,24 @@ fn set_config(app: AppHandle, state: State<'_, App>, config: Config) -> Result<(
     Ok(())
 }
 
+/// A viewer may change the settings only while the host allows it.
+fn remote_settings_allowed(app: &AppHandle) -> Result<(), commands::Refused> {
+    if app.state::<App>().config.lock().web_settings {
+        return Ok(());
+    }
+    Err(commands::Refused::Forbidden("主機沒有開放遠端修改設定".into()))
+}
+
+/// `set_config` for a viewer.
+fn set_config_remote(app: AppHandle, mut args: commands::Args) -> commands::Answer {
+    remote_settings_allowed(&app)?;
+    let state = app.state::<App>();
+    let config: Config = args.get("config")?;
+    let config = config.for_remote(&state.config.lock());
+    set_config(app.clone(), app.state(), config).map_err(commands::Refused::Failed)?;
+    commands::ok(())
+}
+
 #[tauri::command]
 fn set_prefs(app: AppHandle, state: State<'_, App>, prefs: Prefs) -> Result<(), String> {
     let mut c = state.config.lock();
@@ -425,9 +443,14 @@ commands::commands! {
         (c.device, c.device_description, c.web_key) = (None, None, String::new());
         commands::ok(c)
     },
-    set_config,
+    // Only while the host allows it (`web_settings`), and with what must stay the host's put back (`Config::for_remote`).
+    set_config => |app, args| set_config_remote(app, args),
     set_prefs,
-    start_live,
+    // After a setting that restarts capture was saved from a viewer.
+    start_live => |app, args| {
+        remote_settings_allowed(&app)?;
+        commands::ok(start_live(app.clone()).await.map_err(commands::Refused::Failed)?)
+    },
     #[cfg(feature = "dev")]
     dev::dev_replay,
     #[cfg(feature = "dev")]
