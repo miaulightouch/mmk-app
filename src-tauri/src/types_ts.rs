@@ -9,7 +9,7 @@ use crate::engine::{State, Status};
 use crate::ext::ExtEvent;
 use crate::game::{
     AbyssDifficulty, AbyssGroupInfo, AbyssSchedule, AbyssStageInfo, AlteringItem, ArbeitDifficulty, ArbeitInfo, ArbeitKind, BarterCycle, BarterProduct, BarterScope, BarterShop, DimensionHoleLimits,
-    GameNames, MissionInfo, RaidGroupInfo, RaidInfo,
+    GameNames, MissionInfo, RaidGroupInfo, RaidInfo, RaidSchedule,
 };
 use crate::progress::{
     AbyssSeasonState, AbyssStageState, AlteringFacility, AlteringQueueState, AlteringState, AlteringWorkState, ArbeitBoardState, ArbeitJobState, ArbeitStatus, BarterPurchaseState, CharacterProgress,
@@ -80,6 +80,7 @@ fn generate() -> String {
         AbyssDifficulty,
         AbyssStageInfo,
         AbyssSchedule,
+        RaidSchedule,
         DimensionHoleLimits,
         ArbeitInfo,
         ArbeitKind,

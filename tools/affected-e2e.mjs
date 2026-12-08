@@ -26,6 +26,13 @@ const SPECS = {
   'e2e/shops.spec.ts': ['src/views/MeterPage.vue', 'src/views/BarterPage.vue'],
   'e2e/altering.spec.ts': ['src/views/MeterPage.vue', 'src/views/AlteringPage.vue'],
   'e2e/guild-chat.spec.ts': ['src/views/MeterPage.vue', 'src/views/GuildChatPage.vue'],
+  'e2e/tab-swipe.spec.ts': [
+    'src/views/MeterPage.vue',
+    'src/views/ProgressPage.vue',
+    'src/views/AnalysisPage.vue',
+    'src/views/SettingsPage.vue',
+    'src/views/ViewerSettingsPage.vue',
+  ],
   'e2e/settings.spec.ts': ['src/views/MeterPage.vue', 'src/views/SettingsPage.vue'],
   'e2e/about.spec.ts': ['src/views/MeterPage.vue', 'src/views/ViewerSettingsPage.vue', 'src/views/SettingsPage.vue'],
   'e2e/viewer-host-settings.spec.ts': [

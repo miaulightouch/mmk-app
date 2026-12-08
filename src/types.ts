@@ -727,6 +727,10 @@ export type GameNames = {
    */
   abyssSchedules: Array<AbyssSchedule>
   /**
+   * When each raid rotation runs, a week at a time, earliest first.
+   */
+  raidSchedules: Array<RaidSchedule>
+  /**
    * Limits of black hole entries, once read.
    */
   dimensionHole: DimensionHoleLimits | null
@@ -869,6 +873,18 @@ export type AbyssSchedule = {
    * Cycle rewards a character can take in it.
    */
   maxWeeklyRewards: number
+}
+
+export type RaidSchedule = {
+  /**
+   * When it runs (Unix seconds).
+   */
+  start: number
+  end: number
+  /**
+   * The raid groups open in it.
+   */
+  groups: Array<number>
 }
 
 export type DimensionHoleLimits = { maxDaily: number; maxWeekly: number }

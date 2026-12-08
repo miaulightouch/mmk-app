@@ -16,6 +16,8 @@ import { usePrefsStore } from '@/stores/prefs'
 import { useProgressStore } from '@/stores/progress'
 import { when } from '@/lib/format'
 import { N, t } from '@/lib/i18n'
+import { useNarrow } from '@/lib/media'
+import { useTabSwipe } from '@/lib/tabSwipe'
 
 // Tiles, three to a line, every one as tall as the tallest; or, in a card too small for them, lines of a bar each.
 const GRID = 'px-3 pb-3 grid grid-cols-3 auto-rows-fr gap-2'
@@ -110,6 +112,9 @@ const TABS = [
   { key: 'arbeit', title: N('兼職') },
 ] as const
 const tab = ref<(typeof TABS)[number]['key']>('daily')
+// On a phone only one of the lists shows: swipe sideways to the next.
+const pageEl = ref<HTMLElement | null>(null)
+useTabSwipe(pageEl, TABS.map((x) => x.key), tab, useNarrow())
 /** Leave out the missions that need a membership the account lacks: the setting, switched here too. */
 const prefs = usePrefsStore()
 const noMembership = computed({
@@ -179,7 +184,7 @@ const records = computed(() => {
   const daily = c.dailyReset > 0 && now.value >= c.dailyReset
   const weekly = c.weeklyReset > 0 && now.value >= c.weeklyReset
   return {
-    raids: raidRows(r, n),
+    raids: raidRows(r, n, now.value),
     abyss: abyssWeek(r, n, now.value, weekly),
     holes: blackHoles(r, { daily, weekly }),
     summon: summonBarrier(r, n),
@@ -226,7 +231,7 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
 </script>
 
 <template>
-  <main class="page" min-h-0 overflow-auto p-2 flex flex-col gap-1.5>
+  <main ref="pageEl" class="page" min-h-0 overflow-auto p-2 flex flex-col gap-1.5>
     <p v-if="!char" class="empty" h-full grid place-items-center text-center>
       {{ t('還沒有任務資料：進遊戲後換一次區域（或傳送）就會出現。') }}
     </p>

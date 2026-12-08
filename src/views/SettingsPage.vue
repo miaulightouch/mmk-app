@@ -14,6 +14,7 @@ import { api, readOnly } from '@/lib/backend'
 import type { DevReplayInfo, RegionInfo } from '@/types'
 import type { Units } from '@/lib/format'
 import { useNarrow } from '@/lib/media'
+import { useTabSwipe } from '@/lib/tabSwipe'
 import { useExtensions } from '@/lib/extensions'
 import ExtensionSettings from '@/components/ExtensionSettings.vue'
 import { useBack, useEscape } from '@/lib/nav'
@@ -32,6 +33,7 @@ const update = useUpdateStore()
 const back = useBack()
 useEscape(back)
 const narrow = useNarrow()
+const root = ref<HTMLElement | null>(null)
 /** Opened from another device, where the host allows it: the host's settings that are safe to change from there.
  * What could lock the viewer out is not shown, and the app refuses it too (`Config::for_remote`); the display
  * preferences are the viewer's own page's. */
@@ -51,6 +53,8 @@ const HOST_ONLY: string[] = ['web', 'ext', 'dev', 'about']
 const tab = ref<string>('capture')
 /** The dev tab in dev builds (where `dev` is known), and in others while recordings are left to find. */
 const tabs = computed(() => TABS.filter((x) => x.key !== 'dev' || dev.value || hasCaptures.value))
+// On a phone the tabs are a row on top: swipe sideways over the page to the next.
+useTabSwipe(root, () => tabs.value.map((x) => x.key), tab, narrow)
 
 /** Tailscale is installed here, so its integration can be turned on; asked when the 遠端檢視 tab opens. */
 const tailscale = ref(false)
@@ -344,6 +348,7 @@ onMounted(async () => {
 <template>
   <!-- A side list of sections (a row of tabs on top when narrow), each a group of rows: text left, control right. -->
   <TabsRoot
+    ref="root"
     v-model="tab"
     as="main"
     :orientation="narrow ? 'horizontal' : 'vertical'"

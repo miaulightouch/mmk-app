@@ -97,7 +97,7 @@ const gestures = useTimeGestures(box, {
 
 <template>
   <!-- A table: the name column is as wide as the longest name (one line, never cut); the lanes share the rest. -->
-  <div ref="box" px-3 pb-2 touch-pan-y select-none>
+  <div ref="box" data-no-swipe px-3 pb-2 touch-pan-y select-none>
     <table w-full class="border-separate border-spacing-y-1">
       <tbody>
         <tr v-for="(l, li) in rows" :key="l.name">

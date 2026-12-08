@@ -6,6 +6,7 @@ import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { computed, ref } from 'vue'
 import ModeSwitch from '@/components/ModeSwitch.vue'
 import { useNarrow } from '@/lib/media'
+import { useTabSwipe } from '@/lib/tabSwipe'
 import { useAppStore } from '@/stores/app'
 import BuildRows from '@/components/BuildRows.vue'
 import ScanDialog from '@/components/ScanDialog.vue'
@@ -28,6 +29,7 @@ const chart = useChartViewStore()
 const back = useBack()
 const app = useAppStore()
 const narrow = useNarrow()
+const root = ref<HTMLElement | null>(null)
 useEscape(back)
 
 const UNITS = computed<{ value: Units; text: string }[]>(() => [
@@ -66,6 +68,8 @@ const TABS = [
 const tab = ref<string>('display')
 /** No screen-on tab where this browser cannot keep the screen on. */
 const tabs = computed(() => TABS.filter((x) => x.key !== 'awake' || awake))
+// On a phone the tabs are a row on top: swipe sideways over the page to the next.
+useTabSwipe(root, () => tabs.value.map((x) => x.key), tab, narrow)
 // Scan the host's QR code again: a new access key (or the admin one) for this device.
 const scanning = ref(false)
 </script>
@@ -73,6 +77,7 @@ const scanning = ref(false)
 <template>
   <!-- A side list of sections (a row of tabs on top when narrow), each a group of rows: text left, control right. -->
   <TabsRoot
+    ref="root"
     v-model="tab"
     as="main"
     :orientation="narrow ? 'horizontal' : 'vertical'"

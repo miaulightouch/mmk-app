@@ -152,6 +152,8 @@ pub struct GameNames {
     pub abyss_dungeons: HashMap<u32, AbyssStageInfo>,
     /// When each abyss season runs, a week at a time, earliest first.
     pub abyss_schedules: Vec<AbyssSchedule>,
+    /// When each raid rotation runs, a week at a time, earliest first.
+    pub raid_schedules: Vec<RaidSchedule>,
     /// Limits of black hole entries, once read.
     pub dimension_hole: Option<DimensionHoleLimits>,
     /// Summoning barrier rewards a character can hold (0: not read).
@@ -353,6 +355,17 @@ pub struct AbyssSchedule {
 #[derive(Default, Debug, Clone, serde::Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
+pub struct RaidSchedule {
+    /// When it runs (Unix seconds).
+    pub start: f64,
+    pub end: f64,
+    /// The raid groups open in it.
+    pub groups: Vec<u32>,
+}
+
+#[derive(Default, Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
 pub struct DimensionHoleLimits {
     pub max_daily: u32,
     pub max_weekly: u32,
@@ -436,6 +449,7 @@ impl From<&v1::GameData> for GameNames {
                 .iter()
                 .map(|s| AbyssSchedule { season: s.season, start: s.start, end: s.end, groups: s.groups.clone(), max_weekly_rewards: s.max_weekly_rewards })
                 .collect(),
+            raid_schedules: g.raid_schedules.iter().map(|s| RaidSchedule { start: s.start, end: s.end, groups: s.groups.clone() }).collect(),
             dimension_hole: g.dimension_hole.map(|d| DimensionHoleLimits { max_daily: d.max_daily, max_weekly: d.max_weekly }),
             summon_circle_max_rewards: g.summon_circle_max_rewards,
             dimension_hole_icon: g.dimension_hole_icon.clone(),

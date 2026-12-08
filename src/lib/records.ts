@@ -11,6 +11,7 @@ type Names = Pick<
   | 'abyssGroups'
   | 'abyssDungeons'
   | 'abyssSchedules'
+  | 'raidSchedules'
   | 'abyssDifficulties'
   | 'summonCircleMaxRewards'
 >
@@ -26,10 +27,15 @@ export type RaidRow = {
   icon: string
 }
 
-/** The raid groups the character has a record of (others are not open to it, or not in the game yet). */
-export function raidRows(r: Records, names: Pick<Names, 'raidGroups' | 'raids'>): RaidRow[] {
+/**
+ * The raid groups the character has a record of (others are not open to it, or not in the game yet) that the
+ * rotation running at `now` (Unix seconds) opens. Without a rotation known for `now`, every one with a record.
+ */
+export function raidRows(r: Records, names: Pick<Names, 'raidGroups' | 'raids' | 'raidSchedules'>, now: number): RaidRow[] {
+  const s = (names.raidSchedules ?? []).find((x) => x.start <= now && (!x.end || now < x.end))
+  const open = s ? new Set(s.groups) : null
   return r.raidGroups
-    .filter((g) => names.raidGroups[g.key])
+    .filter((g) => names.raidGroups[g.key] && (!open || open.has(g.key)))
     .map((g) => {
       const info = names.raidGroups[g.key]!
       const taken = r.raids.filter((x) => names.raids[x.key]?.group === g.key).reduce((n, x) => n + x.rewardsTaken, 0)
