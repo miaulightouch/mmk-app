@@ -15,6 +15,8 @@ import type { Backend } from '@/lib/backend'
 import { UI_COMMIT } from '@/lib/build'
 import { DEFAULT_CONFIG } from '@/types'
 import type {
+  BarterPurchaseState,
+  BarterShop,
   Command,
   Config,
   FightSummary,
@@ -31,6 +33,9 @@ import type {
 const local = import.meta.glob<{ default: unknown }>('./local/*.json', { eager: true })
 const LOCAL_PROGRESS = local['./local/progress.json']?.default as Progress | undefined
 const LOCAL_NAMES = local['./local/names.json']?.default as Partial<GameNames> | undefined
+// Real barter shops and what a character bought (src/dev/local/barter.json): shown in place of the samples.
+const LOCAL_BARTER = local['./local/barter.json']?.default as
+  { shops: BarterShop[]; dailyReset: number; weeklyReset: number; purchases: BarterPurchaseState[] } | undefined
 
 /** One fight, as the app answers for it. */
 export interface Fixture {
@@ -170,11 +175,24 @@ export async function createFixture(): Promise<Backend> {
     game_names: () => ({
       ...names,
       missions: SAMPLE_MISSIONS,
-      barterShops: SAMPLE_BARTER_SHOPS,
+      barterShops: LOCAL_BARTER?.shops ?? SAMPLE_BARTER_SHOPS,
       ...SAMPLE_RECORD_NAMES,
       ...LOCAL_NAMES,
     }),
-    progress: () => LOCAL_PROGRESS ?? sampleProgress(),
+    progress: () => {
+      const p = LOCAL_PROGRESS ?? sampleProgress()
+      const b = LOCAL_BARTER
+      if (!b) return p
+      return {
+        ...p,
+        characters: p.characters.map((c) => ({
+          ...c,
+          dailyReset: b.dailyReset,
+          weeklyReset: b.weeklyReset,
+          records: c.records && { ...c.records, barter: b.purchases },
+        })),
+      }
+    },
     icons_ready: () => true,
     region_info: () => ({ active: 'tw', setting: 'auto', running: ['tw'] }),
     web_access: () => ({ running: false, error: null, urls: [] }),

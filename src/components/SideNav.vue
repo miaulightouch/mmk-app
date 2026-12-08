@@ -20,12 +20,20 @@ const pages = computed<Item[]>(() => [
   { name: 'meter', text: t('傷害統計'), icon: 'meter' },
   { name: 'analysis', text: t('戰鬥分析'), icon: 'analysis' },
   { name: 'progress', text: t('每日／每週'), icon: 'tasks' },
+  { name: 'shops', text: t('商店庫存追蹤'), icon: 'shop' },
   // Each page of each extension in use (lib/extensions.ts).
-  ...extensionPages(extensions.value).map((p): Item => ({ name: 'extension', params: { id: p.id, page: p.page }, text: p.title, icon: 'puzzle' })),
+  ...extensionPages(extensions.value).map((p): Item => ({
+    name: 'extension',
+    params: { id: p.id, page: p.page },
+    text: p.title,
+    icon: 'puzzle',
+  })),
 ])
 const key = (i: Item) => (i.params ? `${i.name}/${i.params.id}/${i.params.page}` : i.name)
 // A viewer's settings page holds its own display preferences only: no update to show.
-const foot = computed<Item[]>(() => [{ name: 'settings', text: t('設定'), icon: 'settings', dot: !readOnly() && !!update.latest }])
+const foot = computed<Item[]>(() => [
+  { name: 'settings', text: t('設定'), icon: 'settings', dot: !readOnly() && !!update.latest },
+])
 
 /** Medium window: the names laid over the page for now. */
 const over = computed(() => !nav.drawer.value && !nav.wide.value && nav.open.value)
@@ -34,7 +42,8 @@ const names = computed(() => nav.drawer.value || nav.expanded.value)
 const panel = useTemplateRef('panel')
 onClickOutside(panel, () => over.value && (nav.open.value = false), { ignore: ['[data-menu-button]'] })
 
-const itemTitle = (i: Item) => (i.dot && update.latest ? t('{name}（有新版本 v{v}）', { name: i.text, v: update.latest }) : i.text)
+const itemTitle = (i: Item) =>
+  i.dot && update.latest ? t('{name}（有新版本 v{v}）', { name: i.text, v: update.latest }) : i.text
 </script>
 
 <template>
@@ -48,7 +57,16 @@ const itemTitle = (i: Item) => (i.dot && update.latest ? t('{name}（有新版�
   >
     <div
       ref="panel"
-      absolute inset-y-0 left-0 flex flex-col bg-panel border-r border-line overflow-x-hidden overflow-y-auto
+      absolute
+      inset-y-0
+      left-0
+      flex
+      flex-col
+      bg-panel
+      border-r
+      border-line
+      overflow-x-hidden
+      overflow-y-auto
       :class="[over ? 'w-52 shadow-2xl shadow-black/60' : 'w-full']"
     >
       <template v-for="(list, k) in [pages, foot]" :key="k">
@@ -69,7 +87,16 @@ const itemTitle = (i: Item) => (i.dot && update.latest ? t('{name}（有新版�
             </span>
             <span v-if="names" truncate>{{ i.text }}</span>
           </RouterLink>
-          <button v-if="k && nav.wide.value" type="button" class="nav-item" h-10 :class="names ? 'px-3' : 'justify-center'" :title="t('隱藏側欄（點左上角按鈕叫回）')" :aria-label="t('隱藏側欄')" @click="nav.hide()">
+          <button
+            v-if="k && nav.wide.value"
+            type="button"
+            class="nav-item"
+            h-10
+            :class="names ? 'px-3' : 'justify-center'"
+            :title="t('隱藏側欄（點左上角按鈕叫回）')"
+            :aria-label="t('隱藏側欄')"
+            @click="nav.hide()"
+          >
             <Icon name="hide" :size="20" />
             <span v-if="names" truncate>{{ t('隱藏側欄') }}</span>
           </button>
@@ -84,7 +111,18 @@ const itemTitle = (i: Item) => (i.dot && update.latest ? t('{name}（有新版�
       <DialogOverlay class="drawer-scrim bg-black/55" fixed inset-0 z-40 />
       <DialogContent
         class="drawer max-w-[85vw]"
-        fixed inset-y-0 left-0 z-50 flex flex-col bg-panel border-r border-line-strong shadow-2xl shadow-black outline-none
+        fixed
+        inset-y-0
+        left-0
+        z-50
+        flex
+        flex-col
+        bg-panel
+        border-r
+        border-line-strong
+        shadow-2xl
+        shadow-black
+        outline-none
         @open-auto-focus.prevent
       >
         <DialogTitle sr-only>{{ t('選單') }}</DialogTitle>
@@ -92,15 +130,40 @@ const itemTitle = (i: Item) => (i.dot && update.latest ? t('{name}（有新版�
         <div class="drawer-head" flex items-center gap-2 px-2 h-14 shrink-0 border-b border-line>
           <MenuLogo head />
           <span flex-1></span>
-          <button type="button" class="btn-ghost" size-10 :title="t('關閉')" :aria-label="t('關閉')" @click="nav.open.value = false"><Icon name="close" :size="18" /></button>
+          <button
+            type="button"
+            class="btn-ghost"
+            size-10
+            :title="t('關閉')"
+            :aria-label="t('關閉')"
+            @click="nav.open.value = false"
+          >
+            <Icon name="close" :size="18" />
+          </button>
         </div>
         <div flex flex-col gap-0.5 p-2 overflow-y-auto>
-          <RouterLink v-for="i in pages" :key="key(i)" :to="{ name: i.name, params: i.params }" class="nav-item" h-11 px-3 @click="nav.open.value = false">
+          <RouterLink
+            v-for="i in pages"
+            :key="key(i)"
+            :to="{ name: i.name, params: i.params }"
+            class="nav-item"
+            h-11
+            px-3
+            @click="nav.open.value = false"
+          >
             <Icon :name="i.icon" :size="20" /><span truncate>{{ i.text }}</span>
           </RouterLink>
         </div>
         <div v-if="foot.length" class="drawer-foot" mt-auto flex flex-col gap-0.5 p-2 border-t border-line>
-          <RouterLink v-for="i in foot" :key="key(i)" :to="{ name: i.name, params: i.params }" class="nav-item" h-11 px-3 @click="nav.open.value = false">
+          <RouterLink
+            v-for="i in foot"
+            :key="key(i)"
+            :to="{ name: i.name, params: i.params }"
+            class="nav-item"
+            h-11
+            px-3
+            @click="nav.open.value = false"
+          >
             <span relative grid place-items-center>
               <Icon :name="i.icon" :size="20" />
               <span v-if="i.dot" absolute -top-1 -right-1 size-2 rounded-full bg-accent aria-hidden="true"></span>

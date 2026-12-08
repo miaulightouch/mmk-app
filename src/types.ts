@@ -854,7 +854,25 @@ export type ArbeitDifficulty = 'unknown' | 'easy' | 'normal' | 'hard'
 /**
  * One NPC's barter shop.
  */
-export type BarterShop = { npc: string; name: string; cycle: BarterCycle; products: Array<BarterProduct> }
+export type BarterShop = {
+  /**
+   * Tells the shop apart (the game's key); the page keeps which ones it follows by it.
+   */
+  key: number
+  npc: string
+  name: string
+  cycle: BarterCycle
+  /**
+   * The area it is in, by name and by the client's key ('' for both: not known).
+   */
+  region: string
+  regionKey: string
+  /**
+   * The merchant's portrait (an icon name, `IconKind::Npc`).
+   */
+  npcIcon: string
+  products: Array<BarterProduct>
+}
 
 /**
  * How often a barter shop's stock comes back.
@@ -886,6 +904,11 @@ export type BarterProduct = {
    */
   limit: number
   scope: BarterScope
+  /**
+   * Icon names (`IconKind::Item`) of what is got and what is paid.
+   */
+  itemIcon: string
+  priceIcon: string
   /**
    * When it is on sale (Unix seconds; 0: no start or no end).
    */

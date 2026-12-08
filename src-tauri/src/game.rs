@@ -81,6 +81,10 @@ pub fn extract_icons(dec: &Decoder, game: &v1::GameData, dir: &Path) -> Result<u
     names.extend(game.abyss_groups.values().filter(|g| !g.icon.is_empty()).map(|g| (v1::IconKind::Abyss, g.icon.as_str())));
     names.extend(game.raid_groups.values().filter(|g| !g.icon.is_empty()).map(|g| (v1::IconKind::Raid, g.icon.as_str())));
     names.extend([&game.dimension_hole_icon, &game.summon_circle_icon].into_iter().filter(|n| !n.is_empty()).map(|n| (v1::IconKind::Field, n.as_str())));
+    for s in &game.barter_shops {
+        names.push((v1::IconKind::Npc, s.npc_icon.as_str()));
+        names.extend(s.products.iter().flat_map(|p| [&p.item_icon, &p.price_icon]).map(|n| (v1::IconKind::Item, n.as_str())));
+    }
     names.sort_unstable();
     names.dedup();
     let mut n = 0;
@@ -90,6 +94,8 @@ pub fn extract_icons(dec: &Decoder, game: &v1::GameData, dir: &Path) -> Result<u
             v1::IconKind::Abyss => "abyss",
             v1::IconKind::Raid => "raid",
             v1::IconKind::Field => "field",
+            v1::IconKind::Item => "item",
+            v1::IconKind::Npc => "npc",
             _ => "job",
         };
         // Only names a file can have (they come from the client).
@@ -164,9 +170,16 @@ pub struct GameNames {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct BarterShop {
+    /// Tells the shop apart (the game's key); the page keeps which ones it follows by it.
+    pub key: u32,
     pub npc: String,
     pub name: String,
     pub cycle: BarterCycle,
+    /// The area it is in, by name and by the client's key ('' for both: not known).
+    pub region: String,
+    pub region_key: String,
+    /// The merchant's portrait (an icon name, `IconKind::Npc`).
+    pub npc_icon: String,
     pub products: Vec<BarterProduct>,
 }
 
@@ -207,6 +220,9 @@ pub struct BarterProduct {
     /// Times it can be bought in a cycle (0: no limit).
     pub limit: u32,
     pub scope: BarterScope,
+    /// Icon names (`IconKind::Item`) of what is got and what is paid.
+    pub item_icon: String,
+    pub price_icon: String,
     /// When it is on sale (Unix seconds; 0: no start or no end).
     pub start: f64,
     pub end: f64,
@@ -382,6 +398,10 @@ impl From<&v1::GameData> for GameNames {
                 .barter_shops
                 .iter()
                 .map(|s| BarterShop {
+                    key: s.key,
+                    region: s.region.clone(),
+                    region_key: s.region_key.clone(),
+                    npc_icon: s.npc_icon.clone(),
                     npc: s.npc.clone(),
                     name: s.name.clone(),
                     cycle: match s.cycle() {
@@ -404,6 +424,8 @@ impl From<&v1::GameData> for GameNames {
                                 v1::BarterScope::Account => BarterScope::Account,
                                 v1::BarterScope::Unspecified => BarterScope::Unknown,
                             },
+                            item_icon: p.item_icon.clone(),
+                            price_icon: p.price_icon.clone(),
                             start: p.start,
                             end: p.end,
                             conditional: p.conditional,
@@ -476,14 +498,14 @@ pub(crate) fn load_game(app: AppHandle, slot: Arc<OnceLock<Arc<Game>>>, dir: Pat
 /// Where the game data is cached, icons included ([`game`]); set once at start.
 pub(crate) static GAME_DIR: OnceLock<PathBuf> = OnceLock::new();
 
-/// `<skill|job|abyss|raid|field>/<name>.png` from the icon cache.
+/// `<skill|job|abyss|raid|field|item|npc>/<name>.png` from the icon cache.
 pub(crate) fn icon_bytes(path: &str) -> Option<Vec<u8>> {
     let path = path.trim_start_matches('/');
     let ok = path.split('/').count() == 2 && path.bytes().all(|c| c.is_ascii_alphanumeric() || b"_/.".contains(&c)) && !path.contains("..");
     ok.then(|| std::fs::read(icon_dir(GAME_DIR.get()?).join(path)).ok()).flatten()
 }
 
-/// icon://localhost/<skill|job|abyss|raid|field>/<name>.png, from the icon cache.
+/// icon://localhost/<skill|job|abyss|raid|field|item|npc>/<name>.png, from the icon cache.
 pub(crate) fn icon_response(path: &str) -> tauri::http::Response<Vec<u8>> {
     match icon_bytes(path) {
         Some(body) => tauri::http::Response::builder().header("Content-Type", "image/png").header("Cache-Control", "max-age=86400").body(body).unwrap(),

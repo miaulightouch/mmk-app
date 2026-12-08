@@ -2,7 +2,7 @@
 // bought and when last; a purchase from before the cycle now running counts for nothing (the game does not
 // zero them), so what is left is the limit less those of this cycle. The cycle's start is worked out from the
 // character's reset time as the missions' (the shops' own is not known to be the same).
-import type { BarterCycle, BarterProduct, BarterPurchaseState, BarterShop, CharacterProgress } from '@/types'
+import type { BarterProduct, BarterPurchaseState, BarterShop, CharacterProgress } from '@/types'
 
 const DAY = 86400
 
@@ -10,9 +10,11 @@ export type BarterRow = {
   key: number
   /** What is got, with how many. */
   item: string
+  itemIcon: string
   amount: number
   price: number
   priceItem: string
+  priceIcon: string
   scope: BarterProduct['scope']
   conditional: boolean
   limit: number
@@ -20,13 +22,10 @@ export type BarterRow = {
   left: number
 }
 
-export type BarterGroup = { npc: string; name: string; rows: BarterRow[] }
-
-export type BarterBoard = {
-  groups: BarterGroup[]
-  /** Products with something left, of all. */
-  open: number
-  total: number
+/** A shop and the products of it that are followed, with what is left of each. */
+export type ShopStock = {
+  shop: BarterShop
+  rows: BarterRow[]
   /** When the cycle ends (Unix seconds; 0: not known). */
   reset: number
 }
@@ -37,41 +36,72 @@ export function nextReset(told: number, period: number, now: number): number {
   return told > now ? told : told + Math.ceil((now - told + 1) / period) * period
 }
 
-export function barterBoard(
-  c: Pick<CharacterProgress, 'dailyReset' | 'weeklyReset' | 'records'>,
-  shops: BarterShop[],
-  cycle: BarterCycle,
-  now: number,
-): BarterBoard {
-  const period = cycle === 'daily' ? DAY : 7 * DAY
-  const reset = nextReset(cycle === 'daily' ? c.dailyReset : c.weeklyReset, period, now)
+type Told = Pick<CharacterProgress, 'dailyReset' | 'weeklyReset' | 'records'>
+
+/** The products on sale at `now`, with what is left of them, for the character `c`; those in `only` if given. */
+export function shopStock(c: Told, shop: BarterShop, now: number, only?: ReadonlySet<number>): ShopStock {
+  const period = shop.cycle === 'weekly' ? 7 * DAY : DAY
+  const reset = nextReset(shop.cycle === 'weekly' ? c.weeklyReset : c.dailyReset, period, now)
   const from = reset > 0 ? reset - period : 0
   const bought = new Map<number, BarterPurchaseState>((c.records?.barter ?? []).map((p) => [p.product, p]))
-  const groups = shops
-    .filter((s) => s.cycle === cycle)
-    .map((s) => ({
-      npc: s.npc,
-      name: s.name,
-      rows: s.products
-        .filter((p) => !(p.start > 0 && p.start > now) && !(p.end > 0 && p.end <= now))
-        .map((p) => {
-          const b = bought.get(p.key)
-          const used = b && b.lastBuy >= from ? b.count : 0
-          const left = p.limit > 0 ? Math.max(p.limit - used, 0) : 1
-          return {
-            key: p.key,
-            item: p.item,
-            amount: p.amount,
-            price: p.price,
-            priceItem: p.priceItem,
-            scope: p.scope,
-            conditional: p.conditional,
-            limit: p.limit,
-            left,
-          }
-        }),
-    }))
-    .filter((g) => g.rows.length)
-  const rows = groups.flatMap((g) => g.rows)
-  return { groups, open: rows.filter((r) => r.left > 0).length, total: rows.length, reset }
+  const rows = shop.products
+    .filter((p) => !only || only.has(p.key))
+    .filter((p) => !(p.start > 0 && p.start > now) && !(p.end > 0 && p.end <= now))
+    .map((p): BarterRow => {
+      const b = bought.get(p.key)
+      const used = b && b.lastBuy >= from ? b.count : 0
+      return {
+        key: p.key,
+        item: p.item,
+        itemIcon: p.itemIcon,
+        amount: p.amount,
+        price: p.price,
+        priceItem: p.priceItem,
+        priceIcon: p.priceIcon,
+        scope: p.scope,
+        conditional: p.conditional,
+        limit: p.limit,
+        left: p.limit > 0 ? Math.max(p.limit - used, 0) : 1,
+      }
+    })
+  return { shop, rows, reset }
+}
+
+/** `list` with the shops named in `order` first, in that order; the others after, as they were. */
+export function sortShops<T extends { key: number }>(list: T[], order: readonly number[]): T[] {
+  const at = (k: number) => {
+    const i = order.indexOf(k)
+    return i < 0 ? order.length : i
+  }
+  return list
+    .map((x, i) => ({ x, i }))
+    .sort((a, b) => at(a.x.key) - at(b.x.key) || a.i - b.i)
+    .map((v) => v.x)
+}
+
+/** The order to keep after moving `key` to where `before` is (`null`: to the end) among `shown`. */
+export function moveShop(
+  order: readonly number[],
+  shown: readonly number[],
+  key: number,
+  before: number | null,
+): number[] {
+  const rest = shown.filter((k) => k !== key)
+  const at = before === null ? rest.length : rest.indexOf(before)
+  rest.splice(at < 0 ? rest.length : at, 0, key)
+  return [...rest, ...order.filter((k) => !shown.includes(k))]
+}
+
+export type RegionGroup<T> = { region: string; regionKey: string; items: T[] }
+
+/** `list` in groups by the area of each shop, the areas in the order they first show in `list`; shops of no known
+    area last. */
+export function byRegion<T extends { region: string; regionKey: string }>(list: T[]): RegionGroup<T>[] {
+  const groups: RegionGroup<T>[] = []
+  for (const x of list) {
+    let g = groups.find((v) => v.regionKey === x.regionKey)
+    if (!g) groups.push((g = { region: x.region, regionKey: x.regionKey, items: [] }))
+    g.items.push(x)
+  }
+  return [...groups.filter((g) => g.regionKey), ...groups.filter((g) => !g.regionKey)]
 }

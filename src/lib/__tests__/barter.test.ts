@@ -1,72 +1,95 @@
 import { describe, expect, it } from 'vitest'
-import { barterBoard, nextReset } from '@/lib/barter'
-import type { BarterProduct, BarterShop, Records } from '@/types'
+import { byRegion, moveShop, nextReset, shopStock, sortShops } from '@/lib/barter'
+import type { BarterProduct, BarterShop } from '@/types'
 
-const product = (key: number, p: Partial<BarterProduct> = {}): BarterProduct => ({
+const DAY = 86400
+const product = (key: number, limit: number, extra: Partial<BarterProduct> = {}): BarterProduct => ({
   key,
-  item: `物${key}`,
+  item: `i${key}`,
+  itemIcon: '',
   amount: 1,
   price: 1,
-  priceItem: '幣',
-  limit: 2,
+  priceItem: 'p',
+  priceIcon: '',
+  limit,
   scope: 'character',
   start: 0,
   end: 0,
   conditional: false,
-  ...p,
+  ...extra,
 })
-const shop = (cycle: BarterShop['cycle'], products: BarterProduct[]): BarterShop => ({
-  npc: '某人',
-  name: '某店',
+const shop = (cycle: 'daily' | 'weekly', products: BarterProduct[]): BarterShop => ({
+  key: 1,
+  npc: 'n',
+  name: 's',
   cycle,
+  region: 'r',
+  regionKey: 'r',
+  npcIcon: '',
   products,
 })
-const char = (barter: Records['barter'], dailyReset = 1000 + 86400, weeklyReset = 1000 + 7 * 86400) =>
-  ({ dailyReset, weeklyReset, records: { barter } as Records }) as Parameters<typeof barterBoard>[0]
-
-describe('barterBoard', () => {
-  const now = 1500
-  it('counts what was bought in this cycle only', () => {
-    const c = char([
-      { product: 1, lastBuy: 1200, count: 1 },
-      { product: 2, lastBuy: 500, count: 2 },
-    ])
-    const b = barterBoard(c, [shop('daily', [product(1), product(2)])], 'daily', now)
-    expect(b.groups[0]!.rows.map((r) => r.left)).toEqual([1, 2])
-    expect(b.open).toBe(2)
-  })
-  it('keeps the cycles apart and shows only the one asked', () => {
-    const c = char([{ product: 1, lastBuy: 1200, count: 1 }])
-    const b = barterBoard(c, [shop('daily', [product(1)]), shop('weekly', [product(2)])], 'weekly', now)
-    expect(b.groups).toHaveLength(1)
-    expect(b.groups[0]!.rows[0]!.key).toBe(2)
-  })
-  it('a product bought to its limit has nothing left', () => {
-    const c = char([{ product: 1, lastBuy: 1200, count: 2 }])
-    const b = barterBoard(c, [shop('daily', [product(1)])], 'daily', now)
-    expect([b.open, b.total]).toEqual([0, 1])
-  })
-  it('leaves out products not on sale, and shops with none', () => {
-    const b = barterBoard(
-      char([]),
-      [shop('daily', [product(1, { end: 1400 }), product(2, { start: 1600 })]), shop('daily', [product(3)])],
-      'daily',
-      now,
-    )
-    expect(b.groups).toHaveLength(1)
-    expect(b.groups[0]!.rows.map((r) => r.key)).toEqual([3])
-  })
-  it('works without records or a reset time', () => {
-    const b = barterBoard({ dailyReset: 0, weeklyReset: 0, records: null }, [shop('daily', [product(1)])], 'daily', now)
-    expect([b.open, b.reset]).toEqual([1, 0])
-  })
+const now = 100 * DAY + 3600
+const told = (barter: { product: number; lastBuy: number; count: number }[]) => ({
+  dailyReset: 101 * DAY,
+  weeklyReset: 105 * DAY,
+  records: { barter } as never,
 })
 
 describe('nextReset', () => {
-  it('goes on a period at a time past a reset', () => {
-    expect(nextReset(100, 50, 120)).toBe(150)
-    expect(nextReset(100, 50, 100)).toBe(150)
-    expect(nextReset(200, 50, 120)).toBe(200)
-    expect(nextReset(0, 50, 120)).toBe(0)
+  it('is the one told when it is coming, else the next one it leads to', () => {
+    expect(nextReset(200, 100, 150)).toBe(200)
+    expect(nextReset(100, 100, 250)).toBe(300)
+    expect(nextReset(0, 100, 250)).toBe(0)
+  })
+})
+
+describe('shopStock', () => {
+  it('counts only what was bought in this cycle', () => {
+    const s = shop('daily', [product(1, 2), product(2, 1), product(3, 0)])
+    const r = shopStock(
+      told([
+        { product: 1, lastBuy: 100 * DAY + 10, count: 1 },
+        { product: 2, lastBuy: 99 * DAY, count: 1 },
+      ]),
+      s,
+      now,
+    )
+    expect(r.rows.map((x) => x.left)).toEqual([1, 1, 1])
+    expect(r.reset).toBe(101 * DAY)
+  })
+  it('uses the weekly reset for a weekly shop, and leaves out products not on sale', () => {
+    const s = shop('weekly', [product(1, 1), product(2, 1, { end: 5 }), product(3, 1, { start: now + 10 })])
+    const r = shopStock(told([{ product: 1, lastBuy: 99 * DAY, count: 1 }]), s, now, new Set([1, 2, 3]))
+    expect(r.rows.map((x) => [x.key, x.left])).toEqual([[1, 0]])
+    expect(r.reset).toBe(105 * DAY)
+  })
+  it('keeps to the products asked for', () => {
+    const s = shop('daily', [product(1, 1), product(2, 1)])
+    expect(shopStock(told([]), s, now, new Set([2])).rows.map((x) => x.key)).toEqual([2])
+  })
+})
+
+describe('order and areas', () => {
+  it('puts the named shops first, the others after as they were', () => {
+    const l = [{ key: 1 }, { key: 2 }, { key: 3 }, { key: 4 }]
+    expect(sortShops(l, [3, 1]).map((x) => x.key)).toEqual([3, 1, 2, 4])
+  })
+  it('moves a shop before another, or to the end, keeping the order of those not shown', () => {
+    expect(moveShop([1, 2, 3, 9], [1, 2, 3], 3, 1)).toEqual([3, 1, 2, 9])
+    expect(moveShop([1, 2, 3], [1, 2, 3], 1, null)).toEqual([2, 3, 1])
+  })
+  it('groups by area in the order they first show, the unknown one last', () => {
+    const l = [
+      { region: '', regionKey: '' },
+      { region: 'B', regionKey: 'b' },
+      { region: 'A', regionKey: 'a' },
+      { region: 'B', regionKey: 'b' },
+    ]
+    const g = byRegion(l)
+    expect(g.map((x) => [x.regionKey, x.items.length])).toEqual([
+      ['b', 2],
+      ['a', 1],
+      ['', 1],
+    ])
   })
 })

@@ -4,13 +4,44 @@ const props = defineProps<{ name: IconName; size?: number; label?: string }>()
 </script>
 
 <script lang="ts">
-export type IconName = 'meter' | 'analysis' | 'hide' | 'settings' | 'qr' | 'close' | 'star' | 'pet' | 'companion' | 'chevron' | 'check' | 'trash' | 'download' | 'play' | 'pause' | 'stop' | 'list' | 'file' | 'tasks' | 'puzzle' | 'grip'
-type Part = { d: string; stroke?: number; opacity?: number } | { ellipse: [number, number, number, number] } | { circle: [number, number, number]; opacity?: number }
+export type IconName =
+  | 'meter'
+  | 'analysis'
+  | 'hide'
+  | 'settings'
+  | 'qr'
+  | 'close'
+  | 'star'
+  | 'pet'
+  | 'companion'
+  | 'chevron'
+  | 'check'
+  | 'trash'
+  | 'download'
+  | 'play'
+  | 'pause'
+  | 'stop'
+  | 'list'
+  | 'file'
+  | 'tasks'
+  | 'puzzle'
+  | 'grip'
+  | 'search'
+  | 'pin'
+  | 'shop'
+  | 'plus'
+type Part =
+  | { d: string; stroke?: number; opacity?: number }
+  | { ellipse: [number, number, number, number] }
+  | { circle: [number, number, number]; opacity?: number }
 
 /** 24 × 24 shapes; a `stroke` width makes a path an outline. */
 const ICONS = {
   meter: [{ d: 'M5 20v-8M10 20V7M15 20v-9M20 20V4', stroke: 2.6 }],
-  analysis: [{ d: 'M4 4v16h16', stroke: 2 }, { d: 'M4 19l5-6 4 3 7-9', stroke: 2.2 }],
+  analysis: [
+    { d: 'M4 4v16h16', stroke: 2 },
+    { d: 'M4 19l5-6 4 3 7-9', stroke: 2.2 },
+  ],
   hide: [{ d: 'M4 4h16v16H4ZM9 4v16M16 9.5 13.5 12l2.5 2.5', stroke: 2 }],
   settings: [
     {
@@ -41,7 +72,9 @@ const ICONS = {
     { ellipse: [9.3, 5.5, 2.3, 3] },
     { ellipse: [14.7, 5.5, 2.3, 3] },
     { ellipse: [19, 10.5, 2.2, 2.8] },
-    { d: 'M12 11c-3 0-6.5 4.3-6.5 7.2C5.5 20.4 7.3 21 9 21c1.2 0 2-.6 3-.6s1.8.6 3 .6c1.7 0 3.5-.6 3.5-2.8C18.5 15.3 15 11 12 11Z' },
+    {
+      d: 'M12 11c-3 0-6.5 4.3-6.5 7.2C5.5 20.4 7.3 21 9 21c1.2 0 2-.6 3-.6s1.8.6 3 .6c1.7 0 3.5-.6 3.5-2.8C18.5 15.3 15 11 12 11Z',
+    },
   ],
   companion: [
     { circle: [8.5, 7.5, 3.5] },
@@ -49,6 +82,20 @@ const ICONS = {
     { circle: [17, 8.5, 3], opacity: 0.7 },
     { d: 'M16.6 13.6c3.6.2 5.9 2.6 5.9 6.4h-5.2c0-2.6-.9-4.8-2.6-6.1.6-.2 1.2-.3 1.9-.3Z', opacity: 0.7 },
   ],
+  search: [{ circle: [10.5, 10.5, 6.2] }, { d: 'M15.5 15.5 20 20', stroke: 2.4 }],
+  pin: [
+    {
+      d: 'M12 21s-6.5-5.9-6.5-11a6.5 6.5 0 0 1 13 0c0 5.1-6.5 11-6.5 11Z M12 12.4a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.8Z',
+      stroke: 2,
+    },
+  ],
+  shop: [
+    {
+      d: 'M4 9.5 5.5 4h13L20 9.5M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M5.5 12.5V20h13v-7.5M10 20v-4.5h4V20',
+      stroke: 1.9,
+    },
+  ],
+  plus: [{ d: 'M12 5v14M5 12h14', stroke: 2.5 }],
 } satisfies Record<IconName, Part[]>
 </script>
 
@@ -65,8 +112,22 @@ const ICONS = {
   >
     <title v-if="props.label">{{ props.label }}</title>
     <template v-for="(p, i) in ICONS[props.name] as Part[]" :key="i">
-      <ellipse v-if="'ellipse' in p" :cx="p.ellipse[0]" :cy="p.ellipse[1]" :rx="p.ellipse[2]" :ry="p.ellipse[3]" fill="currentColor" />
-      <circle v-else-if="'circle' in p" :cx="p.circle[0]" :cy="p.circle[1]" :r="p.circle[2]" :opacity="p.opacity" fill="currentColor" />
+      <ellipse
+        v-if="'ellipse' in p"
+        :cx="p.ellipse[0]"
+        :cy="p.ellipse[1]"
+        :rx="p.ellipse[2]"
+        :ry="p.ellipse[3]"
+        fill="currentColor"
+      />
+      <circle
+        v-else-if="'circle' in p"
+        :cx="p.circle[0]"
+        :cy="p.circle[1]"
+        :r="p.circle[2]"
+        :opacity="p.opacity"
+        fill="currentColor"
+      />
       <path
         v-else-if="p.stroke"
         :d="p.d"

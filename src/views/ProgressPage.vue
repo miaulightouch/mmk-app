@@ -8,7 +8,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { accountMemberships, missionList, until, type Kind } from '@/lib/missions'
 import { abyssWeek, blackHoles, raidRows, summonBarrier } from '@/lib/records'
 import { arbeitBoard, DIFFICULTY, STATUS, type ArbeitRow } from '@/lib/arbeit'
-import { barterBoard, type BarterRow } from '@/lib/barter'
 import { iconUrl } from '@/lib/backend'
 import Toggle from '@/components/ui/Toggle.vue'
 import ProgressRing from '@/components/progress/ProgressRing.vue'
@@ -109,7 +108,6 @@ const TABS = [
   { key: 'weekly', title: N('每週') },
   { key: 'records', title: N('副本') },
   { key: 'arbeit', title: N('兼職') },
-  { key: 'barter', title: N('以物易物') },
 ] as const
 const tab = ref<(typeof TABS)[number]['key']>('daily')
 /** Leave out the missions that need a membership the account lacks: the setting, switched here too. */
@@ -208,32 +206,8 @@ function jobHint(j: ArbeitRow) {
   return [j.npc, j.place, t(DIFFICULTY[j.difficulty])].filter(Boolean).join('・') + by
 }
 
-/** The barter shops of the cycle picked in the card (the weekly ones first: they are the ones to plan). */
-const barterCycle = ref<'weekly' | 'daily'>('weekly')
-const CYCLES = [
-  { key: 'weekly', title: N('每週') },
-  { key: 'daily', title: N('每日') },
-] as const
-const barter = computed(() => {
-  const c = char.value
-  if (!c?.records?.barter) return null
-  return barterBoard(c, names.names.barterShops, barterCycle.value, now.value)
-})
-
-const barterTitle = (r: BarterRow) => (r.item || t('（名稱未知）')) + (r.amount > 1 ? ` ×${r.amount}` : '')
-/** A product's line on hover: what it costs, who the limit counts for, and a condition it may have. */
-function barterHint(r: BarterRow) {
-  const limit = !r.limit
-    ? t('不限購')
-    : r.scope === 'account'
-      ? t('每個帳號限購 {n} 次', { n: r.limit })
-      : t('每個角色限購 {n} 次', { n: r.limit })
-  return [`${r.price} ${r.priceItem}`, limit, r.conditional ? t('需符合購買條件') : ''].filter(Boolean).join('・')
-}
-
 function tabCount(key: string) {
   if (key === 'records') return recordsDone.value
-  if (key === 'barter') return barter.value ? `${barter.value.open}/${barter.value.total}` : ''
   if (key === 'arbeit') return arbeit.value ? `${arbeit.value.done}/${arbeit.value.rows.length}` : ''
   const l = lists.value.find((x) => x.kind === key)
   return l ? `${l.list.done}/${l.list.rows.length}` : ''
@@ -274,7 +248,7 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
           t('最後更新 {time}', { time: when(char.updated) })
         }}</span>
       </Teleport>
-      <div class="card sm:hidden" shrink-0 p-1 grid grid-cols-5 gap-1 role="tablist" data-tabs>
+      <div class="card sm:hidden" shrink-0 p-1 grid grid-cols-4 gap-1 role="tablist" data-tabs>
         <button
           v-for="tb in TABS"
           :key="tb.key"
@@ -481,63 +455,6 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
           </div>
           <p v-if="arbeit?.next" class="hint" px-3 pt-1 pb-2 text-right data-reset>
             {{ t('{time}後刷新', { time: until(arbeit.next, now) }) }}
-          </p>
-        </section>
-        <section
-          class="card"
-          :class="tab === 'barter' ? '' : 'max-sm:hidden'"
-          min-w-0
-          min-h-0
-          flex
-          flex-col
-          max-sm:pt-2
-          data-kind="barter"
-        >
-          <div class="card-head" flex items-center gap-2>
-            <h2 class="card-title max-sm:hidden">
-              {{ t('以物易物') }} <span v-if="barter" tabular-nums>{{ barter.open }}/{{ barter.total }}</span>
-            </h2>
-            <div ml-auto flex gap-1 role="group">
-              <button
-                v-for="cy in CYCLES"
-                :key="cy.key"
-                class="btn"
-                :class="barterCycle === cy.key ? 'border-accent text-accent' : ''"
-                :aria-pressed="barterCycle === cy.key"
-                @click="barterCycle = cy.key"
-              >
-                {{ t(cy.title) }}
-              </button>
-            </div>
-          </div>
-          <div class="fit-body" data-scroll>
-            <p v-if="!barter" class="hint" px-3 pb-2>{{ t('還沒有以物易物資料：這個角色換一次區域後就會出現。') }}</p>
-            <template v-else>
-              <template v-for="(g, i) in barter.groups" :key="g.npc + g.name">
-                <h3 class="hint" pb-1.5 font-semibold :class="i ? 'mx-3 pt-2 border-t border-line' : 'px-3 pt-1'">
-                  {{ g.name }}
-                </h3>
-                <ul :class="grid('barter')">
-                  <ProgressRing
-                    v-for="r in g.rows"
-                    :key="r.key"
-                    :compact="compact.barter"
-                    data-barter
-                    :title="barterTitle(r)"
-                    :sub="`${r.price} ${r.priceItem}`"
-                    :hint="barterHint(r)"
-                    :count="r.limit ? r.left : 1"
-                    :goal="r.limit || 1"
-                    :label="r.limit ? undefined : t('不限')"
-                    :rewarded="r.left === 0"
-                  />
-                </ul>
-              </template>
-              <p v-if="!barter.groups.length" class="hint" px-3 pb-2>{{ t('沒有紀錄') }}</p>
-            </template>
-          </div>
-          <p v-if="barter?.reset" class="hint" px-3 pt-1 pb-2 text-right data-reset>
-            {{ t('{time}後重置', { time: until(barter.reset, now) }) }}
           </p>
         </section>
       </div>
