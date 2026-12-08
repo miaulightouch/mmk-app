@@ -25,7 +25,7 @@ const name = () => props.work.name || t('（名稱未知）')
     :data-done="work.done || undefined"
     data-work
   >
-    <div relative shrink-0 class="size-13 sm:size-17">
+    <div relative shrink-0 w-full aspect-square class="max-w-13 sm:max-w-17">
       <GameIcon kind="item" :name="work.icon" round class="absolute inset-[17.6%] !size-auto" />
       <svg viewBox="0 0 52 52" absolute inset-0 size-full class="-rotate-90" aria-hidden="true">
         <circle cx="26" cy="26" :r="R" fill="none" stroke-width="3.5" class="stroke-raised" />
