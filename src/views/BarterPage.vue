@@ -2,7 +2,7 @@
 // The stock left in the barter shops the player follows: the products picked in the dialog, by shop, each with what
 // can still be bought this cycle. The shops sit by area or in an order of the player's own (dragged, or moved by the
 // arrows); what is followed and the order are kept on this device.
-import { useIntervalFn } from '@vueuse/core'
+import { useIntervalFn, useMediaQuery } from '@vueuse/core'
 import { computed, onMounted, ref } from 'vue'
 import BarterPicker from '@/components/barter/BarterPicker.vue'
 import GameIcon from '@/components/barter/GameIcon.vue'
@@ -51,7 +51,29 @@ const groups = computed(() =>
 /** What the products still to buy cost, against what the character holds (bag and storages). */
 const inventory = computed(() => char.value?.records?.inventory ?? null)
 const wanted = computed(() => needs(stocks.value, inventory.value))
-const lacking = computed(() => wanted.value.filter((n) => n.missing !== null && n.missing > 0))
+/** The materials' own order (ids), kept on this device; what is not in it yet goes last, in the default order. */
+const needOrder = usePersisted<string[]>('barter.needOrder', [])
+const lacking = computed(() => {
+  const at = (id: string) => {
+    const i = needOrder.value.indexOf(id)
+    return i < 0 ? Infinity : i
+  }
+  return wanted.value
+    .filter((n) => n.missing !== null && n.missing > 0)
+    .map((n, i) => ({ n, i }))
+    .sort((a, b) => at(a.n.id) - at(b.n.id) || a.i - b.i)
+    .map((x) => x.n)
+})
+function stepNeed(i: number, by: -1 | 1) {
+  const ids = lacking.value.map((n) => n.id)
+  const at = i + by
+  if (at < 0 || at >= ids.length) return
+  ;[ids[i], ids[at]] = [ids[at]!, ids[i]!]
+  needOrder.value = ids.concat(needOrder.value.filter((k) => !ids.includes(k)))
+}
+/** Wide: the materials stand as a column at the end; narrow: the page has two tabs, shops and materials. */
+const wide = useMediaQuery('(min-width: 768px)')
+const tab = ref<'shops' | 'needs'>('shops')
 const unknown = computed(() => wanted.value.filter((n) => n.missing === null))
 
 const open = computed(() => stocks.value.reduce((n, x) => n + x.rows.filter((r) => r.left > 0).length, 0))
@@ -59,6 +81,8 @@ const total = computed(() => stocks.value.reduce((n, x) => n + x.rows.length, 0)
 
 /** As many columns as fit cards of at least 16rem, up to five (the gaps are 0.5rem). */
 const COLUMNS = { gridTemplateColumns: 'repeat(auto-fill, minmax(max(16rem, calc((100% - 2rem) / 5)), 1fr))' }
+/** Shops differ in height, so they flow down columns (up to five, each at least 16rem) and fill each other's gaps. */
+const FLOW = { columns: '16rem 5', columnGap: '0.5rem' }
 
 const title = (r: BarterRow) => (r.item || t('（名稱未知）')) + (r.amount > 1 ? ` ×${r.amount}` : '')
 function hint(r: BarterRow) {
@@ -148,150 +172,206 @@ function step(shown: number[], i: number, by: -1 | 1) {
           </button>
         </div>
 
-        <!-- What the products still to buy cost, less what is held: the lacking ones, with how many. -->
-        <section class="card" shrink-0 flex flex-col gap-1 px-3 py-2 data-needs>
-          <h2 class="card-title" flex items-center gap-2>
-            {{ t('缺少的材料') }}
-            <span v-if="inventory" tabular-nums :class="lacking.length ? 'text-warn' : 'text-accent'">{{
-              lacking.length
-            }}</span>
-          </h2>
-          <p v-if="!inventory" class="hint">{{ t('還沒有背包資料：這個角色換一次區域後就會出現。') }}</p>
-          <p v-else-if="!lacking.length" class="hint">{{ t('材料都夠了') }}</p>
-          <ul v-else grid gap-2 :style="COLUMNS">
-            <li v-for="n in lacking" :key="n.id" flex items-center gap-2 min-w-0 data-lack>
-              <GameIcon kind="item" :name="n.icon" :size="32" />
-              <span flex-1 min-w-0>
-                <span block truncate text-sm>{{ n.name }}</span>
-                <span block truncate class="hint"
-                  >{{ t('需要 {n}', { n: n.need }) }}・{{ t('背包 {n}', { n: n.bag ?? 0 }) }}・{{
-                    t('保管箱 {n}', { n: n.storage ?? 0 })
-                  }}</span
-                >
-              </span>
-              <span shrink-0 tabular-nums text-sm font-semibold text-warn>{{
-                t('缺 {n}', { n: n.missing ?? 0 })
-              }}</span>
-            </li>
-          </ul>
-          <p v-if="inventory && unknown.length" class="hint">
-            {{ t('還不知道持有量：{names}', { names: unknown.map((n) => n.name).join('、') }) }}
-          </p>
-        </section>
+        <div v-if="!wide" flex gap-1.5 role="tablist" data-tabs>
+          <button
+            v-for="x in [
+              { id: 'shops', label: t('商店') },
+              { id: 'needs', label: t('缺少的材料') + (inventory ? ` ${lacking.length}` : '') },
+            ] as const"
+            :key="x.id"
+            type="button"
+            role="tab"
+            class="btn"
+            flex-1
+            :class="tab === x.id ? 'border-accent text-accent' : ''"
+            :aria-selected="tab === x.id"
+            @click="tab = x.id"
+          >
+            {{ x.label }}
+          </button>
+        </div>
 
-        <section v-for="g in groups" :key="g.regionKey" shrink-0 flex flex-col gap-1.5 data-group>
-          <h2 v-if="byArea" flex items-center gap-2 text-sm font-semibold text-muted>
-            <span size-6 grid place-items-center rounded-full bg-raised border border-line text-accent
-              ><Icon name="pin" :size="14"
-            /></span>
-            {{ g.region || t('其他') }}
-          </h2>
-          <ul grid gap-2 :style="COLUMNS" @dragover.prevent @drop.prevent="drop(g.items.map((x) => x.shop.key))">
-            <li
-              v-for="(x, i) in g.items"
-              :key="x.shop.key"
-              class="card"
-              flex
-              flex-col
-              min-w-0
-              :draggable="arranging"
-              :class="{
-                'outline-2 outline-accent/60': drag && drag.over === x.shop.key && drag.key !== x.shop.key,
-                'cursor-grab': arranging,
-              }"
-              data-shop
-              @dragstart="drag = { key: x.shop.key, over: x.shop.key }"
-              @dragenter="drag && (drag.over = x.shop.key)"
-              @dragend="drag = null"
-            >
-              <header flex items-center gap-2 px-3 pt-2 pb-1>
-                <GameIcon kind="npc" :name="x.shop.npcIcon" :size="36" round />
-                <div flex-1 min-w-0>
-                  <b block truncate text-sm>{{ x.shop.name }}</b>
+        <div flex gap-2 :class="wide ? 'flex-row flex-1 min-h-0' : 'flex-col'">
+          <div v-show="wide || tab === 'shops'" flex flex-col gap-2 flex-1 min-w-0 :class="wide ? 'overflow-auto' : ''">
+            <section v-for="g in groups" :key="g.regionKey" shrink-0 flex flex-col gap-1.5 data-group>
+              <h2 v-if="byArea" flex items-center gap-2 text-sm font-semibold text-muted>
+                <span size-6 grid place-items-center rounded-full bg-raised border border-line text-accent
+                  ><Icon name="pin" :size="14"
+                /></span>
+                {{ g.region || t('其他') }}
+              </h2>
+              <ul :style="FLOW" @dragover.prevent @drop.prevent="drop(g.items.map((x) => x.shop.key))">
+                <li
+                  v-for="(x, i) in g.items"
+                  :key="x.shop.key"
+                  class="card"
+                  flex
+                  flex-col
+                  min-w-0
+                  mb-2
+                  break-inside-avoid
+                  :draggable="arranging"
+                  :class="{
+                    'outline-2 outline-accent/60': drag && drag.over === x.shop.key && drag.key !== x.shop.key,
+                    'cursor-grab': arranging,
+                  }"
+                  data-shop
+                  @dragstart="drag = { key: x.shop.key, over: x.shop.key }"
+                  @dragenter="drag && (drag.over = x.shop.key)"
+                  @dragend="drag = null"
+                >
+                  <header flex items-center gap-2 px-3 pt-2 pb-1>
+                    <GameIcon kind="npc" :name="x.shop.npcIcon" :size="36" round />
+                    <div flex-1 min-w-0>
+                      <b block truncate text-sm>{{ x.shop.name }}</b>
+                      <span block truncate class="hint"
+                        >{{ x.shop.npc }}・{{ cycle(x)
+                        }}<template v-if="x.reset"
+                          >・{{ t('{time}後重置', { time: until(x.reset, now) }) }}</template
+                        ></span
+                      >
+                    </div>
+                    <template v-if="arranging">
+                      <button
+                        type="button"
+                        class="btn-icon"
+                        :disabled="i === 0"
+                        :aria-label="t('{name} 往上', { name: x.shop.name })"
+                        @click="
+                          step(
+                            g.items.map((y) => y.shop.key),
+                            i,
+                            -1,
+                          )
+                        "
+                      >
+                        <Icon name="chevron" class="rotate-180" />
+                      </button>
+                      <button
+                        type="button"
+                        class="btn-icon"
+                        :disabled="i === g.items.length - 1"
+                        :aria-label="t('{name} 往下', { name: x.shop.name })"
+                        @click="
+                          step(
+                            g.items.map((y) => y.shop.key),
+                            i,
+                            1,
+                          )
+                        "
+                      >
+                        <Icon name="chevron" />
+                      </button>
+                      <Icon name="grip" text-muted />
+                    </template>
+                  </header>
+                  <ul flex flex-col px-2 pb-2>
+                    <li
+                      v-for="r in x.rows"
+                      :key="r.key"
+                      flex
+                      items-center
+                      gap-2
+                      px-1
+                      py-1
+                      rounded-lg
+                      :class="r.left === 0 ? 'opacity-50' : ''"
+                      :title="hint(r)"
+                      data-barter
+                    >
+                      <GameIcon kind="item" :name="r.itemIcon" :size="32" />
+                      <span flex-1 min-w-0>
+                        <span block truncate text-sm>{{ title(r) }}</span>
+                        <span flex items-center gap-1 class="hint"
+                          ><GameIcon kind="item" :name="r.priceIcon" :size="14" />{{ r.price }} {{ r.priceItem
+                          }}<template v-if="r.conditional">・{{ t('有條件') }}</template></span
+                        >
+                      </span>
+                      <span
+                        shrink-0
+                        tabular-nums
+                        text-sm
+                        font-semibold
+                        :class="r.left === 0 ? 'text-muted' : 'text-accent'"
+                        data-left
+                        >{{ !r.limit ? t('不限') : r.left === 0 ? t('已買完') : `${r.left}/${r.limit}` }}</span
+                      >
+                      <button
+                        type="button"
+                        class="btn-ghost"
+                        p-1
+                        :aria-label="t('取消追蹤 {name}', { name: title(r) })"
+                        @click="untrack(r.key)"
+                      >
+                        <Icon name="close" :size="14" />
+                      </button>
+                    </li>
+                  </ul>
+                </li>
+              </ul>
+            </section>
+          </div>
+          <!-- What the products still to buy cost, less what is held: the lacking ones, with how many. -->
+          <section
+            v-show="wide || tab === 'needs'"
+            class="card"
+            flex
+            flex-col
+            gap-1
+            px-3
+            py-2
+            data-needs
+            :class="wide ? 'w-72 shrink-0 overflow-auto' : 'shrink-0'"
+          >
+            <h2 class="card-title" flex items-center gap-2>
+              {{ t('缺少的材料') }}
+              <span v-if="inventory" tabular-nums :class="lacking.length ? 'text-warn' : 'text-accent'">{{
+                lacking.length
+              }}</span>
+            </h2>
+            <p v-if="!inventory" class="hint">{{ t('還沒有背包資料：這個角色換一次區域後就會出現。') }}</p>
+            <p v-else-if="!lacking.length" class="hint">{{ t('材料都夠了') }}</p>
+            <ul v-else flex flex-col gap-2>
+              <li v-for="(n, i) in lacking" :key="n.id" flex items-center gap-2 min-w-0 data-lack>
+                <GameIcon kind="item" :name="n.icon" :size="32" />
+                <span flex-1 min-w-0>
+                  <span block truncate text-sm>{{ n.name }}</span>
                   <span block truncate class="hint"
-                    >{{ x.shop.npc }}・{{ cycle(x)
-                    }}<template v-if="x.reset">・{{ t('{time}後重置', { time: until(x.reset, now) }) }}</template></span
+                    >{{ t('需要 {n}', { n: n.need }) }}・{{ t('背包 {n}', { n: n.bag ?? 0 }) }}・{{
+                      t('保管箱 {n}', { n: n.storage ?? 0 })
+                    }}</span
                   >
-                </div>
+                </span>
+                <span shrink-0 tabular-nums text-sm font-semibold text-warn>{{
+                  t('缺 {n}', { n: n.missing ?? 0 })
+                }}</span>
                 <template v-if="arranging">
                   <button
                     type="button"
                     class="btn-icon"
                     :disabled="i === 0"
-                    :aria-label="t('{name} 往上', { name: x.shop.name })"
-                    @click="
-                      step(
-                        g.items.map((y) => y.shop.key),
-                        i,
-                        -1,
-                      )
-                    "
+                    :aria-label="t('{name} 往上', { name: n.name })"
+                    @click="stepNeed(i, -1)"
                   >
                     <Icon name="chevron" class="rotate-180" />
                   </button>
                   <button
                     type="button"
                     class="btn-icon"
-                    :disabled="i === g.items.length - 1"
-                    :aria-label="t('{name} 往下', { name: x.shop.name })"
-                    @click="
-                      step(
-                        g.items.map((y) => y.shop.key),
-                        i,
-                        1,
-                      )
-                    "
+                    :disabled="i === lacking.length - 1"
+                    :aria-label="t('{name} 往下', { name: n.name })"
+                    @click="stepNeed(i, 1)"
                   >
                     <Icon name="chevron" />
                   </button>
-                  <Icon name="grip" text-muted />
                 </template>
-              </header>
-              <ul flex flex-col px-2 pb-2>
-                <li
-                  v-for="r in x.rows"
-                  :key="r.key"
-                  flex
-                  items-center
-                  gap-2
-                  px-1
-                  py-1
-                  rounded-lg
-                  :class="r.left === 0 ? 'opacity-50' : ''"
-                  :title="hint(r)"
-                  data-barter
-                >
-                  <GameIcon kind="item" :name="r.itemIcon" :size="32" />
-                  <span flex-1 min-w-0>
-                    <span block truncate text-sm>{{ title(r) }}</span>
-                    <span flex items-center gap-1 class="hint"
-                      ><GameIcon kind="item" :name="r.priceIcon" :size="14" />{{ r.price }} {{ r.priceItem
-                      }}<template v-if="r.conditional">・{{ t('有條件') }}</template></span
-                    >
-                  </span>
-                  <span
-                    shrink-0
-                    tabular-nums
-                    text-sm
-                    font-semibold
-                    :class="r.left === 0 ? 'text-muted' : 'text-accent'"
-                    data-left
-                    >{{ !r.limit ? t('不限') : r.left === 0 ? t('已買完') : `${r.left}/${r.limit}` }}</span
-                  >
-                  <button
-                    type="button"
-                    class="btn-ghost"
-                    p-1
-                    :aria-label="t('取消追蹤 {name}', { name: title(r) })"
-                    @click="untrack(r.key)"
-                  >
-                    <Icon name="close" :size="14" />
-                  </button>
-                </li>
-              </ul>
-            </li>
-          </ul>
-        </section>
+              </li>
+            </ul>
+            <p v-if="inventory && unknown.length" class="hint">
+              {{ t('還不知道持有量：{names}', { names: unknown.map((n) => n.name).join('、') }) }}
+            </p>
+          </section>
+        </div>
       </template>
     </template>
     <BarterPicker v-model:open="adding" v-model:tracked="tracked" :shops="names.names.barterShops" />

@@ -536,6 +536,7 @@ export default {
   '全選／全不選': 'Select all / none',
   勾選要追蹤庫存的商品: 'Tick the products whose stock to follow',
   已買完: 'Sold out',
+  '商店': 'Shops',
   '缺少的材料': 'Materials short',
   '材料都夠了': 'You have enough of everything',
   '還沒有背包資料：這個角色換一次區域後就會出現。': 'No bag data yet: it shows once this character changes zones.',
