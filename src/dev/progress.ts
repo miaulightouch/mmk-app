@@ -47,9 +47,9 @@ export const SAMPLE_MISSIONS: Record<number, MissionInfo> = Object.fromEntries(
   ]),
 )
 
-/** A queue of item 3 from `start`, each work `secs` long, one after another. */
-function queue(start: number, secs: number[]) {
-  return secs.map((s) => ({ item: 3, start, end: (start += s) }))
+/** A queue of `item` from `start`, each work `secs` long, one after another. */
+function queue(start: number, secs: number[], item = 3) {
+  return secs.map((s) => ({ item, start, end: (start += s) }))
 }
 
 /** Two characters: one heard just now, one last played before the reset. */
@@ -120,7 +120,11 @@ export function sampleProgress(now = Date.now() / 1000): Progress {
                   { item: 2, start: now + 3600, end: now + 10800 },
                 ],
               },
-              { facility: 'wood', works: [] },
+              // Wood: the most a queue holds (7, at level 6), one waiting work of the longest time shown.
+              {
+                facility: 'wood',
+                works: queue(now - 1000, [3_600, 39_233, 1_800, 1_800, 1_800, 1_800, 1_800], 4),
+              },
               { facility: 'cloth', works: [] },
               { facility: 'leather', works: queue(now - 90_667, [28_800, 28_800, 22_800, 22_800, 22_800, 3_900]) },
               { facility: 'medicine', works: [] },
@@ -157,6 +161,7 @@ export const SAMPLE_RECORD_NAMES = {
     1: { name: '錠塊甲', icon: '' },
     2: { name: '錠塊乙', icon: '' },
     3: { name: '皮革甲', icon: '' },
+    4: { name: '木板甲', icon: '' },
   },
 }
 
