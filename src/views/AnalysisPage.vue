@@ -5,6 +5,8 @@
 // name picked on the list tab shows the DPS, or goes back to the tab the header's name opened it from; a skill
 // picked, its hits. Wide, the list stays on the left and a name picked keeps the tab. Numbers: lib/analysis.ts.
 import { useIntervalFn, useResizeObserver } from '@vueuse/core'
+import { useNarrow } from '@/lib/media'
+import { useTabSwipe } from '@/lib/tabSwipe'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -205,12 +207,15 @@ useResizeObserver(page, ([e]) => {
   wideFrame = requestAnimationFrame(() => (wide.value = w >= 896))
 })
 onBeforeUnmount(() => cancelAnimationFrame(wideFrame))
+const narrow = useNarrow()
 type Tab = 'roster' | 'trend' | 'skills' | 'hits' | 'rotation'
 const tab = ref<Tab>('roster')
 watch(wide, (w) => w && tab.value === 'roster' && (tab.value = 'trend'), { immediate: true })
 const TABS = computed(() =>
   ([['roster', N('名單')], ['trend', N('走勢')], ['skills', N('技能')], ['hits', N('單擊')], ['rotation', N('時間軸')]] as [Tab, string][]).filter(([key]) => !(wide.value && key === 'roster')),
 )
+// On a phone: swipe sideways over the page to the next tab.
+useTabSwipe(page, () => TABS.value.map(([key]) => key), tab, narrow)
 /** The tab the header's name opened the list from (phone): a name picked there goes back to it. */
 const back = ref<Tab | null>(null)
 function openRoster() {
