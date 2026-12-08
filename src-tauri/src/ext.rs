@@ -12,22 +12,21 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager, State};
 
-/// The extensions to load: all in the extensions folder when the setting is on; with it off only the built-in
-/// one (`extra`, extra_dl.rs), which is installed by default.
-pub fn host_for(config: &crate::config::Config, folders: &Folders, app_version: &str) -> Host {
-    let only: Option<&[&str]> = if config.extensions { None } else { Some(&[crate::extra_dl::ZIP]) };
-    Host::load_only(folders, app_version, &config.extensions_off, &config.extension_order, only)
-}
-
-/// Load the extensions as `config` says. Zips are unpacked into `extensions-unpacked` in the
+/// Load the extensions as `config` says (none when they are off, `mmk-extra` too). Zips are unpacked into `extensions-unpacked` in the
 /// cache folder, apart from `extensions`: on Windows the cache folder is the data folder
 /// (%LOCALAPPDATA%\net.lightouch.mmk). Their pages' folders, by id, for serving them.
 pub fn load(data_dir: &Path, cache_dir: &Path, config: &crate::config::Config, app_version: &str) -> (Host, HashMap<String, PathBuf>) {
-    let extensions = data_dir.join("extensions");
-    if config.extensions {
-        let _ = std::fs::create_dir_all(&extensions);
+    if !config.extensions {
+        return (Host::none(), HashMap::new());
     }
-    let host = host_for(config, &Folders { extensions: &extensions, unpack: &cache_dir.join("extensions-unpacked"), data: &data_dir.join("extension-data") }, app_version);
+    let extensions = data_dir.join("extensions");
+    let _ = std::fs::create_dir_all(&extensions);
+    let host = Host::load(
+        &Folders { extensions: &extensions, unpack: &cache_dir.join("extensions-unpacked"), data: &data_dir.join("extension-data") },
+        app_version,
+        &config.extensions_off,
+        &config.extension_order,
+    );
     for i in host.list() {
         match &i.error {
             None if !i.enabled => crate::log::info(format_args!("extension: {} turned off", i.id)),
@@ -157,7 +156,7 @@ mod tests {
     }
 
     #[test]
-    fn off_loads_only_the_built_in_one() {
+    fn off_loads_none() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().to_path_buf();
         let (host, dirs) = load(&dir, &dir, &crate::config::Config::default(), "0");
