@@ -77,12 +77,19 @@ const itemTitle = (i: Item) =>
       bg-panel
       border-r
       border-line
-      overflow-x-hidden
-      overflow-y-auto
+      overflow-hidden
       :class="[over ? 'w-52 shadow-2xl shadow-black/60' : 'w-full']"
     >
       <template v-for="(list, k) in [pages, foot]" :key="k">
-        <div v-if="list.length" flex flex-col gap-0.5 p-2 :class="k ? 'mt-auto border-t border-line' : ''">
+        <!-- The pages scroll when the column is short (a high zoom); the foot stays in reach. -->
+        <div
+          v-if="list.length"
+          flex
+          flex-col
+          gap-0.5
+          p-2
+          :class="k ? 'shrink-0 border-t border-line' : 'flex-1 min-h-0 overflow-y-auto'"
+        >
           <!-- The language, as on the settings page: only its icon while the column shows icons only. -->
           <template v-if="k">
             <ZoomControl :stacked="!names" />

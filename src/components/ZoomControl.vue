@@ -21,7 +21,7 @@ const zoom = useZoom()
     <button
       type="button"
       class="nav-item justify-center disabled:(opacity-40 pointer-events-none)"
-      :class="[tall ? 'h-11' : 'h-10', stacked ? 'w-full order-2' : 'w-10 shrink-0']"
+      :class="[tall ? 'h-11' : stacked ? 'h-8' : 'h-10', stacked ? 'w-full order-2' : 'w-10 shrink-0']"
       :disabled="!zoom.canOut.value"
       :title="t('縮小頁面')"
       :aria-label="t('縮小頁面')"
@@ -32,7 +32,7 @@ const zoom = useZoom()
     <button
       type="button"
       class="nav-item justify-center tabular-nums"
-      :class="stacked ? 'w-full order-3 h-6 text-xs' : 'flex-1 min-w-0 text-sm ' + (tall ? 'h-11' : 'h-10')"
+      :class="stacked ? 'w-full order-3 h-5 text-xs' : 'flex-1 min-w-0 text-sm ' + (tall ? 'h-11' : 'h-10')"
       :title="t('頁面縮放 {n}%（點一下回到 100%）', { n: zoom.percent.value })"
       :aria-label="t('頁面縮放 {n}%（點一下回到 100%）', { n: zoom.percent.value })"
       @click="zoom.reset()"
@@ -42,7 +42,7 @@ const zoom = useZoom()
     <button
       type="button"
       class="nav-item justify-center disabled:(opacity-40 pointer-events-none)"
-      :class="[tall ? 'h-11' : 'h-10', stacked ? 'w-full order-1' : 'w-10 shrink-0']"
+      :class="[tall ? 'h-11' : stacked ? 'h-8' : 'h-10', stacked ? 'w-full order-1' : 'w-10 shrink-0']"
       :disabled="!zoom.canIn.value"
       :title="t('放大頁面')"
       :aria-label="t('放大頁面')"

@@ -98,15 +98,24 @@ export default defineConfig({
     },
   }),
   variants: [
-    // A phone held sideways: little height; laid out like a narrow window (src/lib/media.ts). Placed after the
-    // width and container queries, so it wins over them.
+    // The window's width as the page sees it: what the window has, over the page zoom (src/lib/zoom.ts sets
+    // data-bp on <html>: the breakpoints reached; and data-short). A media query would not follow the zoom.
+    // Ahead of the preset's own sm: lg: xl: max-sm:, which would take these names.
+    {
+      name: 'zoomed-breakpoints',
+      order: -1,
+      match: (matcher) => {
+        const m = /^(max-)?(sm|lg|xl):/.exec(matcher)
+        if (!m) return matcher
+        const reached = `[data-bp~='${m[2]}']`
+        return { matcher: matcher.slice(m[0].length), selector: (s) => `:root${m[1] ? `:not(${reached})` : reached} ${s}` }
+      },
+    },
+    // A phone held sideways: little height; laid out like a narrow window (src/lib/media.ts). Written with more
+    // weight than the width variants, so it wins over them.
     (matcher) => {
       if (!matcher.startsWith('short:')) return matcher
-      const media = '@media (orientation: landscape) and (max-height: 500px)'
-      return {
-        matcher: matcher.slice(6),
-        handle: (input, next) => next({ ...input, parent: input.parent ? `${input.parent} $$ ${media}` : media, parentOrder: 5000 }),
-      }
+      return { matcher: matcher.slice(6), selector: (s) => `:root[data-short][data-short] ${s}` }
     },
   ],
   shortcuts: {
