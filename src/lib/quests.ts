@@ -8,6 +8,21 @@ import type { GameNames, QuestKind, QuestState, QuestStatus, Records } from '@/t
 
 export type QuestObjective = { text: string; count: number; goal: number; done: boolean }
 
+/** Where a quest or a job is, in the words of the client's quest log (`ready` is ours: the client's has none). */
+export type QuestPhase = 'open' | 'accepted' | 'ready' | 'done'
+export const PHASE: Record<QuestPhase, string> = {
+  open: N('接取前'),
+  accepted: N('進行中'),
+  ready: N('可完成'),
+  done: N('已完成'),
+}
+
+/** A giver's portrait: the NPC's own, or the one the client gives the extras (INFERRED from the portraits there are). */
+export function portrait(internal: string): string {
+  const n = internal.toLowerCase()
+  return n.startsWith('extra_') ? 'extra' : n
+}
+
 export type QuestRow = {
   /** Its quest (the client's id): what tells the quests of a log apart. */
   quest: number
@@ -15,8 +30,12 @@ export type QuestRow = {
   kind: QuestKind
   title: string
   description: string
-  /** A word at the right of the title for where it is (a job tells no progress), if it is taken or done. */
-  badge: string
+  /** Where it is: not accepted, in progress, ready to be finished (every objective met: INFERRED from the counts) or done. */
+  phase: QuestPhase
+  /** Its giver's portrait (`IconKind::Npc`; '': none known). */
+  icon: string
+  /** Small labels under the title: its kind of quest, or a job's difficulty and what it is about. */
+  tags: string[]
   /** The line under the title: who gives it, and where it is at. */
   sub: string
   status: QuestStatus
@@ -97,6 +116,12 @@ function npcName(npcs: Record<string, string>, internal: string): string | undef
   return v && npcs[v]
 }
 
+/** Where a quest is: its objectives all met but it not yet done is ready to be finished. */
+function phase(q: QuestState): QuestPhase {
+  if (q.status !== 'accepted') return q.status
+  return q.objectives.length > 0 && q.objectives.every((o) => o.goal > 0 && o.count >= o.goal) ? 'ready' : 'accepted'
+}
+
 function row(
   q: QuestState,
   npcs: Record<string, string>,
@@ -111,7 +136,13 @@ function row(
     kind: q.kind,
     title: text(q.title),
     description: text(q.description),
-    badge: q.status === 'done' ? t('已完成') : '',
+    phase: phase(q),
+    icon: portrait(q.npc),
+    tags: [
+      FILTERS.find((f) => f.key === (categories[q.name] ? (FILTER_OF[categories[q.name]!] ?? 'etc') : null))?.title,
+    ]
+      .filter((x): x is string => !!x)
+      .map((x) => t(x)),
     sub: [npcs[q.npc] || npcName(npcs, q.npc) || '', text(q.stepTitle)].filter(Boolean).join('・'),
     status: q.status,
     objectives: q.objectives.map((o) => ({
@@ -165,10 +196,12 @@ export function arbeitLog(b: ArbeitBoard, now: number): QuestGroup[] {
     instance: 0,
     kind: 'unknown',
     title: j.title,
-    description: j.reward,
-    sub: [j.npc, j.place, j.difficulty === 'unknown' ? '' : t(DIFFICULTY[j.difficulty])].filter(Boolean).join('・'),
+    description: '',
+    sub: [j.npc, j.place].filter(Boolean).join('・'),
     status: j.status === 'accepted' ? 'accepted' : j.status === 'done' ? 'done' : 'open',
-    badge: j.status === 'accepted' ? t('進行中') : j.status === 'done' ? t('已完成') : '',
+    phase: j.status,
+    icon: portrait(j.npcKey),
+    tags: [j.difficulty === 'unknown' ? '' : t(DIFFICULTY[j.difficulty]), j.reward].filter(Boolean),
     objectives: [],
     deadline: j.deadline,
     expired: j.deadline > 0 && now >= j.deadline && j.status === 'accepted',

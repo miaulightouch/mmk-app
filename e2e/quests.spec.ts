@@ -24,6 +24,10 @@ test("quests: the log, with each quest's progress, and the part-time jobs", asyn
   await chips.nth(0).click()
   await expect(quests).toHaveCount(4)
 
+  // Every row says where it is, and has its giver's portrait.
+  await expect(page.locator('[data-kind="quests"] [data-badge]')).toHaveText(['進行中', '可完成', '接取前', '已完成'])
+  await expect(page.locator('[data-kind="quests"] [data-quest] img')).toHaveCount(3) // the fourth has no giver
+
   // The jobs came here from the progress page; on a phone they are a tab (the swipe is tab-swipe.spec.ts's).
   const phone = (page.viewportSize()?.width ?? 1280) < 640
   if (phone) {

@@ -562,6 +562,7 @@ export default {
   已截止: 'Expired',
   '剩餘 {time}': '{time} left',
   '還沒有任務資料：這個角色換一次區域後就會出現。': 'No quests yet: they show once this character changes zones.',
+  可完成: 'Ready',
   已完成: 'Completed',
   史詩: 'Epic',
   角色: 'Character',
