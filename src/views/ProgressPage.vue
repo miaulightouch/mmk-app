@@ -4,7 +4,7 @@
 // per character (the newest first), so others show as they were when last played. Past a reset, counts show as zero.
 // Missions that need a membership are marked, and can be left out. When it was last heard goes in the top bar.
 import { useIntervalFn } from '@vueuse/core'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { accountMemberships, missionList, until, type Kind } from '@/lib/missions'
 import { abyssWeek, blackHoles, raidRows, summonBarrier } from '@/lib/records'
 import { arbeitBoard, DIFFICULTY, STATUS, type ArbeitRow } from '@/lib/arbeit'
@@ -17,8 +17,31 @@ import { useProgressStore } from '@/stores/progress'
 import { when } from '@/lib/format'
 import { N, t } from '@/lib/i18n'
 
-// Tiles, three to a line, every one as tall as the tallest.
+// Tiles, three to a line, every one as tall as the tallest; or, in a card too small for them, lines of a bar each.
 const GRID = 'px-3 pb-3 grid grid-cols-3 auto-rows-fr gap-2'
+const LINES = 'px-3 pb-3 grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-1'
+
+/** The cards whose rings do not fit: they show lines instead. The page never scrolls, nor does a card. */
+const compact = reactive<Record<string, boolean>>({})
+const bodies = new Map<string, HTMLElement>()
+const grid = (kind: string) => (compact[kind] ? LINES : GRID)
+async function refit(kind: string) {
+  const el = bodies.get(kind)
+  if (!el || !el.clientHeight) return
+  compact[kind] = false
+  await nextTick()
+  if (el.scrollHeight > el.clientHeight + 1) compact[kind] = true
+}
+const ro = new ResizeObserver((entries) => {
+  for (const e of entries) void refit((e.target as HTMLElement).dataset.fit!)
+})
+function body(kind: string, el: unknown) {
+  if (!(el instanceof HTMLElement) || bodies.get(kind) === el) return
+  bodies.set(kind, el)
+  el.dataset.fit = kind
+  ro.observe(el)
+}
+onBeforeUnmount(() => ro.disconnect())
 
 const store = useProgressStore()
 const names = useNamesStore()
@@ -142,6 +165,9 @@ function tabCount(key: string) {
 function summary(l: (typeof lists.value)[number]) {
   return l.list.reset ? t('{time}後重置', { time: until(l.list.reset, now.value) }) : ''
 }
+
+const refitAll = () => void nextTick(() => bodies.forEach((_, k) => void refit(k)))
+watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
 </script>
 
 <template>
@@ -204,12 +230,13 @@ function summary(l: (typeof lists.value)[number]) {
               {{ t(l.title) }} <span tabular-nums data-done>{{ l.list.done }}/{{ l.list.rows.length }}</span>
             </h2>
           </div>
-          <div class="fit-body" data-scroll>
+          <div :ref="(el) => body(l.kind, el)" class="fit-body" data-scroll>
             <p v-if="l.list.stale" class="hint" px-3 pb-1 text-warn>
               {{ t('已重置，進度要等這個角色上線後才會更新。') }}
             </p>
-            <ul :class="GRID">
+            <ul :class="grid(l.kind)">
               <ProgressRing
+                :compact="compact[l.kind]"
                 v-for="(m, i) in ordered(l.list.rows)"
                 :key="m.key"
                 :class="i === l.breakAt ? 'col-start-1' : ''"
@@ -242,12 +269,13 @@ function summary(l: (typeof lists.value)[number]) {
               {{ t('副本') }} <span tabular-nums>{{ recordsDone }}</span>
             </h2>
           </div>
-          <div class="fit-body" data-scroll>
+          <div :ref="(el) => body('records', el)" class="fit-body" data-scroll>
             <p v-if="!records" class="hint" px-3 pb-2>{{ t('還沒有副本資料：這個角色換一次區域後就會出現。') }}</p>
             <template v-else>
               <h3 class="hint" px-3 pt-1 pb-1.5 font-semibold>{{ t('團隊副本') }}</h3>
-              <ul :class="GRID">
+              <ul :class="grid('records')">
                 <ProgressRing
+                  :compact="compact.records"
                   v-for="g in records.raids"
                   :key="g.key"
                   data-raid
@@ -261,9 +289,10 @@ function summary(l: (typeof lists.value)[number]) {
                 <li v-if="!records.raids.length" class="hint">{{ t('沒有紀錄') }}</li>
               </ul>
               <h3 class="hint" mx-3 pt-2 pb-1.5 border-t border-line font-semibold>{{ t('狩獵區') }}</h3>
-              <ul :class="GRID">
+              <ul :class="grid('records')">
                 <template v-if="records.holes">
                   <ProgressRing
+                  :compact="compact.records"
                     data-black-hole
                     :title="t('黑色坑洞')"
                     :label="t('本日 {used}/{max}', records.holes.today)"
@@ -275,6 +304,7 @@ function summary(l: (typeof lists.value)[number]) {
                     :rewarded="records.holes.today.used >= records.holes.today.max"
                   />
                   <ProgressRing
+                  :compact="compact.records"
                     data-black-hole
                     :title="t('黑色坑洞')"
                     :label="t('本週 {used}/{max}', records.holes.total)"
@@ -287,6 +317,7 @@ function summary(l: (typeof lists.value)[number]) {
                   />
                 </template>
                 <ProgressRing
+                  :compact="compact.records"
                   v-if="records.summon"
                   data-summon
                   :title="t('召喚結界')"
@@ -309,8 +340,9 @@ function summary(l: (typeof lists.value)[number]) {
                     ></span
                   >
                 </h3>
-                <ul :class="GRID" :style="abyssCols(records.abyss.groups.length)">
+                <ul :class="grid('records')" :style="compact.records ? undefined : abyssCols(records.abyss.groups.length)">
                   <ProgressRing
+                  :compact="compact.records"
                     v-for="g in records.abyss.groups"
                     :key="g.key"
                     data-abyss
@@ -344,14 +376,15 @@ function summary(l: (typeof lists.value)[number]) {
               {{ t('兼職') }} <span v-if="arbeit" tabular-nums>{{ arbeit.done }}/{{ arbeit.rows.length }}</span>
             </h2>
           </div>
-          <div class="fit-body" data-scroll>
+          <div :ref="(el) => body('arbeit', el)" class="fit-body" data-scroll>
             <p v-if="!arbeit" class="hint" px-3 pb-2>{{ t('還沒有兼職資料：這個角色換一次區域後就會出現。') }}</p>
             <template v-else>
               <p v-if="arbeit.stale" class="hint" px-3 pb-1 text-warn>
                 {{ t('兼職板已刷新，要等這個角色上線後才會更新。') }}
               </p>
-              <ul :class="GRID">
+              <ul :class="grid('arbeit')">
                 <ProgressRing
+                  :compact="compact.arbeit"
                   v-for="j in arbeit.rows"
                   :key="j.quest"
                   data-arbeit

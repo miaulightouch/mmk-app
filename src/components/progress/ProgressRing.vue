@@ -29,17 +29,93 @@ const props = defineProps<{
   warn?: boolean
   /** Shown on hover. */
   hint?: string
+  /** One line instead of a tile, for a card too small for the rings: the picture (if any) first, then the name
+   * (and the line under it, muted, after it) and the count, with a bar along the bottom edge for how far it is. */
+  compact?: boolean
 }>()
 
 const R = 23
 const C = 2 * Math.PI * R
 const done = () => props.goal > 0 && props.count >= props.goal
 const filled = () => (props.goal > 0 ? Math.min(1, props.count / props.goal) : 0)
+const bar = () => (props.color ? '' : props.rewarded ? 'bg-muted' : done() ? 'bg-good' : 'bg-accent')
 const ring = () => (props.color ? '' : props.rewarded ? 'stroke-muted' : done() ? 'stroke-good' : 'stroke-accent')
 </script>
 
 <template>
   <li
+    v-if="compact"
+    relative
+    min-w-0
+    flex
+    items-center
+    gap-1.5
+    px-1.5
+    py-0.75
+    rounded
+    border
+    overflow-hidden
+    :class="warn ? 'border-accent/50 bg-accent/8' : 'border-line'"
+    :data-locked="locked || undefined"
+    :data-rewarded="rewarded || undefined"
+    data-compact
+    :title="locked ? t('沒有{name}：做了也領不到獎勵', { name: membership ?? '' }) : hint || undefined"
+  >
+    <span
+      v-if="membership"
+      data-membership
+      shrink-0
+      size-4
+      grid
+      place-items-center
+      rounded-sm
+      bg-accent
+      text-on-accent
+      text-xs
+      font-bold
+      leading-none
+      :class="locked ? 'opacity-40' : ''"
+      :title="t('需要{name}', { name: membership })"
+      >M</span
+    >
+    <div flex-1 min-w-0 flex items-center gap-1.5 :class="locked || rewarded ? 'opacity-40' : ''">
+      <img
+        v-if="image"
+        :src="image"
+        alt=""
+        shrink-0
+        size-5
+        rounded-full
+        :class="imagePos === 'glyph' ? 'object-contain opacity-80' : 'object-cover'"
+        :style="imagePos && imagePos !== 'glyph' ? { objectPosition: imagePos } : undefined"
+      />
+      <span v-fit flex-1 min-w-0 block text-xs leading-5 whitespace-nowrap overflow-hidden
+        >{{ title }}<span v-if="sub" ml-1.5 text-muted data-sub>{{ sub }}</span></span
+      >
+      <span
+        shrink-0
+        text-xs
+        leading-5
+        font-semibold
+        tabular-nums
+        whitespace-nowrap
+        data-count
+        :class="!color && !rewarded && done() ? 'text-good' : ''"
+        :style="color ? { color } : undefined"
+        >{{ label ?? `${count}/${goal}` }}</span
+      >
+    </div>
+    <span absolute inset-x-0 bottom-0 h-0.75 bg-raised :class="locked || rewarded ? 'opacity-40' : ''">
+      <span
+        block
+        h-full
+        :class="bar()"
+        :style="{ width: `${filled() * 100}%`, ...(color ? { background: color } : {}) }"
+      />
+    </span>
+  </li>
+  <li
+    v-else
     relative
     h-full
     min-w-0
