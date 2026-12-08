@@ -68,6 +68,8 @@ const shown = computed(() => {
     <!-- What the page shown puts here (<Teleport defer to="#topbar-page">). -->
     <div id="topbar-page" flex items-center gap-2 min-w-0 empty:hidden></div>
     <span flex-1></span>
+    <!-- A page's status or meta line, right-aligned (<PageMeta>). -->
+    <div id="topbar-meta" flex items-center min-w-0 empty:hidden></div>
     <LabelSwitch v-if="route.name === 'meter'" v-model="prefs.personal" :off-text="t('全體')" :on-text="t('個人')" :label="t('摘要卡片只算自己')" :title="t('切換摘要卡片：全體／個人')" />
   </header>
 </template>

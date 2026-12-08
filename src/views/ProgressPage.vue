@@ -9,6 +9,7 @@ import { accountMemberships, missionList, until, type Kind } from '@/lib/mission
 import { abyssWeek, blackHoles, raidRows, summonBarrier } from '@/lib/records'
 import { arbeitBoard, DIFFICULTY, STATUS, type ArbeitRow } from '@/lib/arbeit'
 import { iconUrl } from '@/lib/backend'
+import PageMeta from '@/components/PageMeta.vue'
 import Toggle from '@/components/ui/Toggle.vue'
 import ProgressRing from '@/components/progress/ProgressRing.vue'
 import { useNamesStore } from '@/stores/names'
@@ -114,7 +115,7 @@ const TABS = [
 const tab = ref<(typeof TABS)[number]['key']>('daily')
 // On a phone only one of the lists shows: swipe sideways to the next.
 const pageEl = ref<HTMLElement | null>(null)
-useTabSwipe(pageEl, TABS.map((x) => x.key), tab, useNarrow())
+useTabSwipe(pageEl, TABS.map((x) => x.key), tab, useNarrow(), cards)
 /** Leave out the missions that need a membership the account lacks: the setting, switched here too. */
 const prefs = usePrefsStore()
 const noMembership = computed({
@@ -252,11 +253,7 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
           <Toggle v-model="noMembership" :label="t('隱藏會員任務')" />
         </label>
       </div>
-      <Teleport defer to="#topbar-page">
-        <span class="hint" whitespace-nowrap data-updated>{{
-          t('最後更新 {time}', { time: when(char.updated) })
-        }}</span>
-      </Teleport>
+      <PageMeta data-updated>{{ t('最後更新 {time}', { time: when(char.updated) }) }}</PageMeta>
       <div class="card sm:hidden" shrink-0 p-1 grid grid-cols-4 gap-1 role="tablist" data-tabs>
         <button
           v-for="tb in TABS"

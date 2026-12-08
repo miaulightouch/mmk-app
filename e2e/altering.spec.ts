@@ -8,7 +8,7 @@ test('altering: each work with how far it is and the time it has left', async ({
   await page.evaluate(() => (location.hash = '#/altering'))
 
   const facilities = page.locator('[data-facility]')
-  await expect(facilities).toHaveCount(2)
+  await expect(facilities).toHaveCount(3)
   const metal = facilities.first()
   await expect(metal.locator('[data-work]')).toHaveCount(3)
   // One done (its result to take), one half made, one not started.
@@ -17,12 +17,10 @@ test('altering: each work with how far it is and the time it has left', async ({
   await expect(metal.locator('[data-percent]')).toHaveText(['100%', '50%', '0%'])
   await expect(metal.locator('[data-total]')).toContainText(/全部完成 2:59:\d\d/)
   // Leather as a recording told it: three done, the fourth at 45%, two waiting.
-  const leather = facilities.nth(1)
+  const leather = facilities.nth(2)
   await expect(leather.locator('[data-percent]')).toHaveText(['100%', '100%', '100%', '45%', '0%', '0%'])
   await expect(leather.locator('[data-total]')).toContainText(/全部完成 10:53:\d\d/)
-  await expect(page.locator('[data-idle]')).toContainText(
-    '閒置：木材加工設備、布料加工設備、藥品加工設備、食材加工設備',
-  )
+  await expect(page.locator('[data-idle]')).toContainText('閒置：布料加工設備、藥品加工設備、食材加工設備')
 
   // Only the work being made counts down; the one waiting its turn shows its own length (2 h, not counting the hour
   // left of the one before it) and stays put; the facility's time left in all counts down too.
@@ -47,13 +45,65 @@ test('altering: each work with how far it is and the time it has left', async ({
   await expect(total).not.toHaveText(totalBefore, { timeout: 3000 })
   await expect(waiting).toHaveText('2:00:00')
 
-  // Six works to a row at every size, each time left whole (not cut off).
-  const tops = await leather.locator('[data-work]').evaluateAll((ws) => ws.map((w) => w.getBoundingClientRect().top))
-  expect(new Set(tops).size, 'leather works on one row').toBe(1)
+  // Wood holds the most a queue can (7, at level 6): one being made, six waiting, one of them the longest time shown.
+  const wood = facilities.nth(1)
+  await expect(wood.locator('[data-percent]')).toHaveText(['27%', '0%', '0%', '0%', '0%', '0%', '0%'])
+  await expect(wood.locator('[data-left]')).toHaveText([
+    /^0:4[23]:\d\d$/,
+    '10:53:53',
+    '0:30:00',
+    '0:30:00',
+    '0:30:00',
+    '0:30:00',
+    '0:30:00',
+  ])
+
+  // Seven works to a row from sm (640 px) up; on phones six (today's most a queue holds) to a row, a seventh (level 6)
+  // going on below from the left, each ring at least 50 px (52 at 375 and 393). Everywhere the ring inside its column, the percent and the time left
+  // whole (not cut off), and no facility wider than its card.
+  const rows = (f: typeof wood) =>
+    f.locator('[data-work]').evaluateAll((ws) => {
+      const by = new Map<number, number[]>()
+      for (const w of ws) {
+        const r = w.getBoundingClientRect()
+        by.set(Math.round(r.top), [...(by.get(Math.round(r.top)) ?? []), Math.round(r.left)])
+      }
+      return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([, lefts]) => lefts)
+    })
+  const phone = page.viewportSize()!.width < 640
+  const woodRows = await rows(wood)
+  const leatherRows = await rows(leather)
+  expect(
+    woodRows.map((r) => r.length),
+    'wood works to a row',
+  ).toEqual(phone ? [6, 1] : [7])
+  expect(
+    leatherRows.map((r) => r.length),
+    'leather works to a row',
+  ).toEqual([6])
+  if (phone) {
+    expect(woodRows[1]![0], 'second row from the left').toBe(woodRows[0]![0])
+    const rings = await wood
+      .locator('[data-work]')
+      .evaluateAll((ws) => ws.map((w) => w.firstElementChild!.getBoundingClientRect().width))
+    expect(Math.min(...rings), 'ring size on a phone').toBeGreaterThanOrEqual(50)
+  }
   const cut = await page
-    .locator('[data-left]')
+    .locator('[data-left], [data-percent]')
     .evaluateAll((ls) => ls.filter((l) => l.scrollWidth > l.clientWidth).map((l) => l.textContent))
-  expect(cut, 'time left cut off').toEqual([])
+  expect(cut, 'time left or percent cut off').toEqual([])
+  const over = await page.locator('[data-work]').evaluateAll((ws) =>
+    ws
+      .map((w) => {
+        const li = w.getBoundingClientRect()
+        const ring = w.firstElementChild!.getBoundingClientRect()
+        return ring.left < li.left - 0.5 || ring.right > li.right + 0.5 ? w.textContent : ''
+      })
+      .filter(Boolean),
+  )
+  expect(over, 'ring wider than its column').toEqual([])
+  const wideCards = await facilities.evaluateAll((fs) => fs.filter((f) => f.scrollWidth > f.clientWidth).length)
+  expect(wideCards, 'facility wider than its card').toBe(0)
 
   const wide = await page.evaluate(() => {
     const m = document.querySelector('main')!

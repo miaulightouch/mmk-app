@@ -5,6 +5,7 @@
 import { useIntervalFn } from '@vueuse/core'
 import { computed, onMounted, ref } from 'vue'
 import AlteringSlot from '@/components/altering/AlteringSlot.vue'
+import PageMeta from '@/components/PageMeta.vue'
 import Icon from '@/components/Icon.vue'
 import { clock, FACILITY_NAME, facilities } from '@/lib/altering'
 import { t } from '@/lib/i18n'
@@ -55,9 +56,7 @@ const updated = computed(() => {
         >
           {{ c.name }}
         </button>
-        <span v-if="board && updated" ml-auto class="hint" data-updated>{{
-          t('{time} 的資料', { time: updated })
-        }}</span>
+        <PageMeta v-if="board && updated" data-updated>{{ t('{time} 的資料', { time: updated }) }}</PageMeta>
       </div>
 
       <div v-if="!board || !board.busy.length" flex-1 grid place-items-center data-empty>
@@ -93,7 +92,7 @@ const updated = computed(() => {
                 >{{ f.left ? t('全部完成 {time}', { time: clock(f.left) }) : t('全部完成') }}</span
               >
             </header>
-            <ul grid grid-cols-6 gap-x-0.5 gap-y-2.5 pt-1 pb-3 class="px-1 sm:px-2 sm:gap-x-1">
+            <ul grid gap-x-0.5 gap-y-2.5 pt-1 pb-3 class="grid-cols-6 px-1 sm:grid-cols-7 sm:gap-x-1 sm:px-2">
               <AlteringSlot v-for="(w, i) in f.works" :key="i" :work="w" />
             </ul>
           </li>

@@ -10,7 +10,7 @@ export function useLanguage() {
   const app = useAppStore()
   const options = computed<{ value: LangPref; text: string }[]>(() => [
     { value: 'auto', text: readOnly() ? t('自動（依瀏覽器）') : t('自動（依系統）') },
-    { value: 'region', text: t('自動（跟隨遊戲版本）') },
+    { value: 'region', text: t('自動（遊戲版本）') },
     ...LANGS,
   ])
   const model = computed<LangPref>({

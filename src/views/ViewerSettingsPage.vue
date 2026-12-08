@@ -69,7 +69,8 @@ const tab = ref<string>('display')
 /** No screen-on tab where this browser cannot keep the screen on. */
 const tabs = computed(() => TABS.filter((x) => x.key !== 'awake' || awake))
 // On a phone the tabs are a row on top: swipe sideways over the page to the next.
-useTabSwipe(root, () => tabs.value.map((x) => x.key), tab, narrow)
+const pane = ref<HTMLElement | null>(null)
+useTabSwipe(root, () => tabs.value.map((x) => x.key), tab, narrow, pane)
 // Scan the host's QR code again: a new access key (or the admin one) for this device.
 const scanning = ref(false)
 </script>
@@ -118,7 +119,7 @@ const scanning = ref(false)
       </TabsTrigger>
     </TabsList>
     <div flex-1 flex flex-col min-w-0 min-h-0>
-      <div flex-1 min-h-0 overflow-auto px-6 py-4 max-sm:p-3>
+      <div ref="pane" flex-1 min-h-0 overflow-auto px-6 py-4 max-sm:p-3>
         <TabsContent v-for="tb in tabs" :key="tb.key" :value="tb.key" max-w-2xl outline-none>
           <h3 mb-3 text-base font-semibold>{{ t(tb.title) }}</h3>
           <p v-if="tb.key === 'display'" mb-2 text-xs text-muted>
@@ -130,7 +131,7 @@ const scanning = ref(false)
                 :title="t('語言')"
                 :hint="t('介面的語言。遊戲內的名稱（技能、怪物等）依遊戲客戶端而定，不會翻譯。')"
               >
-                <Select v-model="language" :options="LANG_OPTIONS" :label="t('語言')" w-40 />
+                <Select v-model="language" :options="LANG_OPTIONS" :label="t('語言')" min-w-40 w-max max-w-full />
               </SettingRow>
               <SettingRow :title="t('數字單位')" :hint="t('萬、億或 K、M、B。')">
                 <Select v-model="units" :options="UNITS" :label="t('數字單位')" w-40 />
