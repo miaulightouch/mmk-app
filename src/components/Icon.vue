@@ -30,6 +30,7 @@ export type IconName =
   | 'pin'
   | 'shop'
   | 'plus'
+  | 'minus'
   | 'chat'
   | 'globe'
   | 'hammer'
@@ -99,6 +100,7 @@ const ICONS = {
     },
   ],
   plus: [{ d: 'M12 5v14M5 12h14', stroke: 2.5 }],
+  minus: [{ d: 'M5 12h14', stroke: 2.5 }],
   chat: [{ d: 'M4 5h16v11H11l-4.5 4v-4H4Z', stroke: 1.9 }],
   globe: [{ d: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9S9.5 5.5 12 3Z', stroke: 1.8 }],
   hammer: [

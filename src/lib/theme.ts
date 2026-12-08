@@ -27,6 +27,11 @@ export interface Theme {
   uiFont: string
 }
 
+/** Forget what was read (the page's text size changed: canvas fonts are in px). */
+export function resetTheme() {
+  cache = null
+}
+
 /** The theme, read once from the page's styles. */
 export function theme(): Theme {
   if (cache) return cache

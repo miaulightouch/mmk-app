@@ -5,6 +5,7 @@ import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRo
 import { computed, useTemplateRef } from 'vue'
 import Icon, { type IconName } from '@/components/Icon.vue'
 import MenuLogo from '@/components/MenuLogo.vue'
+import ZoomControl from '@/components/ZoomControl.vue'
 import { inTauri, readOnly } from '@/lib/backend'
 import { extensionPages, useExtensions } from '@/lib/extensions'
 import Select from '@/components/ui/Select.vue'
@@ -84,6 +85,7 @@ const itemTitle = (i: Item) =>
         <div v-if="list.length" flex flex-col gap-0.5 p-2 :class="k ? 'mt-auto border-t border-line' : ''">
           <!-- The language, as on the settings page: only its icon while the column shows icons only. -->
           <template v-if="k">
+            <ZoomControl :stacked="!names" />
             <Select
               v-if="names"
               v-model="language.model.value"
@@ -201,6 +203,7 @@ const itemTitle = (i: Item) =>
           </RouterLink>
         </div>
         <div v-if="foot.length" class="drawer-foot" mt-auto flex flex-col gap-0.5 p-2 border-t border-line>
+          <ZoomControl tall mb-1 />
           <Select
             v-model="language.model.value"
             :options="language.options.value"
