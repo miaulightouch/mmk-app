@@ -259,7 +259,7 @@ export default {
   實測係數: 'Measured factor',
   沒有其他動作: 'No other actions',
   開發用: 'For development',
-  '取最近幾秒的平均。': 'Average over the last few seconds.',
+  '取最近幾秒的平均。短於 DPS 圖一點的時間，曲線不會更細（見「DPS 圖精細度」）。': 'Average over the last few seconds. A window shorter than one chart point draws no finer curve (see “DPS chart resolution”).',
   點技能看每一擊: 'tap a skill to see each hit',
   NPC: 'NPC',
   開啟紀錄檔資料夾: 'Open record files folder',
@@ -328,7 +328,6 @@ export default {
   '啟用後，這台電腦在 Tailscale 的名稱會出現在公開的憑證紀錄，而且無法撤回。':
     'Once enabled, this PC’s name on Tailscale appears in public certificate logs and can’t be withdrawn.',
   '效果 {key}': 'Effect {key}',
-  '1 秒（最短）': '1 s (shortest)',
   重播: 'Replay',
   攻擊: 'Attack',
   '用手機瀏覽器開啟，唯讀。開啟後按標題列的 QR 按鈕取得連結。':

@@ -29,9 +29,7 @@ const UNITS = computed<{ value: Units; text: string }[]>(() => [
   { value: 'en', text: 'K、M、B' },
 ])
 const SMOOTH = computed(() => [
-  { value: 1, text: t('1 秒（最短）') },
-  { value: 3, text: t('{n} 秒', { n: 3 }) },
-  { value: 5, text: t('{n} 秒', { n: 5 }) },
+  ...[0.25, 0.5, 1, 3, 5].map((n) => ({ value: n, text: t('{n} 秒', { n }) })),
 ])
 const NAV = computed<{ value: NavMode; text: string }[]>(() => [
   { value: 'full', text: t('圖示與名稱') },
@@ -95,7 +93,7 @@ const awake = canKeepAwake()
           >
             <Toggle v-model="hideMembershipMissions" :label="t('隱藏會員任務')" />
           </SettingRow>
-          <SettingRow :title="t('曲線平滑')" :hint="t('取最近幾秒的平均。')">
+          <SettingRow :title="t('曲線平滑')" :hint="t('取最近幾秒的平均。短於 DPS 圖一點的時間，曲線不會更細（見「DPS 圖精細度」）。')">
             <Select v-model="smoothSecs" :options="SMOOTH" :label="t('曲線平滑')" w-40 />
           </SettingRow>
           <SettingRow :title="t('摘要卡片只算自己')" :hint="t('傷害統計頁的摘要卡片只算自己的角色，不算整隊。')" toggle>
