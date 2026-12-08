@@ -4,6 +4,7 @@
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@/stores/app'
+import BuildRows from '@/components/BuildRows.vue'
 import SettingRow from '@/components/SettingRow.vue'
 import Select from '@/components/ui/Select.vue'
 import Toggle from '@/components/ui/Toggle.vue'
@@ -138,6 +139,12 @@ const awake = canKeepAwake()
           >
             <button type="button" class="btn" @click="router.push({ name: 'host-settings' })">{{ t('開啟') }}</button>
           </SettingRow>
+        </div>
+      </section>
+      <section aria-labelledby="vs-about">
+        <h3 id="vs-about" mb-3 text-base font-semibold>{{ t('關於 MMK') }}</h3>
+        <div class="card" rounded-xl divide-y divide-line>
+          <BuildRows />
         </div>
       </section>
       <footer flex justify-end>
