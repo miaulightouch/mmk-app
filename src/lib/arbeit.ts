@@ -38,10 +38,24 @@ export const STATUS: Record<ArbeitStatus, string> = {
 }
 
 /**
- * A title as shown: the game's own `$...$` markers (a moon gate's or an item's name, filled in by the game in ways
- * not known yet) become an ellipsis.
+ * A title as shown: the game's own `$...$` markers filled in. An NPC's (`$npc,<internal name>$`) becomes its name;
+ * the others (a moon gate's, a place's or an item's name, filled in by the game in ways not known yet) an ellipsis.
  */
-export const shownTitle = (t: string) => t.replace(/\$[^$]*\$/g, '…')
+export function shownTitle(t: string, npcs: Record<string, string> = {}): string {
+  return t.replace(/\$([^$]*)\$/g, (_, m: string) => {
+    const [kind, name] = m.split(',').map((s) => s.trim())
+    return (kind?.toLowerCase() === 'npc' && name && npcName(npcs, name)) || '…'
+  })
+}
+
+/** An NPC's name: of that internal name, or else of the first of its variants (`Duncan` → `Duncan_Male`). */
+function npcName(npcs: Record<string, string>, internal: string): string | undefined {
+  if (npcs[internal]) return npcs[internal]
+  const v = Object.keys(npcs)
+    .filter((k) => k.startsWith(`${internal}_`))
+    .sort()[0]
+  return v && npcs[v]
+}
 
 const ORDER: Record<ArbeitStatus, number> = { accepted: 0, open: 1, done: 2 }
 
@@ -57,7 +71,7 @@ export function arbeitBoard(
       const info = names.arbeits[j.quest]
       return {
         quest: j.quest,
-        title: shownTitle(info?.title || j.title),
+        title: shownTitle(info?.title || j.title, names.npcs),
         npc: names.npcs[j.npc] || info?.npc || '',
         place: info?.place ?? '',
         kind: info?.kind ?? 'unknown',
