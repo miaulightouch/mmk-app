@@ -25,7 +25,7 @@ defineProps<{
   <component :is="toggle ? 'label' : 'div'" flex items-center gap-4 px-4 py-3 min-h-14 class="max-sm:(flex-wrap gap-x-3 gap-y-2)" :class="{ 'cursor-pointer': toggle, 'flex-wrap gap-y-2': below }">
     <div flex-1 min-w-0 grid gap-0.5 :class="{ 'opacity-50': off, 'basis-full': below, 'basis-40': !below }">
       <b font-medium>{{ title }}</b>
-      <small v-if="hint || live" :role="live ? 'status' : undefined" text-xs leading-snug :class="[error ? 'text-bad' : 'text-muted', oneLine ? 'truncate' : '']" :title="oneLine ? hint : undefined">{{ hint }}</small>
+      <small v-if="hint || live" :role="live ? 'status' : undefined" text-xs leading-snug :class="['[overflow-wrap:anywhere]', error ? 'text-bad' : 'text-muted', oneLine ? 'truncate' : '']" :title="oneLine ? hint : undefined">{{ hint }}</small>
     </div>
     <div flex items-center gap-2 :class="below ? 'grow flex-wrap' : wrap ? 'grow flex-wrap justify-end' : 'shrink-0'">
       <slot></slot>
