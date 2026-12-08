@@ -6,8 +6,12 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 
 import App from './App.vue'
+import { applyStoredZoom } from './lib/zoom'
 import router from './router'
 import { inTauri, useBackend } from './lib/backend'
+
+// The page's size, before the first paint (the backend below may take a moment).
+applyStoredZoom()
 
 // Outside the app: opened from another device, or (vite dev server) saved fights standing in for the backend.
 if (!inTauri) {

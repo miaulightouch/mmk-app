@@ -5,10 +5,10 @@
 //                     page is picked or the pointer goes down outside it, so the page keeps its width.
 //   narrow, short     a drawer over the page (a phone), closed until the button opens it.
 // The button's side column is filled while the names show.
-import { breakpointsTailwind, createSharedComposable, useBreakpoints } from '@vueuse/core'
+import { createSharedComposable } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { useNarrow, useShort } from '@/lib/media'
+import { useNarrow, useShort, useWide } from '@/lib/media'
 import { usePersisted } from '@/lib/persisted'
 
 export type NavMode = 'full' | 'icon' | 'hidden'
@@ -19,7 +19,7 @@ export const useSideNav = createSharedComposable(() => {
   if (!MODES.includes(stored.value)) stored.value = 'icon'
   const narrow = useNarrow()
   const short = useShort()
-  const wide = useBreakpoints(breakpointsTailwind).greaterOrEqual('lg')
+  const wide = useWide()
 
   /** A phone: the menu is a drawer. */
   const drawer = computed(() => narrow.value || short.value)
