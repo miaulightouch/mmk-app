@@ -106,6 +106,29 @@ pub fn ext_call(st: State<App>, id: String, method: String, args: Option<serde_j
     serde_json::from_str(&answer).map_err(|e| format!("{id}.{method}: not JSON: {e}"))
 }
 
+/// Remove extension `id` from the extensions folder (its zip or folder; what it kept in `extension-data` stays).
+/// Takes effect at the next start. `extra` is not installed again after this.
+#[tauri::command]
+pub fn ext_remove(st: State<App>, id: String) -> Result<(), String> {
+    let data_dir = st.config_path.parent().ok_or("no data folder")?.to_path_buf();
+    let source = st.engine.tracker.lock().ext.list().into_iter().find(|i| i.id == id).map(|i| PathBuf::from(i.source)).ok_or_else(|| format!("no extension {id}"))?;
+    remove_source(&data_dir.join("extensions"), &source)?;
+    if id == crate::extra_dl::ID {
+        crate::extra_dl::mark(&data_dir);
+    }
+    crate::log::info(format_args!("extension: {id} removed"));
+    Ok(())
+}
+
+/// Delete `source` (a zip or a folder) if it is directly inside `extensions`.
+fn remove_source(extensions: &Path, source: &Path) -> Result<(), String> {
+    let (dir, source) = (std::fs::canonicalize(extensions).map_err(|e| e.to_string())?, std::fs::canonicalize(source).map_err(|e| e.to_string())?);
+    if source.parent() != Some(dir.as_path()) {
+        return Err(format!("{} is not in the extensions folder", source.display()));
+    }
+    if source.is_dir() { std::fs::remove_dir_all(&source) } else { std::fs::remove_file(&source) }.map_err(|e| format!("{}: {e}", source.display()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,6 +139,20 @@ mod tests {
         assert_eq!(percent_decode("ui/%2e%2e/x"), "ui/../x");
         assert_eq!(percent_decode("50%"), "50%");
         assert_eq!(percent_decode("%zz"), "%zz");
+    }
+
+    #[test]
+    fn only_what_is_in_the_extensions_folder_is_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ext = tmp.path().join("extensions");
+        std::fs::create_dir_all(ext.join("dir")).unwrap();
+        std::fs::write(ext.join("a.zip"), b"x").unwrap();
+        std::fs::write(tmp.path().join("outside.zip"), b"x").unwrap();
+        assert!(remove_source(&ext, &tmp.path().join("outside.zip")).is_err());
+        assert!(remove_source(&ext, &ext.join("..").join("outside.zip")).is_err());
+        remove_source(&ext, &ext.join("a.zip")).unwrap();
+        remove_source(&ext, &ext.join("dir")).unwrap();
+        assert!(!ext.join("a.zip").exists() && !ext.join("dir").exists() && tmp.path().join("outside.zip").exists());
     }
 
     #[test]

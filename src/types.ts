@@ -1302,6 +1302,7 @@ export type Command =
   | 'progress'
   | 'extensions'
   | 'ext_call'
+  | 'ext_remove'
   | 'open_captures_dir'
   | 'has_captures'
   | 'web_access'

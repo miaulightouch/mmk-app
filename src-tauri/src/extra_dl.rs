@@ -1,0 +1,156 @@
+//! The `extra` extension: installed once, and kept up to date like the decoder (core_dl.rs).
+//!
+//! The app's GitHub releases carry it: release `extra-vX.Y.Z` holds `extra.zip` and its signature `extra.zip.sig`
+//! (Tauri / minisign format, made with the version), and release `extra-latest` holds `extra-v<major>.json` =
+//! {"version": "X.Y.Z"}, the newest one written for each decoder contract major version (the manifest's `contract`).
+//!
+//! Every 6 hours (and at start) the app looks at `extensions/extra.zip` in the data folder:
+//! - Missing, and never installed here (no `extra-installed` marker in the data folder): the newest is downloaded,
+//!   checked and put there. This happens once: an extension the user removed does not come back.
+//! - Present (turned off or not): replaced by a newer one, once downloaded and checked. A turned-off extension is
+//!   still updated. Extensions load at start only, so the new one is used from the next start.
+//! - Present but not a readable `extra` extension (a folder or a zip of the user's own): left alone.
+//!
+//! Without the signing key (`MMK_UPDATER_PUBKEY`; builds of one's own) nothing is downloaded.
+use crate::{core_dl, update};
+use mmk_proto::CONTRACT_MAJOR;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// The extension's id, and its zip's name in the extensions folder.
+pub(crate) const ID: &str = "extra";
+const ZIP: &str = "extra.zip";
+/// Kept in the data folder once `extra` was installed (or found there): from then on it is not installed again.
+const MARKER: &str = "extra-installed";
+const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+
+fn pubkey() -> Option<&'static str> {
+    option_env!("MMK_UPDATER_PUBKEY").filter(|k| !k.is_empty())
+}
+
+/// Note that `extra` is not to be installed again (called when it is installed, found, or removed).
+pub(crate) fn mark(data_dir: &Path) {
+    let _ = std::fs::write(data_dir.join(MARKER), b"");
+}
+
+/// The version of the `extra` zip at `path`: none if it is not there, or not an `extra` extension.
+fn installed(path: &Path) -> Option<String> {
+    let m = mmk_ext::host::zip_manifest(std::fs::File::open(path).ok()?).ok()?;
+    (m.id == ID).then_some(m.version)
+}
+
+/// What to do about the offered version `latest`, given what is installed (`have`), whether the zip is there at all,
+/// and whether `extra` was installed here before.
+fn wanted(have: Option<&str>, zip_exists: bool, marked: bool, latest: &str) -> bool {
+    match have {
+        Some(h) => update::version_key(latest) > update::version_key(h),
+        None => !zip_exists && !marked,
+    }
+}
+
+/// The newest on offer for this contract major version.
+fn offered() -> Result<String, String> {
+    let body = update::get(&format!("{}/extra-latest/extra-v{CONTRACT_MAJOR}.json", core_dl::base()), &|_, _| {})?;
+    let v: serde_json::Value = serde_json::from_slice(&body).map_err(|_| "extra manifest 格式錯誤")?;
+    Ok(v.get("version").and_then(|v| v.as_str()).ok_or("extra manifest 格式錯誤")?.trim_start_matches('v').to_string())
+}
+
+/// Download version `version`, check its signature and manifest (its id, version and contract), and put it at `to`.
+fn download(to: &Path, version: &str, key: &str) -> Result<(), String> {
+    let at = format!("{}/extra-v{version}", core_dl::base());
+    let sig = update::get(&format!("{at}/{ZIP}.sig"), &|_, _| {})?;
+    let zip = update::get(&format!("{at}/{ZIP}"), &|_, _| {})?;
+    update::verify(&zip, &sig, key, version)?;
+    let m = mmk_ext::host::zip_manifest(std::io::Cursor::new(&zip))?;
+    if m.id != ID || update::version_key(&m.version) != update::version_key(version) || m.contract != CONTRACT_MAJOR {
+        return Err(format!("extra {version}: manifest says {} {} (contract {})", m.id, m.version, m.contract));
+    }
+    if let Some(dir) = to.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let tmp = to.with_extension("zip.part");
+    std::fs::write(&tmp, &zip).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, to).map_err(|e| e.to_string())
+}
+
+/// One look. Returns the version put in place, if any.
+fn check(data_dir: &Path, key: &str) -> Result<Option<String>, String> {
+    let zip = data_dir.join("extensions").join(ZIP);
+    let have = installed(&zip);
+    let marked = data_dir.join(MARKER).exists();
+    if have.is_some() && !marked {
+        mark(data_dir);
+    }
+    // Nothing to do without asking the network: removed by the user, or not ours.
+    if have.is_none() && (marked || zip.exists()) {
+        return Ok(None);
+    }
+    let latest = offered()?;
+    if !wanted(have.as_deref(), zip.exists(), marked, &latest) {
+        return Ok(None);
+    }
+    download(&zip, &latest, key)?;
+    mark(data_dir);
+    Ok(Some(latest))
+}
+
+/// At start, and then every 6 hours: install or update `extra`.
+pub fn start(data_dir: PathBuf) {
+    let Some(key) = pubkey() else { return };
+    if std::env::var_os("MMK_CORE_DLL").is_some() {
+        return;
+    }
+    std::thread::spawn(move || {
+        loop {
+            match check(&data_dir, key) {
+                Ok(Some(v)) => crate::log::info(format_args!("extra: {v} in place, used from the next start")),
+                Ok(None) => {}
+                Err(e) => crate::log::warn(format_args!("extra: {e}")),
+            }
+            std::thread::sleep(CHECK_EVERY);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn installed_once_updated_while_it_is_there() {
+        // Never installed: install. Removed after: no. A newer one on offer replaces it, a same or older one not.
+        assert!(wanted(None, false, false, "1.0.0"));
+        assert!(!wanted(None, false, true, "1.0.0"));
+        assert!(!wanted(None, true, false, "1.0.0"));
+        assert!(wanted(Some("1.0.0"), true, true, "1.0.1"));
+        assert!(wanted(Some("1.9.0"), true, true, "1.10.0"));
+        assert!(!wanted(Some("1.0.1"), true, true, "1.0.1"));
+        assert!(!wanted(Some("2.0.0"), true, true, "1.9.9"));
+    }
+
+    #[test]
+    fn only_an_extra_zip_counts_as_installed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ext = tmp.path().join("ext");
+        std::fs::create_dir_all(&ext).unwrap();
+        let make = |id: &str, version: &str| {
+            let dir = tmp.path().join(format!("{id}-src"));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("manifest.json"), format!(r#"{{"id":"{id}","name":"x","version":"{version}","contract":{CONTRACT_MAJOR}}}"#)).unwrap();
+            let zip = tmp.path().join(format!("{id}.zip"));
+            mmk_ext::host::pack(&dir, &zip).unwrap();
+            zip
+        };
+        assert_eq!(installed(&make("extra", "1.2.3")).as_deref(), Some("1.2.3"));
+        assert_eq!(installed(&make("other", "1.0.0")), None);
+        assert_eq!(installed(&tmp.path().join("missing.zip")), None);
+    }
+
+    #[test]
+    fn the_marker_is_kept_in_the_data_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(!tmp.path().join(MARKER).exists());
+        mark(tmp.path());
+        assert!(tmp.path().join(MARKER).exists());
+    }
+}

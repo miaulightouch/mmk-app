@@ -2,6 +2,7 @@
 // The settings' extension list: each extension with its switch and hooks, and the order the preprocessors and
 // middleware run in (dragged, or moved with the arrows), across extensions.
 import { computed, ref } from 'vue'
+import { api } from '@/lib/backend'
 import Icon from '@/components/Icon.vue'
 import Toggle from '@/components/ui/Toggle.vue'
 import { chain, moved } from '@/lib/extensionOrder'
@@ -9,6 +10,7 @@ import type { ExtensionInfo, HookKind, HookOrder } from '@/lib/extensions'
 import { host, N, t } from '@/lib/i18n'
 
 const props = defineProps<{ list: ExtensionInfo[] }>()
+const emit = defineEmits<{ removed: [id: string] }>()
 /** Ids turned off. */
 const off = defineModel<string[]>('off', { required: true })
 const order = defineModel<HookOrder>('order', { required: true })
@@ -36,6 +38,24 @@ function move(kind: Exclude<HookKind, 'listen'>, from: number, to: number) {
   order.value = { ...order.value, [kind]: moved(shown, order.value[kind], from, to) }
 }
 
+/** The extension asked about removing (the second press does it), and why a removal failed. */
+const removing = ref<string | null>(null)
+const removeError = ref('')
+async function remove(e: ExtensionInfo) {
+  if (removing.value !== e.id) {
+    removing.value = e.id
+    return
+  }
+  removing.value = null
+  try {
+    await api.extRemove(e.id)
+    removeError.value = ''
+    emit('removed', e.id)
+  } catch (err) {
+    removeError.value = host(String(err))
+  }
+}
+
 /** The row being dragged, and where it would go. */
 const drag = ref<{ kind: HookKind; from: number; over: number } | null>(null)
 function drop(kind: Exclude<HookKind, 'listen'>) {
@@ -60,6 +80,17 @@ function drop(kind: Exclude<HookKind, 'listen'>) {
         </span>
         <span class="hint" font-mono break-all>{{ e.source }}</span>
       </div>
+      <button
+        type="button"
+        class="btn"
+        mt-0.5
+        text-xs
+        :data-extension-remove="e.id"
+        @click="remove(e)"
+        @blur="removing === e.id && (removing = null)"
+      >
+        {{ removing === e.id ? t('確定移除') : t('移除') }}
+      </button>
       <Toggle
         v-if="switchable(e)"
         :model-value="!off.includes(e.id)"
@@ -69,7 +100,8 @@ function drop(kind: Exclude<HookKind, 'listen'>) {
       />
     </li>
   </ul>
-  <p px-4 pb-2 class="hint">{{ t('個別開關在重新啟動 MMK 後生效。') }}</p>
+  <p px-4 pb-2 class="hint">{{ t('個別開關與移除在重新啟動 MMK 後生效。') }}</p>
+  <p v-if="removeError" px-4 pb-2 text-xs text-bad>{{ t('無法移除：{e}', { e: removeError }) }}</p>
 
   <section v-for="c in chains" :key="c.kind" px-4 py-3 border-t border-line :data-hook-chain="c.kind">
     <b font-medium text-sm>{{ t(c.title) }}</b>

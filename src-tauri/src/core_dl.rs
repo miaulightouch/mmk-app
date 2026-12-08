@@ -21,7 +21,7 @@ const DLL: &str = "mmk_core.dll";
 /// How often to look for a newer decoder while the app runs.
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
-fn repo() -> &'static str {
+pub(crate) fn repo() -> &'static str {
     option_env!("MMK_REPO").filter(|r| !r.is_empty()).unwrap_or("miaulightouch/mmk-app")
 }
 
@@ -29,7 +29,7 @@ fn pubkey() -> Option<&'static str> {
     option_env!("MMK_UPDATER_PUBKEY").filter(|k| !k.is_empty())
 }
 
-fn base() -> String {
+pub(crate) fn base() -> String {
     std::env::var("MMK_CORE_BASE").unwrap_or_else(|_| format!("https://github.com/{}/releases/download", repo()))
 }
 

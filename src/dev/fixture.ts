@@ -170,6 +170,7 @@ export async function createFixture(): Promise<Backend> {
     list_devices: () => [{ name: 'fixture', description: 'Fixture' }],
     detect_devices: () => [{ name: 'fixture', description: 'Fixture' }],
     start_live: () => {},
+    ext_remove: () => {},
     open_captures_dir: () => {},
     has_captures: () => params.has('captures'),
     game_names: () => ({

@@ -1,6 +1,7 @@
 mod commands;
 mod config;
 mod core_dl;
+mod extra_dl;
 mod decoder;
 mod dev;
 mod engine;
@@ -481,6 +482,8 @@ commands::commands! {
     progress => |app, args| commands::ok(progress(app.state())),
     ext::extensions => |app, args| commands::ok(ext::extensions(app.state())),
     ext::ext_call,
+    // Removing an extension: the app's own window only.
+    ext::ext_remove,
     open_captures_dir,
     has_captures,
     web_access,
@@ -744,6 +747,7 @@ pub fn run() {
             // The decoder: kept or downloaded (core_dl.rs); the game data is read through it once it is there.
             {
                 let (a, game, icons, tracker, r) = (app.handle().clone(), game.clone(), icons.clone(), engine.tracker.clone(), dirs.region);
+                extra_dl::start(data_dir.clone());
                 core_dl::start(data_dir.join("core"), move || game::load_game(a.clone(), game.clone(), game_dir.clone(), r, icons.clone(), tracker.clone()));
             }
             let gpu = config.gpu_acceleration;
