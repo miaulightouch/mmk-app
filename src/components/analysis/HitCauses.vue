@@ -4,12 +4,13 @@
 // target and on the player then (with stacks), the stacks it used up and the hits that had put them on (their dots
 // in green), and what the player did in the five seconds before. Hits that used up stacks are diamonds.
 // Tap or click a dot to pick it; hold a finger and move it to run along the dots; zoom with two fingers or the wheel,
-// drag sideways to move along (lib/chart/timeGestures.ts).
+// drag to move along. The damage zooms too: the wheel over its axis (or with alt), two fingers spread up and down;
+// a drag moves up and down (lib/chart/timeGestures.ts).
 import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { drawBreaks, drawXLabels, drawYGrid } from '@/lib/chart/axes'
 import { useCanvas } from '@/lib/chart/canvas'
 import { useTimeGestures, type Point } from '@/lib/chart/timeGestures'
-import { panView, timeAxis, useLocalView, zoomView, type TimeView } from '@/lib/chart/view'
+import { panValues, panView, timeAxis, useLocalView, valueAxis, zoomValues, zoomView, type TimeView, type ValueView } from '@/lib/chart/view'
 import type { Fight, Who } from '@/lib/analysis'
 import { compact, fmt, units } from '@/lib/format'
 import HitReceipt from '@/components/analysis/HitReceipt.vue'
@@ -32,9 +33,12 @@ const props = defineProps<{
   skill: { name: string; ids: number[] } | null
   /** Seconds shown (zoomed into), or null for all. */
   view: TimeView | null
+  /** Damage shown (zoomed into), or null for the scale of what is in view. */
+  yView: ValueView | null
 }>()
-const emit = defineEmits<{ clearSkill: []; view: [value: TimeView | null] }>()
+const emit = defineEmits<{ clearSkill: []; view: [value: TimeView | null]; yView: [value: ValueView | null] }>()
 const lv = useLocalView(() => props.view, (v) => emit('view', v))
+const ly = useLocalView<ValueView>(() => props.yView, (v) => emit('yView', v))
 const names = useNamesStore()
 
 const PAD = { l: 48, r: 10, t: 10, b: 22 }
@@ -56,13 +60,19 @@ const into = computed(() => (picked.value ? (conv.value.into.get(picked.value.se
 
 const end = () => props.fight.duration
 const axis = (w = canvas.value?.clientWidth ?? 1) => timeAxis(lv.get(), end(), PAD.l, w - PAD.r)
-/** The top of the scale: the biggest hit shown. */
-const ymax = computed(() => {
-  const [a, z] = props.view ?? [0, Infinity]
+/** The top of the scale: the biggest hit shown; with `all`, of the whole fight (as far as the values zoom out). */
+const peak = (all: boolean) => {
+  const [a, z] = (!all && props.view) || [0, Infinity]
   let m = 1
   for (const h of props.log.hits) if (h.t >= a && h.t <= z && h.amount > m) m = h.amount
   return m * 1.08
-})
+}
+const ymax = computed(() => peak(false))
+const ytop = computed(() => peak(true))
+const yaxis = (h = canvas.value?.clientHeight ?? 1) => {
+  const [lo, hi] = ly.get() ?? [0, ymax.value]
+  return valueAxis(lo, hi, PAD.t, h - PAD.t - PAD.b)
+}
 
 function dot(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, diamond: boolean) {
   ctx.beginPath()
@@ -82,13 +92,16 @@ const { schedule } = useCanvas(canvas, ({ w, h, begin }) => {
   const ph = h - PAD.t - PAD.b
   const ax = axis(w)
   const X = ax.X
-  const Y = (y: number) => PAD.t + ph - (Math.min(y, ymax.value) / ymax.value) * ph
+  const ya = yaxis(h)
+  const Y = ya.Y
   const plot = { left: PAD.l, right: w - PAD.r, top: PAD.t, height: ph }
-  drawYGrid(ctx, plot, ymax.value, 3, t)
+  drawYGrid(ctx, plot, ya.hi, 3, t, ya.lo)
   drawXLabels(ctx, ax.from, ax.to, Math.max(3, Math.floor(w / 70)), X, h - PAD.b + 6, t)
   ctx.save()
   ctx.beginPath()
-  ctx.rect(PAD.l - 6, 0, w - PAD.l - PAD.r + 12, h - PAD.b)
+  // Zoomed into the damage, dots past the plot's top or bottom are cut off.
+  if (ly.get()) ctx.rect(PAD.l - 6, PAD.t - 4, w - PAD.l - PAD.r + 12, ph + 8)
+  else ctx.rect(PAD.l - 6, 0, w - PAD.l - PAD.r + 12, h - PAD.b)
   ctx.clip()
   drawBreaks(ctx, props.fight.breaks, ax.from, ax.to, X, plot, t)
   const r = props.range
@@ -125,19 +138,19 @@ const { schedule } = useCanvas(canvas, ({ w, h, begin }) => {
   }
   ctx.restore()
 })
-watch(() => [props.log, props.range, props.skill, props.view, picked.value, units.value, props.who], schedule)
+watch(() => [props.log, props.range, props.skill, props.view, props.yView, picked.value, units.value, props.who], schedule)
 
 /** The hit nearest a point (within a finger's width), else none. */
 function hitAt(p: Point, touch: boolean): HitView | null {
   const el = canvas.value
   if (!el) return null
-  const ph = el.clientHeight - PAD.t - PAD.b
   const X = axis().X
+  const Y = yaxis().Y
   let best: HitView | null = null,
     dist = (touch ? 24 : 12) ** 2
   for (const h of hits.value) {
     const dx = X(h.t) - p.x
-    const dy = PAD.t + ph - (Math.min(h.amount, ymax.value) / ymax.value) * ph - p.y
+    const dy = Y(h.amount) - p.y
     if (dx * dx + dy * dy < dist) {
       dist = dx * dx + dy * dy
       best = h
@@ -152,7 +165,16 @@ const gestures = useTimeGestures(canvas, {
     const v = lv.get()
     if (v) lv.set(panView(v, end(), (-dx * (v[1] - v[0])) / plotWidth()))
   },
-  reset: () => lv.set(null),
+  zoomY: (k, y) => ly.set(zoomValues(ly.get() ?? [0, ymax.value], ytop.value, k, yaxis().V(y))),
+  panY: (dy) => {
+    const v = ly.get()
+    if (v) ly.set(panValues(v, ytop.value, dy * yaxis().perPx))
+  },
+  yAxis: PAD.l,
+  reset: () => {
+    lv.set(null)
+    ly.set(null)
+  },
   tap: (p, touch) => {
     const h = hitAt(p, touch)
     if (h) picked.value = h
@@ -197,6 +219,8 @@ function show(h: HitView) {
   picked.value = h
   const v = props.view
   if (v && (h.t < v[0] || h.t > v[1])) emit('view', panView(v, end(), h.t - (v[0] + v[1]) / 2))
+  const y = props.yView
+  if (y && (h.amount < y[0] || h.amount > y[1])) emit('yView', panValues(y, ytop.value, h.amount - (y[0] + y[1]) / 2))
 }
 </script>
 

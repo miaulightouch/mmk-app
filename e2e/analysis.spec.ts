@@ -115,7 +115,7 @@ for (const id of [BOSS, EFFECTS]) {
   })
 }
 
-test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the charts zoom by touch or wheel`, async ({ page }) => {
+test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the charts zoom by touch or wheel, up and down too`, async ({ page }) => {
   await open(page, { fights: [EFFECTS] })
   await show(page, EFFECTS)
   await toAnalysis(page)
@@ -185,10 +185,37 @@ test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the c
   const reset = page.getByRole('button', { name: '還原縮放' })
   await expect(reset).toBeVisible()
   await checkPage(page, 'zoomed hits')
-  // The same stretch on the other time charts.
+  // The damage too: two fingers apart up and down on a phone, the wheel over the value axis with a mouse.
+  const before = await c.screenshot()
+  if (isPhone(page))
+    await page.evaluate(
+      ({ x, y }) => {
+        const el = document.querySelector('main [role=tabpanel][data-state=active] canvas')!
+        const send = (type: string, id: number, cy: number) =>
+          el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: cy, bubbles: true, isPrimary: id === 1 }))
+        send('pointerdown', 1, y - 25)
+        send('pointerdown', 2, y + 25)
+        for (let d = 30; d <= 60; d += 5) {
+          send('pointermove', 1, y - d)
+          send('pointermove', 2, y + d)
+        }
+        send('pointerup', 1, y - 60)
+        send('pointerup', 2, y + 60)
+      },
+      { x: b.x + b.width / 2, y: b.y + b.height / 2 },
+    )
+  else {
+    await page.mouse.move(b.x + 20, b.y + b.height - 40)
+    for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -100)
+  }
+  await expect.poll(async () => Buffer.compare(await c.screenshot(), before)).not.toBe(0)
+  await checkPage(page, 'hits zoomed up and down')
+  // The same stretch on the other time charts; the button zooms all back out, the damage too.
   await tab(page, '時間軸')
   await expect(reset).toBeVisible()
   await reset.click()
+  await expect(reset).toHaveCount(0)
+  await tab(page, '單擊')
   await expect(reset).toHaveCount(0)
 })
 

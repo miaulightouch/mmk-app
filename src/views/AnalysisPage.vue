@@ -17,7 +17,7 @@ import PersonalOnlyNote from '@/components/PersonalOnlyNote.vue'
 import TrendChart from '@/components/analysis/TrendChart.vue'
 import { TEAM_LINES, buildFight, folded, sideText, rotation, skillRows, spanOf, spanSecs, stats, type Span } from '@/lib/analysis'
 import { api } from '@/lib/backend'
-import type { TimeView } from '@/lib/chart/view'
+import type { TimeView, ValueView } from '@/lib/chart/view'
 import { detailActors, detailFrom, joinDetail } from '@/lib/detail'
 import { actorColors } from '@/lib/colors'
 import { dur } from '@/lib/format'
@@ -135,7 +135,14 @@ const span = computed<Span>(() => {
 const whole = computed(() => !range.value)
 /** Seconds the time charts show (zoomed into), or null for all; one for them all. */
 const view = ref<TimeView | null>(null)
-watch(() => meter.view?.id, () => (view.value = null))
+/** Values the DPS chart and the hits show (zoomed into), each its own, or null for their scale. */
+const trendY = ref<ValueView | null>(null)
+const hitsY = ref<ValueView | null>(null)
+watch(() => meter.view?.id, () => (view.value = trendY.value = hitsY.value = null))
+/** Back to all of the fight and the values' own scale. */
+function unzoom() {
+  view.value = trendY.value = hitsY.value = null
+}
 
 // A player's place among those listed (with their pets when folded); a pet's among everyone.
 const numbers = computed(() => fight.value && stats(fight.value, who.value, span.value, whole.value, who.value && !list.value.includes(who.value) ? fight.value.actors : list.value))
@@ -301,9 +308,9 @@ const empty = computed(() => (!meter.view?.hits ? t('還沒有戰鬥') : detail.
               <span v-if="(who || compare.length) && fight.count > 1" flex items-center gap-1 whitespace-nowrap class="hint max-sm:hidden"><i w-3 border-t-2 border-dashed border-muted></i>{{ t('隊伍平均') }}</span>
               <span flex-1></span>
               <button v-if="compare.length" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="compareIds = []">{{ t('取消比較') }}</button>
-              <button v-if="view" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="view = null">{{ t('還原縮放') }}</button>
+              <button v-if="view || trendY" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="unzoom">{{ t('還原縮放') }}</button>
               <button v-if="range" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="range = null">{{ rangeText }}　{{ t('清除範圍') }}</button>
-              <span v-else-if="!compare.length && !view" class="hint max-sm:hidden">{{ t('拖曳選範圍・滾輪縮放') }}</span>
+              <span v-else-if="!compare.length && !view && !trendY" class="hint max-sm:hidden">{{ t('拖曳選範圍・滾輪縮放・數值軸上滾輪縮放高度') }}</span>
             </div>
             <TrendChart
               h-64
@@ -315,8 +322,10 @@ const empty = computed(() => (!meter.view?.hits ? t('還沒有戰鬥') : detail.
               :best="numbers?.best ?? null"
               :smooth-secs="smoothSecs"
               :view="view"
+              :y-view="trendY"
               @range="(r) => (range = r)"
               @view="(v) => (view = v)"
+              @y-view="(v) => (trendY = v)"
             />
           </section>
         </TabsContent>
@@ -340,7 +349,7 @@ const empty = computed(() => (!meter.view?.hits ? t('還沒有戰鬥') : detail.
             <h2 class="card-title">{{ t('單擊分析') }}</h2>
             <span class="hint max-sm:hidden" truncate>{{ t('每個點是一擊，點一下看那一擊前後') }}</span>
             <span flex-1></span>
-            <button v-if="view" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="view = null">{{ t('還原縮放') }}</button>
+            <button v-if="view || hitsY" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="unzoom">{{ t('還原縮放') }}</button>
           </div>
           <HitCauses
             v-if="hitLog && hitLog.hits.length"
@@ -351,8 +360,10 @@ const empty = computed(() => (!meter.view?.hits ? t('還沒有戰鬥') : detail.
             :name-of="nameOf"
             :skill="hitSkill"
             :view="view"
+            :y-view="hitsY"
             @clear-skill="hitSkill = null"
             @view="(v) => (view = v)"
+            @y-view="(v) => (hitsY = v)"
           />
           <p v-else class="empty">{{ host(hitNote) }}</p>
         </TabsContent>
@@ -362,7 +373,7 @@ const empty = computed(() => (!meter.view?.hits ? t('還沒有戰鬥') : detail.
             <h2 class="card-title">{{ t('技能時間軸') }}</h2>
             <span class="hint max-sm:hidden" truncate>{{ t('每條線是一次施放・點一下看時間') }}</span>
             <span flex-1></span>
-            <button v-if="view" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="view = null">{{ t('還原縮放') }}</button>
+            <button v-if="view" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="unzoom">{{ t('還原縮放') }}</button>
           </div>
           <Rotation v-if="lanes.length" :fight="fight" :lanes="lanes" :color="who.color" :gaps="numbers?.gaps ?? []" :range="range" :view="view" @view="(v) => (view = v)" />
           <p v-else class="empty">{{ t('{name} 沒有施放紀錄（只有即時圖表上的前幾名有）', { name: who.name }) }}</p>

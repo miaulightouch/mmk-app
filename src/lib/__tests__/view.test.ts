@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MIN_SPAN, panView, timeAxis, zoomView } from '@/lib/chart/view'
+import { MIN_SPAN, panValues, panView, timeAxis, valueAxis, zoomValues, zoomView } from '@/lib/chart/view'
 
 describe('time view', () => {
   it('zooms around a second, within the fight', () => {
@@ -24,5 +24,25 @@ describe('time view', () => {
   it('maps seconds to px and back', () => {
     const a = timeAxis([10, 20], 100, 50, 150)
     expect([a.X(10), a.X(20), a.T(100)]).toEqual([50, 150, 15])
+  })
+})
+
+describe('value view', () => {
+  it('zooms around a value, within 0..top', () => {
+    expect(zoomValues(null, 100, 2, 50)).toEqual([25, 75])
+    expect(zoomValues(null, 100, 2, 0)).toEqual([0, 50])
+    expect(zoomValues([0, 50], 100, 0.5, 0)).toBeNull()
+    expect(zoomValues([0, 50], 100, 0.25, 0)).toBeNull()
+    expect(zoomValues(null, 100, 1e6, 100)).toEqual([99.9, 100])
+  })
+  it('moves up and down, never past the ends', () => {
+    expect(panValues([10, 20], 100, 5)).toEqual([15, 25])
+    expect(panValues([10, 20], 100, -50)).toEqual([0, 10])
+    expect(panValues([10, 20], 100, 500)).toEqual([90, 100])
+    expect(panValues(null, 100, 5)).toBeNull()
+  })
+  it('maps values to px and back', () => {
+    const a = valueAxis(10, 20, 0, 100)
+    expect([a.Y(10), a.Y(20), a.V(50)]).toEqual([100, 0, 15])
   })
 })
