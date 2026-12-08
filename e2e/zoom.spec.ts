@@ -39,16 +39,24 @@ test('page zoom steps, resets, is kept, and the page still fits @smoke', async (
   expect(await size()).toBeLessThanOrEqual(9)
   expect((await page.evaluate(measurePage)).over).toBeLessThanOrEqual(0)
 
-  for (let i = 0; i < 11; i++) await press('放大頁面')
-  await shows('250%')
+  // The top: what the window takes (its width over 320 px, down to a step); the + beyond it is disabled.
+  const w = page.viewportSize()!.width
+  const top = [50, 60, 75, 90, 100, 110, 125, 150, 175, 200, 225, 250].filter((z) => z <= (w / 320) * 100).at(-1)!
+  for (let i = 0; i < 11; i++) {
+    await press('放大頁面')
+    // The menu shuts when the zoom changes the layout under it.
+    if (!(await group.isVisible())) await page.getByRole('button', { name: '選單' }).click()
+    if (!(await group.getByRole('button', { name: '放大頁面' }).isEnabled())) break
+  }
+  await shows(`${top}%`)
   await expect(group.getByRole('button', { name: '放大頁面' })).toBeDisabled()
-  expect(await size()).toBe(40)
+  expect(await size()).toBeCloseTo(top * 0.16)
   expect((await page.evaluate(measurePage)).over).toBeLessThanOrEqual(0)
 
   // Kept after a reload. The page's script runs after `load` returns, so the size is waited for (not read at once).
   await page.reload()
-  await expect.poll(size).toBe(40)
-  expect(await stored()).toBe('250')
+  await expect.poll(size).toBeCloseTo(top * 0.16)
+  expect(await stored()).toBe(String(top))
 })
 
 test('Ctrl and + − 0 zoom the page', async ({ page }) => {
@@ -91,4 +99,19 @@ test('the layout follows the window over the zoom, not the window alone', async 
   await expect(page.locator('nav[aria-label="頁面"]')).toBeVisible()
   await expect(page.getByRole('group', { name: '頁面縮放' })).toBeInViewport()
   await expect(page.getByRole('link', { name: '設定' })).toBeInViewport()
+})
+
+test('a window that gets narrower lowers the zoom to what it takes, and back', async ({ page }) => {
+  await open(page, { viewer: true })
+  test.skip(page.viewportSize()!.width < 1000, 'the wide window only')
+  const size = () => page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
+  await page.evaluate(() => localStorage.setItem('mmk.zoom', '250'))
+  await page.reload()
+  await expect.poll(size).toBe(40)
+  // 393 px takes 110% at most; what this device chose (250%) is kept for the wide window.
+  await page.setViewportSize({ width: 393, height: 852 })
+  await expect.poll(size).toBeCloseTo(17.6)
+  expect(await page.evaluate(() => localStorage.getItem('mmk.zoom'))).toBe('250')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect.poll(size).toBe(40)
 })
