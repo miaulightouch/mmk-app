@@ -242,6 +242,17 @@ test(`fight ${CALC}: a hit's damage as a receipt, whole, with the tabs still the
   await expect(receipt).toContainText('1,008,425')
   await expect(receipt).toContainText('目標防禦')
   await expect(page.locator('main section', { hasText: '用掉' }).first()).toContainText('25 層')
+  // Each line starts with its icon: the skill's on the base, an effect's (a rune's own for a rune's) on its sources;
+  // a source with none keeps the room, so the column stays straight.
+  await expect(receipt.locator('img[data-icon=skill]')).toHaveAttribute('src', /\/skill\//)
+  const sources = receipt.locator('ol ul > li')
+  const icons = receipt.locator('ol ul > li > [data-icon]')
+  await expect(icons).toHaveCount(await sources.count())
+  await expect(receipt.locator('img[data-icon=source][src*="/rune/"]').first()).toBeVisible()
+  await expect(receipt.locator('img[data-icon=source][src*="/buff/"]').first()).toBeVisible()
+  await expect(receipt.locator('i[data-icon=none]').first()).toBeAttached()
+  const xs = await icons.evaluateAll((l) => l.map((e) => Math.round(e.getBoundingClientRect().x)))
+  expect(new Set(xs).size, `icon column: ${xs}`).toBe(1)
   const tabs = (await page.getByRole('tablist').boundingBox())!
   expect(tabs.height, 'tabs squeezed').toBeGreaterThan(20)
   await checkPage(page, 'receipt')
