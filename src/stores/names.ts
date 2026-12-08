@@ -36,6 +36,8 @@ const EMPTY: GameNames = {
   iconsVersion: '',
   buffIcons: {},
   runeIcons: {},
+  alteringItems: {},
+  alteringFacilities: {},
 }
 
 export const useNamesStore = defineStore('names', () => {

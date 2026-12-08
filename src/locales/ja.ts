@@ -589,6 +589,25 @@ export default {
   貼上連結: 'リンクを貼り付け',
   使用: '使用',
   取消: 'キャンセル',
+  加工追蹤: '加工',
+  // Facility names come from the client's game data. Where it has none these show the TW client's names as they
+  // are: the JP client's names are not known, so none is made up.
+  加工設備: '加工設備',
+  金屬加工設備: '金屬加工設備',
+  木材加工設備: '木材加工設備',
+  布料加工設備: '布料加工設備',
+  皮革加工設備: '皮革加工設備',
+  藥品加工設備: '藥品加工設備',
+  食材加工設備: '食材加工設備',
+  可領取: '受取可',
+  '{time} 的資料': '{time} 時点',
+  '目前沒有加工中的項目。': '加工中のものはありません。',
+  '還沒有這個角色的加工資料：進遊戲後換一次區域（或傳送）就會出現。':
+    'このキャラクターの加工情報はまだありません：ゲームでエリアを移動（またはテレポート）すると表示されます。',
+  全部完成還要多久: 'すべて完了するまで',
+  '全部完成 {time}': 'すべて完了まで {time}',
+  全部完成: 'すべて完了',
+  '閒置：{names}': '待機中：{names}',
 } as Record<string, string>
 
 /** Texts the app's backend writes (errors, status); `{e}` stands for a part that varies. */

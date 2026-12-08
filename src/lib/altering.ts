@@ -1,0 +1,85 @@
+// The altering (加工) facilities' queues at a moment: how far each work is and how long it has left, and how long each
+// facility has left in all. Works are made one after another, each starting when the one before it ends; one done stays
+// in the queue (to be taken) until the game is told otherwise.
+import { N } from '@/lib/i18n'
+import type { AlteringFacility, AlteringState, GameNames } from '@/types'
+
+/** The facilities in the order the game lists them. */
+export const FACILITIES: AlteringFacility[] = ['metal', 'wood', 'cloth', 'leather', 'medicine', 'food']
+
+/** A facility's name when the game data has none. */
+export const FACILITY_NAME: Record<AlteringFacility, string> = {
+  unknown: N('加工設備'),
+  metal: N('金屬加工設備'),
+  wood: N('木材加工設備'),
+  cloth: N('布料加工設備'),
+  leather: N('皮革加工設備'),
+  medicine: N('藥品加工設備'),
+  food: N('食材加工設備'),
+}
+
+export type WorkRow = {
+  item: number
+  /** As the game shows it ('': not known). */
+  name: string
+  icon: string
+  start: number
+  end: number
+  /** How far it is, 0–1. */
+  progress: number
+  /** Seconds until it is done (0: done). */
+  left: number
+  done: boolean
+}
+
+export type FacilityRow = {
+  facility: AlteringFacility
+  works: WorkRow[]
+  /** Works done (their results not taken yet). */
+  done: number
+  /** Seconds until the last work is done (0: all done). */
+  left: number
+}
+
+/** Each facility's queue at `now` (Unix seconds), in the game's order; `idle`: those making nothing. */
+export function facilities(
+  a: AlteringState,
+  names: Pick<GameNames, 'alteringItems'>,
+  now: number,
+): { busy: FacilityRow[]; idle: AlteringFacility[] } {
+  const rows = a.queues
+    .map((q): FacilityRow => {
+      const works = q.works.map((w): WorkRow => {
+        const item = names.alteringItems?.[w.item]
+        const span = w.end - w.start
+        const progress = span > 0 ? Math.min(1, Math.max(0, (now - w.start) / span)) : now >= w.end ? 1 : 0
+        const left = Math.max(0, w.end - now)
+        return { ...w, name: item?.name ?? '', icon: item?.icon ?? '', progress, left, done: left === 0 }
+      })
+      return {
+        facility: q.facility,
+        works,
+        done: works.filter((w) => w.done).length,
+        left: works.reduce((m, w) => Math.max(m, w.left), 0),
+      }
+    })
+    .sort((x, y) => order(x.facility) - order(y.facility))
+  return { busy: rows.filter((r) => r.works.length), idle: rows.filter((r) => !r.works.length).map((r) => r.facility) }
+}
+
+const order = (f: AlteringFacility) => {
+  const i = FACILITIES.indexOf(f)
+  return i < 0 ? FACILITIES.length : i
+}
+
+/** Whole percent, as the game shows it: 100 only once done. */
+export const percent = (w: WorkRow) => (w.done ? 100 : Math.min(99, Math.floor(w.progress * 100)))
+
+/** Seconds as `h:mm:ss` (hours past a day keep counting). */
+export function clock(s: number): string {
+  const t = Math.max(0, Math.ceil(s))
+  const h = Math.floor(t / 3600)
+  const m = Math.floor((t % 3600) / 60)
+  const sec = t % 60
+  return `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+}

@@ -8,12 +8,12 @@ use crate::dev::{DevRecording, DevReplayInfo};
 use crate::engine::{State, Status};
 use crate::ext::ExtEvent;
 use crate::game::{
-    AbyssDifficulty, AbyssGroupInfo, AbyssSchedule, AbyssStageInfo, ArbeitDifficulty, ArbeitInfo, ArbeitKind, BarterCycle, BarterProduct, BarterScope, BarterShop, DimensionHoleLimits, GameNames,
-    MissionInfo, RaidGroupInfo, RaidInfo,
+    AbyssDifficulty, AbyssGroupInfo, AbyssSchedule, AbyssStageInfo, AlteringItem, ArbeitDifficulty, ArbeitInfo, ArbeitKind, BarterCycle, BarterProduct, BarterScope, BarterShop, DimensionHoleLimits,
+    GameNames, MissionInfo, RaidGroupInfo, RaidInfo,
 };
 use crate::progress::{
-    AbyssSeasonState, AbyssStageState, ArbeitBoardState, ArbeitJobState, ArbeitStatus, BarterPurchaseState, CharacterProgress, DimensionState, MembershipState, MissionState, Progress, RaidGroupState,
-    RaidState, Records,
+    AbyssSeasonState, AbyssStageState, AlteringFacility, AlteringQueueState, AlteringState, AlteringWorkState, ArbeitBoardState, ArbeitJobState, ArbeitStatus, BarterPurchaseState, CharacterProgress,
+    DimensionState, MembershipState, MissionState, Progress, RaidGroupState, RaidState, Records,
 };
 use crate::replay::ReplayFrame;
 use crate::sysstat::Usage;
@@ -87,6 +87,7 @@ fn generate() -> String {
         BarterCycle,
         BarterScope,
         BarterProduct,
+        AlteringItem,
         Progress,
         CharacterProgress,
         MissionState,
@@ -101,6 +102,10 @@ fn generate() -> String {
         ArbeitJobState,
         ArbeitStatus,
         BarterPurchaseState,
+        AlteringState,
+        AlteringQueueState,
+        AlteringWorkState,
+        AlteringFacility,
         ChatLine,
         ChatQuery,
         ChatPage,

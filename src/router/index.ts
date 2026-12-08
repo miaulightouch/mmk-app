@@ -34,6 +34,12 @@ const router = createRouter({
       meta: { title: N('商店庫存追蹤') },
     },
     {
+      path: '/altering',
+      name: 'altering',
+      component: () => import('@/views/AlteringPage.vue'),
+      meta: { title: N('加工追蹤') },
+    },
+    {
       path: '/guild-chat',
       name: 'guild-chat',
       component: () => import('@/views/GuildChatPage.vue'),

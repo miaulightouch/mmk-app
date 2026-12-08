@@ -24,6 +24,7 @@ const pages = computed<Item[]>(() => [
   { name: 'analysis', text: t('戰鬥分析'), icon: 'analysis' },
   { name: 'progress', text: t('每日／每週'), icon: 'tasks' },
   { name: 'shops', text: t('商店庫存追蹤'), icon: 'shop' },
+  { name: 'altering', text: t('加工追蹤'), icon: 'hammer' },
   { name: 'guild-chat', text: t('公會聊天'), icon: 'chat' },
   // Each page of each extension in use (lib/extensions.ts).
   ...extensionPages(extensions.value).map((p): Item => ({
