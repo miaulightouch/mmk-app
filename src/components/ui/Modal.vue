@@ -5,7 +5,11 @@
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 
 const open = defineModel<boolean>('open', { required: true })
-defineProps<{ title: string; /** Read out with the title; not shown. */ description?: string }>()
+defineProps<{
+  title: string
+  /** Read out with the title; not shown. */ description?: string
+  /** Only as wide as its content (a question and a button), not the usual width. */ narrow?: boolean
+}>()
 
 // Focus the dialog itself, not its first control: Safari rings a control focused that way, as if picked.
 function focusSelf(e: Event) {
@@ -20,8 +24,9 @@ function focusSelf(e: Event) {
       <DialogOverlay fixed inset-0 z-40 flex items-center justify-center p-4 max-sm:p-2 class="bg-black/50">
         <DialogContent
           class="@container"
-          flex flex-col gap-3 w-lg max-w-full max-h-full overflow-auto px-6 py-4 max-sm:p-3
+          flex flex-col gap-3 max-h-full overflow-auto px-6 py-4 max-sm:p-3
           bg-panel text-text border border-line rounded-xl shadow-2xl shadow-black outline-none
+          :class="narrow ? 'w-fit min-w-64 max-w-[min(24rem,100%)]' : 'w-lg max-w-full'"
           @open-auto-focus="focusSelf"
         >
           <DialogTitle text-base font-semibold>{{ title }}</DialogTitle>
