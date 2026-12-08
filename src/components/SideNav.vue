@@ -5,17 +5,23 @@ import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRo
 import { computed, useTemplateRef } from 'vue'
 import Icon, { type IconName } from '@/components/Icon.vue'
 import MenuLogo from '@/components/MenuLogo.vue'
-import { readOnly } from '@/lib/backend'
+import { inTauri, readOnly } from '@/lib/backend'
 import { extensionPages, useExtensions } from '@/lib/extensions'
 import Select from '@/components/ui/Select.vue'
 import { t } from '@/lib/i18n'
 import { useLanguage } from '@/lib/language'
 import { useSideNav } from '@/lib/sidenav'
+import { useAppStore } from '@/stores/app'
 import { useUpdateStore } from '@/stores/update'
+
+defineEmits<{ web: [] }>()
 
 const nav = useSideNav()
 const language = useLanguage()
 const update = useUpdateStore()
+const app = useAppStore()
+/** The link and QR code for opening the meter on a phone: in the app, where the remote view is on. */
+const web = computed(() => inTauri && !!app.config?.webEnabled)
 
 type Item = { name: string; text: string; icon: IconName; dot?: boolean; params?: Record<string, string> }
 const extensions = useExtensions()
@@ -115,6 +121,19 @@ const itemTitle = (i: Item) =>
             <span v-if="names" truncate>{{ i.text }}</span>
           </RouterLink>
           <button
+            v-if="k && web"
+            type="button"
+            class="nav-item"
+            h-10
+            :class="names ? 'px-3' : 'justify-center'"
+            :title="t('用手機開啟')"
+            :aria-label="t('用手機開啟')"
+            @click="$emit('web')"
+          >
+            <Icon name="qr" :size="20" />
+            <span v-if="names" truncate>{{ t('用手機開啟') }}</span>
+          </button>
+          <button
             v-if="k && nav.wide.value"
             type="button"
             class="nav-item"
@@ -205,6 +224,16 @@ const itemTitle = (i: Item) =>
             </span>
             <span truncate>{{ itemTitle(i) }}</span>
           </RouterLink>
+          <button
+            v-if="web"
+            type="button"
+            class="nav-item"
+            h-11
+            px-3
+            @click=";((nav.open.value = false), $emit('web'))"
+          >
+            <Icon name="qr" :size="20" /><span truncate>{{ t('用手機開啟') }}</span>
+          </button>
         </div>
       </DialogContent>
     </DialogPortal>

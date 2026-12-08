@@ -43,9 +43,9 @@ onMounted(async () => {
 </script>
 
 <template>
-  <TopBar @web="web?.open()" @history="history?.open()" />
+  <TopBar @history="history?.open()" />
   <div class="body">
-    <SideNav />
+    <SideNav @web="web?.open()" />
     <RouterView />
   </div>
   <!-- Pages about fights only. -->
