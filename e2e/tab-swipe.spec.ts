@@ -1,7 +1,7 @@
 // Swiping sideways over a tabbed page's content (phone layouts, under 640px) goes to the previous or next tab; only a
 // clearly sideways swipe does, and not one over a chart, which has gestures of its own.
 import type { Page } from '@playwright/test'
-import { expect, open, show, test, toAnalysis, BOSS } from './lib'
+import { expect, open, settle, show, test, toAnalysis, BOSS } from './lib'
 
 /** A one-finger swipe from (x, y) by (dx, dy) over the element `sel` picks (its centre when x and y are left out),
  * as touch events: what the page listens to, the same in every engine. */
@@ -82,4 +82,42 @@ test('analysis: swipe changes the tab, but not over a chart', async ({ page }) =
   await expect(tab('走勢')).toHaveAttribute('aria-selected', 'true')
   await swipe(page, 'main [role=tabpanel][data-state=active]', 150)
   await expect(tab('名單')).toHaveAttribute('aria-selected', 'true')
+})
+
+test('a new tab starts at its top, and the tabs stay in view while scrolling', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => (location.hash = '#/settings'))
+  await expect(page.getByRole('tab', { name: '顯示' })).toHaveAttribute('aria-selected', 'true')
+  // The page's own scroller (the settings' list under their tab row) scrolled down; a tapped tab starts at the top.
+  const scrolled = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('main *')].filter(
+        (n) => /auto|scroll/.test(getComputedStyle(n).overflowY) && n.scrollTop > 0,
+      ).length,
+    )
+  await page.evaluate(() => {
+    for (const n of document.querySelectorAll<HTMLElement>('main *'))
+      if (/auto|scroll/.test(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight) n.scrollTop = 9999
+  })
+  expect(await scrolled(), 'the display tab is longer than the screen').toBeGreaterThan(0)
+  const strip = page.getByRole('tablist')
+  const top = (await strip.boundingBox())!.y
+  await page.getByRole('tab', { name: '連線' }).click()
+  await expect(page.getByRole('tab', { name: '連線' })).toHaveAttribute('aria-selected', 'true')
+  await expect.poll(scrolled).toBe(0)
+  expect((await strip.boundingBox())!.y, 'tab row stays put').toBe(top)
+
+  // Analysis: the page scrolls, with the tabs on top of it; a tab opened from below starts at the top.
+  await show(page, BOSS)
+  await toAnalysis(page)
+  const main = page.locator('main')
+  await page.locator('main table').first().waitFor()
+  await settle(page)
+  const header = page.getByRole('tablist', { name: '分析' })
+  const before = (await header.boundingBox())!.y
+  await main.evaluate((n) => (n.scrollTop = 9999))
+  expect(await main.evaluate((n) => n.scrollTop), 'the list is longer than the screen').toBeGreaterThan(0)
+  expect((await header.boundingBox())!.y, 'the tabs stay in view').toBe(before)
+  await page.getByRole('tab', { name: '走勢' }).click()
+  await expect.poll(() => main.evaluate((n) => n.scrollTop)).toBe(0)
 })
