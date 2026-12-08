@@ -21,7 +21,7 @@ onMounted(() => void update.loadBuild())
   <SettingRow :title="t('建置')" :hint="t('MMK 建置來源的 commit。')">
     <code font-mono text-xs select-all>{{ build?.commit ?? '—' }}</code>
   </SettingRow>
-  <SettingRow :title="t('解碼元件')" :hint="build?.decoder ? t('契約 {v}', { v: build.decoder.contract }) : t('尚未載入。')">
+  <SettingRow :title="t('核心')" :hint="build?.decoder ? t('契約 {v}', { v: build.decoder.contract }) : t('尚未載入。')">
     <code font-mono text-xs select-all>{{ build?.decoder ? `v${build.decoder.version}` : '—' }}</code>
   </SettingRow>
   <SettingRow v-if="staleUi" :title="t('這個頁面的建置')" :hint="t('比主機舊：重新整理後會換成主機的版本。')">
