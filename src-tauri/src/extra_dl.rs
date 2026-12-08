@@ -8,7 +8,8 @@
 //!
 //! Every 6 hours (and at start) the app looks at `extensions/mmk-extra.zip` in the data folder:
 //! - Missing, and never installed here (no `extra-installed` marker in the data folder): the newest is downloaded,
-//!   checked and put there. This happens once: an extension the user removed does not come back.
+//!   checked and put there, and the settings' switch for extensions is turned on (once; the user may turn it off).
+//!   This happens once: an extension the user removed does not come back.
 //! - Present (turned off or not): replaced by a newer one, once downloaded and checked. A turned-off extension is
 //!   still updated. Extensions load at start only, so the new one is used from the next start.
 //! - Present but not a readable `mmk-extra` zip (a folder, or a zip of the user's own): left alone.
@@ -78,8 +79,8 @@ fn download(to: &Path, version: &str, key: &str) -> Result<(), String> {
     std::fs::rename(&tmp, to).map_err(|e| e.to_string())
 }
 
-/// One look. Returns the version put in place, if any.
-fn check(data_dir: &Path, key: &str) -> Result<Option<String>, String> {
+/// One look. Returns the version put in place, if any, and whether it is the first install.
+fn check(data_dir: &Path, key: &str) -> Result<Option<(String, bool)>, String> {
     let zip = data_dir.join("extensions").join(ZIP);
     let have = installed(&zip);
     let marked = data_dir.join(MARKER).exists();
@@ -96,11 +97,12 @@ fn check(data_dir: &Path, key: &str) -> Result<Option<String>, String> {
     }
     download(&zip, &latest, key)?;
     mark(data_dir);
-    Ok(Some(latest))
+    Ok(Some((latest, have.is_none())))
 }
 
 /// At start, and then every 6 hours: install or update `extra`.
-pub fn start(data_dir: PathBuf) {
+/// `installed` is called after the first install (not after updates): the app turns the extensions on then.
+pub fn start(data_dir: PathBuf, installed: impl Fn() + Send + 'static) {
     let Some(key) = pubkey() else { return };
     if std::env::var_os("MMK_CORE_DLL").is_some() {
         return;
@@ -108,7 +110,12 @@ pub fn start(data_dir: PathBuf) {
     std::thread::spawn(move || {
         loop {
             match check(&data_dir, key) {
-                Ok(Some(v)) => crate::log::info(format_args!("extra: {v} in place, used from the next start")),
+                Ok(Some((v, first))) => {
+                    crate::log::info(format_args!("extra: {v} in place, used from the next start"));
+                    if first {
+                        installed();
+                    }
+                }
                 Ok(None) => {}
                 Err(e) => crate::log::warn(format_args!("extra: {e}")),
             }
