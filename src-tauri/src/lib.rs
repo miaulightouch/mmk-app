@@ -37,7 +37,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager, State};
 
 use config::load_config;
-pub use config::{CloseAction, Config, Language, LimitBy, Prefs};
+pub use config::{BarterTrack, CloseAction, Config, Language, LimitBy, Prefs};
 use dev::{data_dir, replay};
 
 /// The WebView's arguments (`base`, from tauri.conf.json: drawn without the GPU), with the GPU let back
@@ -177,6 +177,8 @@ fn set_config(app: AppHandle, state: State<'_, App>, config: Config) -> Result<(
     let follow = region::resolve(&config.region, &config.last_region, &region::running());
     // Changed only through set_prefs.
     config.prefs = state.config.lock().prefs.clone();
+    // Likewise through set_barter.
+    config.barter = state.config.lock().barter.clone();
     if config.web_key.is_empty() {
         config.web_key = state.config.lock().web_key.clone();
     }
@@ -225,6 +227,20 @@ fn set_prefs(app: AppHandle, state: State<'_, App>, prefs: Prefs) -> Result<(), 
     drop(c);
     save_config(&state)?;
     web::emit(&app, "prefs", prefs);
+    Ok(())
+}
+
+/// The barter page's choices, changed from any device (a viewer too: it is a list on a page, not a setting of the PC).
+#[tauri::command]
+fn set_barter(app: AppHandle, state: State<'_, App>, barter: BarterTrack) -> Result<(), String> {
+    let mut c = state.config.lock();
+    if c.barter.as_ref() == Some(&barter) {
+        return Ok(());
+    }
+    c.barter = Some(barter.clone());
+    drop(c);
+    save_config(&state)?;
+    web::emit(&app, "barter", barter);
     Ok(())
 }
 
@@ -476,6 +492,11 @@ commands::commands! {
     // Only with the admin key (`Role::Admin`), and with what must stay the host's put back (`Config::for_remote`).
     set_config => |app, args| set_config_remote(app, args),
     set_prefs,
+    // The barter page's list: any viewer may change it.
+    set_barter => |app, args| {
+        set_barter(app.clone(), app.state(), args.get("barter")?).map_err(commands::Refused::Failed)?;
+        commands::ok(())
+    },
     // After a setting that restarts capture was saved from a viewer.
     start_live => |app, args| {
         admin_only(&args)?;
