@@ -28,6 +28,28 @@ test('guild chat: newest at the bottom, older on asking, search and day', async 
   await expect(lines).toHaveCount(200)
 })
 
+test('guild chat: each version and guild has its own lines, and the choice is kept', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => (location.hash = '#/guild-chat'))
+  await expect(page.locator('[data-line]')).toHaveCount(200)
+  // The guild heard last is shown first; the one with no name known is told apart.
+  await expect(page.locator('[data-guild]')).toHaveValue('1')
+  await page.locator('[data-guild]').selectOption('2')
+  await expect(page.locator('[data-total]')).toContainText('40')
+  await expect(page.locator('[data-line]')).toHaveCount(40)
+  await page.locator('[data-guild]').selectOption('0')
+  await expect(page.locator('[data-total]')).toContainText('12')
+  // Another version: its own guilds.
+  await page.locator('[data-region]').selectOption('jp')
+  await expect(page.locator('[data-guild]')).toHaveValue('3')
+  await expect(page.locator('[data-total]')).toContainText('40')
+  // Asked again, the page shows the same guild.
+  await page.reload()
+  await page.evaluate(() => (location.hash = '#/guild-chat'))
+  await expect(page.locator('[data-region]')).toHaveValue('jp')
+  await expect(page.locator('[data-guild]')).toHaveValue('3')
+})
+
 test('guild chat: a viewer reads it as well', async ({ page }) => {
   await open(page, { viewer: true })
   await page.evaluate(() => (location.hash = '#/guild-chat'))

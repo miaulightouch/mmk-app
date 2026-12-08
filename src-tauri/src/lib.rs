@@ -410,10 +410,23 @@ fn progress(state: State<'_, App>) -> progress::Progress {
     state.engine.tracker.lock().progress.progress.clone()
 }
 
-/// The guild channel's lines heard (see chat.rs): the newest that match, or the ones before `before`.
+/// The guild channel's lines heard (see chat.rs): the newest that match, or the ones before `before`, of the
+/// guild and game service asked for.
 #[tauri::command]
 fn guild_chat(state: State<'_, App>, q: chat::ChatQuery) -> chat::ChatPage {
-    state.engine.tracker.lock().chat.query(&q)
+    let world = state.engine.world();
+    match q.region.as_deref().filter(|r| *r != engine::region_of(&world)) {
+        Some(r) => chat::ChatBook::load(&engine::chat_dir(&world).with_file_name(r)).query(&q),
+        None => state.engine.tracker.lock().chat.query(&q),
+    }
+}
+
+/// The guilds whose lines are kept, by game service.
+#[tauri::command]
+fn guild_chat_guilds(state: State<'_, App>) -> chat::ChatGuilds {
+    let world = state.engine.world();
+    let data = engine::chat_dir(&world).parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+    chat::guilds_of(&data, &engine::region_of(&world), &state.engine.tracker.lock().chat, &region::REGIONS)
 }
 
 /// Whether skill and job icons can be loaded from icon://.
@@ -488,6 +501,7 @@ commands::commands! {
     icons_ready => |app, args| commands::ok(icons_ready(app.state())),
     progress => |app, args| commands::ok(progress(app.state())),
     guild_chat => |app, args| commands::ok(guild_chat(app.state(), args.get("q")?)),
+    guild_chat_guilds => |app, _args| commands::ok(guild_chat_guilds(app.state())),
     ext::extensions => |app, args| commands::ok(ext::extensions(app.state())),
     ext::ext_call,
     // Removing an extension: the app's own window only.

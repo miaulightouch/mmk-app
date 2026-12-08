@@ -1140,9 +1140,17 @@ export type ChatLine = {
 }
 
 /**
- * What the UI asks of the log: the newest lines (`limit`, at most `MAX_LIMIT`) of those that match, older than `before`.
+ * What the UI asks of the log: the newest lines (`limit`, at most `MAX_LIMIT`) of one guild's that match, older than `before`.
  */
 export type ChatQuery = {
+  /**
+   * The game service ("tw", "jp"); none: the one followed.
+   */
+  region: string | null
+  /**
+   * The guild (`ChatGuild.id`); none: the one heard last.
+   */
+  guild: string | null
   limit: number | null
   /**
    * Only lines before this one (a line's `id`), for the next page up.
@@ -1163,15 +1171,66 @@ export type ChatQuery = {
  * The answer: lines oldest first.
  */
 export type ChatPage = {
+  /**
+   * The guild they are of (the one asked for, or the one heard last).
+   */
+  guild: string
   lines: Array<ChatLine>
   /**
    * Older lines match too.
    */
   more: boolean
   /**
-   * Lines kept in all.
+   * Lines kept for the guild.
    */
   total: number
+}
+
+/**
+ * A guild whose lines are kept.
+ */
+export type ChatGuild = {
+  /**
+   * The guild's id as a string (it does not fit a JS number); "0": lines told with no guild.
+   */
+  id: string
+  /**
+   * Empty when not known.
+   */
+  name: string
+  lines: number
+  /**
+   * When the last line was said (milliseconds since the Unix epoch).
+   */
+  lastMs: number
+}
+
+/**
+ * The guilds kept, by game service.
+ */
+export type ChatGuilds = {
+  regions: Array<ChatRegion>
+}
+
+export type ChatRegion = {
+  /**
+   * "tw", "jp".
+   */
+  region: string
+  /**
+   * The one heard last first.
+   */
+  guilds: Array<ChatGuild>
+}
+
+/**
+ * What a line heard live is told with: its game service and guild.
+ */
+export type ChatHeard = {
+  region: string
+  guild: string
+  name: string
+  lines: Array<ChatLine>
 }
 
 /**
@@ -1366,6 +1425,7 @@ export type Command =
   | 'icons_ready'
   | 'progress'
   | 'guild_chat'
+  | 'guild_chat_guilds'
   | 'extensions'
   | 'ext_call'
   | 'ext_remove'
