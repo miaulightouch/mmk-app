@@ -4,6 +4,7 @@
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import BuildRows from '@/components/BuildRows.vue'
+import ModeSwitch from '@/components/ModeSwitch.vue'
 import SettingRow from '@/components/SettingRow.vue'
 import Icon from '@/components/Icon.vue'
 import NumberField from '@/components/ui/NumberField.vue'
@@ -739,6 +740,8 @@ onMounted(async () => {
       </div>
 
       <footer flex items-center justify-end gap-2 px-6 py-2 bg-panel border-t border-line max-sm:px-3>
+        <!-- With the admin key: back to this device's own settings. -->
+        <ModeSwitch v-if="remote && app.admin" />
         <p v-if="error" role="alert" flex-1 min-w-0 text-xs text-bad wrap-anywhere>{{ error }}</p>
         <p v-else role="status" flex-1 min-w-0 text-xs text-good text-right>{{ saved ? t('已儲存') : '' }}</p>
         <button type="button" class="btn" min-w-20 @click="back">{{ t('關閉') }}</button>
