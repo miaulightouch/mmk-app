@@ -490,10 +490,29 @@ pub fn links(app: &AppHandle) -> Option<Links> {
 /// How long a certificate is used on after it was last fetched, while fetching fails. `tailscale cert` hands one
 /// out with at least a third of its 90 days left (it renews it before), so 25 days is within its life.
 const KEEP_CERT: Duration = Duration::from_secs(25 * 24 * 3600);
+/// How often this PC's name on the tailnet is looked at (a local `tailscale status`, cheap).
+const CHECK_NAME: Duration = Duration::from_secs(60);
+/// How often the certificate is asked for while the name stays the same (`tailscale cert` renews it only when it nears its end).
+const REFRESH_CERT: Duration = Duration::from_secs(12 * 3600);
+/// How long to wait before asking for a certificate again after that failed.
+const RETRY_CERT: Duration = Duration::from_secs(5 * 60);
 
-/// Look up Tailscale's certificate now, then twice a day (`tailscale cert` renews it when it nears its end). When
-/// that fails for a while (Tailscale restarting, offline), the last one goes on being used while it is good, and it
-/// is tried again within the hour.
+/// Whether to ask Tailscale for a certificate now: when the name on the tailnet is not the one the certificate in
+/// use is for (the PC moved to another tailnet), or when it is time to refresh; not again right after a failure.
+/// `have` is the name of the certificate in use, `now` the name on the tailnet (None: not known right now).
+fn should_fetch(have: Option<&str>, now: Option<&str>, since_fetch: Option<Duration>, since_try: Option<Duration>) -> bool {
+    let Some(now) = now else { return false };
+    if since_try.is_some_and(|t| t < RETRY_CERT) {
+        return false;
+    }
+    have != Some(now) || since_fetch.is_none_or(|t| t >= REFRESH_CERT)
+}
+
+/// Keep Tailscale's certificate current, with no restart and no break in what is being served: new connections
+/// take whatever certificate is in `hub.https` when they start. Looks at this PC's name on the tailnet once a
+/// minute and gets a new certificate at once when it is not the name of the one in use (and every 12 hours,
+/// `tailscale cert` renews it when it nears its end). When Tailscale cannot be asked (restarting, offline), the
+/// last certificate goes on being used while it is good.
 async fn follow_https(app: AppHandle, on: bool) {
     use crate::tailscale::Https;
     if !on {
@@ -501,31 +520,50 @@ async fn follow_https(app: AppHandle, on: bool) {
     }
     let Ok(data) = crate::dev::data_dir(&app) else { return };
     let dir = data.join("tailscale");
-    let mut last_ok: Option<std::time::Instant> = None;
+    let (mut last_fetch, mut last_try): (Option<std::time::Instant>, Option<std::time::Instant>) = (None, None);
     loop {
-        let d = dir.clone();
-        let mut wait = Duration::from_secs(12 * 3600);
-        if let Ok(h) = tauri::async_runtime::spawn_blocking(move || crate::tailscale::https(&d)).await {
-            let hub = app.state::<Hub>();
-            let mut https = hub.https.lock();
-            match &h {
-                Https::Ready { .. } => {
-                    last_ok = Some(std::time::Instant::now());
-                    *https = Some(h);
-                }
-                Https::Off(why) => {
-                    let keep = matches!(*https, Some(Https::Ready { .. })) && last_ok.is_some_and(|t| t.elapsed() < KEEP_CERT);
-                    if keep {
-                        crate::log::warn(format_args!("web: https: {why} (the last certificate is used on)"));
-                        wait = Duration::from_secs(3600);
-                    } else {
-                        crate::log::warn(format_args!("web: https: {why}"));
+        let name = tauri::async_runtime::spawn_blocking(crate::tailscale::current_domain).await.unwrap_or_else(|e| Err(e.to_string()));
+        let have = match app.state::<Hub>().https.lock().as_ref() {
+            Some(Https::Ready { domain, .. }) => Some(domain.clone()),
+            _ => None,
+        };
+        let known = name.as_ref().ok().map(String::as_str);
+        if should_fetch(have.as_deref(), known, last_fetch.map(|t| t.elapsed()), last_try.map(|t| t.elapsed())) {
+            last_try = Some(std::time::Instant::now());
+            let (d, n) = (dir.clone(), known.unwrap_or_default().to_string());
+            if let Ok(h) = tauri::async_runtime::spawn_blocking(move || crate::tailscale::https_for(&d, &n)).await {
+                let hub = app.state::<Hub>();
+                let mut https = hub.https.lock();
+                match h {
+                    Https::Ready { .. } => {
+                        if have.as_deref() != known {
+                            crate::log::info(format_args!("web: https: certificate for {} now", known.unwrap_or_default()));
+                        }
+                        last_fetch = Some(std::time::Instant::now());
                         *https = Some(h);
+                    }
+                    Https::Off(why) => {
+                        // The certificate in use is still good for its own name, as long as that is still this PC's name.
+                        let keep = have.is_some() && have.as_deref() == known && last_fetch.is_some_and(|t| t.elapsed() < KEEP_CERT);
+                        crate::log::warn(format_args!("web: https: {why}{}", if keep { " (the last certificate is used on)" } else { "" }));
+                        if !keep {
+                            *https = Some(Https::Off(why));
+                        }
                     }
                 }
             }
+        } else if let Err(why) = &name {
+            // Tailscale does not answer, or this PC is not on a tailnet with HTTPS: the certificate in use goes on
+            // for a while, then goes.
+            let hub = app.state::<Hub>();
+            let mut https = hub.https.lock();
+            let keep = matches!(*https, Some(Https::Ready { .. })) && last_fetch.is_some_and(|t| t.elapsed() < KEEP_CERT);
+            if !keep && !matches!(*https, Some(Https::Off(ref w)) if w == why) {
+                crate::log::warn(format_args!("web: https: {why}"));
+                *https = Some(Https::Off(why.clone()));
+            }
         }
-        tokio::time::sleep(wait).await;
+        tokio::time::sleep(CHECK_NAME).await;
     }
 }
 
@@ -761,6 +799,23 @@ async fn asset(AxState(app): AxState<AppHandle>, uri: Uri) -> Response {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fetches_a_certificate_when_the_name_changes() {
+        let h = Duration::from_secs(3600);
+        // First time.
+        assert!(should_fetch(None, Some("pc-one"), None, None));
+        // Same name, fresh: no.
+        assert!(!should_fetch(Some("pc-one"), Some("pc-one"), Some(h), Some(h)));
+        // Same name, due.
+        assert!(should_fetch(Some("pc-one"), Some("pc-one"), Some(REFRESH_CERT), Some(REFRESH_CERT)));
+        // Another tailnet: at once, even right after a fetch...
+        assert!(should_fetch(Some("pc-one"), Some("pc-two"), Some(h), Some(h)));
+        // ...but not again within the retry time after a failure.
+        assert!(!should_fetch(Some("pc-one"), Some("pc-two"), Some(h), Some(Duration::from_secs(10))));
+        // Tailscale not answering: nothing to ask for.
+        assert!(!should_fetch(Some("pc-one"), None, None, None));
+    }
+
     use super::*;
 
     fn view(id: u32, step: f64, points: u64) -> MeterView {
