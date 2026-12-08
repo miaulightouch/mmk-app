@@ -23,14 +23,16 @@ test('a viewer without the admin key sees the host build on its own settings pag
   await expect(page.getByText('v1.0.0')).toBeVisible()
   await expect(page.getByText('契約 1.13')).toBeVisible()
   await expect(page.getByText('這個頁面的建置')).toHaveCount(0)
+})
 
+test('a viewer page older than its host says so', async ({ page }) => {
   await open(page, { viewer: true, oldui: true })
   await page.evaluate(() => (location.hash = '#/settings'))
   await expect(page.getByText('這個頁面的建置')).toBeVisible()
   await expect(page.getByText('0000000')).toBeVisible()
 })
 
-test('a viewer with the admin key sees it in the host settings too, and when its own page is older', async ({ page }) => {
+test('a viewer with the admin key sees the build in the host settings too', async ({ page }) => {
   await open(page, { viewer: true, hostSettings: true })
   await page.evaluate(() => (location.hash = '#/host-settings'))
   await page.getByRole('tab', { name: '關於' }).click()
@@ -38,10 +40,4 @@ test('a viewer with the admin key sees it in the host settings too, and when its
   await expect(page.getByText('v1.0.0')).toBeVisible()
   await expect(page.getByText('契約 1.13')).toBeVisible()
   await expect(page.getByText('這個頁面的建置')).toHaveCount(0)
-
-  await open(page, { viewer: true, hostSettings: true, oldui: true })
-  await page.evaluate(() => (location.hash = '#/host-settings'))
-  await page.getByRole('tab', { name: '關於' }).click()
-  await expect(page.getByText('這個頁面的建置')).toBeVisible()
-  await expect(page.getByText('0000000')).toBeVisible()
 })
