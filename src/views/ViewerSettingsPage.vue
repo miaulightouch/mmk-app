@@ -130,7 +130,7 @@ const scanning = ref(false)
                 :title="t('語言')"
                 :hint="t('介面的語言。遊戲內的名稱（技能、怪物等）依遊戲客戶端而定，不會翻譯。')"
               >
-                <Select v-model="language" :options="LANG_OPTIONS" :label="t('語言')" w-40 />
+                <Select v-model="language" :options="LANG_OPTIONS" :label="t('語言')" min-w-40 w-max max-w-full />
               </SettingRow>
               <SettingRow :title="t('數字單位')" :hint="t('萬、億或 K、M、B。')">
                 <Select v-model="units" :options="UNITS" :label="t('數字單位')" w-40 />

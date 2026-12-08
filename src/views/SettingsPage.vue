@@ -449,11 +449,11 @@ onMounted(async () => {
                   :title="t('語言')"
                   :hint="
                     t(
-                      '介面與系統匣選單的語言；「跟隨遊戲版本」是台版用正體中文、日版用日本語。遊戲內的名稱（技能、怪物等）依遊戲客戶端而定，不會翻譯。遠端檢視的裝置可以在自己的設定頁選擇。',
+                      '介面與系統匣選單的語言；「自動（遊戲版本）」是台版用正體中文、日版用日本語。遊戲內的名稱（技能、怪物等）依遊戲客戶端而定，不會翻譯。遠端檢視的裝置可以在自己的設定頁選擇。',
                     )
                   "
                 >
-                  <Select v-model="language" :options="LANG_OPTIONS" :label="t('語言')" w-40 />
+                  <Select v-model="language" :options="LANG_OPTIONS" :label="t('語言')" min-w-40 w-max max-w-full />
                 </SettingRow>
                 <SettingRow :title="t('列出寵物')" :hint="t('在輸出排行與 DPS 圖中顯示寵物。')" toggle>
                   <Toggle v-model="form.showPets" />
