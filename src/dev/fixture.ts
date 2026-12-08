@@ -18,6 +18,8 @@ import { DEFAULT_CONFIG } from '@/types'
 import type {
   BarterPurchaseState,
   BarterShop,
+  ChatGuilds,
+  ChatLine,
   ChatQuery,
   Command,
   Config,
@@ -33,6 +35,8 @@ import type {
 
 // Real progress and names copied from an install (src/dev/local/, never committed), for previews; else the samples.
 const local = import.meta.glob<{ default: unknown }>('./local/*.json', { eager: true })
+// Real guild chat (src/dev/local/chat.json: `{ guilds, lines }`, as the two answers of the backend): shown in place of the samples.
+const LOCAL_CHAT = local['./local/chat.json']?.default as { guilds: ChatGuilds; lines: Record<string, ChatLine[]> } | undefined
 const LOCAL_PROGRESS = local['./local/progress.json']?.default as Progress | undefined
 const LOCAL_NAMES = local['./local/names.json']?.default as Partial<GameNames> | undefined
 // Real barter shops and what a character bought (src/dev/local/barter.json): shown in place of the samples.
@@ -40,7 +44,7 @@ const LOCAL_BARTER = local['./local/barter.json']?.default as
   { shops: BarterShop[]; dailyReset: number; weeklyReset: number; purchases: BarterPurchaseState[] } | undefined
 
 /** The guild chat the stand-in answers with (src/dev/chat.ts). */
-const CHAT: Record<string, ReturnType<typeof sampleChat>> = {
+const CHAT: Record<string, ChatLine[]> = LOCAL_CHAT?.lines ?? {
   '1': sampleChat(450),
   '2': sampleChat(40, Date.UTC(2026, 11, 7, 12, 0)),
   '3': sampleChat(40, Date.UTC(2026, 11, 8, 11, 0)),
@@ -211,7 +215,7 @@ export async function createFixture(): Promise<Backend> {
       const g = c.guild ?? '1'
       return queryChat(CHAT[g] ?? [], c, g)
     },
-    guild_chat_guilds: () => sampleGuilds(),
+    guild_chat_guilds: () => LOCAL_CHAT?.guilds ?? sampleGuilds(),
     icons_ready: () => true,
     region_info: () => ({ active: params.get('region') === 'jp' ? 'jp' : 'tw', setting: 'auto', running: [params.get('region') === 'jp' ? 'jp' : 'tw'] }),
     web_access: () => ({ running: false, error: null, urls: [] }),
