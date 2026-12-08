@@ -160,6 +160,10 @@ enum IconKind {
   ICON_KIND_RAID = 4;
   // Field content icons (names as in GameData.dimension_hole_icon, summon_circle_icon). Since contract 1.7.
   ICON_KIND_FIELD = 5;
+  // Item icons (names as in BarterProduct.item_icon, price_icon). Since contract 1.16.
+  ICON_KIND_ITEM = 6;
+  // NPC portraits (names as in BarterShop.npc_icon). Since contract 1.16.
+  ICON_KIND_NPC = 7;
 }
 
 // ---------- responses ----------
@@ -283,6 +287,13 @@ message BarterShop {
   string name = 2;
   BarterCycle cycle = 3;
   repeated BarterProduct products = 4;
+  // Since contract 1.16: what tells the shop apart (stable between runs), the area it is in (its name as the game
+  // shows it, and the client's key for it; both empty: not known), and the NPC's portrait (an IconKind::Npc name;
+  // empty: none).
+  uint32 key = 5;
+  string region = 6;
+  string region_key = 7;
+  string npc_icon = 8;
 }
 
 enum BarterCycle {
@@ -310,6 +321,9 @@ message BarterProduct {
   double end = 9;
   // It can be bought only on a condition (the character's level, a score), which is not checked here.
   bool conditional = 10;
+  // Since contract 1.16: icons (IconKind::Item names) of what is got and of what is paid (empty: none).
+  string item_icon = 11;
+  string price_icon = 12;
 }
 
 enum BarterScope {

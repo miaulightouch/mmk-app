@@ -1,13 +1,32 @@
 // One seam to the Tauri backend, so the UI can also run in a plain browser against a stand-in (src/dev/fixture.ts).
 import { convertFileSrc, invoke as tauriInvoke } from '@tauri-apps/api/core'
 import type { Tail } from '@/lib/tail'
-import type { BuildInfo, Command, Config, DeviceInfo, DevReplayInfo, FightSummary, ExtensionInfo, GameNames, HitLog, MeterView, Prefs, Progress, RegionInfo, ReplayFrame, Status, TimelineDetail, UpdateState, WebAccess } from '@/types'
+import type {
+  BuildInfo,
+  Command,
+  Config,
+  DeviceInfo,
+  DevReplayInfo,
+  FightSummary,
+  ExtensionInfo,
+  GameNames,
+  HitLog,
+  MeterView,
+  Prefs,
+  Progress,
+  RegionInfo,
+  ReplayFrame,
+  Status,
+  TimelineDetail,
+  UpdateState,
+  WebAccess,
+} from '@/types'
 
 export interface Backend {
   invoke<T>(cmd: Command, args?: Record<string, unknown>): Promise<T>
   listen<T>(event: string, cb: (payload: T) => void): Promise<() => void>
   /** URL of a cached game icon. */
-  icon(kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field', name: string): string
+  icon(kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field' | 'item' | 'npc', name: string): string
   /** URL of a file of an extension's page (lib/extensions.ts). */
   ext(id: string, path: string): string
   /** Viewing only: no settings, no starting or stopping the capture. */
@@ -36,7 +55,8 @@ export function useBackend(b: Backend) {
 export const readOnly = () => backend.readOnly === true
 
 export const extUrl = (id: string, path: string) => backend.ext(id, path)
-export const iconUrl = (kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field', name: string) => backend.icon(kind, name)
+export const iconUrl = (kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field' | 'item' | 'npc', name: string) =>
+  backend.icon(kind, name)
 export const listen = <T>(event: string, cb: (payload: T) => void) => backend.listen<T>(event, cb)
 const call = <T>(cmd: Command, args?: Record<string, unknown>) => backend.invoke<T>(cmd, args)
 
@@ -54,7 +74,8 @@ export const api = {
   fight: (id: number) => call<Tail | null>('fight', { id }),
   /** With `from`, the live fight's detail from that point on only, for the actors in `have` (others
    * whole); see src/lib/detail.ts. */
-  fightDetail: (id: number, from?: number, have?: number[]) => call<TimelineDetail | null>('fight_detail', { id, from, have }),
+  fightDetail: (id: number, from?: number, have?: number[]) =>
+    call<TimelineDetail | null>('fight_detail', { id, from, have }),
   listDevices: () => call<DeviceInfo[]>('list_devices'),
   detectDevices: () => call<DeviceInfo[]>('detect_devices'),
   startLive: () => call<void>('start_live'),
@@ -68,7 +89,8 @@ export const api = {
   /** The extensions found, loaded or not (none while they are off in the settings). */
   extensions: () => call<ExtensionInfo[]>('extensions'),
   /** An extension's page asks its backend something (the app's window only). */
-  extCall: (id: string, method: string, args?: unknown) => call<unknown>('ext_call', { id, method, args: args ?? null }),
+  extCall: (id: string, method: string, args?: unknown) =>
+    call<unknown>('ext_call', { id, method, args: args ?? null }),
   webAccess: () => call<WebAccess>('web_access'),
   tailscaleInstalled: () => call<boolean>('tailscale_installed'),
   /** What the host runs: the app's build and its decoder (a viewer gets the host's). */

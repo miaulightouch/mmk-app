@@ -1,5 +1,5 @@
 // Made-up daily and weekly missions for the dev server and the e2e tests (src/dev/fixture.ts) (titles are not the game's).
-import type { BarterShop, MissionInfo, Progress } from '@/types'
+import type { BarterProduct, BarterShop, MissionInfo, Progress } from '@/types'
 
 const DAILY = [
   '擊敗怪物',
@@ -129,7 +129,10 @@ export const SAMPLE_RECORD_NAMES = {
 }
 
 /** Made-up barter shops: two with weekly stock, one daily; one product of each kind of limit. */
-export const SAMPLE_BARTER_SHOPS: BarterShop[] = [
+type RawShop = Omit<BarterShop, 'key' | 'region' | 'regionKey' | 'npcIcon' | 'products'> & {
+  products: Omit<BarterProduct, 'itemIcon' | 'priceIcon'>[]
+}
+const SAMPLE_RAW: RawShop[] = [
   {
     npc: '商人甲',
     name: '甲的雜貨店',
@@ -236,3 +239,11 @@ export const SAMPLE_BARTER_SHOPS: BarterShop[] = [
     ],
   },
 ]
+export const SAMPLE_BARTER_SHOPS: BarterShop[] = SAMPLE_RAW.map((x, i) => ({
+  ...x,
+  key: 900 + i,
+  region: i < 2 ? '地區甲' : '',
+  regionKey: i < 2 ? 'a' : '',
+  npcIcon: '',
+  products: x.products.map((p) => ({ ...p, itemIcon: '', priceIcon: '' })),
+}))
