@@ -340,6 +340,7 @@ enum Step {
     Open { meta: Meta, snapshot: Vec<u8> },
     Events(Out),
     Close { id: u32, summary: Option<FightSummary> },
+    Discard { id: u32 },
 }
 
 /// Work for the writing thread, done in order.
@@ -533,6 +534,7 @@ impl History {
                     snapshot,
                 },
                 Out::Close { id } => Step::Close { id, summary: fights.get(id).map(|e| summary_of(fights, e)) },
+                Out::Discard { id } => Step::Discard { id },
                 o => Step::Events(o),
             })
             .collect();
@@ -569,6 +571,14 @@ impl History {
                     if let (Some(r), Some(s)) = (live.remove(&id), summary) {
                         self.finish(r, s);
                     }
+                }
+                Step::Discard { id } => {
+                    if let Some(r) = live.remove(&id) {
+                        drop(r.file);
+                        let _ = std::fs::remove_file(&r.part);
+                    }
+                    // Also what `save_current` saved of it meanwhile, written or still to be.
+                    self.delete(&[id]);
                 }
             }
         }
@@ -942,14 +952,32 @@ mod tests {
         let dir = tmp.path().to_path_buf();
         let h = History::open(dir.clone(), 30, "tw");
         let mut tracker = tracker(&h);
-        let hit_on_us = Msg::Damage { src: 9, dst: 1, amount: 10 };
-        feed(&h, &mut tracker, &[(t(0), Msg::Player(1, "fighter", None)), (t(1), hit_on_us)]);
+        let hit_on_us = || Msg::Damage { src: 9, dst: 1, amount: 10 };
+        feed(&h, &mut tracker, &[(t(0), Msg::Player(1, "fighter", None)), (t(1), hit_on_us()), (t(2), hit_on_us())]);
         h.save_current(History::current(&tracker.fights));
-        feed(&h, &mut tracker, &[(t(60_000_000), dmg(1, 5)), (t(120_000_000), dmg(1, 5))]);
+        feed(&h, &mut tracker, &[(t(60_000_000), dmg(1, 5)), (t(61_000_000), dmg(1, 5)), (t(120_000_000), dmg(1, 5))]);
         h.wait();
         let list = h.summaries(vec![]);
         assert_eq!(list.iter().map(|s| s.id).collect::<Vec<_>>(), [2], "{:?}", files(&dir));
         assert!(!files(&dir).iter().any(|f| f.contains("_1.")), "{:?}", files(&dir));
+    }
+
+    #[test]
+    fn a_fight_of_one_hit_is_not_saved() {
+        let tmp = temp_dir();
+        let dir = tmp.path().to_path_buf();
+        let h = History::open(dir.clone(), 30, "tw");
+        let mut tracker = tracker(&h);
+        feed(&h, &mut tracker, &[(t(0), dmg(1, 10))]);
+        // Saved as it is so far (as when the app is asked to), then over with nothing more.
+        h.save_current(History::current(&tracker.fights));
+        h.wait();
+        assert_eq!(h.summaries(vec![]).len(), 1);
+        feed(&h, &mut tracker, &[(t(60_000_000), dmg(1, 5)), (t(61_000_000), dmg(1, 5)), (t(120_000_000), dmg(1, 5))]);
+        h.wait();
+        assert_eq!(h.summaries(vec![]).iter().map(|s| s.id).collect::<Vec<_>>(), [2], "{:?}", files(&dir));
+        assert!(!files(&dir).iter().any(|f| f.contains("_1.")), "{:?}", files(&dir));
+        assert!(tracker.fights.get(1).is_none());
     }
 
     #[test]
@@ -1036,7 +1064,7 @@ mod tests {
         let h = History::open(dir.clone(), 30, "tw");
         let mut tracker = tracker(&h);
         // Deleted before its save, still on its way, gets there (as when it is written after).
-        feed(&h, &mut tracker, &[(t(0), dmg(1, 10))]);
+        feed(&h, &mut tracker, &[(t(0), dmg(1, 10)), (t(1), dmg(1, 10))]);
         assert_eq!(h.delete(&[1]), 0);
         feed(&h, &mut tracker, &[(t(60_000_000), dmg(1, 10))]);
         h.wait();
@@ -1123,7 +1151,7 @@ mod tests {
         let dir = tmp.path().to_path_buf();
         let h = History::open(dir.clone(), 30, "tw");
         let mut tracker = tracker(&h);
-        feed(&h, &mut tracker, &[(t(0), dmg(1, 10)), (t(60_000_000), dmg(1, 5)), (t(120_000_000), dmg(2, 7))]);
+        feed(&h, &mut tracker, &[(t(0), dmg(1, 4)), (t(1), dmg(1, 6)), (t(60_000_000), dmg(1, 2)), (t(60_000_001), dmg(1, 3)), (t(120_000_000), dmg(2, 7))]);
         h.wait();
         assert_eq!(h.summaries(vec![]).len(), 2);
         drop(h);

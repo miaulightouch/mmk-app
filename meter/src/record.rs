@@ -27,6 +27,8 @@ pub enum Out {
     Events { id: u32, bytes: Vec<u8>, count: u32 },
     /// Fight `id` closed: no more events.
     Close { id: u32 },
+    /// Fight `id` closed and is not kept (`Fights::split`): what was recorded of it is to be thrown away.
+    Discard { id: u32 },
 }
 
 /// Records the fight being tracked (part of [`Fights`]).
@@ -39,15 +41,15 @@ pub(crate) struct Recorder {
 
 impl Recorder {
     pub(crate) fn open(&mut self, id: u32, start: f64, snapshot: &[v1::Event]) {
-        self.close();
+        self.close(true);
         self.out.push(Out::Open { id, start, snapshot: encode(snapshot) });
         self.open = Some((id, vec![], 0));
     }
 
-    pub(crate) fn close(&mut self) {
+    pub(crate) fn close(&mut self, keep: bool) {
         self.flush();
         if let Some((id, ..)) = self.open.take() {
-            self.out.push(Out::Close { id });
+            self.out.push(if keep { Out::Close { id } } else { Out::Discard { id } });
         }
     }
 
