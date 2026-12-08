@@ -1,16 +1,18 @@
 <script setup lang="ts">
 // A viewer's settings (the remote view opened from another device): how this device shows things, kept on the
 // device only. Nothing here reaches the app, whose own settings stay on the host. Changes apply at once.
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@/stores/app'
 import BuildRows from '@/components/BuildRows.vue'
+import ScanDialog from '@/components/ScanDialog.vue'
 import SettingRow from '@/components/SettingRow.vue'
 import Select from '@/components/ui/Select.vue'
 import Toggle from '@/components/ui/Toggle.vue'
 import { askOnOpen, canKeepAwake, wake } from '@/lib/awake'
 import type { Units } from '@/lib/format'
 import { useBack, useEscape } from '@/lib/nav'
+import { adopt } from '@/lib/scanLink'
 import { useSideNav, type NavMode } from '@/lib/sidenav'
 import { useChartViewStore } from '@/stores/chartView'
 import { usePrefsStore } from '@/stores/prefs'
@@ -57,6 +59,8 @@ const units = computed({ get: () => prefs.units, set: (v: Units) => void prefs.s
 const smoothSecs = computed({ get: () => prefs.smoothSecs, set: (v: number) => void prefs.setPrefs({ smoothSecs: v }) })
 // The side menu is a drawer on a phone, with no mode to choose.
 const awake = canKeepAwake()
+// Scan the host's QR code again: a new access key (or the admin one) for this device.
+const scanning = ref(false)
 </script>
 
 <template>
@@ -141,6 +145,17 @@ const awake = canKeepAwake()
           </SettingRow>
         </div>
       </section>
+      <section aria-labelledby="vs-link">
+        <h3 id="vs-link" mb-3 text-base font-semibold>{{ t('連線') }}</h3>
+        <div class="card" rounded-xl divide-y divide-line>
+          <SettingRow
+            :title="t('重新掃描 QR code')"
+            :hint="t('換密鑰或換成管理模式時，用相機重新掃描主機「用手機開啟」的 QR code。')"
+          >
+            <button type="button" class="btn" @click="scanning = true">{{ t('掃描') }}</button>
+          </SettingRow>
+        </div>
+      </section>
       <section aria-labelledby="vs-about">
         <h3 id="vs-about" mb-3 text-base font-semibold>{{ t('關於 MMK') }}</h3>
         <div class="card" rounded-xl divide-y divide-line>
@@ -150,6 +165,7 @@ const awake = canKeepAwake()
       <footer flex justify-end>
         <button type="button" class="btn" min-w-20 @click="back">{{ t('關閉') }}</button>
       </footer>
+      <ScanDialog v-model:open="scanning" @scanned="adopt" />
     </div>
   </main>
 </template>

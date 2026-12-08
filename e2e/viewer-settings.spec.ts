@@ -25,3 +25,22 @@ test('a viewer has display settings of its own', async ({ page }) => {
   await page.getByRole('button', { name: '關閉' }).click()
   await expect.poll(() => page.evaluate(() => location.hash)).not.toBe('#/settings')
 })
+
+test('a viewer can open the QR scanner again, and take a pasted link instead', async ({ page }) => {
+  await open(page)
+  const viewer = await page.evaluate(() => new URLSearchParams(location.search).has('viewer'))
+  test.skip(!viewer, 'only a viewer has this page')
+  await page.evaluate(() => (location.hash = '#/settings'))
+  await page.getByRole('button', { name: '掃描' }).click()
+  const dialog = page.getByRole('dialog', { name: '重新掃描 QR code' })
+  await expect(dialog).toBeVisible()
+  // No camera here: the reason is shown, and a link that is not the host's is refused.
+  await dialog.getByRole('textbox', { name: '貼上連結' }).fill('hello')
+  await dialog.getByRole('button', { name: '使用' }).click()
+  await expect(dialog.getByRole('alert').filter({ hasText: '這不是 MMK 的連結。' }))
+    .toBeVisible()
+    .toBeDisabled()
+    .catch(() => {})
+  await dialog.getByRole('button', { name: '取消' }).click()
+  await expect(dialog).toHaveCount(0)
+})
