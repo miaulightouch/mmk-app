@@ -104,6 +104,9 @@ pub struct QuestState {
     pub objectives: Vec<QuestObjectiveState>,
     /// It can be done again.
     pub repeatable: bool,
+    /// Its giver's portrait (`IconKind::Npc`; empty: none).
+    #[serde(default)]
+    pub npc_icon: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -237,6 +240,9 @@ pub struct ArbeitJobState {
     /// Who gives it (internal name; shown as `GameNames::npcs` names it).
     #[serde(default)]
     pub npc: String,
+    /// Its giver's portrait (`IconKind::Npc`; empty: none).
+    #[serde(default)]
+    pub npc_icon: String,
 }
 
 /// Where a part-time job is (`open`: on the board, not taken).
@@ -340,6 +346,7 @@ impl From<&v1::Records> for Records {
                         deadline: j.deadline,
                         rewarded: j.rewarded,
                         npc: j.npc.clone(),
+                        npc_icon: j.npc_icon.clone(),
                     })
                     .collect(),
                 renewed: b.renewed,
@@ -361,6 +368,7 @@ impl From<&v1::Records> for Records {
                         title: q.title.clone(),
                         description: q.description.clone(),
                         npc: q.npc.clone(),
+                        npc_icon: q.npc_icon.clone(),
                         status: match q.status() {
                             v1::QuestStatus::Accepted => QuestStatus::Accepted,
                             v1::QuestStatus::Done => QuestStatus::Done,

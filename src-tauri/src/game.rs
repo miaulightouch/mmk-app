@@ -77,8 +77,8 @@ pub fn extract_icons(dec: &Decoder, game: &v1::GameData, dir: &Path) -> Result<u
     if game.icons_version.is_empty() {
         return Ok(0);
     }
-    // The givers of quests and jobs: every NPC the client names has a portrait or none (those with none are skipped).
-    let portraits: Vec<String> = game.npcs.keys().map(|k| k.to_ascii_lowercase()).chain(std::iter::once("extra".to_string())).collect();
+    // The givers of quests and jobs: every portrait the client has for an NPC.
+    let portraits: Vec<&str> = game.npc_icons.values().map(String::as_str).collect();
     let mut names: Vec<(v1::IconKind, &str)> = game.skill_icons.values().map(|n| (v1::IconKind::Skill, n.as_str())).collect();
     names.extend(game.job_icons.values().map(|n| (v1::IconKind::Job, n.as_str())));
     names.extend(game.buff_icons.values().map(|n| (v1::IconKind::Buff, n.as_str())));
@@ -90,7 +90,7 @@ pub fn extract_icons(dec: &Decoder, game: &v1::GameData, dir: &Path) -> Result<u
         names.push((v1::IconKind::Npc, s.npc_icon.as_str()));
         names.extend(s.products.iter().flat_map(|p| [&p.item_icon, &p.price_icon]).map(|n| (v1::IconKind::Item, n.as_str())));
     }
-    names.extend(portraits.iter().map(|n| (v1::IconKind::Npc, n.as_str())));
+    names.extend(portraits.iter().map(|n| (v1::IconKind::Npc, *n)));
     names.extend(game.altering_items.values().map(|x| (v1::IconKind::Item, x.icon.as_str())));
     names.sort_unstable();
     names.dedup();

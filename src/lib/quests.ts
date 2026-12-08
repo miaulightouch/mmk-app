@@ -17,12 +17,6 @@ export const PHASE: Record<QuestPhase, string> = {
   done: N('已完成'),
 }
 
-/** A giver's portrait: the NPC's own, or the one the client gives the extras (INFERRED from the portraits there are). */
-export function portrait(internal: string): string {
-  const n = internal.toLowerCase()
-  return n.startsWith('extra_') ? 'extra' : n
-}
-
 export type QuestRow = {
   /** Its quest (the client's id): what tells the quests of a log apart. */
   quest: number
@@ -139,7 +133,7 @@ function row(
     title: text(q.title),
     description: text(q.description),
     phase: phase(q),
-    icon: portrait(q.npc),
+    icon: q.npcIcon,
     tags: [
       FILTERS.find((f) => f.key === (categories[q.name] ? (FILTER_OF[categories[q.name]!] ?? 'etc') : null))?.title,
     ]
@@ -203,7 +197,7 @@ export function arbeitLog(b: ArbeitBoard, now: number): QuestGroup[] {
     sub: [j.npc, j.place].filter(Boolean).join('・'),
     status: j.status === 'accepted' ? 'accepted' : j.status === 'done' ? 'done' : 'open',
     phase: j.status,
-    icon: portrait(j.npcKey),
+    icon: j.npcIcon,
     tags: [j.difficulty === 'unknown' ? '' : t(DIFFICULTY[j.difficulty]), j.reward].filter(Boolean),
     objectives: [],
     deadline: j.deadline,
