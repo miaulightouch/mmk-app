@@ -56,9 +56,11 @@ pub struct Config {
     pub web_key: String,
     /// Also serve over https on the tailnet, with Tailscale's certificate (src/tailscale.rs); off until turned on.
     pub web_tailscale: bool,
-    /// Let a viewer change the app's settings too (`for_remote` says which stay the host's). Turned on or off on this
-    /// PC only.
-    pub web_settings: bool,
+    /// Admin mode: a viewer opened with the admin key (`web_admin_key`, not the view key) can change the app's settings
+    /// too (`for_remote` says which stay the host's). Turned on or off on this PC only.
+    pub web_admin: bool,
+    /// The admin key; made when admin mode is first turned on. Never sent to a viewer.
+    pub web_admin_key: String,
 
     /// What closing the window does.
     pub close_action: CloseAction,
@@ -183,7 +185,8 @@ impl Default for Config {
             web_enabled: false,
             web_port: 16800,
             web_tailscale: false,
-            web_settings: false,
+            web_admin: false,
+            web_admin_key: String::new(),
             web_key: String::new(),
             close_action: CloseAction::Tray,
             start_in_tray: false,
@@ -224,13 +227,19 @@ impl Config {
         self
     }
 
+    /// The key that opens the server as an admin: none while admin mode is off.
+    pub(crate) fn admin_key(&self) -> &str {
+        if self.web_admin { &self.web_admin_key } else { "" }
+    }
+
     /// These settings as a viewer may save them over `current`: what could lock the viewer out or reach beyond the
-    /// app stays as it is. That is the remote view itself (on, port, key, https, and this switch), the adapter
+    /// app stays as it is. That is the remote view itself (on, port, keys, https, and admin mode), the adapter
     /// (not shown to a viewer, so not sent back either), the recordings (what is kept and where; files are
     /// deleted there) and the extensions (code that runs in MMK).
     pub(crate) fn for_remote(mut self, current: &Config) -> Self {
         let c = current.clone();
-        (self.web_enabled, self.web_port, self.web_key, self.web_tailscale, self.web_settings) = (c.web_enabled, c.web_port, c.web_key, c.web_tailscale, c.web_settings);
+        (self.web_enabled, self.web_port, self.web_key, self.web_tailscale) = (c.web_enabled, c.web_port, c.web_key, c.web_tailscale);
+        (self.web_admin, self.web_admin_key) = (c.web_admin, c.web_admin_key);
         (self.device, self.device_description, self.device_manual) = (c.device, c.device_description, c.device_manual);
         (self.save_captures, self.capture_limit_by, self.capture_days, self.capture_count, self.capture_dir) = (c.save_captures, c.capture_limit_by, c.capture_days, c.capture_count, c.capture_dir);
         (self.extensions, self.extensions_off, self.extension_order) = (c.extensions, c.extensions_off, c.extension_order);
@@ -282,7 +291,8 @@ mod remote_tests {
             web_port: 16800,
             web_key: "key".into(),
             web_tailscale: true,
-            web_settings: true,
+            web_admin: true,
+            web_admin_key: "admin".into(),
             device: Some("dev".into()),
             device_description: Some("Ethernet".into()),
             device_manual: true,
@@ -298,7 +308,8 @@ mod remote_tests {
             web_port: 2000,
             web_key: String::new(),
             web_tailscale: false,
-            web_settings: false,
+            web_admin: false,
+            web_admin_key: String::new(),
             device: None,
             device_description: None,
             device_manual: false,

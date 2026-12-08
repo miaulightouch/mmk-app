@@ -1,15 +1,15 @@
-// A viewer where the host allows it (webSettings): its settings page links to the host's settings, the same page as
+// A viewer with the admin key: its settings page links to the host's settings, the same page as
 // the host's own, with what the app keeps for the host alone shown but not changeable.
 import { expect, open, test } from './lib'
 
-test('a viewer reaches the host settings only where the host allows it', async ({ page }) => {
+test('a viewer reaches the host settings only with the admin key', async ({ page }) => {
   await open(page, { viewer: true })
   await page.evaluate(() => (location.hash = '#/settings'))
   await expect(page.getByRole('heading', { name: '顯示' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '主機設定' })).toHaveCount(0)
   // Not allowed: the page says so.
   await page.evaluate(() => (location.hash = '#/host-settings'))
-  await expect(page.getByText('主機沒有開放遠端修改設定。')).toBeVisible()
+  await expect(page.getByText('要用管理模式的連結開啟，才能修改主機設定。')).toBeVisible()
   await expect(page.getByRole('button', { name: '儲存' })).toBeDisabled()
 })
 
@@ -24,7 +24,7 @@ test('where allowed, the host settings are the host page, with the remote view a
   // The remote view's own settings are there, and cannot be changed from here.
   await page.getByRole('tab', { name: '遠端檢視' }).click()
   await expect(page.getByText('這一頁只能在主機上修改。')).toBeVisible()
-  for (const name of ['讓其他裝置查看', '允許遠端修改設定']) await expect(page.getByRole('switch', { name })).toBeDisabled()
+  for (const name of ['讓其他裝置查看', '管理模式']) await expect(page.getByRole('switch', { name })).toBeDisabled()
   await page.getByRole('tab', { name: '擷取' }).click()
   await expect(page.getByRole('combobox', { name: '網路卡' })).toBeDisabled()
 

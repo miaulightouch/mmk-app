@@ -129,7 +129,7 @@ const awake = canKeepAwake()
         </div>
       </section>
       <!-- Where the host has allowed it (遠端檢視 in its settings). -->
-      <section v-if="app.config?.webSettings" aria-labelledby="vs-host">
+      <section v-if="app.admin" aria-labelledby="vs-host">
         <h3 id="vs-host" mb-3 text-base font-semibold>{{ t('主機設定') }}</h3>
         <div class="card" rounded-xl divide-y divide-line>
           <SettingRow

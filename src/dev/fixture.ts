@@ -6,7 +6,7 @@
 // ?fixture=102,123     the saved fights there are
 // &live=106            this one played as the live fight, from its start (&speed=4: four times its pace)
 // &viewer              a page opened from another device (the phone's remote view)
-// &hostSettings        the host allows a viewer to change its settings (`webSettings`)
+// &hostSettings        the viewer has the admin key (changes the host's settings)
 // &captures            as if recordings were left in their folder
 // With no ?fixture (the dev server opened as it is): a few saved fights and a live one (DEFAULT).
 import { SAMPLE_MISSIONS, SAMPLE_RECORD_NAMES, sampleProgress } from '@/dev/progress'
@@ -79,7 +79,7 @@ export async function createFixture(): Promise<Backend> {
     device: 'fixture',
     deviceDescription: 'Fixture',
     saveCaptures: false,
-    webSettings: params.has('hostSettings'),
+    webAdmin: params.has('hostSettings'),
   }
   const usage = { appCpu: 0.1, webviewCpu: 0.4, appMb: 9, webviewMb: 70, webviewProcs: 4 }
   let state: Status['state'] = liveId === null ? 'idle' : 'live'
@@ -125,6 +125,7 @@ export async function createFixture(): Promise<Backend> {
   const final = (f: Fixture) => f.frames[f.frames.length - 1]!
   const commands: Partial<Record<Command, (args: Record<string, unknown>) => unknown>> = {
     get_config: () => config,
+    web_role: () => params.has('hostSettings'),
     set_config: ({ config: c }) => {
       config = c as Config
     },

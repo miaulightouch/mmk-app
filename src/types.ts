@@ -515,10 +515,14 @@ export type Config = {
    */
   webTailscale: boolean
   /**
-   * Let a viewer change the app's settings too (`for_remote` says which stay the host's). Turned on or off on this
-   * PC only.
+   * Admin mode: a viewer opened with the admin key (`web_admin_key`, not the view key) can change the app's settings
+   * too (`for_remote` says which stay the host's). Turned on or off on this PC only.
    */
-  webSettings: boolean
+  webAdmin: boolean
+  /**
+   * The admin key; made when admin mode is first turned on. Never sent to a viewer.
+   */
+  webAdminKey: string
   /**
    * What closing the window does.
    */
@@ -629,6 +633,11 @@ export type AccessUrl = {
    * QR code of `url`, as SVG.
    */
   qr: string
+  /**
+   * The same address with the admin key, and its QR code; None while admin mode is off.
+   */
+  adminUrl: string | null
+  adminQr: string | null
 }
 
 export type DeviceInfo = { name: string; description: string }
@@ -1171,6 +1180,7 @@ export type Command =
   | 'has_captures'
   | 'web_access'
   | 'web_https'
+  | 'web_role'
   | 'tailscale_installed'
   | 'app_version'
   | 'check_update'
@@ -1213,7 +1223,8 @@ export const DEFAULT_CONFIG: Config = {
   webPort: 16800,
   webKey: '',
   webTailscale: false,
-  webSettings: false,
+  webAdmin: false,
+  webAdminKey: '',
   closeAction: 'tray',
   startInTray: false,
   language: 'auto',

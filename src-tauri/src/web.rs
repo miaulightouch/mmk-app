@@ -49,6 +49,8 @@ pub const MAIN_WINDOW: &str = "main";
 pub struct Hub {
     tx: broadcast::Sender<Arc<(String, String)>>,
     key: Mutex<String>,
+    /// The admin key; empty while admin mode is off.
+    admin_key: Mutex<String>,
     /// Bumped to end the event streams of a stopped server.
     generation: watch::Sender<u64>,
     running: Mutex<Option<Running>>,
@@ -78,6 +80,7 @@ impl Hub {
         Self {
             tx: broadcast::channel(64).0,
             key: Mutex::new(String::new()),
+            admin_key: Mutex::new(String::new()),
             generation: watch::channel(0).0,
             running: Mutex::new(None),
             pending: Mutex::new(None),
@@ -349,9 +352,10 @@ pub fn new_key() -> String {
 }
 
 /// Start, restart or stop the server to match the settings.
-pub fn apply(app: &AppHandle, enabled: bool, port: u16, key: &str, tailscale: bool) {
+pub fn apply(app: &AppHandle, enabled: bool, port: u16, key: &str, admin_key: &str, tailscale: bool) {
     let hub = app.state::<Hub>();
     *hub.key.lock() = key.to_string();
+    *hub.admin_key.lock() = admin_key.to_string();
     let mut running = hub.running.lock();
     if running.as_ref().is_some_and(|r| enabled && r.port == port && r.tailscale == tailscale && r.error.lock().is_none()) {
         return;
@@ -406,6 +410,9 @@ pub struct AccessUrl {
     url: String,
     /// QR code of `url`, as SVG.
     qr: String,
+    /// The same address with the admin key, and its QR code; None while admin mode is off.
+    admin_url: Option<String>,
+    admin_qr: Option<String>,
 }
 
 /// The IPv4 interfaces other devices can reach this PC on, by name, Wi-Fi / Ethernet before virtual
@@ -431,6 +438,7 @@ pub fn access(app: &AppHandle) -> Access {
     let Some(r) = running.as_ref() else { return Access { running: false, error: None, urls: vec![], https_off: None } };
     let error = r.error.lock().clone();
     let key = hub.key.lock().clone();
+    let admin_key = hub.admin_key.lock().clone();
     let https = hub.https.lock().clone();
     let domain = match &https {
         Some(crate::tailscale::Https::Ready { domain, .. }) => Some(domain.clone()),
@@ -440,12 +448,14 @@ pub fn access(app: &AppHandle) -> Access {
         .into_iter()
         .map(|(name, ip)| {
             // On the tailnet, at this PC's name there over https; elsewhere over http.
-            let url = match &domain {
+            let with = |key: &str| match &domain {
                 Some(d) if crate::tailscale::is_tailnet_ip(&ip) => format!("https://{d}:{}/?k={key}", r.port),
                 _ => format!("http://{ip}:{}/?k={key}", r.port),
             };
-            let qr = qrcode::QrCode::new(url.as_bytes()).map(|c| c.render::<qrcode::render::svg::Color>().min_dimensions(220, 220).quiet_zone(true).build()).unwrap_or_default();
-            AccessUrl { name, url, qr }
+            let qr = |url: &str| qrcode::QrCode::new(url.as_bytes()).map(|c| c.render::<qrcode::render::svg::Color>().min_dimensions(220, 220).quiet_zone(true).build()).unwrap_or_default();
+            let url = with(&key);
+            let admin_url = (!admin_key.is_empty()).then(|| with(&admin_key));
+            AccessUrl { name, qr: qr(&url), admin_qr: admin_url.as_deref().map(qr), admin_url, url }
         })
         .collect();
     let https_off = match https {
@@ -577,10 +587,36 @@ fn router(app: AppHandle) -> Router {
         .with_state(app)
 }
 
-fn authorized(app: &AppHandle, headers: &HeaderMap, query: &HashMap<String, String>) -> bool {
-    let key = app.state::<Hub>().key.lock().clone();
-    let given = headers.get("x-mmk-key").and_then(|v| v.to_str().ok()).or(query.get("k").map(String::as_str)).unwrap_or("");
+/// What the key of a request lets it do.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Role {
+    None,
+    /// The view key: look only.
+    View,
+    /// The admin key: also change the app's settings.
+    Admin,
+}
+
+/// `given` is `key` (compared in constant time); an empty key matches nothing.
+fn same_key(given: &str, key: &str) -> bool {
     !key.is_empty() && given.len() == key.len() && given.bytes().zip(key.bytes()).fold(0u8, |a, (x, y)| a | (x ^ y)) == 0
+}
+
+fn role(app: &AppHandle, headers: &HeaderMap, query: &HashMap<String, String>) -> Role {
+    let hub = app.state::<Hub>();
+    let given = headers.get("x-mmk-key").and_then(|v| v.to_str().ok()).or(query.get("k").map(String::as_str)).unwrap_or("");
+    // Checked both, so the time taken does not say which key was near.
+    let admin = same_key(given, &hub.admin_key.lock());
+    let view = same_key(given, &hub.key.lock());
+    match (admin, view) {
+        (true, _) => Role::Admin,
+        (_, true) => Role::View,
+        _ => Role::None,
+    }
+}
+
+fn authorized(app: &AppHandle, headers: &HeaderMap, query: &HashMap<String, String>) -> bool {
+    role(app, headers, query) != Role::None
 }
 
 /// Where a connection comes from, on each of its requests.
@@ -649,7 +685,8 @@ async fn events(AxState(app): AxState<AppHandle>, headers: HeaderMap, Query(q): 
 /// A command, for a page opened from another device: those `COMMANDS` has an answer for viewers for.
 async fn call(AxState(app): AxState<AppHandle>, Path(cmd): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, body: String) -> Response {
     use crate::commands::{Args, Refused};
-    if !authorized(&app, &headers, &q) {
+    let who = role(&app, &headers, &q);
+    if who == Role::None {
         return denied();
     }
     let Some(command) = crate::commands::find(&cmd) else {
@@ -659,7 +696,7 @@ async fn call(AxState(app): AxState<AppHandle>, Path(cmd): Path<String>, headers
         return (StatusCode::FORBIDDEN, "唯讀").into_response();
     };
     let answer = match Args::parse(&body) {
-        Ok(args) => web(app, args).await,
+        Ok(args) => web(app, args.with_admin(who == Role::Admin)).await,
         Err(e) => Err(e),
     };
     match answer {
@@ -741,6 +778,14 @@ mod tests {
             }],
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_key_must_match_whole_and_an_empty_one_matches_nothing() {
+        assert!(same_key("abc", "abc"));
+        assert!(!same_key("abd", "abc") && !same_key("ab", "abc") && !same_key("abcd", "abc"));
+        // Admin mode off: no admin key, so a request with no key (or any) is not an admin.
+        assert!(!same_key("", "") && !same_key("abc", ""));
     }
 
     #[test]

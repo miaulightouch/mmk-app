@@ -220,13 +220,20 @@ watch(
 )
 onBeforeUnmount(() => clearTimeout(savedTimer))
 
-/** A new access key: links made with the old one stop working once saved. */
-function newKey() {
+/** A new access key (for viewing or for admin mode): links made with the old one stop working once saved. */
+function newKey(which: 'webKey' | 'webAdminKey') {
   if (form.value)
-    form.value.webKey = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+    form.value[which] = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
       b.toString(16).padStart(2, '0'),
     ).join('')
 }
+// Admin mode turned on for the first time: its key is made at once, to show.
+watch(
+  () => form.value?.webAdmin,
+  (on) => {
+    if (on && form.value && !form.value.webAdminKey) newKey('webAdminKey')
+  },
+)
 
 async function openCaptures() {
   error.value = ''
@@ -369,8 +376,8 @@ onMounted(async () => {
     </TabsList>
     <form flex-1 flex flex-col min-w-0 min-h-0 @submit.prevent="save">
       <div flex-1 min-h-0 overflow-auto px-6 py-4 max-sm:p-3>
-        <p v-if="remote && app.config && !app.config.webSettings" class="empty">
-          {{ t('主機沒有開放遠端修改設定。') }}
+        <p v-if="remote && app.config && !app.admin" class="empty">
+          {{ t('要用管理模式的連結開啟，才能修改主機設定。') }}
         </p>
         <p v-else-if="!form" class="empty">{{ t('讀取設定中…') }}</p>
         <template v-else>
@@ -556,20 +563,30 @@ onMounted(async () => {
                     />
                   </SettingRow>
                   <SettingRow
-                    :title="t('允許遠端修改設定')"
+                    :title="t('管理模式')"
                     :hint="
                       t(
-                        '開啟後，遠端檢視的裝置也能修改 MMK 的設定。遠端檢視本身（開關、連接埠、密鑰、Tailscale）、網路卡、錄檔與擴充只能在這台電腦上修改。',
+                        '用管理模式的連結開啟的裝置，也能修改 MMK 的設定。遠端檢視本身（開關、連接埠、密鑰、Tailscale）、網路卡、錄檔與擴充只能在這台電腦上修改。關閉時所有遠端裝置都只能看。',
                       )
                     "
                     :off="!form.webEnabled"
                     toggle
                   >
-                    <Toggle v-model="form.webSettings" :disabled="!form.webEnabled" />
+                    <Toggle v-model="form.webAdmin" :disabled="!form.webEnabled" />
                   </SettingRow>
-                  <SettingRow :title="t('存取密鑰')" :hint="t('重新產生後，舊連結就會失效。')" :off="!form.webEnabled">
+                  <SettingRow :title="t('檢視模式')" :hint="t('重新產生後，舊連結就會失效。')" :off="!form.webEnabled">
                     <code font-mono text-xs select-all>{{ form.webKey || '—' }}</code>
-                    <button type="button" class="btn" :disabled="!form.webEnabled" @click="newKey">
+                    <button type="button" class="btn" :disabled="!form.webEnabled" @click="newKey('webKey')">
+                      {{ t('重新產生') }}
+                    </button>
+                  </SettingRow>
+                  <SettingRow
+                    :title="t('管理模式')"
+                    :hint="t('重新產生後，舊連結就會失效。')"
+                    :off="!form.webEnabled || !form.webAdmin"
+                  >
+                    <code font-mono text-xs select-all>{{ form.webAdmin ? form.webAdminKey || '—' : '—' }}</code>
+                    <button type="button" class="btn" :disabled="!form.webEnabled || !form.webAdmin" @click="newKey('webAdminKey')">
                       {{ t('重新產生') }}
                     </button>
                   </SettingRow>
@@ -727,7 +744,7 @@ onMounted(async () => {
         <p v-if="error" role="alert" flex-1 min-w-0 text-xs text-bad wrap-anywhere>{{ error }}</p>
         <p v-else role="status" flex-1 min-w-0 text-xs text-good text-right>{{ saved ? t('已儲存') : '' }}</p>
         <button type="button" class="btn" min-w-20 @click="back">{{ t('關閉') }}</button>
-        <button type="submit" class="btn-primary" min-w-20 :disabled="!form || (remote && !app.config?.webSettings)">
+        <button type="submit" class="btn-primary" min-w-20 :disabled="!form || (remote && !app.admin)">
           {{ t('儲存') }}
         </button>
       </footer>
