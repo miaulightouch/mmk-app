@@ -3,6 +3,7 @@
 // asking, narrowed by a word (sender or text) or by a day. A viewer sees the same.
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import Icon from '@/components/Icon.vue'
+import PageMeta from '@/components/PageMeta.vue'
 import { api } from '@/lib/backend'
 import { dayRange, guildLabel, join, nameHue, pick, rows } from '@/lib/chat'
 import { lang, t } from '@/lib/i18n'
@@ -214,8 +215,6 @@ const clear = () => ((search.value = ''), (day.value = ''))
       </template>
     </div>
 
-    <footer v-if="loaded" class="hint" px-3 py-1.5 border-t border-line text-xs data-total>
-      {{ t('已保存 {n} 則', { n: total.toLocaleString() }) }}
-    </footer>
+    <PageMeta v-if="loaded" data-total>{{ t('已保存 {n} 則', { n: total.toLocaleString() }) }}</PageMeta>
   </main>
 </template>
