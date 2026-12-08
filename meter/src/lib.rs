@@ -102,12 +102,14 @@ impl Fights {
         self.next_id = id + 1;
     }
 
-    /// Whether `f`, closing, is not worth keeping: one hit by our side is no fight (whatever the other side did
-    /// to us), and in a field what others fought while our character (known there) never hit is theirs, not ours.
+    /// Whether `f`, closing, is not worth keeping: one hit is no fight, be it our own character's only one
+    /// (whatever others did) or the only one of our whole side; and in a field what others fought while our
+    /// character never hit is theirs, not ours. Our character's hits are told only where it is known.
     fn passing(&self, f: &Fight) -> bool {
         let r = &self.roster;
+        let own = (!r.self_ids.is_empty()).then(|| r.self_ids.iter().filter_map(|id| f.actors.get(id)).map(|a| a.hits).sum::<u32>());
         let field = f.zone.is_some_and(|z| self.fields.contains(&z));
-        view::shown_numbers(self, f).hits == 1 || (field && !r.self_ids.is_empty() && !r.self_ids.iter().any(|id| f.actors.contains_key(id)))
+        own == Some(1) || view::shown_numbers(self, f).hits == 1 || (field && own == Some(0))
     }
 
     /// Close the current fight (if it has hits) and start a fresh one. A fight not worth keeping (`passing`) is
