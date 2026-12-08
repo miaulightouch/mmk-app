@@ -10,7 +10,7 @@
 // &oldui               the viewer's page is of an older build than its host
 // &captures            as if recordings were left in their folder
 // With no ?fixture (the dev server opened as it is): a few saved fights and a live one (DEFAULT).
-import { SAMPLE_MISSIONS, SAMPLE_RECORD_NAMES, sampleProgress } from '@/dev/progress'
+import { SAMPLE_BARTER_SHOPS, SAMPLE_MISSIONS, SAMPLE_RECORD_NAMES, sampleProgress } from '@/dev/progress'
 import type { Backend } from '@/lib/backend'
 import { UI_COMMIT } from '@/lib/build'
 import { DEFAULT_CONFIG } from '@/types'
@@ -167,7 +167,13 @@ export async function createFixture(): Promise<Backend> {
     start_live: () => {},
     open_captures_dir: () => {},
     has_captures: () => params.has('captures'),
-    game_names: () => ({ ...names, missions: SAMPLE_MISSIONS, ...SAMPLE_RECORD_NAMES, ...LOCAL_NAMES }),
+    game_names: () => ({
+      ...names,
+      missions: SAMPLE_MISSIONS,
+      barterShops: SAMPLE_BARTER_SHOPS,
+      ...SAMPLE_RECORD_NAMES,
+      ...LOCAL_NAMES,
+    }),
     progress: () => LOCAL_PROGRESS ?? sampleProgress(),
     icons_ready: () => true,
     region_info: () => ({ active: 'tw', setting: 'auto', running: ['tw'] }),

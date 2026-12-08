@@ -1,5 +1,5 @@
 // Made-up daily and weekly missions for the dev server and the e2e tests (src/dev/fixture.ts) (titles are not the game's).
-import type { MissionInfo, Progress } from '@/types'
+import type { BarterShop, MissionInfo, Progress } from '@/types'
 
 const DAILY = [
   '擊敗怪物',
@@ -94,6 +94,12 @@ export function sampleProgress(now = Date.now() / 1000): Progress {
           memberships: [],
           summonCircleRewards: 7,
           arbeit: null,
+          // Product 1002 was bought once this week (twice: its limit), 2001 once today; 3001 was last week.
+          barter: [
+            { product: 1002, lastBuy: week - 3 * day, count: 2 },
+            { product: 2001, lastBuy: reset - 3600, count: 1 },
+            { product: 1003, lastBuy: week - 9 * day, count: 1 },
+          ],
         },
       },
       {
@@ -121,3 +127,112 @@ export const SAMPLE_RECORD_NAMES = {
     21: { group: 2, difficulty: '普通' },
   },
 }
+
+/** Made-up barter shops: two with weekly stock, one daily; one product of each kind of limit. */
+export const SAMPLE_BARTER_SHOPS: BarterShop[] = [
+  {
+    npc: '商人甲',
+    name: '甲的雜貨店',
+    cycle: 'weekly',
+    products: [
+      {
+        key: 1001,
+        item: '木材',
+        amount: 5,
+        price: 2,
+        priceItem: '湯',
+        limit: 2,
+        scope: 'character',
+        start: 0,
+        end: 0,
+        conditional: false,
+      },
+      {
+        key: 1002,
+        item: '皮革',
+        amount: 1,
+        price: 1,
+        priceItem: '湯',
+        limit: 2,
+        scope: 'character',
+        start: 0,
+        end: 0,
+        conditional: false,
+      },
+      {
+        key: 1003,
+        item: '鐵錠',
+        amount: 10,
+        price: 3,
+        priceItem: '飯',
+        limit: 1,
+        scope: 'account',
+        start: 0,
+        end: 0,
+        conditional: true,
+      },
+      {
+        key: 1004,
+        item: '舊貨',
+        amount: 1,
+        price: 1,
+        priceItem: '飯',
+        limit: 1,
+        scope: 'account',
+        start: 0,
+        end: 1,
+        conditional: false,
+      },
+    ],
+  },
+  {
+    npc: '商人乙',
+    name: '乙的武器店',
+    cycle: 'weekly',
+    products: [
+      {
+        key: 1101,
+        item: '',
+        amount: 7,
+        price: 7,
+        priceItem: '石',
+        limit: 5,
+        scope: 'account',
+        start: 0,
+        end: 0,
+        conditional: false,
+      },
+    ],
+  },
+  {
+    npc: '商人丙',
+    name: '丙的食堂',
+    cycle: 'daily',
+    products: [
+      {
+        key: 2001,
+        item: '麵粉',
+        amount: 10,
+        price: 30,
+        priceItem: '米',
+        limit: 1,
+        scope: 'character',
+        start: 0,
+        end: 0,
+        conditional: false,
+      },
+      {
+        key: 2002,
+        item: '糖',
+        amount: 3,
+        price: 5,
+        priceItem: '米',
+        limit: 3,
+        scope: 'character',
+        start: 0,
+        end: 0,
+        conditional: false,
+      },
+    ],
+  },
+]

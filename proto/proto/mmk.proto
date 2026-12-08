@@ -272,6 +272,50 @@ message GameData {
   // Those of them that are bosses of a field: met in the open, with no wait before the fight, and again right
   // after one was killed. Since contract 1.12.
   repeated uint32 field_boss_monsters = 34;
+  // Barter shops (an NPC's shop that trades goods for goods), with what they sell. Since contract 1.15.
+  repeated BarterShop barter_shops = 35;
+}
+
+// One NPC's barter shop. Since contract 1.15.
+message BarterShop {
+  // The NPC's name as the game shows it, and the shop's.
+  string npc = 1;
+  string name = 2;
+  BarterCycle cycle = 3;
+  repeated BarterProduct products = 4;
+}
+
+enum BarterCycle {
+  BARTER_CYCLE_UNSPECIFIED = 0;
+  // Its stock comes back at the daily reset.
+  BARTER_CYCLE_DAILY = 1;
+  // Its stock comes back at the weekly reset.
+  BARTER_CYCLE_WEEKLY = 2;
+}
+
+message BarterProduct {
+  // Told in BarterPurchase.product.
+  uint32 key = 1;
+  // What is got: its name as the game shows it (empty: not known) and how many.
+  string item = 2;
+  uint32 amount = 3;
+  // What is paid: how many of what (a coin or an item, named as the game shows it; empty: not known).
+  uint32 price = 4;
+  string price_item = 5;
+  // How many times it can be bought in a cycle (0: no limit), by the character or by the account.
+  uint32 limit = 6;
+  BarterScope scope = 7;
+  // When it is on sale (Unix seconds; 0: no start or no end).
+  double start = 8;
+  double end = 9;
+  // It can be bought only on a condition (the character's level, a score), which is not checked here.
+  bool conditional = 10;
+}
+
+enum BarterScope {
+  BARTER_SCOPE_UNSPECIFIED = 0;
+  BARTER_SCOPE_CHARACTER = 1;
+  BARTER_SCOPE_ACCOUNT = 2;
 }
 
 // A part-time job as the client describes it. Since contract 1.11.
@@ -771,6 +815,22 @@ message Records {
   optional uint32 summon_circle_rewards = 9;
   // The part-time job board; absent: not told yet. Since contract 1.11.
   ArbeitBoard arbeit = 10;
+  // What was bought in the barter shops; absent: not told yet. Since contract 1.15.
+  BarterRecords barter = 11;
+}
+
+// The last purchase of each product ever bought (the game keeps them past a reset: it is for the app to tell
+// whether one falls in the cycle now). One an account bought shows on every character. Since contract 1.15.
+message BarterRecords {
+  repeated BarterPurchase purchases = 1;
+}
+
+message BarterPurchase {
+  // BarterProduct.key.
+  uint32 product = 1;
+  // When it was last bought (Unix seconds), and how many times in the cycle that was.
+  double last_buy = 2;
+  uint32 count = 3;
 }
 
 // The character's part-time job board. Since contract 1.11.

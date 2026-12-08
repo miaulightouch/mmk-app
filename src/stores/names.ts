@@ -30,6 +30,7 @@ const EMPTY: GameNames = {
   arbeits: {},
   arbeitRenewMinutes: 0,
   npcs: {},
+  barterShops: [],
   summonCircleMaxRewards: 0,
 }
 
