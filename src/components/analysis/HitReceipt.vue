@@ -2,13 +2,25 @@
 // One hit's damage as a receipt: the base (attack × the skill's coefficient × its enhancement), a line per kind of
 // bonus with the effects behind it (their skill and stacks), what the game's flags add, the forecast, then the
 // target's own factor and what is left (the game rolls ±5%). Lines worked out from the data only are marked 推論.
+// Each line starts with its icon where the game has one: the skill's on the base, an effect's (a rune's own for
+// what a rune puts on) on its source; a source with none keeps the room so the column stays straight.
 import { computed, ref } from 'vue'
 import { compact, fmt } from '@/lib/format'
 import { STEP_NAME, STEP_NOTE, multiplies, pct, times, type HitCalc } from '@/lib/hitCalc'
+import { hideBroken } from '@/lib/nav'
 import { useNamesStore } from '@/stores/names'
 import { t } from '@/lib/i18n'
+import type { CalcSource } from '@/types'
 
-const props = defineProps<{ calc: HitCalc; amount: number; /** Taken by a shield instead (the receipt adds up to both). */ absorbed: number; target: string }>()
+const props = defineProps<{
+  calc: HitCalc
+  amount: number
+  /** Taken by a shield instead (the receipt adds up to both). */
+  absorbed: number
+  target: string
+  /** The hit's skill (its icon on the base line); none: no icon there. */
+  skill?: number
+}>()
 const names = useNamesStore()
 /** Each line's sources listed, or only the line (a phone has little room). */
 const open = ref(true)
@@ -20,6 +32,11 @@ const sourceName = (kind: string, key: number) => (!key ? '—' : names.names.bu
 /** Lower defence helps; anything else helps when it adds. */
 const helps = (kind: string, v: number) => (kind === 'defence' ? v < 0 : v >= 0)
 const num = (x: number) => (x >= 1e5 ? compact(x) : fmt(Math.round(x)))
+const skillIcon = computed(() => (props.skill != null ? names.skillIcon(props.skill) : undefined))
+/** A source's icon: its effect's; one with no effect (a skill's module), the skill's. */
+const sourceIcon = (x: CalcSource) => (x.key ? names.effectIcon(x.key) : x.skill !== null ? names.skillIcon(x.skill) : undefined)
+/** Whether any source has an icon: only then do the sources keep a column for them. */
+const iconColumn = computed(() => props.calc.steps.some((s) => s.sources.some((x) => sourceIcon(x))))
 </script>
 
 <template>
@@ -32,7 +49,9 @@ const num = (x: number) => (x >= 1e5 ? compact(x) : fmt(Math.round(x)))
     </h3>
     <ol flex flex-col gap-0.5>
       <li flex flex-wrap items-baseline gap-x-2>
-        <span w-24 shrink-0 font-sans text-text>{{ t('基礎傷害') }}</span>
+        <span w-24 shrink-0 font-sans text-text>
+          <img v-if="skillIcon" data-icon="skill" inline-block size-4 mr-1 align-text-bottom rounded-full :src="skillIcon" alt="" @error="hideBroken" />{{ t('基礎傷害') }}
+        </span>
         <b text-strong>{{ num(calc.base) }}</b>
         <span text-muted text-xs>= {{ t('攻擊') }} {{ fmt(Math.round(calc.attack)) }} × {{ t('係數') }} {{ +calc.coef.toFixed(3) }}<template v-if="calc.enhance !== 1"> × {{ t('強化') }} {{ +calc.enhance.toFixed(3) }}</template></span>
       </li>
@@ -46,6 +65,9 @@ const num = (x: number) => (x >= 1e5 ? compact(x) : fmt(Math.round(x)))
         </p>
         <ul v-if="open && s.sources.length" flex flex-col pl-26 class="max-sm:pl-4" text-xs>
           <li v-for="(x, j) in s.sources" :key="j" flex items-baseline gap-1.5 min-w-0>
+            <!-- min-w: Safari leaves an image out of the line's width otherwise. -->
+            <img v-if="sourceIcon(x)" data-icon="source" shrink-0 size-4 min-w-4 self-center object-contain :src="sourceIcon(x)" alt="" @error="hideBroken" />
+            <i v-else-if="iconColumn" data-icon="none" shrink-0 size-4 min-w-4 self-center></i>
             <span shrink-0 :class="helps(s.kind, x.value) ? 'text-good' : 'text-bad'">{{ multiplies(s.kind) ? times(1 + x.value) : pct(x.value) }}</span>
             <span font-sans min-w-0 truncate text-text>{{ sourceName(s.kind, x.key) }}</span>
             <span v-if="x.stacks > 1" shrink-0 text-muted>{{ t('{n} 層', { n: x.stacks }) }}</span>

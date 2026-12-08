@@ -739,6 +739,14 @@ export type GameNames = {
    * before.
    */
   iconsVersion: string
+  /**
+   * Icon name (`icon://localhost/buff/<name>.png`) by status effect key.
+   */
+  buffIcons: { [key in number]: string }
+  /**
+   * Icon name (`icon://localhost/rune/<name>.png`) by status effect key, for the effects a rune puts on.
+   */
+  runeIcons: { [key in number]: string }
 }
 
 /**

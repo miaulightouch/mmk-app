@@ -2,6 +2,7 @@
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
 import { api, iconUrl, useIconsVersion } from '@/lib/backend'
+import { effectIcon as iconOfEffect } from '@/lib/effectIcon'
 import { t } from '@/lib/i18n'
 import { EXTRA_SKILL, type ActorView, type GameNames } from '@/types'
 
@@ -33,6 +34,8 @@ const EMPTY: GameNames = {
   barterShops: [],
   summonCircleMaxRewards: 0,
   iconsVersion: '',
+  buffIcons: {},
+  runeIcons: {},
 }
 
 export const useNamesStore = defineStore('names', () => {
@@ -63,6 +66,11 @@ export const useNamesStore = defineStore('names', () => {
     const n = iconsReady.value ? names.value.skillIcons[id] : undefined
     return n ? iconUrl('skill', n) : undefined
   }
+  /** A status effect's icon: a rune's own for the effects a rune puts on, else the one the game shows it with. */
+  const effectIcon = (key: number) => {
+    const i = iconsReady.value ? iconOfEffect(names.value, key) : null
+    return i ? iconUrl(i.kind, i.name) : undefined
+  }
   const jobIcon = (a: ActorView) => {
     const n = iconsReady.value && a.job != null ? names.value.jobIcons[a.job] : undefined
     return n ? iconUrl('job', n) : undefined
@@ -80,6 +88,7 @@ export const useNamesStore = defineStore('names', () => {
     buffName,
     skillSlot,
     skillIcon,
+    effectIcon,
     jobIcon,
   }
 })

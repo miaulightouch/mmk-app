@@ -30,7 +30,7 @@ export default {
   確定: 'OK',
   還沒有戰鬥: 'No fights yet',
   擷取: 'Capture',
-  '拖曳選範圍・滾輪縮放': 'Drag to select a range · scroll to zoom',
+  '拖曳選範圍・滾輪縮放・數值軸上滾輪縮放高度': 'Drag to select a range · scroll to zoom · scroll on the value axis to zoom its height',
   '職業：全部': 'Job: all',
   '手機要保持螢幕常亮需要安全連線（https），要透過 Tailscale：{why}。':
     'Keeping the phone screen on needs a secure connection (https), which goes through Tailscale: {why}.',
