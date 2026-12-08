@@ -54,7 +54,8 @@ const tab = ref<string>('capture')
 /** The dev tab in dev builds (where `dev` is known), and in others while recordings are left to find. */
 const tabs = computed(() => TABS.filter((x) => x.key !== 'dev' || dev.value || hasCaptures.value))
 // On a phone the tabs are a row on top: swipe sideways over the page to the next.
-useTabSwipe(root, () => tabs.value.map((x) => x.key), tab, narrow)
+const pane = ref<HTMLElement | null>(null)
+useTabSwipe(root, () => tabs.value.map((x) => x.key), tab, narrow, pane)
 
 /** Tailscale is installed here, so its integration can be turned on; asked when the 遠端檢視 tab opens. */
 const tailscale = ref(false)
@@ -389,7 +390,7 @@ onMounted(async () => {
       </TabsTrigger>
     </TabsList>
     <form flex-1 flex flex-col min-w-0 min-h-0 @submit.prevent="save">
-      <div flex-1 min-h-0 overflow-auto px-6 py-4 max-sm:p-3>
+      <div ref="pane" flex-1 min-h-0 overflow-auto px-6 py-4 max-sm:p-3>
         <p v-if="remote && app.config && !app.admin" class="empty">
           {{ t('要用管理模式的連結開啟，才能修改主機設定。') }}
         </p>

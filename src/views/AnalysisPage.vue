@@ -215,7 +215,8 @@ const TABS = computed(() =>
   ([['roster', N('名單')], ['trend', N('走勢')], ['skills', N('技能')], ['hits', N('單擊')], ['rotation', N('時間軸')]] as [Tab, string][]).filter(([key]) => !(wide.value && key === 'roster')),
 )
 // On a phone: swipe sideways over the page to the next tab.
-useTabSwipe(page, () => TABS.value.map(([key]) => key), tab, narrow)
+const pane = ref<HTMLElement | null>(null)
+useTabSwipe(page, () => TABS.value.map(([key]) => key), tab, narrow, pane)
 /** The tab the header's name opened the list from (phone): a name picked there goes back to it. */
 const back = ref<Tab | null>(null)
 function openRoster() {
@@ -291,98 +292,100 @@ const empty = computed(() => (!meter.view?.hits ? t('還沒有戰鬥') : detail.
           </TabsList>
         </section>
 
-        <TabsContent v-if="!wide" value="roster" class="card" flex flex-col>
-          <!-- A phone held sideways has room for few rows: the tab names the list already. -->
-          <div class="card-head" short:hidden>
-            <h2 class="card-title">{{ t('誰打多少') }}</h2>
-            <span class="hint" truncate>{{ t('點名字看他・勾選畫進走勢圖') }}</span>
-          </div>
-          <RosterTable v-model:focus="whoId" v-model:compare="compareIds" :fight="fight" :list="list" :side="side" :span="span" :secs="spanSecs(fight, span)" @pick="onPick" />
-        </TabsContent>
-
-        <TabsContent value="trend" flex flex-col gap-1.5>
-          <StatTiles v-if="numbers" :stats="numbers" :one="!!who" :color="who?.color ?? ''" :team="side" />
-          <section class="card" flex flex-col>
-            <div class="card-head" justify-start>
-              <h2 class="card-title">{{ t('DPS 走勢') }}</h2>
-              <span class="hint max-sm:hidden">{{ t('{n} 秒平均', { n: smoothSecs }) }}</span>
-              <!-- The legend gives way to the span's button on a phone, so the row stays one line. -->
-              <span flex items-center gap-1 whitespace-nowrap class="hint" :class="{ 'max-sm:hidden': range }"><i size-2.5 rounded-xs bg-bad opacity-40></i>{{ who ? t('沒打到') : t('全隊沒打到') }}</span>
-              <span v-if="compare.length" class="hint" whitespace-nowrap :class="{ 'max-sm:hidden': range }">{{ t('比較 {n} 人', { n: compare.length }) }}</span>
-              <span v-else-if="!who && fight.actors.length > TEAM_LINES" class="hint max-sm:hidden" whitespace-nowrap>{{ t('前 {n} 名', { n: TEAM_LINES }) }}</span>
-              <span v-if="(who || compare.length) && fight.count > 1" flex items-center gap-1 whitespace-nowrap class="hint max-sm:hidden"><i w-3 border-t-2 border-dashed border-muted></i>{{ t('隊伍平均') }}</span>
-              <span flex-1></span>
-              <button v-if="compare.length" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="compareIds = []">{{ t('取消比較') }}</button>
-              <button v-if="view || trendY" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="unzoom">{{ t('還原縮放') }}</button>
-              <button v-if="range" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="range = null">{{ rangeText }}　{{ t('清除範圍') }}</button>
-              <span v-else-if="!compare.length && !view && !trendY" class="hint max-sm:hidden">{{ t('拖曳選範圍・滾輪縮放・數值軸上滾輪縮放高度') }}</span>
+        <div ref="pane" flex flex-col gap-1.5 min-w-0>
+          <TabsContent v-if="!wide" value="roster" class="card" flex flex-col>
+            <!-- A phone held sideways has room for few rows: the tab names the list already. -->
+            <div class="card-head" short:hidden>
+              <h2 class="card-title">{{ t('誰打多少') }}</h2>
+              <span class="hint" truncate>{{ t('點名字看他・勾選畫進走勢圖') }}</span>
             </div>
-            <TrendChart
-              h-64
-              class="@4xl:h-80 short:h-48"
+            <RosterTable v-model:focus="whoId" v-model:compare="compareIds" :fight="fight" :list="list" :side="side" :span="span" :secs="spanSecs(fight, span)" @pick="onPick" />
+          </TabsContent>
+
+          <TabsContent value="trend" flex flex-col gap-1.5>
+            <StatTiles v-if="numbers" :stats="numbers" :one="!!who" :color="who?.color ?? ''" :team="side" />
+            <section class="card" flex flex-col>
+              <div class="card-head" justify-start>
+                <h2 class="card-title">{{ t('DPS 走勢') }}</h2>
+                <span class="hint max-sm:hidden">{{ t('{n} 秒平均', { n: smoothSecs }) }}</span>
+                <!-- The legend gives way to the span's button on a phone, so the row stays one line. -->
+                <span flex items-center gap-1 whitespace-nowrap class="hint" :class="{ 'max-sm:hidden': range }"><i size-2.5 rounded-xs bg-bad opacity-40></i>{{ who ? t('沒打到') : t('全隊沒打到') }}</span>
+                <span v-if="compare.length" class="hint" whitespace-nowrap :class="{ 'max-sm:hidden': range }">{{ t('比較 {n} 人', { n: compare.length }) }}</span>
+                <span v-else-if="!who && fight.actors.length > TEAM_LINES" class="hint max-sm:hidden" whitespace-nowrap>{{ t('前 {n} 名', { n: TEAM_LINES }) }}</span>
+                <span v-if="(who || compare.length) && fight.count > 1" flex items-center gap-1 whitespace-nowrap class="hint max-sm:hidden"><i w-3 border-t-2 border-dashed border-muted></i>{{ t('隊伍平均') }}</span>
+                <span flex-1></span>
+                <button v-if="compare.length" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="compareIds = []">{{ t('取消比較') }}</button>
+                <button v-if="view || trendY" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="unzoom">{{ t('還原縮放') }}</button>
+                <button v-if="range" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="range = null">{{ rangeText }}　{{ t('清除範圍') }}</button>
+                <span v-else-if="!compare.length && !view && !trendY" class="hint max-sm:hidden">{{ t('拖曳選範圍・滾輪縮放・數值軸上滾輪縮放高度') }}</span>
+              </div>
+              <TrendChart
+                h-64
+                class="@4xl:h-80 short:h-48"
+                :fight="fight"
+                :who="who"
+                :compare="compare"
+                :range="range"
+                :best="numbers?.best ?? null"
+                :smooth-secs="smoothSecs"
+                :view="view"
+                :y-view="trendY"
+                @range="(r) => (range = r)"
+                @view="(v) => (view = v)"
+                @y-view="(v) => (trendY = v)"
+              />
+            </section>
+          </TabsContent>
+
+          <!-- Of one player: with our whole side shown, a word on picking one. -->
+          <TabsContent v-for="key in who ? [] : ONE" :key="key" :value="key" class="card">
+            <p class="empty">{{ wide ? t('先在左邊點一個人的名字') : t('先在「名單」點一個人的名字') }}</p>
+          </TabsContent>
+
+          <TabsContent v-if="who" value="skills" class="card" flex flex-col>
+            <div class="card-head">
+              <h2 class="card-title">{{ t('技能貢獻') }}</h2>
+              <span class="hint" truncate>{{ rangeText ?? t('整場') }}・{{ t('點技能看每一擊') }}</span>
+            </div>
+            <!-- With pets: whose each skill is, on its color mark. -->
+            <SkillBars :rows="skills" :owners="!!who.parts" :whole="whole" @pick="pickSkill" />
+          </TabsContent>
+
+          <TabsContent v-if="who" value="hits" class="card" flex flex-col>
+            <div class="card-head" justify-start>
+              <h2 class="card-title">{{ t('單擊分析') }}</h2>
+              <span class="hint max-sm:hidden" truncate>{{ t('每個點是一擊，點一下看那一擊前後') }}</span>
+              <span flex-1></span>
+              <button v-if="view || hitsY" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="unzoom">{{ t('還原縮放') }}</button>
+            </div>
+            <HitCauses
+              v-if="hitLog && hitLog.hits.length"
               :fight="fight"
               :who="who"
-              :compare="compare"
+              :log="hitLog"
               :range="range"
-              :best="numbers?.best ?? null"
-              :smooth-secs="smoothSecs"
+              :name-of="nameOf"
+              :skill="hitSkill"
               :view="view"
-              :y-view="trendY"
-              @range="(r) => (range = r)"
+              :y-view="hitsY"
+              @clear-skill="hitSkill = null"
               @view="(v) => (view = v)"
-              @y-view="(v) => (trendY = v)"
+              @y-view="(v) => (hitsY = v)"
             />
-          </section>
-        </TabsContent>
+            <p v-else class="empty">{{ host(hitNote) }}</p>
+          </TabsContent>
 
-        <!-- Of one player: with our whole side shown, a word on picking one. -->
-        <TabsContent v-for="key in who ? [] : ONE" :key="key" :value="key" class="card">
-          <p class="empty">{{ wide ? t('先在左邊點一個人的名字') : t('先在「名單」點一個人的名字') }}</p>
-        </TabsContent>
-
-        <TabsContent v-if="who" value="skills" class="card" flex flex-col>
-          <div class="card-head">
-            <h2 class="card-title">{{ t('技能貢獻') }}</h2>
-            <span class="hint" truncate>{{ rangeText ?? t('整場') }}・{{ t('點技能看每一擊') }}</span>
-          </div>
-          <!-- With pets: whose each skill is, on its color mark. -->
-          <SkillBars :rows="skills" :owners="!!who.parts" :whole="whole" @pick="pickSkill" />
-        </TabsContent>
-
-        <TabsContent v-if="who" value="hits" class="card" flex flex-col>
-          <div class="card-head" justify-start>
-            <h2 class="card-title">{{ t('單擊分析') }}</h2>
-            <span class="hint max-sm:hidden" truncate>{{ t('每個點是一擊，點一下看那一擊前後') }}</span>
-            <span flex-1></span>
-            <button v-if="view || hitsY" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="unzoom">{{ t('還原縮放') }}</button>
-          </div>
-          <HitCauses
-            v-if="hitLog && hitLog.hits.length"
-            :fight="fight"
-            :who="who"
-            :log="hitLog"
-            :range="range"
-            :name-of="nameOf"
-            :skill="hitSkill"
-            :view="view"
-            :y-view="hitsY"
-            @clear-skill="hitSkill = null"
-            @view="(v) => (view = v)"
-            @y-view="(v) => (hitsY = v)"
-          />
-          <p v-else class="empty">{{ host(hitNote) }}</p>
-        </TabsContent>
-
-        <TabsContent v-if="who" value="rotation" class="card" flex flex-col>
-          <div class="card-head" justify-start>
-            <h2 class="card-title">{{ t('技能時間軸') }}</h2>
-            <span class="hint max-sm:hidden" truncate>{{ t('每條線是一次施放・點一下看時間') }}</span>
-            <span flex-1></span>
-            <button v-if="view" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="unzoom">{{ t('還原縮放') }}</button>
-          </div>
-          <Rotation v-if="lanes.length" :fight="fight" :lanes="lanes" :color="who.color" :gaps="numbers?.gaps ?? []" :range="range" :view="view" @view="(v) => (view = v)" />
-          <p v-else class="empty">{{ t('{name} 沒有施放紀錄（只有即時圖表上的前幾名有）', { name: who.name }) }}</p>
-        </TabsContent>
+          <TabsContent v-if="who" value="rotation" class="card" flex flex-col>
+            <div class="card-head" justify-start>
+              <h2 class="card-title">{{ t('技能時間軸') }}</h2>
+              <span class="hint max-sm:hidden" truncate>{{ t('每條線是一次施放・點一下看時間') }}</span>
+              <span flex-1></span>
+              <button v-if="view" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="unzoom">{{ t('還原縮放') }}</button>
+            </div>
+            <Rotation v-if="lanes.length" :fight="fight" :lanes="lanes" :color="who.color" :gaps="numbers?.gaps ?? []" :range="range" :view="view" @view="(v) => (view = v)" />
+            <p v-else class="empty">{{ t('{name} 沒有施放紀錄（只有即時圖表上的前幾名有）', { name: who.name }) }}</p>
+          </TabsContent>
+        </div>
       </TabsRoot>
     </div>
   </main>
