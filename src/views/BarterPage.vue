@@ -146,7 +146,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
         </div>
 
         <!-- What the products still to buy cost, less what is held: the lacking ones, with how many. -->
-        <section class="card" flex flex-col gap-1 px-3 py-2 data-needs>
+        <section class="card" shrink-0 flex flex-col gap-1 px-3 py-2 data-needs>
           <h2 class="card-title" flex items-center gap-2>
             {{ t('缺少的材料') }}
             <span v-if="inventory" tabular-nums :class="lacking.length ? 'text-warn' : 'text-accent'">{{
@@ -176,7 +176,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
           </p>
         </section>
 
-        <section v-for="g in groups" :key="g.regionKey" flex flex-col gap-1.5 data-group>
+        <section v-for="g in groups" :key="g.regionKey" shrink-0 flex flex-col gap-1.5 data-group>
           <h2 v-if="byArea" flex items-center gap-2 text-sm font-semibold text-muted>
             <span size-6 grid place-items-center rounded-full bg-raised border border-line text-accent
               ><Icon name="pin" :size="14"

@@ -18,6 +18,7 @@ import { DEFAULT_CONFIG } from '@/types'
 import type {
   BarterPurchaseState,
   BarterShop,
+  InventoryState,
   ChatQuery,
   Command,
   Config,
@@ -37,7 +38,14 @@ const LOCAL_PROGRESS = local['./local/progress.json']?.default as Progress | und
 const LOCAL_NAMES = local['./local/names.json']?.default as Partial<GameNames> | undefined
 // Real barter shops and what a character bought (src/dev/local/barter.json): shown in place of the samples.
 const LOCAL_BARTER = local['./local/barter.json']?.default as
-  { shops: BarterShop[]; dailyReset: number; weeklyReset: number; purchases: BarterPurchaseState[] } | undefined
+  | {
+      shops: BarterShop[]
+      dailyReset: number
+      weeklyReset: number
+      purchases: BarterPurchaseState[]
+      inventory?: InventoryState
+    }
+  | undefined
 
 /** The guild chat the stand-in answers with (src/dev/chat.ts). */
 const CHAT = sampleChat(450)
@@ -197,7 +205,7 @@ export async function createFixture(): Promise<Backend> {
           ...c,
           dailyReset: b.dailyReset,
           weeklyReset: b.weeklyReset,
-          records: c.records && { ...c.records, barter: b.purchases },
+          records: c.records && { ...c.records, barter: b.purchases, inventory: b.inventory ?? c.records.inventory },
         })),
       }
     },
