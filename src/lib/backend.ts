@@ -3,6 +3,8 @@ import { convertFileSrc, invoke as tauriInvoke } from '@tauri-apps/api/core'
 import type { Tail } from '@/lib/tail'
 import type {
   BuildInfo,
+  ChatPage,
+  ChatQuery,
   Command,
   Config,
   DeviceInfo,
@@ -86,6 +88,9 @@ export const api = {
   iconsReady: () => call<boolean>('icons_ready'),
   /** Our characters' daily and weekly missions as last heard (changes: `progress` events). */
   progress: () => call<Progress>('progress'),
+  /** The guild channel's lines heard (new ones come as `guild-chat` events). */
+  guildChat: (q: Partial<ChatQuery>) =>
+    call<ChatPage>('guild_chat', { q: { limit: null, before: null, search: null, fromMs: null, toMs: null, ...q } }),
   /** The extensions found, loaded or not (none while they are off in the settings). */
   extensions: () => call<ExtensionInfo[]>('extensions'),
   /** An extension's page asks its backend something (the app's window only). */

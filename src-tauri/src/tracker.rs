@@ -25,6 +25,8 @@ pub struct Change {
     pub world: bool,
     /// Our characters' missions (worth saving and showing).
     pub progress: bool,
+    /// Lines said in the guild channel, new to the log.
+    pub chat: bool,
 }
 
 impl Change {
@@ -54,6 +56,8 @@ pub struct Applied {
     pub last_t: Option<f64>,
     /// Our characters' missions, when they changed.
     pub progress: Option<crate::progress::Progress>,
+    /// Guild channel lines new to the log (to keep and show).
+    pub chat: Vec<crate::chat::ChatLine>,
     /// What extensions' backends published, for the UI.
     pub published: Vec<Published>,
     pending: Option<Pending>,
@@ -85,11 +89,13 @@ pub struct Tracker {
     pub fights: Fights,
     /// Our characters' daily and weekly missions.
     pub progress: crate::progress::Book,
+    /// The guild channel's lines heard.
+    pub chat: crate::chat::ChatBook,
 }
 
 impl Tracker {
     pub fn new(idle: f64) -> Self {
-        Self { fights: Fights::new(idle), progress: Default::default(), ext: mmk_ext::host::Host::none() }
+        Self { fights: Fights::new(idle), progress: Default::default(), chat: Default::default(), ext: mmk_ext::host::Host::none() }
     }
 
     /// What the decoder read from one game message (or of a connection already open): extensions' middleware gets
@@ -164,6 +170,7 @@ impl Tracker {
         }
         a.change.progress = progress;
         a.progress = progress.then(|| self.progress.progress.clone());
+        a.chat = self.chat.take_new();
         a.named = self.fights.take_named();
         let outs = self.fights.take_records();
         a.pending = (!outs.is_empty()).then(|| History::pending(outs, &self.fights));
@@ -208,6 +215,7 @@ impl Tracker {
             let x = self.fights.event(&e);
             c.add(&e, x);
             c.progress |= self.progress.event(&e);
+            c.chat |= self.chat.event(&e);
             self.ext.event(&e);
         }
         c

@@ -506,6 +506,15 @@ export default {
   分成新戰鬥: 'Split into a new fight',
   '整場第 {n} 大': '#{n} biggest in the fight',
   商店庫存追蹤: 'Shop stock',
+  日期: 'Date',
+  公會聊天: 'Guild chat',
+  搜尋發言或玩家: 'Search messages or players',
+  清除: 'Clear',
+  '讀不到聊天紀錄。': 'The chat log could not be read.',
+  '沒有符合的發言。': 'No messages match.',
+  '還沒有聊天紀錄：MMK 開著時收到的公會頻道發言會記在這裡。': 'No chat yet: guild channel messages received while MMK is running are kept here.',
+  載入更早的發言: 'Load earlier messages',
+  '已保存 {n} 則': '{n} {n|message|messages} saved',
   '還沒有角色資料：進遊戲後換一次區域（或傳送）就會出現。':
     'No character data yet: it shows once you change zones (or teleport) in the game.',
   '挑選要關注的商品，這裡就會列出每樣還能買幾次，以及多久後重置。':

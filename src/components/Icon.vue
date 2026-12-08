@@ -30,6 +30,7 @@ export type IconName =
   | 'pin'
   | 'shop'
   | 'plus'
+  | 'chat'
 type Part =
   | { d: string; stroke?: number; opacity?: number }
   | { ellipse: [number, number, number, number] }
@@ -96,6 +97,7 @@ const ICONS = {
     },
   ],
   plus: [{ d: 'M12 5v14M5 12h14', stroke: 2.5 }],
+  chat: [{ d: 'M4 5h16v11H11l-4.5 4v-4H4Z', stroke: 1.9 }],
 } satisfies Record<IconName, Part[]>
 </script>
 

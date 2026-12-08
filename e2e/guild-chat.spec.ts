@@ -1,0 +1,35 @@
+// The guild chat page on made-up lines (src/dev/chat.ts, 450 of them): the newest at the bottom, older ones on asking,
+// a word or a day narrows them, and a viewer sees them too.
+import { expect, open, test } from './lib'
+
+test('guild chat: newest at the bottom, older on asking, search and day', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => (location.hash = '#/guild-chat'))
+  const lines = page.locator('[data-line]')
+  await expect(lines).toHaveCount(200)
+  await expect(page.locator('[data-total]')).toContainText('450')
+  // The last line is in view.
+  await expect(lines.last()).toBeInViewport()
+  // A sender is named once for lines in a row.
+  expect(await page.locator('[data-sender]').count()).toBeLessThan(200)
+
+  await page.locator('[data-older]').click()
+  await expect(lines).toHaveCount(400)
+  await page.locator('[data-older]').click()
+  await expect(lines).toHaveCount(450)
+  await expect(page.locator('[data-older]')).toHaveCount(0)
+
+  await page.locator('[data-search]').fill('Rin')
+  await expect(page.locator('[data-line] [data-sender]').first()).toHaveText('Rin')
+  await expect(lines.first()).toBeVisible()
+  await page.locator('[data-search]').fill('沒有這個字')
+  await expect(page.locator('[data-empty]')).toContainText('沒有符合')
+  await page.locator('[data-clear]').click()
+  await expect(lines).toHaveCount(200)
+})
+
+test('guild chat: a viewer reads it as well', async ({ page }) => {
+  await open(page, { viewer: true })
+  await page.evaluate(() => (location.hash = '#/guild-chat'))
+  await expect(page.locator('[data-line]')).toHaveCount(200)
+})

@@ -10,6 +10,7 @@ mod game;
 mod history;
 mod log;
 mod pcap;
+mod chat;
 mod progress;
 mod rebuild;
 mod region;
@@ -408,6 +409,12 @@ fn progress(state: State<'_, App>) -> progress::Progress {
     state.engine.tracker.lock().progress.progress.clone()
 }
 
+/// The guild channel's lines heard (see chat.rs): the newest that match, or the ones before `before`.
+#[tauri::command]
+fn guild_chat(state: State<'_, App>, q: chat::ChatQuery) -> chat::ChatPage {
+    state.engine.tracker.lock().chat.query(&q)
+}
+
 /// Whether skill and job icons can be loaded from icon://.
 #[tauri::command]
 fn icons_ready(state: State<'_, App>) -> bool {
@@ -479,6 +486,7 @@ commands::commands! {
     game_names => |app, args| commands::ok(game_names(app.state())),
     icons_ready => |app, args| commands::ok(icons_ready(app.state())),
     progress => |app, args| commands::ok(progress(app.state())),
+    guild_chat => |app, args| commands::ok(guild_chat(app.state(), args.get("q")?)),
     ext::extensions => |app, args| commands::ok(ext::extensions(app.state())),
     ext::ext_call,
     open_captures_dir,
