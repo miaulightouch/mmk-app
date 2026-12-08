@@ -100,6 +100,24 @@ export function sampleProgress(now = Date.now() / 1000): Progress {
             { product: 2001, lastBuy: reset - 3600, count: 1 },
             { product: 1003, lastBuy: week - 9 * day, count: 1 },
           ],
+          // Metal: one done, one half made, one waiting; leather: one a quarter made; the rest idle.
+          altering: {
+            queues: [
+              {
+                facility: 'metal',
+                works: [
+                  { item: 1, start: now - 7200, end: now - 3600 },
+                  { item: 2, start: now - 3600, end: now + 3600 },
+                  { item: 2, start: now + 3600, end: now + 10800 },
+                ],
+              },
+              { facility: 'wood', works: [] },
+              { facility: 'cloth', works: [] },
+              { facility: 'leather', works: [{ item: 3, start: now - 1800, end: now + 5400 }] },
+              { facility: 'medicine', works: [] },
+              { facility: 'food', works: [] },
+            ],
+          },
         },
       },
       {
@@ -125,6 +143,11 @@ export const SAMPLE_RECORD_NAMES = {
     11: { group: 1, difficulty: '普通' },
     12: { group: 1, difficulty: '難度乙' },
     21: { group: 2, difficulty: '普通' },
+  },
+  alteringItems: {
+    1: { name: '錠塊甲', icon: '' },
+    2: { name: '錠塊乙', icon: '' },
+    3: { name: '皮革甲', icon: '' },
   },
 }
 

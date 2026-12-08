@@ -588,6 +588,24 @@ export default {
   貼上連結: 'Paste the link',
   使用: 'Use',
   取消: 'Cancel',
+  加工追蹤: 'Processing',
+  // Facility names come from the client's game data; these show only where it has none.
+  加工設備: 'Processing facility',
+  金屬加工設備: 'Metal processing',
+  木材加工設備: 'Wood processing',
+  布料加工設備: 'Cloth processing',
+  皮革加工設備: 'Leather processing',
+  藥品加工設備: 'Medicine processing',
+  食材加工設備: 'Ingredient processing',
+  可領取: 'Ready',
+  '{time} 的資料': 'As of {time}',
+  '目前沒有加工中的項目。': 'Nothing is being processed.',
+  '還沒有這個角色的加工資料：進遊戲後換一次區域（或傳送）就會出現。':
+    'No processing known for this character yet: change zones (or teleport) in the game and it appears.',
+  全部完成還要多久: 'Time until all are done',
+  '全部完成 {time}': 'All done in {time}',
+  全部完成: 'All done',
+  '閒置：{names}': 'Idle: {names}',
 } as Record<string, string>
 
 /** Texts the app's backend writes (errors, status); `{e}` stands for a part that varies. */

@@ -4,6 +4,7 @@
 //! - `<dir>/game.pb`: one line with `GameData.version`, then the contract's `GameData`.
 //! - `<dir>/icons/<skill|job>/<name>.png`, and `<dir>/icons/stamp` = `GameData.icons_version`.
 use crate::decoder::Decoder;
+use crate::progress::AlteringFacility;
 use crate::{log, tracker, web};
 use mmk_proto::Message;
 use mmk_proto::v1::{self, request, response};
@@ -87,6 +88,7 @@ pub fn extract_icons(dec: &Decoder, game: &v1::GameData, dir: &Path) -> Result<u
         names.push((v1::IconKind::Npc, s.npc_icon.as_str()));
         names.extend(s.products.iter().flat_map(|p| [&p.item_icon, &p.price_icon]).map(|n| (v1::IconKind::Item, n.as_str())));
     }
+    names.extend(game.altering_items.values().map(|x| (v1::IconKind::Item, x.icon.as_str())));
     names.sort_unstable();
     names.dedup();
     let mut n = 0;
@@ -175,6 +177,22 @@ pub struct GameNames {
     pub buff_icons: HashMap<u32, String>,
     /// Icon name (`icon://localhost/rune/<name>.png`) by status effect key, for the effects a rune puts on.
     pub rune_icons: HashMap<u32, String>,
+    /// What the altering facilities make, by `AlteringWorkState.item`.
+    pub altering_items: HashMap<u32, AlteringItem>,
+    /// The altering facilities' names as the game shows them, by `AlteringFacility` (missing: not known).
+    #[cfg_attr(test, ts(type = "Partial<Record<AlteringFacility, string>>"))]
+    pub altering_facilities: HashMap<AlteringFacility, String>,
+}
+
+/// What an altering facility makes.
+#[derive(Default, Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AlteringItem {
+    /// As the game shows it ('': not known).
+    pub name: String,
+    /// Its icon (`IconKind::Item`; '': none).
+    pub icon: String,
 }
 
 /// One NPC's barter shop.
@@ -448,6 +466,13 @@ impl From<&v1::GameData> for GameNames {
                 })
                 .collect(),
             icons_version: g.icons_version.clone(),
+            altering_items: g.altering_items.iter().map(|(k, x)| (*k, AlteringItem { name: x.name.clone(), icon: x.icon.clone() })).collect(),
+            altering_facilities: g
+                .altering_facilities
+                .iter()
+                .filter_map(|(k, v)| Some((AlteringFacility::from_proto(v1::AlteringFacility::try_from(*k as i32).ok()?), v.clone())))
+                .filter(|(f, _)| *f != AlteringFacility::Unknown)
+                .collect(),
         }
     }
 }
