@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest'
+import { questLog, questProgress, questText } from '@/lib/quests'
+import type { QuestState, Records } from '@/types'
+
+const quest = (q: Partial<QuestState>): QuestState => ({
+  instance: 1,
+  quest: 1,
+  kind: 'side',
+  name: 'Side_Test',
+  title: '標題',
+  description: '',
+  npc: '',
+  status: 'accepted',
+  accepted: 0,
+  deadline: 0,
+  rewarded: false,
+  step: 0,
+  stepTitle: '',
+  objectives: [],
+  repeatable: false,
+  ...q,
+})
+const records = (quests: QuestState[] | null) => ({ quests }) as Records
+
+describe('questText', () => {
+  it("fills in an NPC's name and takes the markup out", () => {
+    const npcs = { Duncan_Male: '鄧肯' }
+    expect(questText('向%npc,Duncan%說話', npcs)).toBe('向鄧肯說話')
+    expect(questText('在$world,Tir$找<color=#fff>%item,X%</color>', npcs)).toBe('在…找…')
+    expect(questText('在%甲%與%乙%使用')).toBe('在甲與乙使用')
+    expect(questText('<custom=a/>一\\n二')).toBe('一\n二')
+  })
+})
+
+describe('questLog', () => {
+  it('lists those in progress first, the main story first among them', () => {
+    const log = questLog(
+      records([
+        quest({ instance: 1, status: 'done' }),
+        quest({ instance: 2, kind: 'side' }),
+        quest({ instance: 3, kind: 'main' }),
+        quest({ instance: 4, status: 'open', step: -1 }),
+      ]),
+      { npcs: {} },
+      0,
+    )!
+    expect(log.map((g) => g.key)).toEqual(['accepted', 'open', 'done'])
+    expect(log[0]!.rows.map((r) => r.instance)).toEqual([3, 2])
+  })
+
+  it('knows none told, and an empty log', () => {
+    expect(questLog(records(null), { npcs: {} }, 0)).toBeNull()
+    expect(questLog(records([]), { npcs: {} }, 0)).toEqual([])
+  })
+
+  it('marks one past its deadline, and counts the progress of its objectives', () => {
+    const [g] = questLog(
+      records([
+        quest({
+          deadline: 100,
+          objectives: [
+            { text: '甲', count: 5, goal: 5 },
+            { text: '乙', count: 0, goal: 5 },
+            { text: '丙', count: 3, goal: 0 },
+          ],
+        }),
+      ]),
+      { npcs: {} },
+      200,
+    )!
+    const r = g!.rows[0]!
+    expect(r.expired).toBe(true)
+    expect(r.objectives.map((o) => o.done)).toEqual([true, false, false])
+    expect(questProgress(r)).toBe(0.5)
+  })
+})
