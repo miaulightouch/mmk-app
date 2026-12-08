@@ -92,7 +92,7 @@ const updated = computed(() => {
                 >{{ f.left ? t('全部完成 {time}', { time: clock(f.left) }) : t('全部完成') }}</span
               >
             </header>
-            <ul grid gap-x-2 gap-y-4 px-2 pt-1 pb-3 class="grid-cols-4 sm:grid-cols-7 sm:gap-x-1 sm:gap-y-2.5">
+            <ul grid gap-x-0.5 gap-y-2.5 pt-1 pb-3 class="grid-cols-6 px-1 sm:grid-cols-7 sm:gap-x-1 sm:px-2">
               <AlteringSlot v-for="(w, i) in f.works" :key="i" :work="w" />
             </ul>
           </li>
