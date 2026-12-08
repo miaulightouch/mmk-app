@@ -154,7 +154,14 @@ pub fn hit_log(snapshot: &[u8], events: &[u8], idle: f64, who: &HashSet<u64>, ga
             if let Some(d) = &tables {
                 let on = |e: u64| effects_at(&spans_of(&spans, e, d), seq);
                 let (on_self, on_target) = (on(h.src), on(h.dst));
-                let input = HitIn { skill: h.skill, flags: h.flags, attack, defence, grades: &f.roster.grades, slots, on_self: &on_self, on_target: &on_target };
+                // Effects this skill's measured cases want just put on by the dealer.
+                let wanted: Vec<u32> = d.rules.measured.get(&h.skill).into_iter().flatten().filter(|m| m.fresh && m.on_target != 0).map(|m| m.on_target).collect();
+                let fresh: Vec<u32> = spans
+                    .iter()
+                    .filter(|s| !wanted.is_empty() && s.entity == h.dst && s.caster == h.src && wanted.contains(&s.key) && s.from.1 < seq && h.t - s.from.0 <= calc::inferred::FRESH_WITHIN)
+                    .map(|s| s.key)
+                    .collect();
+                let input = HitIn { skill: h.skill, flags: h.flags, attack, defence, grades: &f.roster.grades, slots, on_self: &on_self, on_target: &on_target, fresh: &fresh };
                 v.calc = calc::work_out(d, &input, h.amount + h.absorbed);
             }
             v

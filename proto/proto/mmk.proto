@@ -436,6 +436,11 @@ message MeasuredBonus {
   uint64 without_flags = 3;
   // Shown with the hit's receipt.
   string note = 4;
+  // With on_target: only when the hit's dealer put that effect on the target just before the hit, in the same
+  // moment (every such hit of that moment). Since contract 1.14.
+  bool fresh = 5;
+  // The hit ignores the target's defence (no defence step), as a killing execute does. Since contract 1.14.
+  bool ignores_defence = 6;
 }
 
 message FlagCoefs {
