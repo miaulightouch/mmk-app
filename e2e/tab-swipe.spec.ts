@@ -155,6 +155,7 @@ test('the content follows the finger, then turns the page or springs back', asyn
   await page.evaluate(() => (location.hash = '#/progress'))
   const item = '[data-kind=daily] [data-mission]'
   await page.locator(item).first().waitFor()
+  await settle(page)
   const cards = '[data-kind=daily]'
   const grid = await page.evaluate((c) => {
     const g = document.querySelector(c)!.parentElement!
