@@ -793,6 +793,10 @@ export type GameNames = {
    * The side quests' categories (`Epic`, `Guide`, …), by `QuestState.name`.
    */
   questCategories: { [key in string]: string }
+  /**
+   * Equipment names by item key.
+   */
+  equipment: { [key in number]: string }
 }
 
 /**
@@ -1420,6 +1424,79 @@ export type ChatRegion = {
 export type ChatHeard = { region: string; guild: string; name: string; lines: Array<ChatLine> }
 
 /**
+ * What our character is doing.
+ */
+export type Activity =
+  'unknown' | 'idle' | 'combat' | 'gathering' | 'fishing' | 'crafting' | 'riding' | 'resting' | 'down'
+
+/**
+ * Where a piece of equipment is worn.
+ */
+export type EquipSlot =
+  'other' | 'weapon' | 'head' | 'top' | 'bottom' | 'gloves' | 'shoes' | 'ring1' | 'ring2' | 'necklace' | 'emblem'
+
+/**
+ * How much is carried, and how much can be (either not known yet: None).
+ */
+export type Load = { weight: number | null; capacity: number | null }
+
+/**
+ * A piece of equipment worn.
+ */
+export type Gear = {
+  slot: EquipSlot
+  /**
+   * Its key (`GameNames.equipment`).
+   */
+  key: number
+  /**
+   * Enhanced to +N.
+   */
+  enhance: number
+  /**
+   * Its combat attribute, and before what raises it.
+   */
+  attribute: number
+  baseAttribute: number
+  durability: number | null
+  rune: boolean
+  /**
+   * Sockets it has, and how many hold something.
+   */
+  sockets: number
+  socketed: number
+  amplify: number
+  slotBonus: number
+  enchanted: boolean
+}
+
+/**
+ * Our character now (`character` command, `character` web event).
+ */
+export type Character = {
+  name: string | null
+  /**
+   * Job key (`GameNames.jobs`).
+   */
+  job: number | null
+  level: number | null
+  combatScore: number | null
+  /**
+   * Zone key (`GameNames.zones`; 0: in a zone not known).
+   */
+  zone: number | null
+  activity: Activity
+  bag: Load | null
+  accountStorage: Load | null
+  characterStorage: Load | null
+  /**
+   * What it wears, once told (`equipment_known`): weapon first.
+   */
+  equipment: Array<Gear>
+  equipmentKnown: boolean
+}
+
+/**
  * What the last look for an update found. Kept here, so a window made again (from the tray) shows it
  * without looking again.
  */
@@ -1611,6 +1688,7 @@ export type Command =
   | 'game_names'
   | 'icons_ready'
   | 'progress'
+  | 'character'
   | 'guild_chat'
   | 'guild_chat_guilds'
   | 'extensions'

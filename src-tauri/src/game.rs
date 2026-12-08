@@ -196,6 +196,8 @@ pub struct GameNames {
     pub quest_words: HashMap<String, String>,
     /// The side quests' categories (`Epic`, `Guide`, …), by `QuestState.name`.
     pub quest_categories: HashMap<String, String>,
+    /// Equipment names by item key.
+    pub equipment: HashMap<u32, String>,
 }
 
 /// What an altering facility makes.
@@ -468,6 +470,7 @@ impl From<&v1::GameData> for GameNames {
             npcs: g.npcs.clone(),
             buff_icons: m(&g.buff_icons),
             rune_icons: m(&g.rune_icons),
+            equipment: m(&g.equipment),
             barter_shops: g
                 .barter_shops
                 .iter()

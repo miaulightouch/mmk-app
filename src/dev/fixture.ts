@@ -10,6 +10,7 @@
 // &oldui               the viewer's page is of an older build than its host
 // &captures            as if recordings were left in their folder
 // With no ?fixture (the dev server opened as it is): a few saved fights and a live one (DEFAULT).
+import { SAMPLE_EQUIPMENT_NAMES, sampleCharacter } from '@/dev/character'
 import { queryChat, sampleChat, sampleGuilds } from '@/dev/chat'
 import { SAMPLE_BARTER_SHOPS, SAMPLE_MISSIONS, SAMPLE_RECORD_NAMES, sampleProgress } from '@/dev/progress'
 import type { Backend } from '@/lib/backend'
@@ -19,6 +20,7 @@ import type {
   AlteringState,
   BarterPurchaseState,
   BarterShop,
+  Character,
   ChatGuilds,
   ChatLine,
   ChatQuery,
@@ -40,6 +42,8 @@ const local = import.meta.glob<{ default: unknown }>('./local/*.json', { eager: 
 const LOCAL_CHAT = local['./local/chat.json']?.default as { guilds: ChatGuilds; lines: Record<string, ChatLine[]> } | undefined
 const LOCAL_PROGRESS = local['./local/progress.json']?.default as Progress | undefined
 const LOCAL_NAMES = local['./local/names.json']?.default as Partial<GameNames> | undefined
+// Our character as an install saw it (src/dev/local/character.json): shown in place of the sample.
+const LOCAL_CHARACTER = local['./local/character.json']?.default as Character | undefined
 // Real barter shops and what a character bought (src/dev/local/barter.json): shown in place of the samples.
 const LOCAL_BARTER = local['./local/barter.json']?.default as
   { shops: BarterShop[]; dailyReset: number; weeklyReset: number; purchases: BarterPurchaseState[] } | undefined
@@ -202,6 +206,7 @@ export async function createFixture(): Promise<Backend> {
       missions: SAMPLE_MISSIONS,
       barterShops: LOCAL_BARTER?.shops ?? SAMPLE_BARTER_SHOPS,
       ...SAMPLE_RECORD_NAMES,
+      equipment: SAMPLE_EQUIPMENT_NAMES,
       ...LOCAL_ALTERING?.names,
       ...LOCAL_NAMES,
     }),
@@ -238,6 +243,7 @@ export async function createFixture(): Promise<Backend> {
       return queryChat(CHAT[g] ?? [], c, g)
     },
     guild_chat_guilds: () => LOCAL_CHAT?.guilds ?? sampleGuilds(),
+    character: () => LOCAL_CHARACTER ?? sampleCharacter(),
     icons_ready: () => true,
     region_info: () => ({ active: params.get('region') === 'jp' ? 'jp' : 'tw', setting: 'auto', running: [params.get('region') === 'jp' ? 'jp' : 'tw'] }),
     web_access: () => ({ running: false, error: null, urls: [] }),

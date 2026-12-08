@@ -22,6 +22,12 @@ const router = createRouter({
       meta: { title: N('戰鬥分析'), combat: true },
     },
     {
+      path: '/character',
+      name: 'character',
+      component: () => import('@/views/CharacterPage.vue'),
+      meta: { title: N('角色資訊') },
+    },
+    {
       path: '/progress',
       name: 'progress',
       component: () => import('@/views/ProgressPage.vue'),
