@@ -8,7 +8,7 @@ import BarterPicker from '@/components/barter/BarterPicker.vue'
 import GameIcon from '@/components/barter/GameIcon.vue'
 import Icon from '@/components/Icon.vue'
 import Toggle from '@/components/ui/Toggle.vue'
-import { byRegion, moveShop, shopStock, sortShops, type BarterRow, type ShopStock } from '@/lib/barter'
+import { byRegion, moveShop, needs, shopStock, sortShops, type BarterRow, type ShopStock } from '@/lib/barter'
 import { t } from '@/lib/i18n'
 import { until } from '@/lib/missions'
 import { usePersisted } from '@/lib/persisted'
@@ -47,6 +47,12 @@ const groups = computed(() =>
     ? byRegion(stocks.value.map((x) => ({ ...x, region: x.shop.region, regionKey: x.shop.regionKey })))
     : [{ region: '', regionKey: '*', items: stocks.value.map((x) => ({ ...x, region: '', regionKey: '*' })) }],
 )
+
+/** What the products still to buy cost, against what the character holds (bag and storages). */
+const inventory = computed(() => char.value?.records?.inventory ?? null)
+const wanted = computed(() => needs(stocks.value, inventory.value))
+const lacking = computed(() => wanted.value.filter((n) => n.missing !== null && n.missing > 0))
+const unknown = computed(() => wanted.value.filter((n) => n.missing === null))
 
 const open = computed(() => stocks.value.reduce((n, x) => n + x.rows.filter((r) => r.left > 0).length, 0))
 const total = computed(() => stocks.value.reduce((n, x) => n + x.rows.length, 0))
@@ -138,6 +144,37 @@ function step(shown: number[], i: number, by: -1 | 1) {
             <Icon name="plus" />{{ t('新增追蹤') }}
           </button>
         </div>
+
+        <!-- What the products still to buy cost, less what is held: the lacking ones, with how many. -->
+        <section class="card" flex flex-col gap-1 px-3 py-2 data-needs>
+          <h2 class="card-title" flex items-center gap-2>
+            {{ t('缺少的材料') }}
+            <span v-if="inventory" tabular-nums :class="lacking.length ? 'text-warn' : 'text-accent'">{{
+              lacking.length
+            }}</span>
+          </h2>
+          <p v-if="!inventory" class="hint">{{ t('還沒有背包資料：這個角色換一次區域後就會出現。') }}</p>
+          <p v-else-if="!lacking.length" class="hint">{{ t('材料都夠了') }}</p>
+          <ul v-else grid gap-2 :style="COLUMNS">
+            <li v-for="n in lacking" :key="n.id" flex items-center gap-2 min-w-0 data-lack>
+              <GameIcon kind="item" :name="n.icon" :size="32" />
+              <span flex-1 min-w-0>
+                <span block truncate text-sm>{{ n.name }}</span>
+                <span block truncate class="hint"
+                  >{{ t('需要 {n}', { n: n.need }) }}・{{ t('背包 {n}', { n: n.bag ?? 0 }) }}・{{
+                    t('保管箱 {n}', { n: n.storage ?? 0 })
+                  }}</span
+                >
+              </span>
+              <span shrink-0 tabular-nums text-sm font-semibold text-warn>{{
+                t('缺 {n}', { n: n.missing ?? 0 })
+              }}</span>
+            </li>
+          </ul>
+          <p v-if="inventory && unknown.length" class="hint">
+            {{ t('還不知道持有量：{names}', { names: unknown.map((n) => n.name).join('、') }) }}
+          </p>
+        </section>
 
         <section v-for="g in groups" :key="g.regionKey" flex flex-col gap-1.5 data-group>
           <h2 v-if="byArea" flex items-center gap-2 text-sm font-semibold text-muted>

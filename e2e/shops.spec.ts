@@ -48,6 +48,10 @@ test('shop stock: pick what to follow, then see what is left', async ({ page }) 
   await expect(page.locator('[data-left]', { hasText: '已買完' })).toHaveCount(2)
   await expect(page.locator('[data-group]')).toHaveCount(2)
 
+  // What the products still to buy cost, against what is held: item 1 (needs 2 × 2, holds 1 + 1) lacks 2; item 2 (3, holds 3) is enough.
+  await expect(page.locator('[data-lack]')).toHaveCount(1)
+  await expect(page.locator('[data-lack]')).toContainText(/缺 2|Short 2/)
+
   // Not by area: one list, and the order moved by the arrows.
   await page.getByRole('switch', { name: '依地區' }).click()
   await expect(page.locator('[data-group]')).toHaveCount(1)

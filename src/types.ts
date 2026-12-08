@@ -910,6 +910,12 @@ export type BarterProduct = {
   itemIcon: string
   priceIcon: string
   /**
+   * What is paid, to match with what is held: the item's key (0: not an item), or the money as its 1-based row
+   * (0: not money).
+   */
+  priceKey: number
+  priceMoney: number
+  /**
    * When it is on sale (Unix seconds; 0: no start or no end).
    */
   start: number
@@ -994,6 +1000,10 @@ export type Records = {
    * What was bought in the barter shops, once told.
    */
   barter: Array<BarterPurchaseState> | null
+  /**
+   * What the character holds, once told.
+   */
+  inventory: InventoryState | null
 }
 
 export type AbyssSeasonState = {
@@ -1107,6 +1117,35 @@ export type BarterPurchaseState = {
    */
   lastBuy: number
   count: number
+}
+
+/**
+ * What the character holds: items by kind, and money.
+ */
+export type InventoryState = {
+  items: Array<ItemStockState>
+  wallet: Array<MoneyStockState>
+}
+
+/**
+ * How many of an item (`BarterProduct.price_key`) are in the bag and in the storages.
+ */
+export type ItemStockState = {
+  key: number
+  bag: number
+  /**
+   * The account's storage (the same for every character), and the character's own.
+   */
+  accountStorage: number
+  characterStorage: number
+}
+
+/**
+ * How much of a money (`BarterProduct.price_money`) is held.
+ */
+export type MoneyStockState = {
+  money: number
+  amount: number
 }
 
 /**

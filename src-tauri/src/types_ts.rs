@@ -12,7 +12,7 @@ use crate::game::{
     MissionInfo, RaidGroupInfo, RaidInfo,
 };
 use crate::progress::{
-    AbyssSeasonState, AbyssStageState, ArbeitBoardState, ArbeitJobState, ArbeitStatus, BarterPurchaseState, CharacterProgress, DimensionState, MembershipState, MissionState, Progress, RaidGroupState,
+    AbyssSeasonState, AbyssStageState, ArbeitBoardState, ArbeitJobState, ArbeitStatus, BarterPurchaseState, CharacterProgress, DimensionState, InventoryState, ItemStockState, MembershipState, MissionState, MoneyStockState, Progress, RaidGroupState,
     RaidState, Records,
 };
 use crate::replay::ReplayFrame;
@@ -101,6 +101,9 @@ fn generate() -> String {
         ArbeitJobState,
         ArbeitStatus,
         BarterPurchaseState,
+        InventoryState,
+        ItemStockState,
+        MoneyStockState,
         ChatLine,
         ChatQuery,
         ChatPage,

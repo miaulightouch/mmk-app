@@ -94,6 +94,14 @@ export function sampleProgress(now = Date.now() / 1000): Progress {
           memberships: [],
           summonCircleRewards: 7,
           arbeit: null,
+          // 2 of the paid-in item 1 (one in the bag, one in the account storage), 3 of item 2.
+          inventory: {
+            items: [
+              { key: 1, bag: 1, accountStorage: 1, characterStorage: 0 },
+              { key: 2, bag: 3, accountStorage: 0, characterStorage: 0 },
+            ],
+            wallet: [],
+          },
           // Product 1002 was bought once this week (twice: its limit), 2001 once today; 3001 was last week.
           barter: [
             { product: 1002, lastBuy: week - 3 * day, count: 2 },
@@ -130,7 +138,7 @@ export const SAMPLE_RECORD_NAMES = {
 
 /** Made-up barter shops: two with weekly stock, one daily; one product of each kind of limit. */
 type RawShop = Omit<BarterShop, 'key' | 'region' | 'regionKey' | 'npcIcon' | 'products'> & {
-  products: Omit<BarterProduct, 'itemIcon' | 'priceIcon'>[]
+  products: Omit<BarterProduct, 'itemIcon' | 'priceIcon' | 'priceKey' | 'priceMoney'>[]
 }
 const SAMPLE_RAW: RawShop[] = [
   {
@@ -239,11 +247,14 @@ const SAMPLE_RAW: RawShop[] = [
     ],
   },
 ]
+/** The keys of what the made-up products are paid in. */
+const PAID: Record<string, number> = { 湯: 1, 飯: 2, 石: 3, 米: 4 }
+
 export const SAMPLE_BARTER_SHOPS: BarterShop[] = SAMPLE_RAW.map((x, i) => ({
   ...x,
   key: 900 + i,
   region: i < 2 ? '地區甲' : '',
   regionKey: i < 2 ? 'a' : '',
   npcIcon: '',
-  products: x.products.map((p) => ({ ...p, itemIcon: '', priceIcon: '' })),
+  products: x.products.map((p) => ({ ...p, itemIcon: '', priceIcon: '', priceKey: PAID[p.priceItem] ?? 0, priceMoney: 0 })),
 }))
