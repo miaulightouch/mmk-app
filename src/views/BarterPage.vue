@@ -3,6 +3,7 @@
 // can still be bought this cycle. The shops sit by area or in an order of the player's own (dragged, or moved by the
 // arrows); what is followed and the order are kept on this device.
 import { useIntervalFn } from '@vueuse/core'
+import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref } from 'vue'
 import BarterPicker from '@/components/barter/BarterPicker.vue'
 import GameIcon from '@/components/barter/GameIcon.vue'
@@ -11,7 +12,7 @@ import Toggle from '@/components/ui/Toggle.vue'
 import { byRegion, moveShop, shopStock, sortShops, type BarterRow, type ShopStock } from '@/lib/barter'
 import { t } from '@/lib/i18n'
 import { until } from '@/lib/missions'
-import { usePersisted } from '@/lib/persisted'
+import { useBarterStore } from '@/stores/barter'
 import { useNamesStore } from '@/stores/names'
 import { useProgressStore } from '@/stores/progress'
 
@@ -26,9 +27,7 @@ const chars = computed(() => store.progress.characters)
 const char = computed(() => chars.value.find((c) => c.name === pick.value) ?? chars.value[0])
 
 /** Product keys followed, the shops' order (keys), and how they are laid out. */
-const tracked = usePersisted<number[]>('barter.tracked', [])
-const order = usePersisted<number[]>('barter.order', [])
-const byArea = usePersisted<boolean>('barter.byArea', true)
+const { tracked, order, byArea } = storeToRefs(useBarterStore())
 const arranging = ref(false)
 const adding = ref(false)
 
@@ -37,7 +36,7 @@ const stocks = computed<ShopStock[]>(() => {
   if (!c) return []
   const only = new Set(tracked.value)
   const list = names.names.barterShops
-    .map((s) => shopStock(c, s, now.value, only))
+    .map((s) => shopStock(c, s, now.value, only, chars.value))
     .filter((x) => x.rows.length)
     .map((x) => ({ ...x, key: x.shop.key }))
   return sortShops(list, order.value)
@@ -229,7 +228,8 @@ function step(shown: number[], i: number, by: -1 | 1) {
                     <span block truncate text-sm>{{ title(r) }}</span>
                     <span flex items-center gap-1 class="hint"
                       ><GameIcon kind="item" :name="r.priceIcon" :size="14" />{{ r.price }} {{ r.priceItem
-                      }}<template v-if="r.conditional">・{{ t('有條件') }}</template></span
+                      }}<template v-if="r.scope === 'account'">・{{ t('帳號共用') }}</template
+                      ><template v-if="r.conditional">・{{ t('有條件') }}</template></span
                     >
                   </span>
                   <span

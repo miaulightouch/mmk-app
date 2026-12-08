@@ -2,6 +2,7 @@
 import { convertFileSrc, invoke as tauriInvoke } from '@tauri-apps/api/core'
 import type { Tail } from '@/lib/tail'
 import type {
+  BarterTrack,
   BuildInfo,
   ChatGuilds,
   ChatPage,
@@ -78,6 +79,8 @@ export const api = {
   webRole: () => call<boolean>('web_role'),
   setConfig: (config: Config) => call<void>('set_config', { config }),
   setPrefs: (prefs: Prefs) => call<void>('set_prefs', { prefs }),
+  /** The barter page's list, from any device. */
+  setBarter: (barter: BarterTrack) => call<void>('set_barter', { barter }),
   status: () => call<Status>('status'),
   /** Which of the game's services MMK follows this run, and whose clients run. */
   regionInfo: () => call<RegionInfo>('region_info'),

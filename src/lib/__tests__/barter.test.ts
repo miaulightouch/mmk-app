@@ -44,6 +44,20 @@ describe('nextReset', () => {
 })
 
 describe('shopStock', () => {
+  it('counts an account product by the character that bought it last, a character product by its own', () => {
+    const s = shop('daily', [product(1, 5, { scope: 'account' }), product(2, 5)])
+    const a = told([
+      { product: 1, lastBuy: 100 * DAY + 10, count: 2 },
+      { product: 2, lastBuy: 100 * DAY + 10, count: 2 },
+    ])
+    const b = told([
+      { product: 1, lastBuy: 100 * DAY + 500, count: 4 },
+      { product: 2, lastBuy: 100 * DAY + 500, count: 4 },
+    ])
+    expect(shopStock(a, s, now, undefined, [a, b]).rows.map((x) => x.left)).toEqual([1, 3])
+    // Alone, as before.
+    expect(shopStock(a, s, now).rows.map((x) => x.left)).toEqual([3, 3])
+  })
   it('counts only what was bought in this cycle', () => {
     const s = shop('daily', [product(1, 2), product(2, 1), product(3, 0)])
     const r = shopStock(

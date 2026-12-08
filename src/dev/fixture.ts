@@ -156,6 +156,10 @@ export async function createFixture(): Promise<Backend> {
     set_config: ({ config: c }) => {
       config = c as Config
     },
+    set_barter: ({ barter }) => {
+      config = { ...config, barter: barter as Config['barter'] }
+      emit('barter', barter)
+    },
     set_prefs: ({ prefs }) => {
       config = { ...config, prefs: prefs as Config['prefs'] }
     },

@@ -2,12 +2,13 @@
 import { api, listen, readOnly } from '@/lib/backend'
 import type { Tail } from '@/lib/tail'
 import { useAppStore } from '@/stores/app'
+import { useBarterStore } from '@/stores/barter'
 import { useChatStore } from '@/stores/chat'
 import { useMeterStore } from '@/stores/meter'
 import { useNamesStore } from '@/stores/names'
 import { usePrefsStore } from '@/stores/prefs'
 import { useProgressStore } from '@/stores/progress'
-import type { ChatHeard, FightSummary, MeterView, Prefs, Progress, Status } from '@/types'
+import type { BarterTrack, ChatHeard, FightSummary, MeterView, Prefs, Progress, Status } from '@/types'
 
 export async function connect() {
   const app = useAppStore()
@@ -16,6 +17,7 @@ export async function connect() {
   const prefs = usePrefsStore()
   const progress = useProgressStore()
   const chat = useChatStore()
+  const barter = useBarterStore()
 
   let pending: MeterView | null = null
   let frame = 0
@@ -57,6 +59,8 @@ export async function connect() {
     listen<ChatHeard>('guild-chat', (h) => chat.hear(h)),
     // A viewer's display preferences are its own (its settings page); only the host's own characters carry over.
     listen<Prefs>('prefs', (p) => (readOnly() ? (prefs.selfNames = p.selfNames) : prefs.applyPrefs(p))),
+    // The barter page's list is shared by every device, viewers too.
+    listen<BarterTrack>('barter', (b) => barter.apply(b)),
     // Changed outside the settings page (`MMK.exe --web on|off`).
     listen('config', async () => (app.config = await api.getConfig())),
   ])
@@ -69,6 +73,7 @@ export async function connect() {
     if (app.config.prefs) prefs.selfNames = app.config.prefs.selfNames
   } else if (app.config.prefs) prefs.applyPrefs(app.config.prefs)
   else void prefs.setPrefs({})
+  barter.start(app.config.barter)
   void names.load()
   names.iconsReady = await api.iconsReady()
   app.status = await api.status()

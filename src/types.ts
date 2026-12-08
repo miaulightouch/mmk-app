@@ -553,6 +553,10 @@ export type Config = {
    * How the meter is shown; None until the UI first saves them.
    */
   prefs: Prefs | null
+  /**
+   * The barter shops followed; None until the UI first saves it (then a device may bring what it remembered).
+   */
+  barter: BarterTrack | null
 }
 
 /**
@@ -599,6 +603,28 @@ export type Prefs = {
    * Daily and weekly missions: those needing a membership the account lacks are left out.
    */
   hideMembershipMissions: boolean
+}
+
+/**
+ * The barter shop stock page's own choices, kept here so every device shows the same (any viewer may change them).
+ */
+export type BarterTrack = {
+  /**
+   * Products followed, by key.
+   */
+  tracked: Array<number>
+  /**
+   * The shops' order, by key; shops not listed go after.
+   */
+  order: Array<number>
+  /**
+   * Shops grouped by area.
+   */
+  byArea: boolean
+  /**
+   * The order of the materials the shops' products need, by id; those not listed go after.
+   */
+  needOrder: Array<string>
 }
 
 export type LimitBy = 'days' | 'count'
@@ -1461,6 +1487,7 @@ export type Command =
   | 'get_config'
   | 'set_config'
   | 'set_prefs'
+  | 'set_barter'
   | 'start_live'
   | 'dev_replay'
   | 'dev_recordings'
@@ -1542,4 +1569,5 @@ export const DEFAULT_CONFIG: Config = {
     middleware: [],
   },
   prefs: null,
+  barter: null,
 }
