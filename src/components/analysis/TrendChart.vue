@@ -2,8 +2,9 @@
 // DPS over the whole fight: the player in view's line and those ticked beside it, with our side's average per
 // player dashed; for everyone, one line per player for the top few. Stretches where the player did no damage are shaded red (gray where nobody did); the best
 // 10 seconds are marked; targets broken get 破. Dragging across picks a span of time for the rest of the
-// page. The wheel or two fingers zoom (the view is the page's, shared with the other time charts); a double click or
-// tap zooms back out, or drops the span. On touch, a tap shows values, and so does holding a finger and moving it
+// page. The wheel or two fingers zoom (the view is the page's, shared with the other time charts); the values zoom
+// too with the wheel over their axis (or with alt), and with two fingers spread up and down, a drag on their axis
+// moving them. A double click or tap zooms back out, or drops the span. On touch, a tap shows values, and so does holding a finger and moving it
 // (lib/chart/timeGestures.ts).
 import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import ChartTip from '@/components/chart/ChartTip.vue'
@@ -11,7 +12,7 @@ import { drawBreaks, drawXLabels, drawYGrid } from '@/lib/chart/axes'
 import { useCanvas } from '@/lib/chart/canvas'
 import type { Tip } from '@/lib/chart/tip'
 import { useTimeGestures } from '@/lib/chart/timeGestures'
-import { panView, timeAxis, useLocalView, zoomView, type TimeView } from '@/lib/chart/view'
+import { panValues, panView, timeAxis, useLocalView, valueAxis, zoomValues, zoomView, type TimeView, type ValueView } from '@/lib/chart/view'
 import { BEST_SECS, GAP_SECS, TEAM_LINES, gaps, perSecond, type Fight, type Span, type Who } from '@/lib/analysis'
 import { compact, units } from '@/lib/format'
 import { at, smoothPoints } from '@/lib/series'
@@ -32,9 +33,12 @@ const props = defineProps<{
   smoothSecs: number
   /** Seconds shown (zoomed into), or null for all. */
   view: TimeView | null
+  /** DPS shown (zoomed into), or null for the scale of what is in view. */
+  yView: ValueView | null
 }>()
-const emit = defineEmits<{ range: [value: [number, number] | null]; view: [value: TimeView | null] }>()
+const emit = defineEmits<{ range: [value: [number, number] | null]; view: [value: TimeView | null]; yView: [value: ValueView | null] }>()
 const lv = useLocalView(() => props.view, (v) => emit('view', v))
+const ly = useLocalView<ValueView>(() => props.yView, (v) => emit('yView', v))
 const names = useNamesStore()
 
 const PAD = { l: 48, r: 10, t: 16, b: 22 }
@@ -59,16 +63,19 @@ const lines = computed<Line[]>(() => {
   // Everyone: the top few only; thirty lines tell nothing apart.
   return f.actors.slice(0, TEAM_LINES).map(line)
 })
-/** The top of the scale: the highest point shown (zoomed in, of those in view). */
-const ymax = computed(() => {
+/** The top of the scale: the highest point shown (zoomed in, of those in view); with `all`, of the whole fight
+ * (as far as the values zoom out). */
+const peak = (all: boolean) => {
   const S = props.fight.S
-  const [a, z] = props.view ?? [0, Infinity]
+  const [a, z] = (!all && props.view) || [0, Infinity]
   const i0 = Math.max(0, Math.floor(a / S) - 1),
     i1 = Math.min(props.fight.n, Math.ceil(z / S) + 1)
   let m = 1
   for (const l of lines.value) for (let i = i0; i < i1; i++) if (l.pts[i]! > m) m = l.pts[i]!
   return m * 1.08
-})
+}
+const ymax = computed(() => peak(false))
+const ytop = computed(() => peak(true))
 /** Gaps to shade: each point red (the player did nothing) or gray (nobody did). */
 const quiet = computed(() => {
   const f = props.fight
@@ -86,6 +93,10 @@ let drag: { x0: number; x1: number } | null = null
 const end = () => props.fight.duration
 const axis = (w = canvas.value?.clientWidth ?? 1) => timeAxis(lv.get(), end(), PAD.l, w - PAD.r)
 const Tof = (x: number) => Math.min(end(), Math.max(0, axis().T(x)))
+const yaxis = (h = canvas.value?.clientHeight ?? 1) => {
+  const [lo, hi] = ly.get() ?? [0, ymax.value]
+  return valueAxis(lo, hi, PAD.t, h - PAD.t - PAD.b)
+}
 
 const { schedule } = useCanvas(canvas, ({ w, h, begin }) => {
   const ctx = begin()
@@ -96,8 +107,8 @@ const { schedule } = useCanvas(canvas, ({ w, h, begin }) => {
   const X = ax.X
   const ph = h - PAD.t - PAD.b
   const plot = { left: PAD.l, right: w - PAD.r, top: PAD.t, height: ph }
-  const ym = ymax.value
-  const Y = (y: number) => PAD.t + ph - (y / ym) * ph
+  const ya = yaxis(h)
+  const Y = ya.Y
   /** Point i at its middle; the first and last at the axis's ends, so the line spans it. */
   const xs = (i: number) => X(i === 0 ? 0 : i === f.n - 1 ? end() : (i + 0.5) * f.S)
 
@@ -130,13 +141,15 @@ const { schedule } = useCanvas(canvas, ({ w, h, begin }) => {
   }
   ctx.restore()
 
-  drawYGrid(ctx, plot, ym, 4, t)
+  drawYGrid(ctx, plot, ya.hi, 4, t, ya.lo)
   drawXLabels(ctx, ax.from, ax.to, Math.max(3, Math.floor(w / 70)), X, h - PAD.b + 6, t)
 
-  // Lines; the first over the area it fills (one player).
+  // Lines; the first over the area it fills (one player). Zoomed into the values, what is past the plot's top or
+  // bottom is cut off too.
   ctx.save()
   ctx.beginPath()
-  ctx.rect(PAD.l, 0, w - PAD.l - PAD.r, h)
+  if (ly.get()) ctx.rect(PAD.l, PAD.t, w - PAD.l - PAD.r, ph)
+  else ctx.rect(PAD.l, 0, w - PAD.l - PAD.r, h)
   ctx.clip()
   const path = (pts: Float64Array) => {
     ctx.beginPath()
@@ -148,8 +161,8 @@ const { schedule } = useCanvas(canvas, ({ w, h, begin }) => {
   if (props.who && !props.compare.some((w) => w.id !== props.who?.id) && lines.value[0]) {
     const l = lines.value[0]
     path(l.pts)
-    ctx.lineTo(xs(f.n - 1), PAD.t + ph)
-    ctx.lineTo(xs(0), PAD.t + ph)
+    ctx.lineTo(xs(f.n - 1), Math.max(PAD.t + ph, Y(0)))
+    ctx.lineTo(xs(0), Math.max(PAD.t + ph, Y(0)))
     ctx.closePath()
     ctx.fillStyle = alpha(l.color, 0.15)
     ctx.fill()
@@ -194,9 +207,11 @@ const { schedule } = useCanvas(canvas, ({ w, h, begin }) => {
   ctx.lineTo(Math.round(xs(i)) + 0.5, PAD.t + ph)
   ctx.stroke()
   for (const l of lines.value) {
+    const y = Y(l.pts[i]!)
+    if (y < PAD.t - 3 || y > PAD.t + ph + 3) continue
     ctx.fillStyle = l.color
     ctx.beginPath()
-    ctx.arc(xs(i), Y(l.pts[i]!), 3, 0, Math.PI * 2)
+    ctx.arc(xs(i), y, 3, 0, Math.PI * 2)
     ctx.fill()
   }
   // One player: it and the average. Everyone: those doing damage, most first.
@@ -223,8 +238,18 @@ useTimeGestures(canvas, {
     const v = lv.get()
     if (v) lv.set(panView(v, end(), (-dx * (v[1] - v[0])) / plotWidth()))
   },
+  zoomY: (k, y) => ly.set(zoomValues(ly.get() ?? [0, ymax.value], ytop.value, k, yaxis().V(y))),
+  panY: (dy) => {
+    const v = ly.get()
+    if (v) ly.set(panValues(v, ytop.value, dy * yaxis().perPx))
+  },
+  yAxis: PAD.l,
   // Zoomed out first; then the span dropped.
-  reset: () => (lv.get() ? lv.set(null) : emit('range', null)),
+  reset: () => {
+    if (!lv.get() && !ly.get()) return emit('range', null)
+    lv.set(null)
+    ly.set(null)
+  },
   tap: (p, touch) => {
     if (!touch) return
     const i = pointAt(p.x)
@@ -255,7 +280,7 @@ useTimeGestures(canvas, {
   },
 })
 
-watch(() => [props.fight, props.who, props.compare, props.range, props.view, props.best, lines.value, units.value], schedule)
+watch(() => [props.fight, props.who, props.compare, props.range, props.view, props.yView, props.best, lines.value, units.value], schedule)
 </script>
 
 <template>
