@@ -41,6 +41,7 @@ const names = {
     { season: 200, start: 1000, end: 2000, groups: [7, 8], maxWeeklyRewards: 3 },
   ],
   summonCircleMaxRewards: 7,
+  raidSchedules: [],
 }
 
 describe('raidRows', () => {
@@ -56,10 +57,28 @@ describe('raidRows', () => {
         { key: 21, clears: 1, rewardsTaken: 0 },
       ],
     })
-    expect(raidRows(r, names)).toEqual([
+    expect(raidRows(r, names, 0)).toEqual([
       { key: 2, name: '乙', taken: 0, max: 1, icon: '' },
       { key: 1, name: '甲', taken: 2, max: 2, icon: '' },
     ])
+  })
+
+  it('leaves out a group the rotation running now does not open', () => {
+    const r = records({
+      raidGroups: [
+        { key: 1, extraRewards: 0, extraRewardIncrements: 0 },
+        { key: 2, extraRewards: 0, extraRewardIncrements: 0 },
+      ],
+    })
+    const raidSchedules = [
+      { start: 100, end: 200, groups: [1, 2] },
+      { start: 200, end: 300, groups: [2] },
+    ]
+    const keys = (now: number) => raidRows(r, { ...names, raidSchedules }, now).map((x) => x.key)
+    expect(keys(150)).toEqual([2, 1])
+    expect(keys(250)).toEqual([2])
+    // No rotation known for the time: every group with a record.
+    expect(keys(400)).toEqual([2, 1])
   })
 })
 

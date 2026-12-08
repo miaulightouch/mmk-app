@@ -24,6 +24,7 @@ const EMPTY: GameNames = {
   abyssGroups: {},
   abyssDungeons: {},
   abyssSchedules: [],
+  raidSchedules: [],
   dimensionHole: null,
   abyssDifficulties: {},
   dimensionHoleIcon: '',
