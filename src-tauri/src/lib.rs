@@ -1,3 +1,4 @@
+mod chat;
 mod commands;
 mod config;
 mod core_dl;
@@ -10,7 +11,6 @@ mod game;
 mod history;
 mod log;
 mod pcap;
-mod chat;
 mod progress;
 mod rebuild;
 mod region;
