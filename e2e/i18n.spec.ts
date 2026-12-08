@@ -100,3 +100,31 @@ test('a viewer can choose “follow game version” on its settings page, and ke
   await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
   expect(await page.evaluate(() => localStorage.getItem('mmk.lang'))).toBe('"region"')
 })
+
+test('the side menu offers the language too, and it is the same value as on the settings page', async ({ page }) => {
+  await open(page, { fights: [EFFECTS], viewer: true })
+  // A phone keeps the menu in a drawer; a wide window shows its column (icons only: the language is its globe).
+  if ((page.viewportSize()?.width ?? 0) < 900) await page.getByRole('button', { name: '選單' }).click()
+  await page.getByRole('combobox', { name: '語言' }).click()
+  await page.getByRole('option', { name: 'English' }).click()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  expect(await page.evaluate(() => localStorage.getItem('mmk.lang'))).toBe('"en"')
+  // The settings page shows the same choice.
+  await page.evaluate(() => (location.hash = '#/settings'))
+  await expect(page.getByRole('heading', { name: 'Display' })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Language' }).last()).toContainText('English')
+})
+
+test('in the app’s window the side menu sets the app’s language, and saving the settings keeps it', async ({ page }) => {
+  test.skip((page.viewportSize()?.width ?? 0) < 900, 'phones are always viewers')
+  await open(page, { fights: [EFFECTS] })
+  await page.getByRole('combobox', { name: '語言' }).click()
+  await page.getByRole('option', { name: '日本語' }).click()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
+  await page.evaluate(() => (location.hash = '#/settings'))
+  await page.getByRole('tab', { name: '表示', exact: true }).click()
+  await expect(page.getByRole('combobox', { name: '言語' }).last()).toContainText('日本語')
+  // Saving the form (opened before or after) does not bring back an older choice.
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
+})

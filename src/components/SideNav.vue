@@ -7,11 +7,14 @@ import Icon, { type IconName } from '@/components/Icon.vue'
 import MenuLogo from '@/components/MenuLogo.vue'
 import { readOnly } from '@/lib/backend'
 import { extensionPages, useExtensions } from '@/lib/extensions'
+import Select from '@/components/ui/Select.vue'
 import { t } from '@/lib/i18n'
+import { useLanguage } from '@/lib/language'
 import { useSideNav } from '@/lib/sidenav'
 import { useUpdateStore } from '@/stores/update'
 
 const nav = useSideNav()
+const language = useLanguage()
 const update = useUpdateStore()
 
 type Item = { name: string; text: string; icon: IconName; dot?: boolean; params?: Record<string, string> }
@@ -72,6 +75,28 @@ const itemTitle = (i: Item) =>
     >
       <template v-for="(list, k) in [pages, foot]" :key="k">
         <div v-if="list.length" flex flex-col gap-0.5 p-2 :class="k ? 'mt-auto border-t border-line' : ''">
+          <!-- The language, as on the settings page: only its icon while the column shows icons only. -->
+          <template v-if="k">
+            <Select
+              v-if="names"
+              v-model="language.model.value"
+              :options="language.options.value"
+              :label="t('語言')"
+              :title="t('語言')"
+              w-full
+              mb-1
+            />
+            <Select
+              v-else
+              v-model="language.model.value"
+              :options="language.options.value"
+              :label="t('語言')"
+              :title="t('語言')"
+              icon="globe"
+              class="nav-item justify-center"
+              h-10
+            />
+          </template>
           <RouterLink
             v-for="i in list"
             :key="key(i)"
@@ -156,6 +181,14 @@ const itemTitle = (i: Item) =>
           </RouterLink>
         </div>
         <div v-if="foot.length" class="drawer-foot" mt-auto flex flex-col gap-0.5 p-2 border-t border-line>
+          <Select
+            v-model="language.model.value"
+            :options="language.options.value"
+            :label="t('語言')"
+            :title="t('語言')"
+            w-full
+            mb-1
+          />
           <RouterLink
             v-for="i in foot"
             :key="key(i)"

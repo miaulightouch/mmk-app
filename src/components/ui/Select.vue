@@ -4,7 +4,7 @@
 // its longest option (at least the field), up to the window less a margin; past that, an option is cut short with ….
 import { computed } from 'vue'
 import { SelectContent, SelectItem, SelectItemIndicator, SelectItemText, SelectPortal, SelectRoot, SelectScrollDownButton, SelectScrollUpButton, SelectTrigger, SelectValue, SelectViewport } from 'reka-ui'
-import Icon from '@/components/Icon.vue'
+import Icon, { type IconName } from '@/components/Icon.vue'
 
 defineOptions({ inheritAttrs: false })
 const model = defineModel<T>({ required: true })
@@ -17,6 +17,8 @@ const props = defineProps<{
   mono?: boolean
   /** Larger options, easy to pick with a finger (the replay bar). */
   large?: boolean
+  /** Only this icon is shown, in place of the value (a narrow menu); the caller styles the button. */
+  icon?: IconName
 }>()
 
 const index = computed({
@@ -39,13 +41,12 @@ const SCROLL = 'flex items-center justify-center h-5 text-muted cursor-default'
       v-bind="$attrs"
       :aria-label="label"
       :title="title"
-      class="field group"
-      flex items-center justify-between gap-2 text-left cursor-pointer
-      :class="{ 'font-mono text-xs': mono }"
+      :class="icon ? 'cursor-pointer' : { 'field group flex items-center justify-between gap-2 text-left cursor-pointer': true, 'font-mono text-xs': mono }"
     >
+      <Icon v-if="icon" :name="icon" :size="20" />
       <!-- Its text from the options as they are now: an option keeps its position while its text changes. -->
-      <SelectValue truncate>{{ index === undefined ? '—' : options[Number(index)]!.text }}</SelectValue>
-      <Icon name="chevron" :size="12" text-muted shrink-0 transition-transform class="group-data-[state=open]:rotate-180" />
+      <SelectValue v-if="!icon" truncate>{{ index === undefined ? '—' : options[Number(index)]!.text }}</SelectValue>
+      <Icon v-if="!icon" name="chevron" :size="12" text-muted shrink-0 transition-transform class="group-data-[state=open]:rotate-180" />
     </SelectTrigger>
     <SelectPortal>
       <SelectContent
