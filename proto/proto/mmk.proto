@@ -299,6 +299,9 @@ message GameData {
   // Words the game puts in a quest's text as `%kind,args%` markers, as it shows them: keyed `world,<area>` (a town's
   // or field's name) and `fakeitem,<id>` (a quest item's name). Since contract 1.21.
   map<string, string> quest_words = 43;
+  // The side quests' categories (the client's QuestSideCategory: Epic, Character, Guide, Field, Encounter, Event,
+  // Repeat, Hidden, Normal), by the quest's UniqueName (QuestState.name). Since contract 1.20.
+  map<string, string> quest_categories = 44;
 }
 
 // What an altering facility makes. Since contract 1.18.

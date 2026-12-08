@@ -1,8 +1,10 @@
 // The character's quests as the game's quest log lists them (not the part-time jobs: lib/arbeit.ts): in progress, then
 // those not accepted yet, then those done. The texts are as the game told them, with its own markers filled in or
 // taken out. As last told: the log changes when the character is next online.
+import type { ArbeitBoard, ArbeitRow } from '@/lib/arbeit'
+import { DIFFICULTY } from '@/lib/arbeit'
+import { N, t } from '@/lib/i18n'
 import type { GameNames, QuestKind, QuestState, QuestStatus, Records } from '@/types'
-import { N } from '@/lib/i18n'
 
 export type QuestObjective = { text: string; count: number; goal: number; done: boolean }
 
@@ -13,9 +15,9 @@ export type QuestRow = {
   kind: QuestKind
   title: string
   description: string
-  npc: string
+  /** The line under the title: who gives it, and where it is at. */
+  sub: string
   status: QuestStatus
-  stepTitle: string
   objectives: QuestObjective[]
   /** When it must be done by (Unix seconds; 0: no limit or not accepted). */
   deadline: number
@@ -23,6 +25,26 @@ export type QuestRow = {
   expired: boolean
   repeatable: boolean
   rewarded: boolean
+  /** The filter it falls under; none for a quest that is not a side quest (they match none of the filters). */
+  filter: QuestFilter | null
+}
+
+/** The quest log's own filters by kind of quest, as the client names them (its QuestCardFilterItem). Essential (an epic
+ * quest that others need first) is not told apart from epic: which they are is not read yet. */
+export type QuestFilter = 'epic' | 'character' | 'guide' | 'repeat' | 'etc'
+export const FILTERS: { key: QuestFilter; title: string }[] = [
+  { key: 'epic', title: N('史詩') },
+  { key: 'character', title: N('角色') },
+  { key: 'guide', title: N('引導') },
+  { key: 'repeat', title: N('任務') },
+  { key: 'etc', title: N('一般') },
+]
+/** What the client does with a side quest's category (QuestSideCategory), as its filter does (read from its code). */
+const FILTER_OF: Record<string, QuestFilter> = {
+  Epic: 'epic',
+  Character: 'character',
+  Guide: 'guide',
+  Repeat: 'repeat',
 }
 
 export type QuestGroup = { key: QuestStatus; title: string; rows: QuestRow[] }
@@ -49,6 +71,8 @@ export function questText(s: string, npcs: Record<string, string> = {}, words: R
       const k = kind.toLowerCase()
       if (k === 'npc') return (args[0] && npcName(npcs, args[0])) || '…'
       // A quest item is named by the last of its arguments (its quest's name comes first).
+      // A rune's tier is a star and its number (the client's `NoRichText_RuneTierFormat`: `★{0}`).
+      if (k === 'runetier') return `★${args.at(-1) ?? ''}`
       return words[`${k},${k === 'fakeitem' ? args.at(-1) : args.join(',')}`] || '…'
     })
     .replace(/\\n/g, '\n')
@@ -64,7 +88,13 @@ function npcName(npcs: Record<string, string>, internal: string): string | undef
   return v && npcs[v]
 }
 
-function row(q: QuestState, npcs: Record<string, string>, words: Record<string, string>, now: number): QuestRow {
+function row(
+  q: QuestState,
+  npcs: Record<string, string>,
+  words: Record<string, string>,
+  categories: Record<string, string>,
+  now: number,
+): QuestRow {
   const text = (x: string) => questText(x, npcs, words)
   return {
     quest: q.quest,
@@ -72,9 +102,8 @@ function row(q: QuestState, npcs: Record<string, string>, words: Record<string, 
     kind: q.kind,
     title: text(q.title),
     description: text(q.description),
-    npc: npcs[q.npc] || npcName(npcs, q.npc) || '',
+    sub: [npcs[q.npc] || npcName(npcs, q.npc) || '', text(q.stepTitle)].filter(Boolean).join('・'),
     status: q.status,
-    stepTitle: text(q.stepTitle),
     objectives: q.objectives.map((o) => ({
       text: text(o.text),
       count: o.count,
@@ -85,13 +114,21 @@ function row(q: QuestState, npcs: Record<string, string>, words: Record<string, 
     expired: q.deadline > 0 && now >= q.deadline && q.status === 'accepted',
     repeatable: q.repeatable,
     rewarded: q.rewarded,
+    filter: categories[q.name] ? (FILTER_OF[categories[q.name]!] ?? 'etc') : null,
   }
 }
 
 /** The log of a character's records; `null` when none was told yet. */
-export function questLog(r: Records, names: Pick<GameNames, 'npcs' | 'questWords'>, now: number): QuestGroup[] | null {
+export function questLog(
+  r: Records,
+  names: Pick<GameNames, 'npcs' | 'questWords' | 'questCategories'>,
+  now: number,
+  filter: QuestFilter | null = null,
+): QuestGroup[] | null {
   if (!r.quests) return null
-  const rows = r.quests.map((q) => row(q, names.npcs, names.questWords ?? {}, now))
+  const rows = r.quests
+    .map((q) => row(q, names.npcs, names.questWords ?? {}, names.questCategories ?? {}, now))
+    .filter((x) => !filter || x.filter === filter)
   return ORDER.map((key) => ({
     key,
     title: GROUP[key],
@@ -105,4 +142,31 @@ export function questProgress(q: QuestRow): number {
   const known = q.objectives.filter((o) => o.goal > 0)
   if (!known.length) return 0
   return known.reduce((s, o) => s + Math.min(1, o.count / o.goal), 0) / known.length
+}
+
+/**
+ * The part-time jobs in the shape of the log, so that both show alike: a job is on the board (`open`), taken
+ * (`accepted`, with the time it must be done by) or done; what it is about is its one objective, which the game
+ * tells no progress of.
+ */
+export function arbeitLog(b: ArbeitBoard, now: number): QuestGroup[] {
+  const row = (j: ArbeitRow): QuestRow => ({
+    quest: j.quest,
+    instance: 0,
+    kind: 'unknown',
+    title: j.title,
+    description: j.reward,
+    sub: [j.npc, j.place, j.difficulty === 'unknown' ? '' : t(DIFFICULTY[j.difficulty])].filter(Boolean).join('・'),
+    status: j.status === 'accepted' ? 'accepted' : j.status === 'done' ? 'done' : 'open',
+    objectives: j.reward ? [{ text: j.reward, count: 0, goal: 1, done: false }] : [],
+    deadline: j.deadline,
+    expired: j.deadline > 0 && now >= j.deadline && j.status === 'accepted',
+    repeatable: false,
+    rewarded: j.rewarded,
+    filter: null,
+  })
+  const rows = b.rows.map(row)
+  return ORDER.map((key) => ({ key, title: GROUP[key], rows: rows.filter((x) => x.status === key) })).filter(
+    (g) => g.rows.length,
+  )
 }

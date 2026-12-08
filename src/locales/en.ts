@@ -555,7 +555,6 @@ export default {
   可接: 'Open',
   進行中: 'In progress',
   完成: 'Done',
-  '，{time}內完成': ', due in {time}',
   任務: 'Quests',
   '任務／兼職': 'Quests / Part-time Jobs',
   接取前: 'Not accepted',
@@ -563,6 +562,10 @@ export default {
   已截止: 'Expired',
   '剩餘 {time}': '{time} left',
   '還沒有任務資料：這個角色換一次區域後就會出現。': 'No quests yet: they show once this character changes zones.',
+  史詩: 'Epic',
+  角色: 'Character',
+  引導: 'Guide',
+  一般: 'Other',
   '還沒有兼職資料：這個角色換一次區域後就會出現。':
     'No part-time jobs yet: they show once this character changes zones.',
   '兼職板已刷新，要等這個角色上線後才會更新。':

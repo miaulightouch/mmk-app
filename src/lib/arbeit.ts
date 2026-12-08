@@ -8,6 +8,8 @@ export type ArbeitRow = {
   title: string
   npc: string
   place: string
+  /** What it is about, as the game shows it (empty for some). */
+  reward: string
   kind: ArbeitKind
   difficulty: ArbeitDifficulty
   status: ArbeitStatus
@@ -74,6 +76,7 @@ export function arbeitBoard(
         title: shownTitle(info?.title || j.title, names.npcs),
         npc: names.npcs[j.npc] || info?.npc || '',
         place: info?.place ?? '',
+        reward: info?.reward ?? '',
         kind: info?.kind ?? 'unknown',
         difficulty: info?.difficulty ?? 'unknown',
         status: j.status,

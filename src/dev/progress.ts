@@ -258,6 +258,8 @@ export const SAMPLE_RECORD_NAMES = {
   },
   npcs: { NpcA: '商人甲' },
   arbeitRenewMinutes: 720,
+  // Side_Test is a guide quest, Side_Open a repeating one (the client's QuestSideCategory); the others are not side quests.
+  questCategories: { Side_Test: 'Guide', Side_Open: 'Repeat' },
   arbeits: {
     1: { title: '兼職甲', npc: '', place: '村莊', kind: 'basic', difficulty: 'easy', reward: '' },
     2: { title: '兼職乙', npc: '', place: '城市', kind: 'basic', difficulty: 'hard', reward: '' },

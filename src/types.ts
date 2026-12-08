@@ -789,6 +789,10 @@ export type GameNames = {
    * Words in a quest's text as the game shows them, by marker (`world,<area>`, `fakeitem,<id>`).
    */
   questWords: { [key in string]: string }
+  /**
+   * The side quests' categories (`Epic`, `Guide`, …), by `QuestState.name`.
+   */
+  questCategories: { [key in string]: string }
 }
 
 /**

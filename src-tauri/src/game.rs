@@ -186,6 +186,8 @@ pub struct GameNames {
     pub altering_facilities: HashMap<AlteringFacility, String>,
     /// Words in a quest's text as the game shows them, by marker (`world,<area>`, `fakeitem,<id>`).
     pub quest_words: HashMap<String, String>,
+    /// The side quests' categories (`Epic`, `Guide`, …), by `QuestState.name`.
+    pub quest_categories: HashMap<String, String>,
 }
 
 /// What an altering facility makes.
@@ -506,6 +508,7 @@ impl From<&v1::GameData> for GameNames {
                 .filter(|(f, _)| *f != AlteringFacility::Unknown)
                 .collect(),
             quest_words: g.quest_words.clone(),
+            quest_categories: g.quest_categories.clone(),
         }
     }
 }

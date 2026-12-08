@@ -4,13 +4,14 @@
 // change after; what was last heard is kept per character (the newest first), so others show as when last played.
 import { useIntervalFn } from '@vueuse/core'
 import { computed, onMounted, ref } from 'vue'
-import ProgressRing from '@/components/progress/ProgressRing.vue'
-import { arbeitBoard, DIFFICULTY, STATUS, type ArbeitRow } from '@/lib/arbeit'
+import PageMeta from '@/components/PageMeta.vue'
+import QuestItem from '@/components/quests/QuestItem.vue'
+import { arbeitBoard } from '@/lib/arbeit'
 import { when } from '@/lib/format'
 import { N, t } from '@/lib/i18n'
 import { useNarrow } from '@/lib/media'
 import { until } from '@/lib/missions'
-import { questLog, questProgress } from '@/lib/quests'
+import { arbeitLog, FILTERS, questLog, type QuestFilter } from '@/lib/quests'
 import { useTabSwipe } from '@/lib/tabSwipe'
 import { useNamesStore } from '@/stores/names'
 import { useProgressStore } from '@/stores/progress'
@@ -40,9 +41,19 @@ useTabSwipe(
   useNarrow(),
 )
 
-const log = computed(() => {
+/** The log's own filters by kind of quest: those some quest falls under, one at a time. */
+const filter = ref<QuestFilter | null>(null)
+const everything = computed(() => {
   const r = char.value?.records
   return r ? questLog(r, names.names, now.value) : null
+})
+const filters = computed(() =>
+  FILTERS.filter((f) => everything.value?.some((g) => g.rows.some((q) => q.filter === f.key))),
+)
+const shown = computed(() => (filters.value.some((f) => f.key === filter.value) ? filter.value : null))
+const log = computed(() => {
+  const r = char.value?.records
+  return r ? questLog(r, names.names, now.value, shown.value) : null
 })
 const questCount = computed(() => {
   const l = log.value
@@ -56,12 +67,7 @@ const arbeit = computed(() => {
 const arbeitCount = computed(() => (arbeit.value ? `${arbeit.value.done}/${arbeit.value.rows.length}` : ''))
 const tabCount = (key: string) => (key === 'arbeit' ? arbeitCount.value : questCount.value)
 
-/** A job's line on hover: who gives it, where, how hard, and by when it must be done. */
-function jobHint(j: ArbeitRow) {
-  const by = j.status === 'accepted' && j.deadline ? t('，{time}內完成', { time: until(j.deadline, now.value) }) : ''
-  return [j.npc, j.place, t(DIFFICULTY[j.difficulty])].filter(Boolean).join('・') + by
-}
-const pct = (x: number) => `${Math.round(x * 100)}%`
+const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, now.value) : null))
 </script>
 
 <template>
@@ -82,11 +88,9 @@ const pct = (x: number) => `${Math.round(x * 100)}%`
           {{ c.name }}
         </button>
       </div>
-      <Teleport defer to="#topbar-page">
-        <span class="hint" whitespace-nowrap data-updated>{{
-          t('最後更新 {time}', { time: when(char.records?.updated || char.updated) })
-        }}</span>
-      </Teleport>
+      <PageMeta data-updated>{{
+        t('最後更新 {time}', { time: when(char.records?.updated || char.updated) })
+      }}</PageMeta>
       <div class="card sm:hidden" shrink-0 p-1 grid grid-cols-2 gap-1 role="tablist" data-tabs>
         <button
           v-for="tb in TABS"
@@ -119,6 +123,19 @@ const pct = (x: number) => `${Math.round(x * 100)}%`
             </h2>
           </div>
           <div flex-1 min-h-0 overflow-y-auto data-scroll>
+            <div v-if="filters.length" flex flex-wrap gap-1 px-3 pb-1 role="group" data-filters>
+              <button
+                v-for="f in [{ key: null, title: '全部' }, ...filters]"
+                :key="f.key ?? 'all'"
+                class="btn"
+                text-xs
+                :class="shown === f.key ? 'border-accent text-accent' : ''"
+                :aria-pressed="shown === f.key"
+                @click="filter = f.key"
+              >
+                {{ t(f.title) }}
+              </button>
+            </div>
             <p v-if="!log" class="hint" px-3 pb-2>{{ t('還沒有任務資料：這個角色換一次區域後就會出現。') }}</p>
             <p v-else-if="!log.length" class="hint" px-3 pb-2 data-empty>{{ t('目前沒有任務。') }}</p>
             <template v-else>
@@ -127,57 +144,7 @@ const pct = (x: number) => `${Math.round(x * 100)}%`
                   {{ t(g.title) }} <span tabular-nums>{{ g.rows.length }}</span>
                 </h3>
                 <ul flex flex-col gap-1.5 px-2>
-                  <li
-                    v-for="q in g.rows"
-                    :key="q.quest"
-                    rounded
-                    border
-                    border-line
-                    px-2.5
-                    py-2
-                    min-w-0
-                    :class="q.status === 'done' ? 'opacity-60' : ''"
-                    :title="q.description"
-                    data-quest
-                  >
-                    <div flex items-baseline gap-2>
-                      <b flex-1 min-w-0 text-sm break-words data-title>{{ q.title }}</b>
-                      <span
-                        v-if="q.deadline"
-                        shrink-0
-                        text-xs
-                        tabular-nums
-                        :class="q.expired ? 'text-warn' : 'text-muted'"
-                        data-deadline
-                      >
-                        {{ q.expired ? t('已截止') : t('剩餘 {time}', { time: until(q.deadline, now) }) }}
-                      </span>
-                    </div>
-                    <p v-if="q.stepTitle || q.npc" class="hint" text-xs break-words>
-                      {{ [q.npc, q.stepTitle].filter(Boolean).join('・') }}
-                    </p>
-                    <ul v-if="q.status === 'accepted' && q.objectives.length" mt-1 flex flex-col gap-1>
-                      <li v-for="(o, i) in q.objectives" :key="i" text-xs data-objective>
-                        <div flex items-baseline gap-2>
-                          <span flex-1 min-w-0 break-words :class="o.done ? 'text-muted' : ''">{{ o.text }}</span>
-                          <span shrink-0 tabular-nums :class="o.done ? 'text-good' : ''"
-                            >{{ o.count }}<template v-if="o.goal">/{{ o.goal }}</template></span
-                          >
-                        </div>
-                        <div v-if="o.goal" h-1 rounded bg-raised overflow-hidden mt-0.5>
-                          <div
-                            h-full
-                            :class="o.done ? 'bg-good' : 'bg-accent'"
-                            :style="{ width: pct(Math.min(1, o.count / o.goal)) }"
-                          />
-                        </div>
-                      </li>
-                    </ul>
-                    <p v-else-if="q.status === 'open' && q.description" class="hint" text-xs mt-0.5 break-words>
-                      {{ q.description }}
-                    </p>
-                    <span class="sr-only" data-progress>{{ pct(questProgress(q)) }}</span>
-                  </li>
+                  <QuestItem v-for="q in g.rows" :key="q.quest" :row="q" :now="now" />
                 </ul>
               </section>
             </template>
@@ -204,20 +171,14 @@ const pct = (x: number) => `${Math.round(x * 100)}%`
               <p v-if="arbeit.stale" class="hint" px-3 pb-1 text-warn>
                 {{ t('兼職板已刷新，要等這個角色上線後才會更新。') }}
               </p>
-              <ul px-3 pb-3 grid grid-cols-3 auto-rows-fr gap-2>
-                <ProgressRing
-                  v-for="j in arbeit.rows"
-                  :key="j.quest"
-                  data-arbeit
-                  :title="j.title"
-                  :sub="j.npc || j.place"
-                  :hint="jobHint(j)"
-                  :count="j.status === 'done' ? 1 : j.status === 'accepted' ? 0.5 : 0"
-                  :goal="1"
-                  :label="j.status === 'accepted' ? t(STATUS.accepted) : undefined"
-                  :rewarded="j.rewarded"
-                />
-              </ul>
+              <section v-for="g in jobs ?? []" :key="g.key" pb-2 :data-group="g.key">
+                <h3 px-3 pt-1 pb-1 text-xs font-semibold text-muted>
+                  {{ t(g.title) }} <span tabular-nums>{{ g.rows.length }}</span>
+                </h3>
+                <ul flex flex-col gap-1.5 px-2>
+                  <QuestItem v-for="j in g.rows" :key="j.quest" :row="j" :now="now" />
+                </ul>
+              </section>
             </template>
           </div>
           <p v-if="arbeit?.next" class="hint" px-3 pt-1 pb-2 text-right data-reset>
