@@ -6,7 +6,7 @@
 // what a rune puts on) on its source; a source with none keeps the room so the column stays straight.
 import { computed, ref } from 'vue'
 import { compact, fmt } from '@/lib/format'
-import { STEP_NAME, STEP_NOTE, multiplies, pct, times, type HitCalc } from '@/lib/hitCalc'
+import { STEP_NAME, STEP_NOTE, multiplies, pct, times, triggerName, type HitCalc } from '@/lib/hitCalc'
 import { hideBroken } from '@/lib/nav'
 import { useNamesStore } from '@/stores/names'
 import { t } from '@/lib/i18n'
@@ -29,6 +29,8 @@ const rest = computed(() => props.calc.rest)
 const fits = computed(() => rest.value >= 0.94 && rest.value <= 1.06)
 /** An effect's name; one the game gives none (a skill's season module) by what it is. */
 const sourceName = (kind: string, key: number) => (!key ? '—' : names.names.buffs[key] || (kind === 'skillBonus' ? t('技能模組') : names.buffName(key)))
+/** The skill behind a source, unless it bears the effect's own name (no need to say it twice). */
+const triggerOf = (kind: string, x: CalcSource) => triggerName(sourceName(kind, x.key), x.skill !== null ? names.skillName(x.skill) : null)
 /** Lower defence helps; anything else helps when it adds. */
 const helps = (kind: string, v: number) => (kind === 'defence' ? v < 0 : v >= 0)
 const num = (x: number) => (x >= 1e5 ? compact(x) : fmt(Math.round(x)))
@@ -71,7 +73,7 @@ const iconColumn = computed(() => props.calc.steps.some((s) => s.sources.some((x
             <span shrink-0 :class="helps(s.kind, x.value) ? 'text-good' : 'text-bad'">{{ multiplies(s.kind) ? times(1 + x.value) : pct(x.value) }}</span>
             <span font-sans min-w-0 truncate text-text>{{ sourceName(s.kind, x.key) }}</span>
             <span v-if="x.stacks > 1" shrink-0 text-muted>{{ t('{n} 層', { n: x.stacks }) }}</span>
-            <span v-if="x.skill !== null" font-sans shrink-0 text-muted truncate>← {{ names.skillName(x.skill) }}</span>
+            <span v-if="triggerOf(s.kind, x)" font-sans shrink-0 text-muted truncate>← {{ triggerOf(s.kind, x) }}</span>
             <span v-if="x.onTarget" font-sans shrink-0 text-muted>{{ t('（目標身上）') }}</span>
           </li>
         </ul>
