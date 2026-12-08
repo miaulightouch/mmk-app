@@ -12,6 +12,7 @@ import Toggle from '@/components/ui/Toggle.vue'
 import { byRegion, moveShop, needs, shopStock, sortShops, type BarterRow, type ShopStock } from '@/lib/barter'
 import { t } from '@/lib/i18n'
 import { until } from '@/lib/missions'
+import { useTabSwipe } from '@/lib/tabSwipe'
 import { useBarterStore } from '@/stores/barter'
 import { useNamesStore } from '@/stores/names'
 import { useProgressStore } from '@/stores/progress'
@@ -88,6 +89,8 @@ function needUp() {
 /** Wide: the materials stand as a column at the end; narrow: the page has two tabs, shops and materials. */
 const wide = useMediaQuery('(min-width: 768px)')
 const tab = ref<'shops' | 'needs'>('shops')
+const page = ref<HTMLElement | null>(null)
+useTabSwipe(page, ['shops', 'needs'] as const, tab, () => !wide.value)
 const unknown = computed(() => wanted.value.filter((n) => n.missing === null))
 
 const open = computed(() => stocks.value.reduce((n, x) => n + x.rows.filter((r) => r.left > 0).length, 0))
@@ -133,7 +136,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
 </script>
 
 <template>
-  <main class="page" min-h-0 overflow-auto p-2 flex flex-col gap-2>
+  <main ref="page" class="page" min-h-0 overflow-auto p-2 flex flex-col gap-2>
     <p v-if="!char" class="empty" h-full grid place-items-center text-center>
       {{ t('還沒有角色資料：進遊戲後換一次區域（或傳送）就會出現。') }}
     </p>
@@ -381,6 +384,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
                   text-muted
                   :aria-label="t('拖曳排序')"
                   data-need-grip
+                  data-no-swipe
                   @pointerdown="needDown($event, n.id)"
                   @pointermove="needMove"
                   @pointerup="needUp"
