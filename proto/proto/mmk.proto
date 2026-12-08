@@ -417,6 +417,25 @@ message CalcRules {
   // Skills whose coefficient depends on the kind of hit, by skill key: the first case whose flags the hit all has
   // is its coefficient; with none, the one in CalcTables.coefs.
   map<uint32, FlagCoefs> coef_by_flags = 11;
+  // Extras measured on a skill's hits that no table gives, by skill key: the first case a hit fits applies. Such
+  // hits learn a target factor of their own (per kind and case): the kind's, learned from other hits, does not
+  // fit them. Since contract 1.13.
+  map<uint32, MeasuredBonuses> measured = 12;
+}
+
+message MeasuredBonuses {
+  repeated MeasuredBonus cases = 1;
+}
+
+message MeasuredBonus {
+  // The extra, as measured.
+  double factor = 1;
+  // Only while the target carries this status effect (0: always).
+  uint32 on_target = 2;
+  // Not on a hit with all these flags (bit n for HitFlag n; 0: none).
+  uint64 without_flags = 3;
+  // Shown with the hit's receipt.
+  string note = 4;
 }
 
 message FlagCoefs {

@@ -61,6 +61,19 @@ pub struct Rules {
     pub flag_notes: Vec<(u32, String)>,
     /// Skills whose coefficient depends on the kind of hit: (flags, coefficient), the first whose flags a hit all has.
     pub coef_by_flags: HashMap<u32, Vec<(u64, f64)>>,
+    /// Measured extras by skill: the first case a hit fits.
+    pub measured: HashMap<u32, Vec<Measured>>,
+}
+
+/// An extra measured on a skill's hits ([v1::MeasuredBonus]).
+#[derive(Default, Debug, Clone, PartialEq)]
+pub struct Measured {
+    pub factor: f64,
+    /// Only while the target carries this status effect (0: always).
+    pub on_target: u32,
+    /// Not on a hit with all these flags (0: none).
+    pub without_flags: u64,
+    pub note: String,
 }
 
 impl From<&v1::CalcTables> for CalcData {
@@ -95,6 +108,11 @@ impl From<&v1::CalcRules> for Rules {
             skill_notes: r.skill_notes.iter().map(|(k, v)| (*k, v.clone())).collect(),
             flag_notes,
             coef_by_flags: r.coef_by_flags.iter().map(|(k, v)| (*k, v.cases.iter().map(|c| (c.flags, c.coef)).collect())).collect(),
+            measured: r
+                .measured
+                .iter()
+                .map(|(k, v)| (*k, v.cases.iter().map(|c| Measured { factor: c.factor, on_target: c.on_target, without_flags: c.without_flags, note: c.note.clone() }).collect()))
+                .collect(),
         }
     }
 }
@@ -152,6 +170,8 @@ pub enum StepKind {
     Final,
     /// A skill's own extra multiplier, from a skill effect that powers it up.
     SkillBonus,
+    /// An extra measured on the skill's hits that no table gives (source: the effect on the target it needs).
+    Measured,
     Crit,
     MultiHit,
     Counter,
@@ -217,6 +237,9 @@ pub struct HitCalc {
     pub rest: f64,
     /// Known gaps, in words.
     pub missing: Vec<String>,
+    /// The measured case the hit fits, (skill, case, factor): it learns a target factor of its own.
+    #[serde(skip)]
+    pub(crate) own: Option<(u32, usize, f64)>,
 }
 
 /// The hit flags as words (none for those that do not show).
@@ -370,6 +393,16 @@ pub(crate) fn work_out(d: &CalcData, h: &HitIn, actual: u64) -> Option<HitCalc> 
         let factor = if h.flags & flag::BREAK_EXTENDED != 0 && extended > 0.0 { factor * extended } else { factor };
         steps.push(CalcStep { kind: StepKind::SkillBonus, factor: round(factor, 6), inferred: true, sources: vec![] });
     }
+    let mut own = None;
+    let fits = |m: &&Measured| m.factor > 0.0 && (m.on_target == 0 || h.on_target.iter().any(|e| e.0 == m.on_target)) && (m.without_flags == 0 || h.flags & m.without_flags != m.without_flags);
+    if let Some((i, m)) = d.rules.measured.get(&h.skill).and_then(|cases| cases.iter().enumerate().find(|(_, m)| fits(m))) {
+        let sources = if m.on_target == 0 { vec![] } else { vec![src(m.on_target, 1, m.factor - 1.0, true)] };
+        steps.push(CalcStep { kind: StepKind::Measured, factor: round(m.factor, 6), inferred: true, sources });
+        if !m.note.is_empty() {
+            missing.push(m.note.clone());
+        }
+        own = Some((h.skill, i, m.factor));
+    }
     let mut flagged = |on: bool, kind: StepKind, factor: f64| {
         if on && factor > 0.0 {
             steps.push(CalcStep { kind, factor, inferred: true, sources: vec![] });
@@ -403,6 +436,7 @@ pub(crate) fn work_out(d: &CalcData, h: &HitIn, actual: u64) -> Option<HitCalc> 
         target: None,
         rest: round(rest, 4),
         missing,
+        own,
     })
 }
 
@@ -445,15 +479,28 @@ pub(crate) fn round(v: f64, places: i32) -> f64 {
 /// Each hit's target factor and what is left after it: the median of actual / predicted over the hits on its
 /// kind of monster that count toward it ([`sets_target`]), with enough of them. Too few on the kind, a hit
 /// whose target's defence was worked out takes the median over all such hits.
+///
+/// A hit with a measured extra (`own`) counts toward its kind's factor as it would without it (so other hits'
+/// factors stay as they were), but takes a factor of its own: over the hits of its skill and case on the kind,
+/// else over those on any kind whose defence is known, else the kind's.
 pub(crate) fn set_targets(hits: &mut [(u64, u64, u64, Option<HitCalc>)]) {
     let mut by_kind: HashMap<u64, Vec<f64>> = HashMap::new();
     let mut with_defence = vec![];
+    let mut own_by_kind: HashMap<(u64, u32, usize), Vec<f64>> = HashMap::new();
+    let mut own_with_defence: HashMap<(u32, usize), Vec<f64>> = HashMap::new();
     for (kind, actual, flags, c) in hits.iter() {
         if let Some(c) = c.as_ref().filter(|c| c.predicted > 0.0 && sets_target(*flags)) {
             let r = *actual as f64 / c.predicted;
-            by_kind.entry(*kind).or_default().push(r);
+            let plain = r * c.own.map_or(1.0, |o| o.2);
+            by_kind.entry(*kind).or_default().push(plain);
             if c.defence.is_some() {
-                with_defence.push(r);
+                with_defence.push(plain);
+            }
+            if let Some((skill, case, _)) = c.own {
+                own_by_kind.entry((*kind, skill, case)).or_default().push(r);
+                if c.defence.is_some() {
+                    own_with_defence.entry((skill, case)).or_default().push(r);
+                }
             }
         }
     }
@@ -466,9 +513,15 @@ pub(crate) fn set_targets(hits: &mut [(u64, u64, u64, Option<HitCalc>)]) {
     };
     let by_kind: HashMap<u64, f64> = by_kind.into_iter().filter_map(|(k, v)| Some((k, median(v)?))).collect();
     let shared = median(with_defence);
+    let own_by_kind: HashMap<(u64, u32, usize), f64> = own_by_kind.into_iter().filter_map(|(k, v)| Some((k, median(v)?))).collect();
+    let own_shared: HashMap<(u32, usize), f64> = own_with_defence.into_iter().filter_map(|(k, v)| Some((k, median(v)?))).collect();
     for (kind, actual, _, c) in hits.iter_mut() {
         if let Some(c) = c {
-            let m = by_kind.get(kind).copied().or(if c.defence.is_some() { shared } else { None });
+            let kind_factor = || by_kind.get(kind).copied().or(if c.defence.is_some() { shared } else { None });
+            let m = match c.own {
+                Some((skill, case, _)) => own_by_kind.get(&(*kind, skill, case)).copied().or(if c.defence.is_some() { own_shared.get(&(skill, case)).copied() } else { None }).or_else(kind_factor),
+                None => kind_factor(),
+            };
             c.target = m.map(|m| round(m, 4));
             let p = c.predicted * c.target.unwrap_or(1.0);
             c.rest = if p > 0.0 { round(*actual as f64 / p, 4) } else { 0.0 };
@@ -641,7 +694,7 @@ mod tests {
 
     #[test]
     fn target_factor_is_the_median() {
-        let c = |p: f64| Some(HitCalc { attack: 1.0, coef: 1.0, enhance: 1.0, base: p, steps: vec![], predicted: p, defence: None, target: None, rest: 0.0, missing: vec![] });
+        let c = |p: f64| Some(HitCalc { attack: 1.0, coef: 1.0, enhance: 1.0, base: p, steps: vec![], predicted: p, defence: None, target: None, rest: 0.0, missing: vec![], own: None });
         let mut hits: Vec<(u64, u64, u64, Option<HitCalc>)> = (1..=5).map(|i| (1, 100 * i, 0, c(200.0))).collect();
         hits.push((1, 1000, flag::KILLED, c(200.0)));
         hits.push((2, 50, 0, c(100.0)));
@@ -665,11 +718,44 @@ mod tests {
 
     #[test]
     fn each_kind_has_its_own_factor_after_defence() {
-        let c = |p: f64| Some(HitCalc { attack: 1.0, coef: 1.0, enhance: 1.0, base: p, steps: vec![], predicted: p, defence: Some(1), target: None, rest: 0.0, missing: vec![] });
+        let c = |p: f64| Some(HitCalc { attack: 1.0, coef: 1.0, enhance: 1.0, base: p, steps: vec![], predicted: p, defence: Some(1), target: None, rest: 0.0, missing: vec![], own: None });
         let mut hits: Vec<(u64, u64, u64, Option<HitCalc>)> = (0..5).map(|_| (1, 90, 0, c(100.0))).chain((0..5).map(|_| (2, 100, 0, c(100.0)))).collect();
         set_targets(&mut hits);
         assert_eq!(hits[0].3.as_ref().unwrap().target, Some(0.9));
         assert_eq!(hits[5].3.as_ref().unwrap().target, Some(1.0));
+    }
+
+    #[test]
+    fn a_measured_extra_and_its_own_target_factor() {
+        let mut d = data();
+        let marked = Measured { factor: 2.5, on_target: 300, without_flags: flag::MULTI_HIT, note: "粉碎中".into() };
+        let plain = Measured { factor: 1.2, note: "實測".into(), ..Default::default() };
+        d.rules.measured.insert(7, vec![marked, plain]);
+        let (none, no_slots) = (HashMap::new(), HashMap::new());
+        let hit = |flags, on_target| HitIn { skill: 7, flags, attack: Some(1000), defence: Some(1), grades: &none, slots: &no_slots, on_self: &[], on_target };
+        let case = |c: &HitCalc| (c.steps.iter().find(|s| s.kind == StepKind::Measured).map(|s| (s.factor, s.inferred, s.sources.len())), c.own);
+        let under = [(300, 1)];
+        assert_eq!(case(&work_out(&d, &hit(0, &under), 1).unwrap()), (Some((2.5, true, 1)), Some((7, 0, 2.5))));
+        let c = work_out(&d, &hit(flag::MULTI_HIT, &under), 1).unwrap();
+        assert_eq!(case(&c), (Some((1.2, true, 0)), Some((7, 1, 1.2))));
+        assert!(c.missing.contains(&"實測".to_string()));
+        assert_eq!(case(&work_out(&data(), &hit(0, &under), 1).unwrap()), (None, None));
+
+        // The kind's factor is as without the extra; the hits with one learn their own.
+        let calc = |p: f64, own| Some(HitCalc { attack: 1.0, coef: 1.0, enhance: 1.0, base: p, steps: vec![], predicted: p, defence: Some(1), target: None, rest: 0.0, missing: vec![], own });
+        let others = (0..5).map(|_| (1, 90, 0, calc(100.0, None)));
+        // Without the extra they'd be 120 / 100: the kind's 0.9 doesn't hold for them.
+        let measured = (0..5).map(|_| (1, 120, 0, calc(120.0, Some((7, 1, 1.2)))));
+        let mut hits: Vec<(u64, u64, u64, Option<HitCalc>)> = others.chain(measured).collect();
+        set_targets(&mut hits);
+        let t = |i: usize| hits[i].3.as_ref().unwrap().target;
+        assert_eq!((t(0), t(5)), (Some(1.05), Some(1.0)), "kind: over 0.9 ×5 and 1.2 ×5, the extra taken out; theirs: 1");
+        let mut few: Vec<(u64, u64, u64, Option<HitCalc>)> = (0..5).map(|_| (2, 90, 0, calc(100.0, None))).collect();
+        few.push((2, 120, 0, calc(100.0, Some((7, 1, 1.2)))));
+        few.extend((0..5).map(|_| (3, 110, 0, calc(100.0, Some((7, 1, 1.2))))));
+        set_targets(&mut few);
+        let t = |i: usize| few[i].3.as_ref().unwrap().target;
+        assert_eq!((t(0), t(5), t(6)), (Some(0.9), Some(1.1), Some(1.1)), "too few on kind 2: over all kinds");
     }
 
     #[test]

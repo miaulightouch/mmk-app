@@ -319,6 +319,7 @@ export type StepKind =
   | 'reduction'
   | 'final'
   | 'skillBonus'
+  | 'measured'
   | 'crit'
   | 'multiHit'
   | 'counter'
