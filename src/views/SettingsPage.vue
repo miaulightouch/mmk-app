@@ -2,7 +2,7 @@
 // Settings, one page in tabs so nothing scrolls. Saving stays on the page, in the same tab, and says so.
 // The form starts as a copy of the app's settings: their defaults live in the app only (src-tauri/src/lib.rs).
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import BuildRows from '@/components/BuildRows.vue'
 import ModeSwitch from '@/components/ModeSwitch.vue'
 import SettingRow from '@/components/SettingRow.vue'
@@ -51,6 +51,9 @@ const TABS = [
 /** Tabs a viewer sees but cannot change: the app refuses it too (`Config::for_remote`). */
 const HOST_ONLY: string[] = ['web', 'ext', 'dev', 'about']
 const tab = ref<string>('capture')
+// Another tab starts at its top: the page was left scrolled for the one before, and its first rows would be out of sight.
+const scroller = useTemplateRef('scroller')
+watch(tab, () => scroller.value?.scrollTo({ top: 0 }), { flush: 'post' })
 /** The dev tab in dev builds (where `dev` is known), and in others while recordings are left to find. */
 const tabs = computed(() => TABS.filter((x) => x.key !== 'dev' || dev.value || hasCaptures.value))
 // On a phone the tabs are a row on top: swipe sideways over the page to the next.
@@ -389,7 +392,7 @@ onMounted(async () => {
       </TabsTrigger>
     </TabsList>
     <form flex-1 flex flex-col min-w-0 min-h-0 @submit.prevent="save">
-      <div flex-1 min-h-0 overflow-auto px-6 py-4 max-sm:p-3>
+      <div ref="scroller" flex-1 min-h-0 overflow-auto px-6 py-4 max-sm:p-3>
         <p v-if="remote && app.config && !app.admin" class="empty">
           {{ t('要用管理模式的連結開啟，才能修改主機設定。') }}
         </p>
@@ -449,11 +452,11 @@ onMounted(async () => {
                   :title="t('語言')"
                   :hint="
                     t(
-                      '介面與系統匣選單的語言；「跟隨遊戲版本」是台版用正體中文、日版用日本語。遊戲內的名稱（技能、怪物等）依遊戲客戶端而定，不會翻譯。遠端檢視的裝置可以在自己的設定頁選擇。',
+                      '介面與系統匣選單的語言；「自動（遊戲版本）」是台版用正體中文、日版用日本語。遊戲內的名稱（技能、怪物等）依遊戲客戶端而定，不會翻譯。遠端檢視的裝置可以在自己的設定頁選擇。',
                     )
                   "
                 >
-                  <Select v-model="language" :options="LANG_OPTIONS" :label="t('語言')" w-40 />
+                  <Select v-model="language" :options="LANG_OPTIONS" :label="t('語言')" min-w-40 w-max max-w-full />
                 </SettingRow>
                 <SettingRow :title="t('列出寵物')" :hint="t('在輸出排行與 DPS 圖中顯示寵物。')" toggle>
                   <Toggle v-model="form.showPets" />
