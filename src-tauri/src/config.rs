@@ -68,7 +68,8 @@ pub struct Config {
     pub start_in_tray: bool,
     /// The language of the tray menu; the window follows it too (a viewer in another browser chooses its own).
     pub language: Language,
-    /// Load the extensions in the `extensions` folder of the data folder (src/ext.rs). Read at start only.
+    /// Load the extensions in the `extensions` folder of the data folder (src/ext.rs). Read at start only. With it
+    /// off, the built-in `mmk-extra` (extra_dl.rs) still loads.
     pub extensions: bool,
     /// Extensions not to load, by id: listed in the settings, turned off. Read at start only.
     pub extensions_off: Vec<String>,

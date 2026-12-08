@@ -170,10 +170,10 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
 
     let h = History::open(a.out.clone(), 100_000, region);
     let mut tracker = Tracker::new(idle);
-    if config.extensions {
+    {
         let work = a.out.join(".mmk-ext");
         let folders = mmk_ext::host::Folders { extensions: &data_dir.join("extensions"), unpack: &work.join("unpack"), data: &work.join("data") };
-        tracker.ext = mmk_ext::host::Host::load(&folders, env!("CARGO_PKG_VERSION"), &config.extensions_off, &config.extension_order);
+        tracker.ext = crate::ext::host_for(&config, &folders, env!("CARGO_PKG_VERSION"));
         for i in tracker.ext.list() {
             match &i.error {
                 None if !i.enabled => say(&format!("extension {} turned off", i.id)),

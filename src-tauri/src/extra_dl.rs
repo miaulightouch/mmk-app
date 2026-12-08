@@ -1,15 +1,17 @@
-//! The `extra` extension: installed once, and kept up to date like the decoder (core_dl.rs).
+//! The built-in extension, `mmk-extra`: installed once, and kept up to date like the decoder (core_dl.rs). It runs
+//! without the settings' switch for extensions (which is for others'); it has its own switch in the list.
 //!
-//! The app's GitHub releases carry it: release `extra-vX.Y.Z` holds `extra.zip` and its signature `extra.zip.sig`
-//! (Tauri / minisign format, made with the version), and release `extra-latest` holds `extra-v<major>.json` =
-//! {"version": "X.Y.Z"}, the newest one written for each decoder contract major version (the manifest's `contract`).
+//! The app's GitHub releases carry it: release `extra-vX.Y.Z` holds `mmk-extra-X.Y.Z.zip` and its signature
+//! `mmk-extra-X.Y.Z.zip.sig` (Tauri / minisign format, made with the version, as for the decoder), and release
+//! `extra-latest` holds `extra-latest.json` = {"version": "X.Y.Z"}. The zip's manifest must name the id
+//! `mmk-extra`, that version and this app's contract major version.
 //!
-//! Every 6 hours (and at start) the app looks at `extensions/extra.zip` in the data folder:
+//! Every 6 hours (and at start) the app looks at `extensions/mmk-extra.zip` in the data folder:
 //! - Missing, and never installed here (no `extra-installed` marker in the data folder): the newest is downloaded,
 //!   checked and put there. This happens once: an extension the user removed does not come back.
 //! - Present (turned off or not): replaced by a newer one, once downloaded and checked. A turned-off extension is
 //!   still updated. Extensions load at start only, so the new one is used from the next start.
-//! - Present but not a readable `extra` extension (a folder or a zip of the user's own): left alone.
+//! - Present but not a readable `mmk-extra` zip (a folder, or a zip of the user's own): left alone.
 //!
 //! Without the signing key (`MMK_UPDATER_PUBKEY`; builds of one's own) nothing is downloaded.
 use crate::{core_dl, update};
@@ -18,8 +20,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// The extension's id, and its zip's name in the extensions folder.
-pub(crate) const ID: &str = "extra";
-const ZIP: &str = "extra.zip";
+pub(crate) const ID: &str = "mmk-extra";
+/// Its zip in the extensions folder.
+pub(crate) const ZIP: &str = "mmk-extra.zip";
 /// Kept in the data folder once `extra` was installed (or found there): from then on it is not installed again.
 const MARKER: &str = "extra-installed";
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
@@ -50,16 +53,17 @@ fn wanted(have: Option<&str>, zip_exists: bool, marked: bool, latest: &str) -> b
 
 /// The newest on offer for this contract major version.
 fn offered() -> Result<String, String> {
-    let body = update::get(&format!("{}/extra-latest/extra-v{CONTRACT_MAJOR}.json", core_dl::base()), &|_, _| {})?;
-    let v: serde_json::Value = serde_json::from_slice(&body).map_err(|_| "extra manifest 格式錯誤")?;
-    Ok(v.get("version").and_then(|v| v.as_str()).ok_or("extra manifest 格式錯誤")?.trim_start_matches('v').to_string())
+    let body = update::get(&format!("{}/extra-latest/extra-latest.json", core_dl::base()), &|_, _| {})?;
+    let v: serde_json::Value = serde_json::from_slice(&body).map_err(|_| "extra-latest.json 格式錯誤")?;
+    Ok(v.get("version").and_then(|v| v.as_str()).ok_or("extra-latest.json 格式錯誤")?.trim_start_matches('v').to_string())
 }
 
 /// Download version `version`, check its signature and manifest (its id, version and contract), and put it at `to`.
 fn download(to: &Path, version: &str, key: &str) -> Result<(), String> {
     let at = format!("{}/extra-v{version}", core_dl::base());
-    let sig = update::get(&format!("{at}/{ZIP}.sig"), &|_, _| {})?;
-    let zip = update::get(&format!("{at}/{ZIP}"), &|_, _| {})?;
+    let file = format!("mmk-extra-{version}.zip");
+    let sig = update::get(&format!("{at}/{file}.sig"), &|_, _| {})?;
+    let zip = update::get(&format!("{at}/{file}"), &|_, _| {})?;
     update::verify(&zip, &sig, key, version)?;
     let m = mmk_ext::host::zip_manifest(std::io::Cursor::new(&zip))?;
     if m.id != ID || update::version_key(&m.version) != update::version_key(version) || m.contract != CONTRACT_MAJOR {
@@ -141,7 +145,7 @@ mod tests {
             mmk_ext::host::pack(&dir, &zip).unwrap();
             zip
         };
-        assert_eq!(installed(&make("extra", "1.2.3")).as_deref(), Some("1.2.3"));
+        assert_eq!(installed(&make("mmk-extra", "1.2.3")).as_deref(), Some("1.2.3"));
         assert_eq!(installed(&make("other", "1.0.0")), None);
         assert_eq!(installed(&tmp.path().join("missing.zip")), None);
     }

@@ -167,3 +167,21 @@ fn zips_are_not_unpacked_inside_the_extensions_folder() {
     assert!(z.error.as_deref().unwrap().contains("inside the extensions folder"), "{z:?}");
     assert_eq!(std::fs::read_to_string(mine.join("mine.txt")).unwrap(), "keep");
 }
+
+#[test]
+fn load_only_takes_the_named_files() {
+    let root = tmp("only");
+    let exts = root.join("extensions");
+    std::fs::create_dir_all(&exts).unwrap();
+    for id in ["mine", "other"] {
+        let src = root.join(id);
+        std::fs::create_dir_all(src.join("ui")).unwrap();
+        std::fs::write(src.join(MANIFEST), manifest(id)).unwrap();
+        pack(&src, &exts.join(format!("{id}.zip"))).unwrap();
+    }
+    let f = Folders { extensions: &exts, unpack: &root.join("unpack"), data: &root.join("data") };
+    let host = Host::load_only(&f, "0", &[], &Order::default(), Some(&["mine.zip"]));
+    assert_eq!(host.list().iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["mine"]);
+    assert!(!root.join("unpack/other").exists());
+    assert_eq!(Host::load(&f, "0", &[], &Order::default()).list().len(), 2);
+}

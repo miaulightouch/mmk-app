@@ -360,6 +360,11 @@ impl Host {
     /// Load every extension in `f.extensions` (none if it does not exist) but those `off` names (by id: listed,
     /// not loaded), preprocessors and middleware in `order`.
     pub fn load(f: &Folders, app_version: &str, off: &[String], order: &Order) -> Host {
+        Host::load_only(f, app_version, off, order, None)
+    }
+
+    /// As [`Host::load`], but with `only` set, just the files and folders of those names in `f.extensions`.
+    pub fn load_only(f: &Folders, app_version: &str, off: &[String], order: &Order, only: Option<&[&str]>) -> Host {
         let mut host = Host::default();
         let Ok(rd) = std::fs::read_dir(f.extensions) else { return host };
         let mut paths: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
@@ -374,6 +379,9 @@ impl Host {
                 continue;
             }
             let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if only.is_some_and(|o| !o.contains(&file_name.as_str())) {
+                continue;
+            }
             let source = path.display().to_string();
             let read = if is_zip && unpack_inside {
                 Err(format!("not unpacked: the unpack folder {} is inside the extensions folder", f.unpack.display()))
