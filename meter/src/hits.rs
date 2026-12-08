@@ -152,7 +152,7 @@ pub fn hit_log(snapshot: &[u8], events: &[u8], idle: f64, who: &HashSet<u64>, ga
         .map(|((h, &seq), &(attack, defence))| {
             let mut v = HitView { t: round(h.t - t0), seq, src: h.src, dst: h.dst, skill: h.skill, amount: h.amount, crit: h.crit, tags: calc::tags(h.flags), absorbed: h.absorbed, calc: None };
             if let Some(d) = &tables {
-                let on = |e: u64| effects_at(&spans_of(&spans, e, &d.buffs), seq);
+                let on = |e: u64| effects_at(&spans_of(&spans, e, d), seq);
                 let (on_self, on_target) = (on(h.src), on(h.dst));
                 let input = HitIn { skill: h.skill, flags: h.flags, attack, defence, grades: &f.roster.grades, slots, on_self: &on_self, on_target: &on_target };
                 v.calc = calc::work_out(d, &input, h.amount + h.absorbed);
@@ -188,9 +188,10 @@ pub fn hit_log(snapshot: &[u8], events: &[u8], idle: f64, who: &HashSet<u64>, ga
     Ok(HitLog { hits, effects, has_effects })
 }
 
-/// The spans on `entity` of effects that change something ([CalcData::buffs]).
-fn spans_of<'a>(spans: &'a [Span], entity: u64, buffs: &HashMap<u32, Vec<calc::BuffParam>>) -> Vec<&'a Span> {
-    spans.iter().filter(|s| s.entity == entity && buffs.contains_key(&s.key)).collect()
+/// The spans on `entity` of effects that change something ([CalcData::buffs], or a measured extra needs on
+/// its target).
+fn spans_of<'a>(spans: &'a [Span], entity: u64, d: &CalcData) -> Vec<&'a Span> {
+    spans.iter().filter(|s| s.entity == entity && (d.buffs.contains_key(&s.key) || d.rules.measured.values().flatten().any(|m| m.on_target == s.key))).collect()
 }
 
 /// The effects on at a hit at place `seq` (put on before it and not taken off before it, as the fight
