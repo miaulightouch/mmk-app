@@ -193,6 +193,7 @@ impl Tracker {
     pub fn use_game(&mut self, g: &v1::GameData) {
         self.fights.fields = g.field_zones.iter().copied().collect();
         self.fights.bosses = g.boss_monsters.iter().copied().collect();
+        self.fights.field_bosses = g.field_boss_monsters.iter().copied().collect();
     }
 
     /// Facts made by hand (tests), counted as the decoder's.

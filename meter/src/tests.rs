@@ -383,3 +383,24 @@ fn a_boss_met_after_a_wait_is_a_fight_of_its_own() {
     run(&mut f, &[hit(9, 51.0, 1, 8, 5, 10, 0), hit(10, 52.0, 1, 8, 5, 10, 0), hit(11, 58.0, 1, 9, 5, 10, 0)]);
     assert_eq!((f.done.len(), f.current.id, f.current.hit_count()), (2, 3, 3));
 }
+
+#[test]
+fn a_boss_killed_ends_its_fight() {
+    let npc = |id: u64, key: u32| ev(Kind::Actor(v1::Actor { npc: Some(key), ..actor(id, ActorKind::Npc, None) }));
+    let me = ev(Kind::Actor(actor(1, ActorKind::Self_, Some("me"))));
+    let killed = 1u64 << v1::HitFlag::Killed as u64;
+    let mut f = Fights::new(20.0);
+    f.bosses.extend([900, 901]);
+    f.field_bosses.insert(900);
+    run(&mut f, &[zone(0.0, 7), me, npc(8, 900), npc(9, 901), npc(10, 900), npc(11, 100), npc(12, 901)]);
+    // Another boss dies and one more of its kind is fought (not of a field: things of one fight), then the field
+    // boss: one fight. What is left after it died is still of its fight.
+    run(
+        &mut f,
+        &[hit(1, 1.0, 1, 9, 5, 10, 0), hit(2, 2.0, 1, 9, 5, 10, killed), hit(8, 2.5, 1, 12, 5, 10, 0), hit(3, 3.0, 1, 8, 5, 10, 0), hit(4, 4.0, 1, 8, 5, 10, killed), hit(5, 5.0, 1, 11, 5, 10, 0)],
+    );
+    assert!(f.done.is_empty());
+    // The next of its kind, met right away: a new fight.
+    run(&mut f, &[hit(6, 9.0, 1, 10, 5, 10, 0), hit(7, 10.0, 1, 10, 5, 10, 0)]);
+    assert_eq!((f.done.iter().map(|d| (d.id, d.hit_count())).collect::<Vec<_>>(), f.current.hit_count()), (vec![(1, 6)], 2));
+}

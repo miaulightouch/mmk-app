@@ -269,6 +269,9 @@ message GameData {
   // Monsters the game ranks as a boss (of a dungeon, a raid or a field), by monster key. Parts of a boss and
   // things its fight is made of may be ranked so too. Since contract 1.12.
   repeated uint32 boss_monsters = 33;
+  // Those of them that are bosses of a field: met in the open, with no wait before the fight, and again right
+  // after one was killed. Since contract 1.12.
+  repeated uint32 field_boss_monsters = 34;
 }
 
 // A part-time job as the client describes it. Since contract 1.11.
