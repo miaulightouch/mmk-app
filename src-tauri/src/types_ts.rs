@@ -13,7 +13,7 @@ use crate::game::{
 };
 use crate::progress::{
     AbyssSeasonState, AbyssStageState, AlteringFacility, AlteringQueueState, AlteringState, AlteringWorkState, ArbeitBoardState, ArbeitJobState, ArbeitStatus, BarterPurchaseState, CharacterProgress,
-    DimensionState, MembershipState, MissionState, Progress, RaidGroupState, RaidState, Records,
+    DimensionState, MembershipState, MissionState, Progress, QuestKind, QuestObjectiveState, QuestState, QuestStatus, RaidGroupState, RaidState, Records,
 };
 use crate::replay::ReplayFrame;
 use crate::sysstat::Usage;
@@ -108,6 +108,10 @@ fn generate() -> String {
         AlteringQueueState,
         AlteringWorkState,
         AlteringFacility,
+        QuestState,
+        QuestObjectiveState,
+        QuestKind,
+        QuestStatus,
         ChatLine,
         ChatQuery,
         ChatPage,

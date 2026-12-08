@@ -785,6 +785,14 @@ export type GameNames = {
    * The altering facilities' names as the game shows them, by `AlteringFacility` (missing: not known).
    */
   alteringFacilities: Partial<Record<AlteringFacility, string>>
+  /**
+   * Words in a quest's text as the game shows them, by marker (`world,<area>`, `fakeitem,<id>`).
+   */
+  questWords: { [key in string]: string }
+  /**
+   * The side quests' categories (`Epic`, `Guide`, …), by `QuestState.name`.
+   */
+  questCategories: { [key in string]: string }
 }
 
 /**
@@ -1081,6 +1089,10 @@ export type Records = {
    * What the altering (processing) facilities are making, once told.
    */
   altering: AlteringState | null
+  /**
+   * The quests the game's quest log lists (not the part-time jobs), once told.
+   */
+  quests: Array<QuestState> | null
 }
 
 export type AbyssSeasonState = {
@@ -1225,6 +1237,76 @@ export type AlteringWorkState = {
  * An altering facility, by what it works.
  */
 export type AlteringFacility = 'unknown' | 'metal' | 'wood' | 'cloth' | 'leather' | 'medicine' | 'food'
+
+/**
+ * A quest of the character's, as the game told it (text may hold the game's own markers).
+ */
+export type QuestState = {
+  /**
+   * Its active quest.
+   */
+  instance: number
+  /**
+   * Its quest (the client's id).
+   */
+  quest: number
+  kind: QuestKind
+  /**
+   * The client's own name for it.
+   */
+  name: string
+  title: string
+  description: string
+  /**
+   * Who gives it (internal name; shown as `GameNames::npcs` names it).
+   */
+  npc: string
+  status: QuestStatus
+  /**
+   * When it was accepted (Unix seconds; 0: not yet).
+   */
+  accepted: number
+  /**
+   * When it must be done by (Unix seconds; 0: no limit or not accepted).
+   */
+  deadline: number
+  /**
+   * Its reward was taken.
+   */
+  rewarded: boolean
+  /**
+   * The step it is at (0-based; -1: not accepted) and its title.
+   */
+  step: number
+  stepTitle: string
+  /**
+   * What the step asks, with the progress.
+   */
+  objectives: Array<QuestObjectiveState>
+  /**
+   * It can be done again.
+   */
+  repeatable: boolean
+}
+
+export type QuestObjectiveState = {
+  text: string
+  count: number
+  /**
+   * What it takes (0: not known).
+   */
+  goal: number
+}
+
+/**
+ * The client's quest types (`main`, `side`, `lowMain`, `event`).
+ */
+export type QuestKind = 'unknown' | 'main' | 'side' | 'lowMain' | 'event'
+
+/**
+ * Where a quest is (`open`: not accepted).
+ */
+export type QuestStatus = 'open' | 'accepted' | 'done'
 
 /**
  * One line said in a guild channel.

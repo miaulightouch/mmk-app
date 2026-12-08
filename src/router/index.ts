@@ -28,6 +28,12 @@ const router = createRouter({
       meta: { title: N('每日／每週') },
     },
     {
+      path: '/quests',
+      name: 'quests',
+      component: () => import('@/views/QuestsPage.vue'),
+      meta: { title: N('任務／兼職') },
+    },
+    {
       path: '/shops',
       name: 'shops',
       component: () => import('@/views/BarterPage.vue'),

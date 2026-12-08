@@ -296,6 +296,12 @@ message GameData {
   // When each raid rotation runs, a week at a time, earliest first, and the raid groups open in it. Since contract
   // 1.20.
   repeated RaidSchedule raid_schedules = 42;
+  // Words the game puts in a quest's text as `%kind,args%` markers, as it shows them: keyed `world,<area>` (a town's
+  // or field's name) and `fakeitem,<id>` (a quest item's name). Since contract 1.20.
+  map<string, string> quest_words = 43;
+  // The side quests' categories (the client's QuestSideCategory: Epic, Character, Guide, Field, Encounter, Event,
+  // Repeat, Hidden, Normal), by the quest's UniqueName (QuestState.name). Since contract 1.20.
+  map<string, string> quest_categories = 44;
 }
 
 // What an altering facility makes. Since contract 1.18.
@@ -889,6 +895,64 @@ message Records {
   BarterRecords barter = 11;
   // What the altering (processing) facilities are making; absent: not told yet. Since contract 1.18.
   AlteringBoard altering = 20;
+  // The quests the character has (not the part-time jobs: ArbeitBoard); absent: not told yet. Since contract 1.20.
+  QuestBoard quests = 21;
+}
+
+// The character's active quests that the game's quest log lists (those it hides are left out). Since contract 1.20.
+message QuestBoard {
+  repeated QuestState quests = 1;
+}
+
+message QuestState {
+  // Its active quest (instance) and its quest (QuestStaticDataId).
+  uint64 instance = 1;
+  uint64 quest = 2;
+  QuestKind kind = 3;
+  // The client's own name for it (UniqueName).
+  string name = 4;
+  // As the game told them (they may hold the game's own markers: %npc,...%, $world,...$, <color>).
+  string title = 5;
+  string description = 6;
+  // Who gives it (internal name; as in GameData.npcs).
+  string npc = 7;
+  QuestStatus status = 8;
+  // When it was accepted (Unix seconds; 0: not yet).
+  double accepted = 9;
+  // When it must be done by (Unix seconds; 0: no limit or not accepted).
+  double deadline = 10;
+  bool rewarded = 11;
+  // The step it is at (0-based, in the order the quest lists them; -1: not accepted) and its title.
+  int32 step = 12;
+  string step_title = 13;
+  // What the step asks, with the progress.
+  repeated QuestObjective objectives = 14;
+  // The quest can be done again.
+  bool repeatable = 15;
+}
+
+message QuestObjective {
+  string text = 1;
+  int64 count = 2;
+  // What it takes; 0: not known.
+  int64 goal = 3;
+}
+
+enum QuestKind {
+  QUEST_KIND_UNSPECIFIED = 0;
+  // The client's QuestType: Main, Side, LowMain, Event.
+  QUEST_KIND_MAIN = 1;
+  QUEST_KIND_SIDE = 2;
+  QUEST_KIND_LOW_MAIN = 3;
+  QUEST_KIND_EVENT = 4;
+}
+
+enum QuestStatus {
+  QUEST_STATUS_UNSPECIFIED = 0;
+  // Not accepted yet.
+  QUEST_STATUS_OPEN = 1;
+  QUEST_STATUS_ACCEPTED = 2;
+  QUEST_STATUS_DONE = 3;
 }
 
 // The character's altering facilities, each with its queue. Since contract 1.18.

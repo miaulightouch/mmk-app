@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// A game icon (an item's, a merchant's portrait) in a fixed square; a plain tile where it has none or does not load.
+// A game icon (an item's, a merchant's portrait) in a fixed square; a plain tile (or what the slot holds) where it has none or does not load.
 import { ref, watch } from 'vue'
 import { iconUrl } from '@/lib/backend'
 
@@ -30,5 +30,6 @@ watch(
       :class="kind === 'npc' ? 'object-cover' : 'object-contain'"
       @error="failed = true"
     />
+    <slot v-else />
   </span>
 </template>

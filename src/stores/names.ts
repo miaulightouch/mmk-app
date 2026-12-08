@@ -39,6 +39,8 @@ const EMPTY: GameNames = {
   runeIcons: {},
   alteringItems: {},
   alteringFacilities: {},
+  questWords: {},
+  questCategories: {},
 }
 
 export const useNamesStore = defineStore('names', () => {

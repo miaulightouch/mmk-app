@@ -7,7 +7,6 @@ import { useIntervalFn } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { accountMemberships, missionList, until, type Kind } from '@/lib/missions'
 import { abyssWeek, blackHoles, raidRows, summonBarrier } from '@/lib/records'
-import { arbeitBoard, DIFFICULTY, STATUS, type ArbeitRow } from '@/lib/arbeit'
 import { iconUrl } from '@/lib/backend'
 import PageMeta from '@/components/PageMeta.vue'
 import Toggle from '@/components/ui/Toggle.vue'
@@ -90,7 +89,7 @@ async function refit() {
     await refit()
   }
 }
-const ro = new ResizeObserver(() => void refit())
+const ro = new ResizeObserver(() => requestAnimationFrame(() => void refit()))
 watch(cards, (el, old) => {
   if (old) ro.unobserve(old)
   if (el) ro.observe(el.parentElement!)
@@ -110,7 +109,6 @@ const TABS = [
   { key: 'daily', title: N('每日') },
   { key: 'weekly', title: N('每週') },
   { key: 'records', title: N('副本') },
-  { key: 'arbeit', title: N('兼職') },
 ] as const
 const tab = ref<(typeof TABS)[number]['key']>('daily')
 // On a phone only one of the lists shows: swipe sideways to the next.
@@ -205,20 +203,8 @@ const recordsDone = computed(() => {
   return `${full.filter(Boolean).length}/${full.length}`
 })
 
-const arbeit = computed(() => {
-  const r = char.value?.records
-  return r ? arbeitBoard(r, names.names, now.value) : null
-})
-
-/** A job's line on hover: who gives it, where, how hard, and by when it must be done. */
-function jobHint(j: ArbeitRow) {
-  const by = j.status === 'accepted' && j.deadline ? t('，{time}內完成', { time: until(j.deadline, now.value) }) : ''
-  return [j.npc, j.place, t(DIFFICULTY[j.difficulty])].filter(Boolean).join('・') + by
-}
-
 function tabCount(key: string) {
   if (key === 'records') return recordsDone.value
-  if (key === 'arbeit') return arbeit.value ? `${arbeit.value.done}/${arbeit.value.rows.length}` : ''
   const l = lists.value.find((x) => x.kind === key)
   return l ? `${l.list.done}/${l.list.rows.length}` : ''
 }
@@ -254,7 +240,7 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
         </label>
       </div>
       <PageMeta data-updated>{{ t('最後更新 {time}', { time: when(char.updated) }) }}</PageMeta>
-      <div class="card sm:hidden" shrink-0 p-1 grid grid-cols-4 gap-1 role="tablist" data-tabs>
+      <div class="card sm:hidden" shrink-0 p-1 grid grid-cols-3 gap-1 role="tablist" data-tabs>
         <button
           v-for="tb in TABS"
           :key="tb.key"
@@ -269,7 +255,7 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
           {{ t(tb.title) }} <span tabular-nums>{{ tabCount(tb.key) }}</span>
         </button>
       </div>
-      <div ref="cards" flex-1 min-h-0 grid gap-1.5 sm:grid-cols-2 xl:grid-cols-4 :style="rows">
+      <div ref="cards" flex-1 min-h-0 grid gap-1.5 sm:grid-cols-2 xl:grid-cols-3 :style="rows">
         <section
           v-for="l in lists"
           :key="l.kind"
@@ -421,48 +407,6 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
               </template>
             </template>
           </div>
-        </section>
-        <section
-          class="card"
-          :class="tab === 'arbeit' ? '' : 'max-sm:hidden'"
-          min-w-0
-          min-h-0
-          flex
-          flex-col
-          max-sm:pt-2
-          data-kind="arbeit"
-        >
-          <div class="card-head max-sm:hidden">
-            <h2 class="card-title">
-              {{ t('兼職') }} <span v-if="arbeit" tabular-nums>{{ arbeit.done }}/{{ arbeit.rows.length }}</span>
-            </h2>
-          </div>
-          <div class="fit-body" data-scroll>
-            <p v-if="!arbeit" class="hint" px-3 pb-2>{{ t('還沒有兼職資料：這個角色換一次區域後就會出現。') }}</p>
-            <template v-else>
-              <p v-if="arbeit.stale" class="hint" px-3 pb-1 text-warn>
-                {{ t('兼職板已刷新，要等這個角色上線後才會更新。') }}
-              </p>
-              <ul :class="grid('arbeit')">
-                <ProgressRing
-                  :compact="compact.arbeit"
-                  v-for="j in arbeit.rows"
-                  :key="j.quest"
-                  data-arbeit
-                  :title="j.title"
-                  :sub="j.npc || j.place"
-                  :hint="jobHint(j)"
-                  :count="j.status === 'done' ? 1 : j.status === 'accepted' ? 0.5 : 0"
-                  :goal="1"
-                  :label="j.status === 'accepted' ? t(STATUS.accepted) : undefined"
-                  :rewarded="j.rewarded"
-                />
-              </ul>
-            </template>
-          </div>
-          <p v-if="arbeit?.next" class="hint" px-3 pt-1 pb-2 text-right data-reset>
-            {{ t('{time}後刷新', { time: until(arbeit.next, now) }) }}
-          </p>
         </section>
       </div>
     </template>
