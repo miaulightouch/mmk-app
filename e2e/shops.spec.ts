@@ -21,6 +21,8 @@ test('shop stock: pick what to follow, then see what is left', async ({ page }) 
   await page.locator('[data-search]').fill('麵粉')
   await expect(picker.locator('[data-shop]')).toHaveCount(1)
   await picker.locator('[data-product]').click()
+  // One of the shop's two products is followed, though all that shows is: the shop is not whole.
+  await expect(picker.getByRole('button', { name: '全選／全不選' })).toHaveAttribute('data-state', 'some')
   await page.locator('[data-search]').fill('地區甲')
   await expect(picker.locator('[data-shop]')).toHaveCount(2)
   // The letters searched for are marked, on the price too.

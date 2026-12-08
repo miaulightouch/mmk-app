@@ -44,10 +44,10 @@ const regions = computed(() =>
 )
 
 const tick = computed(() => new Set(tracked.value))
-/** How many of what shows of a shop are followed: all, some or none. */
+/** How much of the whole shop is followed (not only what the search shows): all, some or none. */
 const state = (v: View) => {
-  const n = v.products.filter((p) => tick.value.has(p.key)).length
-  return n === 0 ? 'none' : n === v.products.length ? 'all' : 'some'
+  const n = v.shop.products.filter((p) => tick.value.has(p.key)).length
+  return n === 0 ? 'none' : n === v.shop.products.length ? 'all' : 'some'
 }
 /** `text` in parts, those the search names marked. */
 function parts(text: string): { text: string; hit: boolean }[] {
@@ -198,7 +198,7 @@ const title = (p: BarterProduct) => (p.item || t('（名稱未知）')) + (p.amo
                   <span flex-1 min-w-0>
                     <span block truncate text-sm
                       ><template v-for="(x, i) in parts(title(p))" :key="i"
-                        ><mark v-if="x.hit" class="bg-accent/30 text-inherit rounded-sm">{{ x.text }}</mark
+                        ><mark v-if="x.hit" class="bg-accent/90 text-on-accent rounded-sm px-0.5">{{ x.text }}</mark
                         ><template v-else>{{ x.text }}</template></template
                       ></span
                     >
@@ -206,7 +206,7 @@ const title = (p: BarterProduct) => (p.item || t('（名稱未知）')) + (p.amo
                       ><GameIcon kind="item" :name="p.priceIcon" :size="14" /><span
                         >{{ p.price }}
                         <template v-for="(x, i) in parts(p.priceItem)" :key="i"
-                          ><mark v-if="x.hit" class="bg-accent/30 text-inherit rounded-sm">{{ x.text }}</mark
+                          ><mark v-if="x.hit" class="bg-accent/90 text-on-accent rounded-sm px-0.5">{{ x.text }}</mark
                           ><template v-else>{{ x.text }}</template></template
                         ></span
                       ></span
