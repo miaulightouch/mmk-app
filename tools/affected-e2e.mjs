@@ -40,6 +40,7 @@ const SPECS = {
     'src/views/SettingsPage.vue',
     'src/views/ViewerSettingsPage.vue',
   ],
+  'e2e/character.spec.ts': ['src/views/MeterPage.vue', 'src/views/CharacterPage.vue'],
   'e2e/settings.spec.ts': ['src/views/MeterPage.vue', 'src/views/SettingsPage.vue'],
   'e2e/about.spec.ts': ['src/views/MeterPage.vue', 'src/views/ViewerSettingsPage.vue', 'src/views/SettingsPage.vue'],
   'e2e/viewer-host-settings.spec.ts': [

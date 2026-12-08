@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use ts_rs::{Config, TS};
 
+use crate::character::{Activity, Character, EquipSlot, Gear, Load};
 use crate::chat::{ChatGuild, ChatGuilds, ChatHeard, ChatLine, ChatPage, ChatQuery, ChatRegion};
 use crate::dev::{DevRecording, DevReplayInfo};
 use crate::engine::{State, Status};
@@ -119,6 +120,11 @@ fn generate() -> String {
         ChatGuilds,
         ChatRegion,
         ChatHeard,
+        Activity,
+        EquipSlot,
+        Load,
+        Gear,
+        Character,
         UpdateState,
         BuildInfo,
         DecoderBuild,

@@ -586,6 +586,9 @@ impl Ctx {
                     crate::progress::save(&progress_path(&self.world), &p);
                     crate::web::emit(&self.app, "progress", p);
                 }
+                if let Some(c) = applied.character.take() {
+                    crate::web::emit(&self.app, "character", c);
+                }
                 // Kernel timestamp → now.
                 let lat = (unix_now() - src.arrived(ts)) * 1000.0;
                 lat_sum += lat;

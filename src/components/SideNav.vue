@@ -29,6 +29,7 @@ const extensions = useExtensions()
 const pages = computed<Item[]>(() => [
   { name: 'meter', text: t('傷害統計'), icon: 'meter' },
   { name: 'analysis', text: t('戰鬥分析'), icon: 'analysis' },
+  { name: 'character', text: t('角色資訊'), icon: 'person' },
   { name: 'progress', text: t('每日／每週'), icon: 'tasks' },
   { name: 'quests', text: t('任務／兼職'), icon: 'list' },
   { name: 'shops', text: t('商店庫存追蹤'), icon: 'shop' },

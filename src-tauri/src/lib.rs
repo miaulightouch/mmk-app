@@ -1,3 +1,4 @@
+mod character;
 mod chat;
 mod commands;
 mod config;
@@ -426,6 +427,12 @@ fn progress(state: State<'_, App>) -> progress::Progress {
     state.engine.tracker.lock().progress.progress.clone()
 }
 
+/// Our character now (see character.rs).
+#[tauri::command]
+fn character(state: State<'_, App>) -> character::Character {
+    state.engine.tracker.lock().character.now.clone()
+}
+
 /// The guild channel's lines heard (see chat.rs): the newest that match, or the ones before `before`, of the
 /// guild and game service asked for.
 #[tauri::command]
@@ -521,6 +528,7 @@ commands::commands! {
     game_names => |app, args| commands::ok(game_names(app.state())),
     icons_ready => |app, args| commands::ok(icons_ready(app.state())),
     progress => |app, args| commands::ok(progress(app.state())),
+    character => |app, args| commands::ok(character(app.state())),
     guild_chat => |app, args| commands::ok(guild_chat(app.state(), args.get("q")?)),
     guild_chat_guilds => |app, _args| commands::ok(guild_chat_guilds(app.state())),
     ext::extensions => |app, args| commands::ok(ext::extensions(app.state())),
