@@ -21,6 +21,9 @@ use std::sync::Arc;
 pub const TICK: f64 = 0.1;
 /// Skill uses this long (seconds) before a fight's first hit belong to it.
 pub(crate) const LEAD_IN: f64 = 3.0;
+/// A boss first hit this long (seconds) after our side last hit anything starts a fight of its own: bosses wait
+/// for everyone to come in, which the idle time alone does not always tell from a pause.
+pub const BOSS_WAIT: f64 = 10.0;
 /// Fights waiting for our character's name, at most (the oldest are left nameless).
 const MAX_UNNAMED: usize = 200;
 
@@ -39,6 +42,13 @@ pub struct Fights {
     /// Open-world field zones, whose hits are not counted unless `record_fields`.
     pub fields: HashSet<u32>,
     pub record_fields: bool,
+    /// Monster keys the game ranks as a boss. What was fought on the way to one and the boss are two fights:
+    /// the current fight closes when one is first hit `BOSS_WAIT` or longer after our side's last hit. Once a
+    /// boss was hit in a fight, pauses (to dodge what it does) split nothing but by the idle time.
+    pub bosses: HashSet<u32>,
+    /// In the current fight: when our side last hit, and whether a boss was hit.
+    ours_last: Option<f64>,
+    boss_hit: bool,
     /// Oldest finished fights are dropped beyond this many.
     pub keep: usize,
     /// Keep every hit of each fight (`Fight::hits`).
@@ -70,6 +80,9 @@ impl Fights {
             idle,
             fields: HashSet::new(),
             record_fields: false,
+            bosses: HashSet::new(),
+            ours_last: None,
+            boss_hit: false,
             keep: 100,
             keep_hits: false,
             current: Fight::new(1, None),
@@ -116,6 +129,7 @@ impl Fights {
         if self.current.is_empty() {
             return false;
         }
+        (self.ours_last, self.boss_hit) = (None, false);
         let mut fresh = Fight::new(self.next_id, self.zone);
         fresh.hits = self.keep_hits.then(Vec::new);
         self.next_id += 1;
@@ -224,6 +238,17 @@ impl Fights {
                     return c;
                 }
                 c.closed = self.close_if_idle(h.t);
+                // Our side's hits: not a monster's (those on our side are told as companions or pets).
+                let r = &self.roster;
+                let ours = !r.npc_kinds.contains_key(&h.src) || r.companions.contains_key(&h.src) || r.pets.contains_key(&h.src);
+                if ours {
+                    let boss = r.npc_kinds.get(&h.dst).is_some_and(|k| self.bosses.contains(k));
+                    if boss && !self.boss_hit && self.ours_last.is_some_and(|t| h.t - t >= BOSS_WAIT) {
+                        c.closed |= self.split();
+                    }
+                    self.ours_last = Some(h.t);
+                    self.boss_hit |= boss;
+                }
                 if self.rec.is_some() && self.current.is_empty() {
                     let snapshot = self.snapshot(h.t);
                     let id = self.current.id;

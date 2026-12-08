@@ -186,11 +186,13 @@ impl Tracker {
         Applied { pending: (!outs.is_empty()).then(|| History::pending(outs, &self.fights)), ..Default::default() }
     }
 
-    /// The game's tables came: which zones are open-world fields (not counted unless `record_fields`). Live
+    /// The game's tables came: which zones are open-world fields (not counted unless `record_fields`), and which
+    /// monsters are bosses (a fight starts anew at one, see `Fights::bosses`). Live
     /// (game.rs) and rebuild.rs both go through here, so a history made again from captures leaves out the
     /// fights live leaves out.
     pub fn use_game(&mut self, g: &v1::GameData) {
         self.fights.fields = g.field_zones.iter().copied().collect();
+        self.fights.bosses = g.boss_monsters.iter().copied().collect();
     }
 
     /// Facts made by hand (tests), counted as the decoder's.

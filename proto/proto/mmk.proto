@@ -266,6 +266,9 @@ message GameData {
   uint32 arbeit_renew_minutes = 31;
   // NPC names as the game shows them, by internal name (ArbeitJob.npc). Since contract 1.11.
   map<string, string> npcs = 32;
+  // Monsters the game ranks as a boss (of a dungeon, a raid or a field), by monster key. Parts of a boss and
+  // things its fight is made of may be ranked so too. Since contract 1.12.
+  repeated uint32 boss_monsters = 33;
 }
 
 // A part-time job as the client describes it. Since contract 1.11.
