@@ -2,11 +2,12 @@
 import { api, listen, readOnly } from '@/lib/backend'
 import type { Tail } from '@/lib/tail'
 import { useAppStore } from '@/stores/app'
+import { useChatStore } from '@/stores/chat'
 import { useMeterStore } from '@/stores/meter'
 import { useNamesStore } from '@/stores/names'
 import { usePrefsStore } from '@/stores/prefs'
 import { useProgressStore } from '@/stores/progress'
-import type { FightSummary, MeterView, Prefs, Progress, Status } from '@/types'
+import type { ChatLine, FightSummary, MeterView, Prefs, Progress, Status } from '@/types'
 
 export async function connect() {
   const app = useAppStore()
@@ -14,6 +15,7 @@ export async function connect() {
   const names = useNamesStore()
   const prefs = usePrefsStore()
   const progress = useProgressStore()
+  const chat = useChatStore()
 
   let pending: MeterView | null = null
   let frame = 0
@@ -52,6 +54,7 @@ export async function connect() {
     listen('names', () => names.load()),
     listen('icons', () => (names.iconsReady = true)),
     listen<Progress>('progress', (p) => (progress.progress = p)),
+    listen<ChatLine[]>('guild-chat', (lines) => chat.hear(lines)),
     // A viewer's display preferences are its own (its settings page); only the host's own characters carry over.
     listen<Prefs>('prefs', (p) => (readOnly() ? (prefs.selfNames = p.selfNames) : prefs.applyPrefs(p))),
     // Changed outside the settings page (`MMK.exe --web on|off`).

@@ -33,6 +33,12 @@ const router = createRouter({
       component: () => import('@/views/BarterPage.vue'),
       meta: { title: N('商店庫存追蹤') },
     },
+    {
+      path: '/guild-chat',
+      name: 'guild-chat',
+      component: () => import('@/views/GuildChatPage.vue'),
+      meta: { title: N('公會聊天') },
+    },
     // An extension's page (lib/extensions.ts).
     {
       path: '/ext/:id/:page',

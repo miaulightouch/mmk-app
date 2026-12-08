@@ -120,6 +120,11 @@ fn progress_path(world: &Path) -> PathBuf {
     world.with_file_name("progress.json")
 }
 
+/// Where the guild channel's lines are kept, beside who-is-who.
+pub(crate) fn chat_path(world: &Path) -> PathBuf {
+    world.with_file_name("guild-chat.jsonl")
+}
+
 /// Older saved worlds are not resumed.
 pub(crate) const WORLD_MAX_AGE: Duration = Duration::from_secs(12 * 3600);
 
@@ -157,6 +162,7 @@ impl Engine {
     pub fn new(idle: f64, history: Arc<History>, world: PathBuf) -> Self {
         let mut tracker = Tracker::new(idle);
         tracker.progress = crate::progress::Book::new(crate::progress::load(&progress_path(&world)));
+        tracker.chat = crate::chat::ChatBook::load(&chat_path(&world));
         tracker.fights.keep = KEEP_IN_MEMORY;
         tracker.fights.number_from(history.next_id());
         tracker.fights.set_recording(true);
@@ -530,6 +536,13 @@ impl Ctx {
             // Written once the tracker is unlocked: a slow disk does not hold up capturing.
             applied.save(&self.history);
             let News { status, raw, ended } = news;
+            if !applied.chat.is_empty() {
+                let lines = std::mem::take(&mut applied.chat);
+                if let Err(e) = crate::chat::append(&chat_path(&self.world), &lines) {
+                    crate::log::warn(format_args!("guild chat: {e}"));
+                }
+                crate::web::emit(&self.app, "guild-chat", lines);
+            }
             if !applied.published.is_empty() {
                 crate::ext::emit(&self.app, std::mem::take(&mut applied.published));
             }

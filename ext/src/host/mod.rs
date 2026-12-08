@@ -62,8 +62,25 @@ pub struct Page {
 }
 
 /// The fact kinds an extension can ask for, as named in a manifest.
-pub const EVENT_KINDS: &[&str] =
-    &["status", "zone", "actor", "id_changed", "hit", "hit_corrected", "cast", "effect", "effect_end", "skill_grades", "raw_packet", "joined", "self_named", "missions", "records", "capture_ended"];
+pub const EVENT_KINDS: &[&str] = &[
+    "status",
+    "zone",
+    "actor",
+    "id_changed",
+    "hit",
+    "hit_corrected",
+    "cast",
+    "effect",
+    "effect_end",
+    "skill_grades",
+    "raw_packet",
+    "joined",
+    "self_named",
+    "missions",
+    "records",
+    "capture_ended",
+    "guild_chat",
+];
 
 /// A fact's kind, as named in a manifest. A kind added to mmk.proto has to be named here (and in
 /// [`EVENT_KINDS`]).
@@ -85,6 +102,7 @@ pub fn kind_name(k: &Kind) -> &'static str {
         Kind::Missions(_) => "missions",
         Kind::Records(_) => "records",
         Kind::CaptureEnded(_) => "capture_ended",
+        Kind::GuildChat(_) => "guild_chat",
     }
 }
 

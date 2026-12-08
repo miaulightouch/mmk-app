@@ -1110,6 +1110,57 @@ export type BarterPurchaseState = {
 }
 
 /**
+ * One line said in the guild channel.
+ */
+export type ChatLine = {
+  /**
+   * The line's number (a string: it does not fit a JS number). It grows with each line said.
+   */
+  id: string
+  /**
+   * When it was said (milliseconds since the Unix epoch, the server's clock).
+   */
+  timeMs: number
+  sender: string
+  text: string
+}
+
+/**
+ * What the UI asks of the log: the newest lines (`limit`, at most `MAX_LIMIT`) of those that match, older than `before`.
+ */
+export type ChatQuery = {
+  limit: number | null
+  /**
+   * Only lines before this one (a line's `id`), for the next page up.
+   */
+  before: string | null
+  /**
+   * Lines with this in their sender or text (case does not matter).
+   */
+  search: string | null
+  /**
+   * Lines said from this time (inclusive) until that (exclusive), in milliseconds since the Unix epoch.
+   */
+  fromMs: number | null
+  toMs: number | null
+}
+
+/**
+ * The answer: lines oldest first.
+ */
+export type ChatPage = {
+  lines: Array<ChatLine>
+  /**
+   * Older lines match too.
+   */
+  more: boolean
+  /**
+   * Lines kept in all.
+   */
+  total: number
+}
+
+/**
  * What the last look for an update found. Kept here, so a window made again (from the tray) shows it
  * without looking again.
  */
@@ -1300,6 +1351,7 @@ export type Command =
   | 'game_names'
   | 'icons_ready'
   | 'progress'
+  | 'guild_chat'
   | 'extensions'
   | 'ext_call'
   | 'open_captures_dir'

@@ -592,7 +592,21 @@ message Event {
     Missions missions = 15;
     Records records = 16;
     CaptureEnded capture_ended = 17;
+    GuildChat guild_chat = 18;
   }
+}
+
+// A line said in the guild channel, as the server told it. Lines already said when the app started listening are not
+// told. Since contract 1.17.
+message GuildChat {
+  // Packet time.
+  double t = 1;
+  // Server time of the line, in milliseconds since the Unix epoch.
+  int64 time_ms = 2;
+  string sender = 3;
+  string text = 4;
+  // The line's number: it grows with each line said, and no two lines have the same one.
+  uint64 id = 5;
 }
 
 // What the decoder hands the app at once (the host's events callback, see src/abi.rs): the facts read from one
