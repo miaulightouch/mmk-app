@@ -141,7 +141,7 @@ mod tests {
         let make = |id: &str, version: &str| {
             let dir = tmp.path().join(format!("{id}-src"));
             std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(dir.join("manifest.json"), format!(r#"{{"id":"{id}","name":"x","version":"{version}","contract":{CONTRACT_MAJOR}}}"#)).unwrap();
+            std::fs::write(dir.join("manifest.json"), format!(r#"{{"id":"{id}","name":"x","version":"{version}","contract":{CONTRACT_MAJOR},"ui":{{"entry":"i.js","pages":[{{"id":"p","title":"T"}}]}}}}"#)).unwrap();
             let zip = tmp.path().join(format!("{id}.zip"));
             mmk_ext::host::pack(&dir, &zip).unwrap();
             zip
