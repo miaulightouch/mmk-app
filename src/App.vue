@@ -43,9 +43,9 @@ onMounted(async () => {
 </script>
 
 <template>
-  <TopBar @web="web?.open()" @history="history?.open()" />
+  <TopBar @history="history?.open()" />
   <div class="body">
-    <SideNav />
+    <SideNav @web="web?.open()" />
     <RouterView />
   </div>
   <!-- Pages about fights only. -->
@@ -55,7 +55,7 @@ onMounted(async () => {
   <ScanDialog v-model:open="scanning" @scanned="adopt" />
   <HistoryDialog ref="history" />
   <!-- Opened from another device: the screen stays on only from a tap (src/lib/awake.ts). -->
-  <Modal v-model:open="askingAwake" :title="t('恢復螢幕常亮')" :description="t('按「確定」保持螢幕不休眠')">
+  <Modal v-model:open="askingAwake" narrow :title="t('恢復螢幕常亮')" :description="t('按「確定」保持螢幕不休眠')">
     <p text-sm text-muted>{{ t('按「確定」保持螢幕不休眠') }}</p>
     <template #actions>
       <button type="button" class="btn" border-accent @click="wake()">{{ t('確定') }}</button>

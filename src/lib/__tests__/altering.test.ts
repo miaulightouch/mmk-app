@@ -46,6 +46,14 @@ describe('altering', () => {
     expect(facilities(state, names, now + 100).busy[0]!.left).toBe(0)
   })
 
+  it('marks only the work being made, and gives each its own length', () => {
+    const l = facilities(state, names, now).busy[1]!
+    expect(l.works.map((w) => w.making)).toEqual([false, false, false, true, false, false])
+    expect(l.works.map((w) => w.duration)).toEqual([28_800, 28_800, 22_800, 22_800, 22_800, 3_900])
+    // A work waiting its turn keeps its own length as time passes.
+    expect(facilities(state, names, now + 500).busy[1]!.works[5]!.duration).toBe(3_900)
+  })
+
   it('shows 100% only once done, and a name not known as empty', () => {
     const one: AlteringState = { queues: [{ facility: 'wood', works: works(0, [100], 9) }] }
     const w = (t: number) => facilities(one, names, t).busy[0]!.works[0]!
