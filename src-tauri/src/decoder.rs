@@ -177,4 +177,4 @@ pub fn set(d: Decoder) -> bool {
 }
 
 /// What the UI says while there is no decoder.
-pub const MISSING: &str = "需要連線取得解碼元件";
+pub const MISSING: &str = "需要連線取得核心";

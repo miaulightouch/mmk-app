@@ -9,6 +9,7 @@ test('the host lists its version, commit and decoder', async ({ page }) => {
   await page.evaluate(() => (location.hash = '#/settings'))
   await page.getByRole('tab', { name: '關於' }).click()
   await expect(page.getByText('v0.0.0-fixture')).toBeVisible()
+  await expect(page.getByText('核心', { exact: true })).toBeVisible()
   await expect(page.getByText('v1.0.0')).toBeVisible()
   await expect(page.getByText('契約 1.13')).toBeVisible()
   // This page is the host's own build.
