@@ -39,8 +39,8 @@ const LOCAL_NAMES = local['./local/names.json']?.default as Partial<GameNames> |
 // Real barter shops and what a character bought (src/dev/local/barter.json): shown in place of the samples.
 const LOCAL_BARTER = local['./local/barter.json']?.default as
   { shops: BarterShop[]; dailyReset: number; weeklyReset: number; purchases: BarterPurchaseState[] } | undefined
-// Real altering queues as told at 	 (src/dev/local/altering.json, from mmk-cli altering --dump), with their names:
-// shown in place of the samples, moved in time so that 	 is now.
+// Real altering queues as told at `t` (src/dev/local/altering.json, from mmk-cli altering --dump), with their names:
+// shown in place of the samples, moved in time so that `t` is now.
 const LOCAL_ALTERING = local['./local/altering.json']?.default as
   { t: number; names: Pick<GameNames, 'alteringItems' | 'alteringFacilities'>; altering: AlteringState } | undefined
 /** The guild chat the stand-in answers with (src/dev/chat.ts). */

@@ -15,7 +15,10 @@ test('altering: each work with how far it is and the time it has left', async ({
   await expect(metal.locator('[data-done] [data-left]')).toHaveText('可領取')
   await expect(metal.locator('[data-percent]')).toHaveText(['100%', '50%', '0%'])
   await expect(metal.locator('[data-total]')).toContainText(/全部完成 2:59:\d\d/)
-  await expect(facilities.nth(1).locator('[data-percent]')).toHaveText(['25%'])
+  // Leather as a recording told it: three done, the fourth at 45%, two waiting.
+  const leather = facilities.nth(1)
+  await expect(leather.locator('[data-percent]')).toHaveText(['100%', '100%', '100%', '45%', '0%', '0%'])
+  await expect(leather.locator('[data-total]')).toContainText(/全部完成 10:53:\d\d/)
   await expect(page.locator('[data-idle]')).toContainText('閒置：木材加工設備、布料加工設備、藥品加工設備、食材加工設備')
 
   // The time left counts down by the second.
