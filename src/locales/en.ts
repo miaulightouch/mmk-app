@@ -512,7 +512,6 @@ export default {
   商店庫存追蹤: 'Shop stock',
   日期: 'Date',
   公會聊天: 'Guild chat',
-  遊戲版本: 'Game version',
   公會: 'Guild',
   未知公會: 'Unknown guild',
   搜尋發言或玩家: 'Search messages or players',

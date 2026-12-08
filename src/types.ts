@@ -1124,7 +1124,7 @@ export type BarterPurchaseState = {
 }
 
 /**
- * One line said in the guild channel.
+ * One line said in a guild channel.
  */
 export type ChatLine = {
   /**
@@ -1208,9 +1208,7 @@ export type ChatGuild = {
 /**
  * The guilds kept, by game service.
  */
-export type ChatGuilds = {
-  regions: Array<ChatRegion>
-}
+export type ChatGuilds = { regions: Array<ChatRegion> }
 
 export type ChatRegion = {
   /**
@@ -1226,12 +1224,7 @@ export type ChatRegion = {
 /**
  * What a line heard live is told with: its game service and guild.
  */
-export type ChatHeard = {
-  region: string
-  guild: string
-  name: string
-  lines: Array<ChatLine>
-}
+export type ChatHeard = { region: string; guild: string; name: string; lines: Array<ChatLine> }
 
 /**
  * What the last look for an update found. Kept here, so a window made again (from the tray) shows it
