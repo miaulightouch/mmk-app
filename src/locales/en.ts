@@ -54,7 +54,10 @@ export default {
   '（目標身上）': '(on target)',
   '只改這台裝置的畫面，不會影響主機或其他裝置。':
     'Only changes how this device looks; the host and other devices are not affected.',
-  '個別開關在重新啟動 MMK 後生效。': 'Individual switches take effect after MMK restarts.',
+  '個別開關與移除在重新啟動 MMK 後生效。': 'Individual switches and removals take effect after MMK restarts.',
+  '無法移除：{e}': 'Could not remove: {e}',
+  確定移除: 'Confirm',
+  移除: 'Remove',
   '已是最新版本。': 'You’re up to date.',
   名單: 'Roster',
   '已刪除 {n} 場戰鬥；進行中的戰鬥無法刪除。': 'Deleted {n} {n|fight|fights}; the fight in progress cannot be deleted.',

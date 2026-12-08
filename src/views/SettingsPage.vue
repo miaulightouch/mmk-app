@@ -530,6 +530,7 @@ onMounted(async () => {
                     v-model:off="form.extensionsOff"
                     v-model:order="form.extensionOrder"
                     :list="extensions"
+                    @removed="(id) => (extensions = extensions.filter((e) => e.id !== id))"
                   />
                   <p v-else-if="app.config?.extensions" class="empty">{{ t('extensions 資料夾裡沒有擴充。') }}</p>
                 </fieldset>

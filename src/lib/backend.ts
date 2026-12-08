@@ -93,6 +93,8 @@ export const api = {
     call<ChatPage>('guild_chat', { q: { limit: null, before: null, search: null, fromMs: null, toMs: null, ...q } }),
   /** The extensions found, loaded or not (none while they are off in the settings). */
   extensions: () => call<ExtensionInfo[]>('extensions'),
+  /** Remove an extension's file or folder (the window only); takes effect at the next start. */
+  extRemove: (id: string) => call<void>('ext_remove', { id }),
   /** An extension's page asks its backend something (the app's window only). */
   extCall: (id: string, method: string, args?: unknown) =>
     call<unknown>('ext_call', { id, method, args: args ?? null }),

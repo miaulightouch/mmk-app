@@ -1354,6 +1354,7 @@ export type Command =
   | 'guild_chat'
   | 'extensions'
   | 'ext_call'
+  | 'ext_remove'
   | 'open_captures_dir'
   | 'has_captures'
   | 'web_access'

@@ -712,6 +712,15 @@ fn read_dir_manifest(dir: &Path) -> Result<(Manifest, PathBuf), String> {
     Ok((Manifest::parse(&bytes)?, dir.to_path_buf()))
 }
 
+/// The manifest at the top of a zip, read without unpacking it.
+pub fn zip_manifest(zip: impl Read + std::io::Seek) -> Result<Manifest, String> {
+    let mut zip = zip::ZipArchive::new(zip).map_err(|e| format!("not a zip: {e}"))?;
+    let mut m = zip.by_name(MANIFEST).map_err(|_| format!("no {MANIFEST} at the top of the zip"))?;
+    let mut b = vec![];
+    m.read_to_end(&mut b).map_err(|e| e.to_string())?;
+    Manifest::parse(&b)
+}
+
 /// Unpack zip `path` into `<root>/<id>/` (emptied first).
 fn unpack(path: &Path, root: &Path) -> Result<(Manifest, PathBuf), String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;

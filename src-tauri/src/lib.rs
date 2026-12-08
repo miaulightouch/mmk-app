@@ -6,6 +6,7 @@ mod decoder;
 mod dev;
 mod engine;
 mod ext;
+mod extra_dl;
 mod fs;
 mod game;
 mod history;
@@ -489,6 +490,8 @@ commands::commands! {
     guild_chat => |app, args| commands::ok(guild_chat(app.state(), args.get("q")?)),
     ext::extensions => |app, args| commands::ok(ext::extensions(app.state())),
     ext::ext_call,
+    // Removing an extension: the app's own window only.
+    ext::ext_remove,
     open_captures_dir,
     has_captures,
     web_access,
@@ -752,6 +755,21 @@ pub fn run() {
             // The decoder: kept or downloaded (core_dl.rs); the game data is read through it once it is there.
             {
                 let (a, game, icons, tracker, r) = (app.handle().clone(), game.clone(), icons.clone(), engine.tracker.clone(), dirs.region);
+                // First install of mmk-extra: turn the extensions on (read at start, so from the next one).
+                let handle = app.handle().clone();
+                extra_dl::start(data_dir.clone(), move || {
+                    // The state is managed a moment after this runs; a first download is not that fast, but wait.
+                    let st = loop {
+                        if let Some(st) = handle.try_state::<App>() {
+                            break st;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(200));
+                    };
+                    st.config.lock().extensions = true;
+                    if let Err(e) = save_config(&st) {
+                        log::warn(format_args!("extra: could not save the settings: {e}"));
+                    }
+                });
                 core_dl::start(data_dir.join("core"), move || game::load_game(a.clone(), game.clone(), game_dir.clone(), r, icons.clone(), tracker.clone()));
             }
             let gpu = config.gpu_acceleration;
