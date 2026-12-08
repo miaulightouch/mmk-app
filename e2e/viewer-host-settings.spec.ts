@@ -6,7 +6,7 @@ test('a viewer reaches the host settings only with the admin key', async ({ page
   await open(page, { viewer: true })
   await page.evaluate(() => (location.hash = '#/settings'))
   await expect(page.getByRole('heading', { name: '顯示' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: '主機設定' })).toHaveCount(0)
+  await expect(page.getByRole('switch', { name: '主機設定' })).toHaveCount(0)
   // Not allowed: the page says so.
   await page.evaluate(() => (location.hash = '#/host-settings'))
   await expect(page.getByText('要用管理模式的連結開啟，才能修改主機設定。')).toBeVisible()
@@ -16,9 +16,12 @@ test('a viewer reaches the host settings only with the admin key', async ({ page
 test('where allowed, the host settings are the host page, with the remote view and the like locked', async ({ page }) => {
   await open(page, { viewer: true, hostSettings: true })
   await page.evaluate(() => (location.hash = '#/settings'))
-  await expect(page.getByRole('heading', { name: '主機設定' })).toBeVisible()
-  await page.getByRole('button', { name: '開啟' }).click()
+  // The mode switch goes to the host's settings and back.
+  const mode = page.getByRole('switch', { name: '主機設定' })
+  await expect(mode).toHaveAttribute('aria-checked', 'false')
+  await mode.click()
   await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/host-settings')
+  await expect(page.getByRole('switch', { name: '主機設定' })).toHaveAttribute('aria-checked', 'true')
 
   for (const name of ['擷取', '顯示', '視窗', '遠端檢視', '擴充', '關於']) await expect(page.getByRole('tab', { name })).toBeVisible()
   // The remote view's own settings are there, and cannot be changed from here.
@@ -36,4 +39,9 @@ test('where allowed, the host settings are the host page, with the remote view a
   await page.getByRole('button', { name: '儲存' }).click()
   await expect(page.getByRole('status').filter({ hasText: '已儲存' })).toBeVisible()
   await expect(toggle).not.toHaveAttribute('aria-checked', was ?? '')
+
+  // And back to this device's own settings.
+  await page.getByRole('switch', { name: '主機設定' }).click()
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/settings')
+  await expect(page.getByRole('tab', { name: '擷取' })).toHaveCount(0)
 })

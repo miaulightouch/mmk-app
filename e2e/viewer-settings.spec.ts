@@ -8,8 +8,10 @@ test('a viewer has display settings of its own', async ({ page }) => {
   test.skip(!viewer, 'only a viewer has this page')
   await page.evaluate(() => (location.hash = '#/settings'))
   await expect(page.getByRole('heading', { name: '顯示' })).toBeVisible()
-  // The app's own settings are not here.
-  await expect(page.getByRole('tab')).toHaveCount(0)
+  // The app's own settings are not here: the tabs are this device's.
+  await expect(page.getByRole('tab', { name: '顯示' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: '擷取' })).toHaveCount(0)
+  await expect(page.getByRole('switch', { name: '主機設定' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '儲存' })).toHaveCount(0)
 
   const pets = page.getByRole('switch', { name: '列出寵物' })
@@ -31,6 +33,7 @@ test('a viewer can open the QR scanner again, and take a pasted link instead', a
   const viewer = await page.evaluate(() => new URLSearchParams(location.search).has('viewer'))
   test.skip(!viewer, 'only a viewer has this page')
   await page.evaluate(() => (location.hash = '#/settings'))
+  await page.getByRole('tab', { name: '連線' }).click()
   await page.getByRole('button', { name: '掃描' }).click()
   const dialog = page.getByRole('dialog', { name: '重新掃描 QR code' })
   await expect(dialog).toBeVisible()
