@@ -54,7 +54,8 @@ test('the browser’s language is followed until one is chosen', async ({ browse
 test('a viewer picks its language on its settings page, and keeps it', async ({ page }) => {
   await open(page, { viewer: true })
   await page.evaluate(() => (location.hash = '#/settings'))
-  await page.getByRole('combobox', { name: '語言' }).click()
+  // The side menu's (a wide window) comes first; this page's is the last.
+  await page.getByRole('combobox', { name: '語言' }).last().click()
   await page.getByRole('option', { name: 'English' }).click()
   await expect(page.getByRole('heading', { name: 'Display' })).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('mmk.lang'))).toBe('"en"')
@@ -95,7 +96,8 @@ test('“follow game version” shows 正體中文 for TW and Japanese for JP, a
 test('a viewer can choose “follow game version” on its settings page, and keeps it', async ({ page }) => {
   await open(page, { viewer: true, region: 'jp' })
   await page.evaluate(() => (location.hash = '#/settings'))
-  await page.getByRole('combobox', { name: '語言' }).click()
+  // The side menu's (a wide window) comes first; this page's is the last.
+  await page.getByRole('combobox', { name: '語言' }).last().click()
   await page.getByRole('option', { name: '自動（跟隨遊戲版本）' }).click()
   await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
   expect(await page.evaluate(() => localStorage.getItem('mmk.lang'))).toBe('"region"')
