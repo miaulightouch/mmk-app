@@ -25,7 +25,7 @@ const name = () => props.work.name || t('（名稱未知）')
     :data-done="work.done || undefined"
     data-work
   >
-    <div relative shrink-0 w-full aspect-square class="max-w-13 sm:max-w-17">
+    <div relative shrink-0 w-full max-w-17 aspect-square>
       <GameIcon kind="item" :name="work.icon" round class="absolute inset-[17.6%] !size-auto" />
       <svg viewBox="0 0 52 52" absolute inset-0 size-full class="-rotate-90" aria-hidden="true">
         <circle cx="26" cy="26" :r="R" fill="none" stroke-width="3.5" class="stroke-raised" />
@@ -65,7 +65,7 @@ const name = () => props.work.name || t('（名稱未知）')
       w-full
       tabular-nums
       whitespace-nowrap
-      class="text-[10.5px] tracking-tight leading-4 sm:text-xs sm:tracking-normal"
+      text-xs
       :class="work.done ? 'text-good font-semibold' : work.making ? 'text-muted' : 'text-muted opacity-70'"
       :data-making="work.making || undefined"
       data-left
