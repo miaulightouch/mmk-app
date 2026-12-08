@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { onMounted, useTemplateRef } from 'vue'
+import { onMounted, ref, useTemplateRef } from 'vue'
 import { useRoute } from 'vue-router'
 import HistoryDialog from '@/components/HistoryDialog.vue'
 import ReplayBar from '@/components/ReplayBar.vue'
 import SideNav from '@/components/SideNav.vue'
 import TopBar from '@/components/TopBar.vue'
 import StatusBar from '@/components/StatusBar.vue'
+import ScanDialog from '@/components/ScanDialog.vue'
 import WebAccessDialog from '@/components/WebAccessDialog.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { askAwake, wake } from '@/lib/awake'
 import { t } from '@/lib/i18n'
 import { inTauri } from '@/lib/backend'
 import { connect } from '@/lib/events'
+import { adopt, KeyRejected } from '@/lib/scanLink'
 import { useAppStore } from '@/stores/app'
 import { useUpdateStore } from '@/stores/update'
 
@@ -20,6 +22,8 @@ const history = useTemplateRef('history')
 const app = useAppStore()
 const route = useRoute()
 const update = useUpdateStore()
+/** Opened without a working access key (a home-screen app starts with none): scan the host's QR code for one. */
+const scanning = ref(false)
 
 onMounted(async () => {
   // In the app only: other devices just view it. The app looks for updates itself; this reads what it found.
@@ -28,6 +32,7 @@ onMounted(async () => {
     await connect()
   } catch (e) {
     app.status = { state: 'error', error: e instanceof Error ? e.message : String(e) }
+    if (e instanceof KeyRejected) scanning.value = true
   }
 })
 </script>
@@ -42,6 +47,7 @@ onMounted(async () => {
   <ReplayBar v-if="route.meta.combat" />
   <StatusBar />
   <WebAccessDialog ref="web" />
+  <ScanDialog v-model:open="scanning" @scanned="adopt" />
   <HistoryDialog ref="history" />
   <!-- Opened from another device: the screen stays on only from a tap (src/lib/awake.ts). -->
   <Modal v-model:open="askAwake" :title="t('恢復螢幕常亮')" :description="t('按「確定」保持螢幕不休眠')">

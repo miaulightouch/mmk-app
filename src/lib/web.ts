@@ -3,6 +3,7 @@
 // opened link (?k=) and is remembered.
 import type { Backend } from '@/lib/backend'
 import { t } from '@/lib/i18n'
+import { KeyRejected } from '@/lib/scanLink'
 import type { Tail } from '@/lib/tail'
 import type { Command } from '@/types'
 
@@ -32,7 +33,8 @@ export function createWeb(): Backend {
   let retry = 0
   /** Event names listened for, so a new connection listens for them too. */
   const names = new Set<string>()
-  const listenTo = (s: EventSource, name: string) => s.addEventListener(name, (e) => fire(name, JSON.parse((e as MessageEvent).data || 'null')))
+  const listenTo = (s: EventSource, name: string) =>
+    s.addEventListener(name, (e) => fire(name, JSON.parse((e as MessageEvent).data || 'null')))
   const events = () => {
     if (source) return source
     const s = (source = new EventSource(`/api/events?k=${k}`))
@@ -70,13 +72,15 @@ export function createWeb(): Backend {
       headers: { 'content-type': 'application/json', 'x-mmk-key': key },
       body: JSON.stringify(args ?? {}),
     })
-    if (!r.ok) throw new Error(r.status === 401 ? t('存取密鑰不對，請重新掃描 QR code') : await r.text())
+    if (r.status === 401) throw new KeyRejected(t('存取密鑰不對，請重新掃描 QR code'))
+    if (!r.ok) throw new Error(await r.text())
     return (await r.json()) as T
   }
 
   // MMK updated while this page was open (its script file name changes with every build): load the new one.
   async function reloadIfUpdated() {
-    const script = (html: ParentNode) => html.querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute('src')
+    const script = (html: ParentNode) =>
+      html.querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute('src')
     const mine = script(document)
     if (!mine) return
     try {

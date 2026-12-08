@@ -514,7 +514,8 @@ export default {
   清除: 'Clear',
   '讀不到聊天紀錄。': 'The chat log could not be read.',
   '沒有符合的發言。': 'No messages match.',
-  '還沒有聊天紀錄：MMK 開著時收到的公會頻道發言會記在這裡。': 'No chat yet: guild channel messages received while MMK is running are kept here.',
+  '還沒有聊天紀錄：MMK 開著時收到的公會頻道發言會記在這裡。':
+    'No chat yet: guild channel messages received while MMK is running are kept here.',
   載入更早的發言: 'Load earlier messages',
   '已保存 {n} 則': '{n} {n|message|messages} saved',
   '還沒有角色資料：進遊戲後換一次區域（或傳送）就會出現。':
@@ -573,6 +574,21 @@ export default {
   '尚未載入。': 'Not loaded yet.',
   這個頁面的建置: 'This page’s build',
   '比主機舊：重新整理後會換成主機的版本。': 'Older than the host’s. Reload the page to get the host’s.',
+  連線: 'Connection',
+  '重新掃描 QR code': 'Scan the QR code again',
+  掃描: 'Scan',
+  '換密鑰或換成管理模式時，用相機重新掃描主機「用手機開啟」的 QR code。':
+    'To change the key or switch to admin mode, scan the QR code in the host’s “Open on phone” window again.',
+  '在主機的「用手機開啟」視窗掃描 QR code；管理模式的 QR code 會讓這台裝置成為管理模式。':
+    'Scan the QR code in the host’s “Open on phone” window. The admin-mode QR code makes this device an admin.',
+  '這個頁面無法使用相機（需要 https）。可改貼上連結。':
+    'The camera can’t be used on this page (it needs https). Paste the link instead.',
+  '無法開啟相機。請在系統設定允許相機，或改貼上連結。':
+    'The camera can’t be opened. Allow it in the system settings, or paste the link instead.',
+  '這不是 MMK 的連結。': 'That isn’t an MMK link.',
+  貼上連結: 'Paste the link',
+  使用: 'Use',
+  取消: 'Cancel',
 } as Record<string, string>
 
 /** Texts the app's backend writes (errors, status); `{e}` stands for a part that varies. */
