@@ -4,7 +4,7 @@
 // per character (the newest first), so others show as they were when last played. Past a reset, counts show as zero.
 // Missions that need a membership are marked, and can be left out. When it was last heard goes in the top bar.
 import { useIntervalFn } from '@vueuse/core'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { accountMemberships, missionList, until, type Kind } from '@/lib/missions'
 import { abyssWeek, blackHoles, raidRows, summonBarrier } from '@/lib/records'
 import { arbeitBoard, DIFFICULTY, STATUS, type ArbeitRow } from '@/lib/arbeit'
@@ -17,8 +17,79 @@ import { useProgressStore } from '@/stores/progress'
 import { when } from '@/lib/format'
 import { N, t } from '@/lib/i18n'
 
-// Tiles, three to a line, every one as tall as the tallest.
+// Tiles, three to a line, every one as tall as the tallest; or, in a card too small for them, lines of a bar each.
 const GRID = 'px-3 pb-3 grid grid-cols-3 auto-rows-fr gap-2'
+const LINES = 'px-3 pb-3 grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-1'
+
+/**
+ * The cards whose rings do not fit show lines instead. The cards of a row are as tall as the tallest; the rows
+ * share the page's height as their content needs (a row with room to spare lends it), and only when even lines do
+ * not fit does the page scroll. No card scrolls.
+ */
+const compact = reactive<Record<string, boolean>>({})
+const grid = (kind: string) => (compact[kind] ? LINES : GRID)
+const cards = ref<HTMLElement>()
+const rows = ref<{ gridTemplateRows?: string; minHeight?: string }>({})
+let fitting = false
+let again = false
+async function refit() {
+  const box = cards.value
+  if (!box) return
+  if (fitting) {
+    again = true
+    return
+  }
+  fitting = true
+  try {
+    const shown = [...box.querySelectorAll<HTMLElement>(':scope > section')].filter((s) => s.offsetParent)
+    const kinds = shown.map((s) => s.dataset.kind!)
+    // Each card's height in either mode, laid out at its natural height.
+    rows.value = { gridTemplateRows: 'none' }
+    box.style.alignItems = 'start'
+    const need: Record<string, [number, number]> = {}
+    for (const mode of [false, true]) {
+      kinds.forEach((k) => (compact[k] = mode))
+      await nextTick()
+      for (const s of shown) (need[s.dataset.kind!] ??= [0, 0])[+mode] = Math.ceil(s.getBoundingClientRect().height)
+    }
+    box.style.alignItems = ''
+    // The cards by row, as the grid places them.
+    const lines = new Map<number, string[]>()
+    for (const s of shown) lines.set(s.offsetTop, [...(lines.get(s.offsetTop) ?? []), s.dataset.kind!])
+    const byRow = [...lines.entries()].sort((x, y) => x[0] - y[0]).map(([, ks]) => ks)
+    const gap = parseFloat(getComputedStyle(box).rowGap) || 0
+    const room = box.clientHeight - gap * (byRow.length - 1)
+    // The most rings that fit: try every choice of modes (four cards at most), fewest lines first.
+    let best: { lined: Set<string>; heights: number[] } | null = null
+    for (let m = 0; m < 1 << kinds.length; m++) {
+      const lined = new Set(kinds.filter((_, i) => m & (1 << i)))
+      const heights = byRow.map((ks) => Math.max(...ks.map((k) => need[k]?.[+lined.has(k)] ?? 0)))
+      if (heights.reduce((x, y) => x + y, 0) > room) continue
+      if (!best || lined.size < best.lined.size) best = { lined, heights }
+    }
+    if (best) {
+      const { lined, heights } = best
+      kinds.forEach((k) => (compact[k] = lined.has(k)))
+      rows.value = { gridTemplateRows: heights.map((h) => `minmax(${h}px, ${h}fr)`).join(' ') }
+    } else {
+      // Not even lines fit: the rows take what they need, and the page scrolls.
+      const heights = byRow.map((ks) => Math.max(...ks.map((k) => need[k]?.[1] ?? 0)))
+      rows.value = { gridTemplateRows: heights.map((h) => `${h}px`).join(' '), minHeight: `${heights.reduce((x, y) => x + y, 0) + gap * (byRow.length - 1)}px` }
+    }
+  } finally {
+    fitting = false
+  }
+  if (again) {
+    again = false
+    await refit()
+  }
+}
+const ro = new ResizeObserver(() => void refit())
+watch(cards, (el, old) => {
+  if (old) ro.unobserve(old)
+  if (el) ro.observe(el.parentElement!)
+})
+onBeforeUnmount(() => ro.disconnect())
 
 const store = useProgressStore()
 const names = useNamesStore()
@@ -142,6 +213,9 @@ function tabCount(key: string) {
 function summary(l: (typeof lists.value)[number]) {
   return l.list.reset ? t('{time}後重置', { time: until(l.list.reset, now.value) }) : ''
 }
+
+const refitAll = () => void nextTick(refit)
+watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
 </script>
 
 <template>
@@ -186,13 +260,16 @@ function summary(l: (typeof lists.value)[number]) {
           {{ t(tb.title) }} <span tabular-nums>{{ tabCount(tb.key) }}</span>
         </button>
       </div>
-      <div grid gap-1.5 items-start shrink-0 class="sm:grid-cols-[repeat(auto-fill,minmax(22rem,1fr))]">
+      <div ref="cards" flex-1 min-h-0 grid gap-1.5 sm:grid-cols-2 xl:grid-cols-4 :style="rows">
         <section
           v-for="l in lists"
           :key="l.kind"
           class="card"
           :class="tab === l.kind ? '' : 'max-sm:hidden'"
           min-w-0
+          min-h-0
+          flex
+          flex-col
           :data-kind="l.kind"
           max-sm:pt-2
         >
@@ -201,149 +278,189 @@ function summary(l: (typeof lists.value)[number]) {
               {{ t(l.title) }} <span tabular-nums data-done>{{ l.list.done }}/{{ l.list.rows.length }}</span>
             </h2>
           </div>
-          <p v-if="l.list.stale" class="hint" px-3 pb-1 text-warn>
-            {{ t('已重置，進度要等這個角色上線後才會更新。') }}
-          </p>
-          <ul :class="GRID">
-            <ProgressRing
-              v-for="(m, i) in ordered(l.list.rows)"
-              :key="m.key"
-              :class="i === l.breakAt ? 'col-start-1' : ''"
-              :warn="m.count === 0 && !m.locked"
-              data-mission
-              :title="m.title"
-              :hint="m.description"
-              :count="m.count"
-              :goal="m.goal"
-              :rewarded="m.rewarded"
-              :membership="m.membership || undefined"
-              :locked="m.locked"
-            />
-          </ul>
-          <p v-if="summary(l)" class="hint" px-3 pb-2 -mt-1 text-right data-reset>{{ summary(l) }}</p>
+          <div class="fit-body" data-scroll>
+            <p v-if="l.list.stale" class="hint" px-3 pb-1 text-warn>
+              {{ t('已重置，進度要等這個角色上線後才會更新。') }}
+            </p>
+            <ul :class="grid(l.kind)">
+              <ProgressRing
+                :compact="compact[l.kind]"
+                v-for="(m, i) in ordered(l.list.rows)"
+                :key="m.key"
+                :class="i === l.breakAt ? 'col-start-1' : ''"
+                :warn="m.count === 0 && !m.locked"
+                data-mission
+                :title="m.title"
+                :hint="m.description"
+                :count="m.count"
+                :goal="m.goal"
+                :rewarded="m.rewarded"
+                :membership="m.membership || undefined"
+                :locked="m.locked"
+              />
+            </ul>
+          </div>
+          <p v-if="summary(l)" class="hint" px-3 pt-1 pb-2 text-right data-reset>{{ summary(l) }}</p>
         </section>
-        <section class="card" :class="tab === 'records' ? '' : 'max-sm:hidden'" min-w-0 max-sm:pt-2 data-kind="records">
+        <section
+          class="card"
+          :class="tab === 'records' ? '' : 'max-sm:hidden'"
+          min-w-0
+          min-h-0
+          flex
+          flex-col
+          max-sm:pt-2
+          data-kind="records"
+        >
           <div class="card-head max-sm:hidden">
             <h2 class="card-title">
               {{ t('副本') }} <span tabular-nums>{{ recordsDone }}</span>
             </h2>
           </div>
-          <p v-if="!records" class="hint" px-3 pb-2>{{ t('還沒有副本資料：這個角色換一次區域後就會出現。') }}</p>
-          <template v-else>
-            <h3 class="hint" px-3 pt-1 pb-1.5 font-semibold>{{ t('團隊副本') }}</h3>
-            <ul :class="GRID">
-              <ProgressRing
-                v-for="g in records.raids"
-                :key="g.key"
-                data-raid
-                :title="g.name"
-                :image="g.icon ? iconUrl('raid', g.icon) : undefined"
-                image-pos="60% 20%"
-                :count="g.taken"
-                :goal="g.max"
-                :rewarded="g.taken >= g.max"
-              />
-              <li v-if="!records.raids.length" class="hint">{{ t('沒有紀錄') }}</li>
-            </ul>
-            <h3 class="hint" mx-3 pt-2 pb-1.5 border-t border-line font-semibold>{{ t('狩獵區') }}</h3>
-            <ul :class="GRID">
-              <template v-if="records.holes">
+          <div class="fit-body" data-scroll>
+            <p v-if="!records" class="hint" px-3 pb-2>{{ t('還沒有副本資料：這個角色換一次區域後就會出現。') }}</p>
+            <template v-else>
+              <h3 class="hint" px-3 pt-1 pb-1.5 font-semibold>{{ t('團隊副本') }}</h3>
+              <ul :class="grid('records')">
                 <ProgressRing
-                  data-black-hole
-                  :title="t('黑色坑洞')"
-                  :label="t('本日 {used}/{max}', records.holes.today)"
-                  :image="fieldIcon(names.names.dimensionHoleIcon)"
-                  image-pos="glyph"
-                  :hint="t('地下與深層的黑色坑洞共用次數')"
-                  :count="records.holes.today.used"
-                  :goal="records.holes.today.max"
-                  :rewarded="records.holes.today.used >= records.holes.today.max"
-                />
-                <ProgressRing
-                  data-black-hole
-                  :title="t('黑色坑洞')"
-                  :label="t('本週 {used}/{max}', records.holes.total)"
-                  :image="fieldIcon(names.names.dimensionHoleIcon)"
-                  image-pos="glyph"
-                  :hint="t('地下與深層的黑色坑洞共用次數')"
-                  :count="records.holes.total.used"
-                  :goal="records.holes.total.max"
-                  :rewarded="records.holes.total.used >= records.holes.total.max"
-                />
-              </template>
-              <ProgressRing
-                v-if="records.summon"
-                data-summon
-                :title="t('召喚結界')"
-                :image="fieldIcon(names.names.summonCircleIcon)"
-                image-pos="glyph"
-                :label="t('本週 {used}/{max}', records.summon)"
-                :count="records.summon.used"
-                :goal="records.summon.max"
-                :rewarded="records.summon.used >= records.summon.max"
-              />
-              <li v-if="!records.holes && !records.summon" class="hint" col-span-3>{{ t('沒有紀錄') }}</li>
-            </ul>
-            <template v-if="records.abyss">
-              <h3 class="hint" mx-3 pt-2 pb-1.5 border-t border-line font-semibold flex items-baseline gap-2>
-                {{ records.abyss.name }}
-                <span ml-auto font-normal data-abyss-week
-                  >{{ t('每週獎勵') }}
-                  <span tabular-nums :class="records.abyss.taken >= records.abyss.max ? '' : 'text-text'"
-                    >{{ records.abyss.taken }}/{{ records.abyss.max }}</span
-                  ></span
-                >
-              </h3>
-              <ul :class="GRID" :style="abyssCols(records.abyss.groups.length)">
-                <ProgressRing
-                  v-for="g in records.abyss.groups"
+                  :compact="compact.records"
+                  v-for="g in records.raids"
                   :key="g.key"
-                  data-abyss
+                  data-raid
                   :title="g.name"
-                  :count="g.best ? 1 : 0"
-                  :goal="1"
-                  :image="g.icon ? iconUrl('abyss', g.icon) : undefined"
-                  image-pos="85% 50%"
-                  :label="g.best?.name ?? t('無')"
-                  :color="g.best?.color || undefined"
-                  :rewarded="!g.best"
-                  :hint="g.best ? t('最高通關：{name}', { name: g.best.name }) : t('還沒通關')"
+                  :image="g.icon ? iconUrl('raid', g.icon) : undefined"
+                  image-pos="60% 20%"
+                  :count="g.taken"
+                  :goal="g.max"
+                  :rewarded="g.taken >= g.max"
                 />
+                <li v-if="!records.raids.length" class="hint">{{ t('沒有紀錄') }}</li>
               </ul>
+              <h3 class="hint" mx-3 pt-2 pb-1.5 border-t border-line font-semibold>{{ t('狩獵區') }}</h3>
+              <ul :class="grid('records')">
+                <template v-if="records.holes">
+                  <ProgressRing
+                  :compact="compact.records"
+                    data-black-hole
+                    :title="t('黑色坑洞')"
+                    :label="t('本日 {used}/{max}', records.holes.today)"
+                    :image="fieldIcon(names.names.dimensionHoleIcon)"
+                    image-pos="glyph"
+                    :hint="t('地下與深層的黑色坑洞共用次數')"
+                    :count="records.holes.today.used"
+                    :goal="records.holes.today.max"
+                    :rewarded="records.holes.today.used >= records.holes.today.max"
+                  />
+                  <ProgressRing
+                  :compact="compact.records"
+                    data-black-hole
+                    :title="t('黑色坑洞')"
+                    :label="t('本週 {used}/{max}', records.holes.total)"
+                    :image="fieldIcon(names.names.dimensionHoleIcon)"
+                    image-pos="glyph"
+                    :hint="t('地下與深層的黑色坑洞共用次數')"
+                    :count="records.holes.total.used"
+                    :goal="records.holes.total.max"
+                    :rewarded="records.holes.total.used >= records.holes.total.max"
+                  />
+                </template>
+                <ProgressRing
+                  :compact="compact.records"
+                  v-if="records.summon"
+                  data-summon
+                  :title="t('召喚結界')"
+                  :image="fieldIcon(names.names.summonCircleIcon)"
+                  image-pos="glyph"
+                  :label="t('本週 {used}/{max}', records.summon)"
+                  :count="records.summon.used"
+                  :goal="records.summon.max"
+                  :rewarded="records.summon.used >= records.summon.max"
+                />
+                <li v-if="!records.holes && !records.summon" class="hint" col-span-3>{{ t('沒有紀錄') }}</li>
+              </ul>
+              <template v-if="records.abyss">
+                <h3 class="hint" mx-3 pt-2 pb-1.5 border-t border-line font-semibold flex items-baseline gap-2>
+                  {{ records.abyss.name }}
+                  <span ml-auto font-normal data-abyss-week
+                    >{{ t('每週獎勵') }}
+                    <span tabular-nums :class="records.abyss.taken >= records.abyss.max ? '' : 'text-text'"
+                      >{{ records.abyss.taken }}/{{ records.abyss.max }}</span
+                    ></span
+                  >
+                </h3>
+                <ul :class="grid('records')" :style="compact.records ? undefined : abyssCols(records.abyss.groups.length)">
+                  <ProgressRing
+                  :compact="compact.records"
+                    v-for="g in records.abyss.groups"
+                    :key="g.key"
+                    data-abyss
+                    :title="g.name"
+                    :count="g.best ? 1 : 0"
+                    :goal="1"
+                    :image="g.icon ? iconUrl('abyss', g.icon) : undefined"
+                    image-pos="85% 50%"
+                    :label="g.best?.name ?? t('無')"
+                    :color="g.best?.color || undefined"
+                    :rewarded="!g.best"
+                    :hint="g.best ? t('最高通關：{name}', { name: g.best.name }) : t('還沒通關')"
+                  />
+                </ul>
+              </template>
             </template>
-          </template>
+          </div>
         </section>
-        <section class="card" :class="tab === 'arbeit' ? '' : 'max-sm:hidden'" min-w-0 max-sm:pt-2 data-kind="arbeit">
+        <section
+          class="card"
+          :class="tab === 'arbeit' ? '' : 'max-sm:hidden'"
+          min-w-0
+          min-h-0
+          flex
+          flex-col
+          max-sm:pt-2
+          data-kind="arbeit"
+        >
           <div class="card-head max-sm:hidden">
             <h2 class="card-title">
               {{ t('兼職') }} <span v-if="arbeit" tabular-nums>{{ arbeit.done }}/{{ arbeit.rows.length }}</span>
             </h2>
           </div>
-          <p v-if="!arbeit" class="hint" px-3 pb-2>{{ t('還沒有兼職資料：這個角色換一次區域後就會出現。') }}</p>
-          <template v-else>
-            <p v-if="arbeit.stale" class="hint" px-3 pb-1 text-warn>
-              {{ t('兼職板已刷新，要等這個角色上線後才會更新。') }}
-            </p>
-            <ul :class="GRID">
-              <ProgressRing
-                v-for="j in arbeit.rows"
-                :key="j.quest"
-                data-arbeit
-                :title="j.title"
-                :sub="j.npc || j.place"
-                :hint="jobHint(j)"
-                :count="j.status === 'done' ? 1 : j.status === 'accepted' ? 0.5 : 0"
-                :goal="1"
-                :label="j.status === 'accepted' ? t(STATUS.accepted) : undefined"
-                :rewarded="j.rewarded"
-              />
-            </ul>
-            <p v-if="arbeit.next" class="hint" px-3 pb-2 -mt-1 text-right data-reset>
-              {{ t('{time}後刷新', { time: until(arbeit.next, now) }) }}
-            </p>
-          </template>
+          <div class="fit-body" data-scroll>
+            <p v-if="!arbeit" class="hint" px-3 pb-2>{{ t('還沒有兼職資料：這個角色換一次區域後就會出現。') }}</p>
+            <template v-else>
+              <p v-if="arbeit.stale" class="hint" px-3 pb-1 text-warn>
+                {{ t('兼職板已刷新，要等這個角色上線後才會更新。') }}
+              </p>
+              <ul :class="grid('arbeit')">
+                <ProgressRing
+                  :compact="compact.arbeit"
+                  v-for="j in arbeit.rows"
+                  :key="j.quest"
+                  data-arbeit
+                  :title="j.title"
+                  :sub="j.npc || j.place"
+                  :hint="jobHint(j)"
+                  :count="j.status === 'done' ? 1 : j.status === 'accepted' ? 0.5 : 0"
+                  :goal="1"
+                  :label="j.status === 'accepted' ? t(STATUS.accepted) : undefined"
+                  :rewarded="j.rewarded"
+                />
+              </ul>
+            </template>
+          </div>
+          <p v-if="arbeit?.next" class="hint" px-3 pt-1 pb-2 text-right data-reset>
+            {{ t('{time}後刷新', { time: until(arbeit.next, now) }) }}
+          </p>
         </section>
       </div>
     </template>
   </main>
 </template>
+
+<style scoped>
+/* A card's content takes the room its card has; it is laid out to fit, so nothing scrolls in it. */
+.fit-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+</style>

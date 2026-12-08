@@ -48,5 +48,8 @@ describe('arbeitBoard', () => {
 
   it('leaves the game’s markers out of a title', () => {
     expect(shownTitle('偵察$gate, Town_Gate$某門')).toBe('偵察…某門')
+    expect(shownTitle('$npc,Bird$的一餐', { Bird: '小鳥' })).toBe('小鳥的一餐')
+    expect(shownTitle('$npc, Cat$的一餐', { Cat_Black: '黑貓' })).toBe('黑貓的一餐')
+    expect(shownTitle('$npc,Dog$的一餐', {})).toBe('…的一餐')
   })
 })
