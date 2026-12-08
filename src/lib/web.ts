@@ -93,6 +93,11 @@ export function createWeb(): Backend {
       fire('status', await invoke('status'))
       const prefs = (await invoke<{ prefs?: unknown }>('get_config')).prefs
       if (prefs) fire('prefs', prefs)
+      // MMK may have started again following the game's other service meanwhile: its names, icons and
+      // characters are that service's, and were told while this page was away.
+      fire('names', null)
+      if (await invoke<boolean>('icons_ready')) fire('icons', null)
+      fire('progress', await invoke('progress'))
       const history = await invoke<{ id: number; current: boolean }[]>('fights')
       fire('history', history)
       const cur = history.find((h) => h.current)

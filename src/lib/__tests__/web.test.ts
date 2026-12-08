@@ -1,0 +1,70 @@
+import { describe, expect, it, vi } from 'vitest'
+
+// The page as a viewer opens it: over https (no upgrade to try), no key in the address.
+vi.stubGlobal('location', { search: '', protocol: 'https:', href: 'https://pc/', pathname: '/', hash: '' })
+vi.stubGlobal('window', { isSecureContext: true, setTimeout, clearTimeout })
+vi.stubGlobal('document', { addEventListener: () => {}, querySelector: () => null })
+vi.stubGlobal('localStorage', { getItem: () => 'key', setItem: () => {} })
+
+class FakeSource {
+  static CLOSED = 2
+  static last: FakeSource
+  readyState = 1
+  private handlers = new Map<string, ((e: unknown) => void)[]>()
+  constructor() {
+    FakeSource.last = this
+  }
+  addEventListener(name: string, h: (e: unknown) => void) {
+    this.handlers.set(name, [...(this.handlers.get(name) ?? []), h])
+  }
+  emit(name: string) {
+    for (const h of this.handlers.get(name) ?? []) h({ data: 'null' })
+  }
+}
+vi.stubGlobal('EventSource', FakeSource)
+
+const answers: Record<string, unknown> = {
+  web_https: null,
+  status: { state: 'live' },
+  get_config: {},
+  icons_ready: true,
+  progress: { characters: [] },
+  fights: [],
+}
+const asked: string[] = []
+vi.stubGlobal(
+  'fetch',
+  vi.fn(async (url: string) => {
+    const cmd = url.replace('/api/', '')
+    asked.push(cmd)
+    return { ok: true, json: async () => answers[cmd] ?? null, text: async () => '' }
+  }),
+)
+
+const { createWeb } = await import('@/lib/web')
+
+describe('a viewer whose connection comes back', () => {
+  it('reads names, icons and characters again: MMK may follow the other service now', async () => {
+    const web = createWeb()
+    const got: string[] = []
+    for (const name of ['names', 'icons', 'progress', 'history']) await web.listen(name, () => got.push(name))
+    const s = FakeSource.last
+    s.emit('error')
+    s.emit('open')
+    await vi.waitFor(() => expect(got).toContain('history'))
+    expect(got).toEqual(['names', 'icons', 'progress', 'history'])
+    expect(asked).toEqual(expect.arrayContaining(['icons_ready', 'progress', 'fights']))
+  })
+
+  it('does not say icons are ready when the app has none yet', async () => {
+    answers.icons_ready = false
+    const web = createWeb()
+    const got: string[] = []
+    for (const name of ['names', 'icons', 'history']) await web.listen(name, () => got.push(name))
+    const s = FakeSource.last
+    s.emit('error')
+    s.emit('open')
+    await vi.waitFor(() => expect(got).toContain('history'))
+    expect(got).not.toContain('icons')
+  })
+})
