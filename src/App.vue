@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, useTemplateRef } from 'vue'
+import { computed, onMounted, ref, useTemplateRef } from 'vue'
 import { useRoute } from 'vue-router'
 import HistoryDialog from '@/components/HistoryDialog.vue'
 import ReplayBar from '@/components/ReplayBar.vue'
@@ -24,6 +24,11 @@ const route = useRoute()
 const update = useUpdateStore()
 /** Opened without a working access key (a home-screen app starts with none): scan the host's QR code for one. */
 const scanning = ref(false)
+/** The keep-awake question waits while the scanner is up: two dialogs stacked, neither can be tapped. */
+const askingAwake = computed({
+  get: () => askAwake.value && !scanning.value,
+  set: (v: boolean) => (askAwake.value = v),
+})
 
 onMounted(async () => {
   // In the app only: other devices just view it. The app looks for updates itself; this reads what it found.
@@ -50,7 +55,7 @@ onMounted(async () => {
   <ScanDialog v-model:open="scanning" @scanned="adopt" />
   <HistoryDialog ref="history" />
   <!-- Opened from another device: the screen stays on only from a tap (src/lib/awake.ts). -->
-  <Modal v-model:open="askAwake" :title="t('恢復螢幕常亮')" :description="t('按「確定」保持螢幕不休眠')">
+  <Modal v-model:open="askingAwake" :title="t('恢復螢幕常亮')" :description="t('按「確定」保持螢幕不休眠')">
     <p text-sm text-muted>{{ t('按「確定」保持螢幕不休眠') }}</p>
     <template #actions>
       <button type="button" class="btn" border-accent @click="wake()">{{ t('確定') }}</button>
