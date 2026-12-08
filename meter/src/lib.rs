@@ -55,6 +55,8 @@ pub struct Fights {
     ours_last: Option<f64>,
     boss_hit: bool,
     bosses_killed: HashSet<u32>,
+    /// The bosses of a field hit in the current fight, by entity.
+    field_bosses_hit: HashSet<u64>,
     /// Oldest finished fights are dropped beyond this many.
     pub keep: usize,
     /// Keep every hit of each fight (`Fight::hits`).
@@ -91,6 +93,7 @@ impl Fights {
             ours_last: None,
             boss_hit: false,
             bosses_killed: HashSet::new(),
+            field_bosses_hit: HashSet::new(),
             keep: 100,
             keep_hits: false,
             current: Fight::new(1, None),
@@ -122,12 +125,13 @@ impl Fights {
     }
 
     /// Whether `f`, closing, is not worth keeping: a fight is ours when our own character hit in it, and one hit
-    /// is no fight. Where which character is ours is not known, one hit by our whole side is none either.
+    /// is no fight. Where which character is ours is not known, one hit by our whole side is none either: also
+    /// in a zone not known (its start was not seen), where the one told as ours may be of the zone before.
     fn passing(&self, f: &Fight) -> bool {
         let r = &self.roster;
-        match r.self_ids.is_empty() {
-            false => r.self_ids.iter().filter_map(|id| f.actors.get(id)).map(|a| a.hits).sum::<u32>() <= 1,
-            true => view::shown_numbers(self, f).hits == 1,
+        match f.zone.is_some() && !r.self_ids.is_empty() {
+            true => r.self_ids.iter().filter_map(|id| f.actors.get(id)).map(|a| a.hits).sum::<u32>() <= 1,
+            false => view::shown_numbers(self, f).hits == 1,
         }
     }
 
@@ -139,6 +143,7 @@ impl Fights {
         }
         (self.ours_last, self.boss_hit) = (None, false);
         self.bosses_killed.clear();
+        self.field_bosses_hit.clear();
         let mut fresh = Fight::new(self.next_id, self.zone);
         fresh.hits = self.keep_hits.then(Vec::new);
         self.next_id += 1;
@@ -213,6 +218,9 @@ impl Fights {
                 if x.old != x.new {
                     Arc::make_mut(&mut self.roster).rename(x.old, x.new);
                     self.current.rename(x.old, x.new);
+                    if self.field_bosses_hit.remove(&x.old) {
+                        self.field_bosses_hit.insert(x.new);
+                    }
                     let moved: Vec<(u64, u64)> = self.effects.keys().filter(|k| k.0 == x.old).copied().collect();
                     for k in moved {
                         let mut v = self.effects.remove(&k).unwrap();
@@ -254,14 +262,18 @@ impl Fights {
                     let kind = r.npc_kinds.get(&h.dst).copied().filter(|k| self.bosses.contains(k));
                     let boss = kind.is_some();
                     let waited = !self.boss_hit && self.ours_last.is_some_and(|t| h.t - t >= BOSS_WAIT);
-                    let again = kind.is_some_and(|k| self.bosses_killed.contains(&k));
+                    // Another one of the kind: the one killed may be hit on in the same instant, after the killing hit.
+                    let again = kind.is_some_and(|k| self.bosses_killed.contains(&k)) && !self.field_bosses_hit.contains(&h.dst);
                     if boss && (waited || again) {
                         c.closed |= self.split();
                     }
                     self.ours_last = Some(h.t);
                     self.boss_hit |= boss;
-                    if let Some(k) = kind.filter(|k| h.flags & KILLED != 0 && self.field_bosses.contains(k)) {
-                        self.bosses_killed.insert(k);
+                    if let Some(k) = kind.filter(|k| self.field_bosses.contains(k)) {
+                        self.field_bosses_hit.insert(h.dst);
+                        if h.flags & KILLED != 0 {
+                            self.bosses_killed.insert(k);
+                        }
                     }
                 }
                 if self.rec.is_some() && self.current.is_empty() {

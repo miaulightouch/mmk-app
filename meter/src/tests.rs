@@ -397,10 +397,28 @@ fn a_boss_killed_ends_its_fight() {
     // boss: one fight. What is left after it died is still of its fight.
     run(
         &mut f,
-        &[hit(1, 1.0, 1, 9, 5, 10, 0), hit(2, 2.0, 1, 9, 5, 10, killed), hit(8, 2.5, 1, 12, 5, 10, 0), hit(3, 3.0, 1, 8, 5, 10, 0), hit(4, 4.0, 1, 8, 5, 10, killed), hit(5, 5.0, 1, 11, 5, 10, 0)],
+        &[
+            hit(1, 1.0, 1, 9, 5, 10, 0),
+            hit(2, 2.0, 1, 9, 5, 10, killed),
+            hit(8, 2.5, 1, 12, 5, 10, 0),
+            hit(3, 3.0, 1, 8, 5, 10, 0),
+            hit(4, 4.0, 1, 8, 5, 10, killed),
+            hit(13, 4.0, 1, 8, 5, 10, 0),
+            hit(5, 5.0, 1, 11, 5, 10, 0),
+        ],
     );
     assert!(f.done.is_empty());
     // The next of its kind, met right away: a new fight.
     run(&mut f, &[hit(6, 9.0, 1, 10, 5, 10, 0), hit(7, 10.0, 1, 10, 5, 10, 0)]);
-    assert_eq!((f.done.iter().map(|d| (d.id, d.hit_count())).collect::<Vec<_>>(), f.current.hit_count()), (vec![(1, 6)], 2));
+    assert_eq!((f.done.iter().map(|d| (d.id, d.hit_count())).collect::<Vec<_>>(), f.current.hit_count()), (vec![(1, 7)], 2));
+}
+
+#[test]
+fn in_a_zone_not_known_the_one_told_as_ours_is_not_counted_on() {
+    let me = ev(Kind::Actor(actor(1, ActorKind::Self_, Some("me"))));
+    let mut f = Fights::new(20.0);
+    // The zone's start was not seen: who is told as ours may be of the zone before, and a fight it is not in
+    // may well be ours.
+    run(&mut f, &[zone(0.0, 0), me, hit(1, 1.0, 5, 9, 5, 10, 0), hit(2, 2.0, 5, 9, 5, 10, 0), zone(10.0, 7)]);
+    assert_eq!(f.done.iter().map(|d| (d.id, d.zone)).collect::<Vec<_>>(), [(1, None)]);
 }
