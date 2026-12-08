@@ -297,10 +297,10 @@ message GameData {
   // 1.20.
   repeated RaidSchedule raid_schedules = 42;
   // Words the game puts in a quest's text as `%kind,args%` markers, as it shows them: keyed `world,<area>` (a town's
-  // or field's name) and `fakeitem,<id>` (a quest item's name). Since contract 1.21.
+  // or field's name) and `fakeitem,<id>` (a quest item's name). Since contract 1.20.
   map<string, string> quest_words = 43;
   // The side quests' categories (the client's QuestSideCategory: Epic, Character, Guide, Field, Encounter, Event,
-  // Repeat, Hidden, Normal), by the quest's UniqueName (QuestState.name). Since contract 1.21.
+  // Repeat, Hidden, Normal), by the quest's UniqueName (QuestState.name). Since contract 1.20.
   map<string, string> quest_categories = 44;
 }
 
@@ -895,11 +895,11 @@ message Records {
   BarterRecords barter = 11;
   // What the altering (processing) facilities are making; absent: not told yet. Since contract 1.18.
   AlteringBoard altering = 20;
-  // The quests the character has (not the part-time jobs: ArbeitBoard); absent: not told yet. Since contract 1.21.
+  // The quests the character has (not the part-time jobs: ArbeitBoard); absent: not told yet. Since contract 1.20.
   QuestBoard quests = 21;
 }
 
-// The character's active quests that the game's quest log lists (those it hides are left out). Since contract 1.21.
+// The character's active quests that the game's quest log lists (those it hides are left out). Since contract 1.20.
 message QuestBoard {
   repeated QuestState quests = 1;
 }
