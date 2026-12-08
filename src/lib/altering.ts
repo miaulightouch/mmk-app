@@ -29,7 +29,11 @@ export type WorkRow = {
   progress: number
   /** Seconds until it is done (0: done). */
   left: number
+  /** How long it takes to make, on its own (not counting the works before it). */
+  duration: number
   done: boolean
+  /** Being made now: started and not done. One waiting its turn is neither this nor done. */
+  making: boolean
 }
 
 export type FacilityRow = {
@@ -54,7 +58,17 @@ export function facilities(
         const span = w.end - w.start
         const progress = span > 0 ? Math.min(1, Math.max(0, (now - w.start) / span)) : now >= w.end ? 1 : 0
         const left = Math.max(0, w.end - now)
-        return { ...w, name: item?.name ?? '', icon: item?.icon ?? '', progress, left, done: left === 0 }
+        const done = left === 0
+        return {
+          ...w,
+          name: item?.name ?? '',
+          icon: item?.icon ?? '',
+          progress,
+          left,
+          duration: Math.max(0, span),
+          done,
+          making: !done && now >= w.start,
+        }
       })
       return {
         facility: q.facility,
