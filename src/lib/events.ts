@@ -7,7 +7,7 @@ import { useMeterStore } from '@/stores/meter'
 import { useNamesStore } from '@/stores/names'
 import { usePrefsStore } from '@/stores/prefs'
 import { useProgressStore } from '@/stores/progress'
-import type { ChatLine, FightSummary, MeterView, Prefs, Progress, Status } from '@/types'
+import type { ChatHeard, FightSummary, MeterView, Prefs, Progress, Status } from '@/types'
 
 export async function connect() {
   const app = useAppStore()
@@ -54,7 +54,7 @@ export async function connect() {
     listen('names', () => names.load()),
     listen('icons', () => (names.iconsReady = true)),
     listen<Progress>('progress', (p) => (progress.progress = p)),
-    listen<ChatLine[]>('guild-chat', (lines) => chat.hear(lines)),
+    listen<ChatHeard>('guild-chat', (h) => chat.hear(h)),
     // A viewer's display preferences are its own (its settings page); only the host's own characters carry over.
     listen<Prefs>('prefs', (p) => (readOnly() ? (prefs.selfNames = p.selfNames) : prefs.applyPrefs(p))),
     // Changed outside the settings page (`MMK.exe --web on|off`).

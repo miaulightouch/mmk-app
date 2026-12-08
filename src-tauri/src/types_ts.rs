@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use ts_rs::{Config, TS};
 
-use crate::chat::{ChatLine, ChatPage, ChatQuery};
+use crate::chat::{ChatGuild, ChatGuilds, ChatHeard, ChatLine, ChatPage, ChatQuery, ChatRegion};
 use crate::dev::{DevRecording, DevReplayInfo};
 use crate::engine::{State, Status};
 use crate::ext::ExtEvent;
@@ -109,6 +109,10 @@ fn generate() -> String {
         ChatLine,
         ChatQuery,
         ChatPage,
+        ChatGuild,
+        ChatGuilds,
+        ChatRegion,
+        ChatHeard,
         UpdateState,
         BuildInfo,
         DecoderBuild,
