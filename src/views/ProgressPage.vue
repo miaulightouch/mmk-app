@@ -115,7 +115,7 @@ const TABS = [
 const tab = ref<(typeof TABS)[number]['key']>('daily')
 // On a phone only one of the lists shows: swipe sideways to the next.
 const pageEl = ref<HTMLElement | null>(null)
-useTabSwipe(pageEl, TABS.map((x) => x.key), tab, useNarrow())
+useTabSwipe(pageEl, TABS.map((x) => x.key), tab, useNarrow(), cards)
 /** Leave out the missions that need a membership the account lacks: the setting, switched here too. */
 const prefs = usePrefsStore()
 const noMembership = computed({

@@ -28,6 +28,8 @@ async function swipe(page: Page, sel: string, dx: number, dy = 0, at?: { x: numb
     },
     { sel, dx, dy, at },
   )
+  // The page slides to its new place first; a touch in the meantime is not taken.
+  await page.waitForFunction(() => document.getAnimations().length === 0)
 }
 
 test.beforeEach(async ({ page }) => {
@@ -120,4 +122,71 @@ test('a new tab starts at its top, and the tabs stay in view while scrolling', a
   expect((await header.boundingBox())!.y, 'the tabs stay in view').toBe(before)
   await page.getByRole('tab', { name: '走勢' }).click()
   await expect.poll(() => main.evaluate((n) => n.scrollTop)).toBe(0)
+})
+
+/** The touch events of a drag in steps, one at a time, so the page can be looked at between them. */
+async function finger(page: Page, sel: string) {
+  await page.evaluate((sel) => {
+    const el = document.querySelector(sel)!
+    const r = el.getBoundingClientRect()
+    const w = window as unknown as { __f: { x: number; y: number; move(dx: number): void; end(dx: number): void } }
+    const x = r.left + r.width / 2
+    const y = r.top + r.height / 2
+    const fire = (type: string, px: number) => {
+      const e = new Event(type, { bubbles: true, cancelable: true })
+      const t = { clientX: px, clientY: y, identifier: 1, target: el }
+      Object.defineProperties(e, { touches: { value: type === 'touchend' ? [] : [t] }, changedTouches: { value: [t] } })
+      el.dispatchEvent(e)
+    }
+    w.__f = { x, y, move: (dx) => fire('touchmove', x + dx), end: (dx) => fire('touchend', x + dx) }
+    fire('touchstart', x)
+  }, sel)
+}
+const step = async (page: Page, how: 'move' | 'end', dx: number) => {
+  // Slowly, as a finger goes: a quick one is a flick, which turns the page at any length.
+  await page.waitForTimeout(150)
+  await page.evaluate(([how, dx]) => (window as unknown as { __f: Record<string, (n: number) => void> }).__f[how]!(dx as number), [how, dx] as const)
+}
+const offset = (page: Page, sel: string) =>
+  page.evaluate((sel) => new DOMMatrix(getComputedStyle(document.querySelector(sel)!).transform).m41, sel)
+
+test('the content follows the finger, then turns the page or springs back', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => (location.hash = '#/progress'))
+  const item = '[data-kind=daily] [data-mission]'
+  await page.locator(item).first().waitFor()
+  const cards = '[data-kind=daily]'
+  const grid = await page.evaluate((c) => {
+    const g = document.querySelector(c)!.parentElement!
+    g.setAttribute('data-pane', '')
+    return true
+  }, cards)
+  expect(grid).toBe(true)
+  const tab = (name: string) => page.getByRole('tab', { name })
+  // Dragging: the content is where the finger is, and the tab has not changed yet.
+  await finger(page, item)
+  await step(page, 'move', -40)
+  await step(page, 'move', -90)
+  expect(await offset(page, '[data-pane]')).toBeCloseTo(-90, 0)
+  await expect(tab('每日')).toHaveAttribute('aria-selected', 'true')
+  // Let go short of a turn: back to where it was.
+  await step(page, 'end', -90)
+  await expect.poll(() => offset(page, '[data-pane]')).toBe(0)
+  await expect(tab('每日')).toHaveAttribute('aria-selected', 'true')
+  // Before the first tab the content gives only a little.
+  await finger(page, item)
+  await step(page, 'move', 100)
+  const damped = await offset(page, '[data-pane]')
+  expect(damped).toBeGreaterThan(0)
+  expect(damped).toBeLessThan(50)
+  await step(page, 'end', 100)
+  await expect.poll(() => offset(page, '[data-pane]')).toBe(0)
+  await expect(tab('每日')).toHaveAttribute('aria-selected', 'true')
+  // Far enough: the next tab comes in, and the content settles at rest.
+  await finger(page, item)
+  await step(page, 'move', -60)
+  await step(page, 'move', -200)
+  await step(page, 'end', -200)
+  await expect(tab('每週')).toHaveAttribute('aria-selected', 'true')
+  await expect.poll(() => offset(page, '[data-pane]')).toBe(0)
 })
