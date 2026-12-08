@@ -36,7 +36,7 @@ const stocks = computed<ShopStock[]>(() => {
   if (!c) return []
   const only = new Set(tracked.value)
   const list = names.names.barterShops
-    .map((s) => shopStock(c, s, now.value, only))
+    .map((s) => shopStock(c, s, now.value, only, chars.value))
     .filter((x) => x.rows.length)
     .map((x) => ({ ...x, key: x.shop.key }))
   return sortShops(list, order.value)
@@ -228,7 +228,8 @@ function step(shown: number[], i: number, by: -1 | 1) {
                     <span block truncate text-sm>{{ title(r) }}</span>
                     <span flex items-center gap-1 class="hint"
                       ><GameIcon kind="item" :name="r.priceIcon" :size="14" />{{ r.price }} {{ r.priceItem
-                      }}<template v-if="r.conditional">・{{ t('有條件') }}</template></span
+                      }}<template v-if="r.scope === 'account'">・{{ t('帳號共用') }}</template
+                      ><template v-if="r.conditional">・{{ t('有條件') }}</template></span
                     >
                   </span>
                   <span

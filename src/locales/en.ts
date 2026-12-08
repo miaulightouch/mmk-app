@@ -530,6 +530,7 @@ export default {
   還能買: 'Left to buy',
   依地區: 'By area',
   排序: 'Reorder',
+  帳號共用: 'Account-wide',
   有條件: 'Condition',
   '取消追蹤 {name}': 'Stop following {name}',
   '搜尋物品、商店、商人、地區': 'Search items, shops, merchants, areas',
