@@ -185,7 +185,7 @@ const clear = () => ((search.value = ''), (day.value = ''))
 
     <p v-if="failed" class="hint" p-3 data-failed>{{ t('讀不到聊天紀錄。') }}</p>
     <p v-else-if="loaded && !shown.length" class="hint" grid place-items-center text-center flex-1 p-4 data-empty>
-      {{ filtered ? t('沒有符合的發言。') : t('還沒有聊天紀錄：MMK 開著時收到的公會頻道發言會記在這裡。') }}
+      {{ filtered ? t('沒有符合的發言。') : t('還沒有聊天紀錄（只記 MMK 開著時收到的）。') }}
     </p>
 
     <div v-show="shown.length" ref="log" flex-1 min-h-0 overflow-auto px-2.5 py-1.5 data-log>

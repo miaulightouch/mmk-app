@@ -41,7 +41,7 @@ const updated = computed(() => {
 <template>
   <main class="page" min-h-0 overflow-auto p-2 flex flex-col gap-2>
     <p v-if="!char" class="empty" h-full grid place-items-center text-center>
-      {{ t('還沒有角色資料：進遊戲後換一次區域（或傳送）就會出現。') }}
+      {{ t('還沒有角色資料，換區域或傳送後出現。') }}
     </p>
     <template v-else>
       <div flex flex-wrap items-center gap-1.5>
@@ -67,11 +67,7 @@ const updated = computed(() => {
           /></span>
           <h2 text-base font-semibold>{{ t('加工追蹤') }}</h2>
           <p class="hint" text-sm>
-            {{
-              board
-                ? t('目前沒有加工中的項目。')
-                : t('還沒有這個角色的加工資料：進遊戲後換一次區域（或傳送）就會出現。')
-            }}
+            {{ board ? t('目前沒有加工中的項目。') : t('還沒有加工資料，換區域或傳送後出現。') }}
           </p>
         </div>
       </div>

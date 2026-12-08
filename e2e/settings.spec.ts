@@ -25,9 +25,9 @@ test('the extension tab: the load setting’s text stops short of its switch', a
   await open(page, { viewer: true, hostSettings: true })
   await page.evaluate(() => (location.hash = '#/settings'))
   await page.getByRole('switch', { name: '主機設定' }).click()
-  await page.getByRole('tab', { name: '擴充' }).click()
+  await page.getByRole('tab', { name: '擴充元件' }).click()
   // The long folder path in the first row's text ran under its switch.
-  const first = page.locator('label', { hasText: '載入擴充' })
+  const first = page.locator('label', { hasText: '載入擴充元件' })
   const hint = (await first.locator('small').boundingBox())!
   const sw = (await first.getByRole('switch').boundingBox())!
   expect(hint.x + hint.width).toBeLessThanOrEqual(sw.x)

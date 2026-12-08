@@ -1526,6 +1526,7 @@ export type Command =
   | 'extensions'
   | 'ext_call'
   | 'ext_remove'
+  | 'ext_open_dir'
   | 'open_captures_dir'
   | 'has_captures'
   | 'web_access'

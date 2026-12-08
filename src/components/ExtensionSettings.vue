@@ -111,12 +111,11 @@ function drop(kind: Exclude<HookKind, 'listen'>) {
       </div>
     </li>
   </ul>
-  <p px-4 pb-2 class="hint">{{ t('個別開關與移除在重新啟動 MMK 後生效。') }}</p>
   <p v-if="removeError" px-4 pb-2 text-xs text-bad>{{ t('無法移除：{e}', { e: removeError }) }}</p>
 
   <section v-for="c in chains" :key="c.kind" px-4 py-3 border-t border-line :data-hook-chain="c.kind">
     <b font-medium text-sm>{{ t(c.title) }}</b>
-    <p class="hint" mb-2>{{ t('{hint}可拖曳或用箭頭調整，跨擴充也可以交錯；儲存後立即生效。', { hint: t(c.hint) }) }}</p>
+    <p class="hint" mb-2>{{ t('{hint}可拖曳或用箭頭排序。', { hint: t(c.hint) }) }}</p>
     <ol flex flex-col gap-1 @dragover.prevent @drop.prevent="drop(c.kind)">
       <li
         v-for="(x, i) in c.entries"
