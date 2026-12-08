@@ -45,17 +45,3 @@ test('a viewer can open the QR scanner again, and take a pasted link instead', a
   await dialog.getByRole('button', { name: '取消' }).click()
   await expect(dialog).toHaveCount(0)
 })
-
-test('another tab starts at its top, whatever the one before was scrolled to', async ({ page }) => {
-  await open(page, { viewer: true })
-  await page.evaluate(() => (location.hash = '#/settings'))
-  const scroller = page.getByRole('tabpanel').locator('xpath=..')
-  await expect(scroller).toBeVisible()
-  // Every tab taller than the window (a short one would put the scroll back by itself).
-  await page.addStyleTag({ content: '[role="tabpanel"] { min-height: 2500px }' })
-  await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight))
-  const tabs = page.getByRole('tab')
-  expect(await scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
-  await tabs.nth(1).click()
-  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(0)
-})

@@ -3,7 +3,7 @@
 // device only. Nothing here reaches the app, whose own settings stay on the host (with the admin key, a switch
 // below goes to those). Changes apply at once. In tabs like the host's settings page.
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
-import { computed, ref, useTemplateRef, watch } from 'vue'
+import { computed, ref } from 'vue'
 import ModeSwitch from '@/components/ModeSwitch.vue'
 import { useNarrow } from '@/lib/media'
 import { useTabSwipe } from '@/lib/tabSwipe'
@@ -66,9 +66,6 @@ const TABS = [
   { key: 'about', text: N('關於'), title: N('關於 MMK') },
 ] as const
 const tab = ref<string>('display')
-// Another tab starts at its top: the page was left scrolled for the one before, and its first rows would be out of sight.
-const scroller = useTemplateRef('scroller')
-watch(tab, () => scroller.value?.scrollTo({ top: 0 }), { flush: 'post' })
 /** No screen-on tab where this browser cannot keep the screen on. */
 const tabs = computed(() => TABS.filter((x) => x.key !== 'awake' || awake))
 // On a phone the tabs are a row on top: swipe sideways over the page to the next.
@@ -121,7 +118,7 @@ const scanning = ref(false)
       </TabsTrigger>
     </TabsList>
     <div flex-1 flex flex-col min-w-0 min-h-0>
-      <div ref="scroller" flex-1 min-h-0 overflow-auto px-6 py-4 max-sm:p-3>
+      <div flex-1 min-h-0 overflow-auto px-6 py-4 max-sm:p-3>
         <TabsContent v-for="tb in tabs" :key="tb.key" :value="tb.key" max-w-2xl outline-none>
           <h3 mb-3 text-base font-semibold>{{ t(tb.title) }}</h3>
           <p v-if="tb.key === 'display'" mb-2 text-xs text-muted>
