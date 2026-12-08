@@ -57,8 +57,17 @@ export function useBackend(b: Backend) {
 export const readOnly = () => backend.readOnly === true
 
 export const extUrl = (id: string, path: string) => backend.ext(id, path)
-export const iconUrl = (kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field' | 'item' | 'npc', name: string) =>
-  backend.icon(kind, name)
+let iconsVersion = ''
+/** The icons now served are those of `GameNames.iconsVersion`. */
+export function useIconsVersion(v: string) {
+  iconsVersion = v
+}
+// Icons are kept a day: another client (the other service, or this one updated) may hold another image under the
+// same name, so its URLs differ.
+export const iconUrl = (kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field' | 'item' | 'npc', name: string) => {
+  const url = backend.icon(kind, name)
+  return iconsVersion ? `${url}${url.includes('?') ? '&' : '?'}v=${encodeURIComponent(iconsVersion)}` : url
+}
 export const listen = <T>(event: string, cb: (payload: T) => void) => backend.listen<T>(event, cb)
 const call = <T>(cmd: Command, args?: Record<string, unknown>) => backend.invoke<T>(cmd, args)
 

@@ -163,6 +163,10 @@ pub struct GameNames {
     pub npcs: HashMap<String, String>,
     /// Barter shops and what they sell.
     pub barter_shops: Vec<BarterShop>,
+    /// The client's icons as they were read (`GameData.icons_version`): another client (the other service, or this
+    /// one updated) may hold another image under the same icon name, so icon URLs carry it and none is kept from
+    /// before.
+    pub icons_version: String,
 }
 
 /// One NPC's barter shop.
@@ -433,6 +437,7 @@ impl From<&v1::GameData> for GameNames {
                         .collect(),
                 })
                 .collect(),
+            icons_version: g.icons_version.clone(),
         }
     }
 }

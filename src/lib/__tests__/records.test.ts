@@ -83,12 +83,17 @@ describe('abyssWeek', () => {
           clearedThisWeek: true,
           bestTier: 3,
           best: { name: '難度乙', color: '#cc9933' },
+          week: { name: '難度乙', color: '#cc9933' },
           icon: 'cave',
         },
-        { key: 8, name: '殿', clearedThisWeek: false, bestTier: null, best: null, icon: '' },
+        { key: 8, name: '殿', clearedThisWeek: false, bestTier: null, best: null, week: null, icon: '' },
       ],
     })
     expect(abyssWeek(r, names, 3000)).toBeNull()
+    // Past the weekly reset: the best stays, nothing of this week does.
+    const stale = abyssWeek(r, names, 1500, true)!
+    expect(stale.taken).toBe(0)
+    expect(stale.groups[0]).toMatchObject({ clearedThisWeek: false, week: null, best: { name: '難度乙', color: '#cc9933' } })
   })
 })
 
@@ -97,6 +102,7 @@ describe('limits', () => {
     const r = records({ dimension: { availableToday: 6, availableTotal: 12, daily: 2, weekly: 2 } })
     expect(blackHoles(r)).toEqual({ today: { used: 2, max: 8 }, total: { used: 2, max: 14 } })
     expect(blackHoles(records({}))).toBeNull()
+    expect(blackHoles(r, { daily: true })).toEqual({ today: { used: 0, max: 8 }, total: { used: 2, max: 14 } })
   })
   it('reads summoning barrier rewards as taken of the most', () => {
     expect(summonBarrier(records({ summonCircleRewards: 5 }), names)).toEqual({ used: 2, max: 7 })
