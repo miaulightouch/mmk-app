@@ -51,6 +51,9 @@ const groups = computed(() =>
 const open = computed(() => stocks.value.reduce((n, x) => n + x.rows.filter((r) => r.left > 0).length, 0))
 const total = computed(() => stocks.value.reduce((n, x) => n + x.rows.length, 0))
 
+/** As many columns as fit cards of at least 16rem, up to five (the gaps are 0.5rem). */
+const COLUMNS = { gridTemplateColumns: 'repeat(auto-fill, minmax(max(16rem, calc((100% - 2rem) / 5)), 1fr))' }
+
 const title = (r: BarterRow) => (r.item || t('（名稱未知）')) + (r.amount > 1 ? ` ×${r.amount}` : '')
 function hint(r: BarterRow) {
   const limit = !r.limit
@@ -146,13 +149,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
             /></span>
             {{ g.region || t('其他') }}
           </h2>
-          <ul
-            grid
-            gap-2
-            class="grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3"
-            @dragover.prevent
-            @drop.prevent="drop(g.items.map((x) => x.shop.key))"
-          >
+          <ul grid gap-2 :style="COLUMNS" @dragover.prevent @drop.prevent="drop(g.items.map((x) => x.shop.key))">
             <li
               v-for="(x, i) in g.items"
               :key="x.shop.key"
