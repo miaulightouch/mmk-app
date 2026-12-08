@@ -4,6 +4,7 @@
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import BuildRows from '@/components/BuildRows.vue'
+import ModeSwitch from '@/components/ModeSwitch.vue'
 import SettingRow from '@/components/SettingRow.vue'
 import Icon from '@/components/Icon.vue'
 import NumberField from '@/components/ui/NumberField.vue'
@@ -21,7 +22,8 @@ import { useMeterStore } from '@/stores/meter'
 import { usePrefsStore } from '@/stores/prefs'
 import { useUpdateStore } from '@/stores/update'
 import type { Config, DeviceInfo } from '@/types'
-import { host, LANGS, N, t, type LangPref } from '@/lib/i18n'
+import { host, N, t, type LangPref } from '@/lib/i18n'
+import { useLanguage } from '@/lib/language'
 
 const app = useAppStore()
 const meter = useMeterStore()
@@ -182,6 +184,8 @@ async function save() {
     await prefs.setPrefs({ showPets, smoothSecs, units, foldPets, hideSmall, hideMembershipMissions })
     await app.saveConfig({
       ...cfg,
+      // Kept at once, not with the form (the side menu changes it too).
+      language: readOnly() ? cfg.language : c.language,
       device: cfg.device || null,
       deviceManual: !!cfg.device,
       deviceDescription: devices.value.find((d) => d.name === cfg.device)?.description || null,
@@ -265,12 +269,18 @@ const LIMIT_BY = computed(() => [
   { value: 'days' as const, text: t('最近幾天') },
   { value: 'count' as const, text: t('最近幾份') },
 ])
-/** The app's language (the tray menu follows it); `auto` follows the system, `region` the game's service. */
-const LANG_OPTIONS = computed<{ value: LangPref; text: string }[]>(() => [
-  { value: 'auto', text: t('自動（依系統）') },
-  { value: 'region', text: t('自動（跟隨遊戲版本）') },
-  ...LANGS,
-])
+/** The app's language (the tray menu follows it): the one the side menu offers, kept at once. The host's own, also
+ * when this page is a viewer's with the admin key. */
+const lang = useLanguage()
+const language = computed<LangPref>({
+  get: () => (readOnly() ? (form.value?.language ?? 'auto') : lang.model.value),
+  set: (v) => {
+    if (readOnly()) {
+      if (form.value) form.value.language = v
+    } else lang.model.value = v
+  },
+})
+const LANG_OPTIONS = lang.options
 
 // Replaying a recording in place of capturing: dev builds only (devRecordings fails in others).
 /** What can be replayed; null in release builds, where the section is left out. */
@@ -438,7 +448,7 @@ onMounted(async () => {
                     )
                   "
                 >
-                  <Select v-model="form.language" :options="LANG_OPTIONS" :label="t('語言')" w-40 />
+                  <Select v-model="language" :options="LANG_OPTIONS" :label="t('語言')" w-40 />
                 </SettingRow>
                 <SettingRow :title="t('列出寵物')" :hint="t('在輸出排行與 DPS 圖中顯示寵物。')" toggle>
                   <Toggle v-model="form.showPets" />
@@ -739,6 +749,8 @@ onMounted(async () => {
       </div>
 
       <footer flex items-center justify-end gap-2 px-6 py-2 bg-panel border-t border-line max-sm:px-3>
+        <!-- With the admin key: back to this device's own settings. -->
+        <ModeSwitch v-if="remote && app.admin" />
         <p v-if="error" role="alert" flex-1 min-w-0 text-xs text-bad wrap-anywhere>{{ error }}</p>
         <p v-else role="status" flex-1 min-w-0 text-xs text-good text-right>{{ saved ? t('已儲存') : '' }}</p>
         <button type="button" class="btn" min-w-20 @click="back">{{ t('關閉') }}</button>

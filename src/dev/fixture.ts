@@ -10,14 +10,17 @@
 // &oldui               the viewer's page is of an older build than its host
 // &captures            as if recordings were left in their folder
 // With no ?fixture (the dev server opened as it is): a few saved fights and a live one (DEFAULT).
-import { queryChat, sampleChat } from '@/dev/chat'
+import { queryChat, sampleChat, sampleGuilds } from '@/dev/chat'
 import { SAMPLE_BARTER_SHOPS, SAMPLE_MISSIONS, SAMPLE_RECORD_NAMES, sampleProgress } from '@/dev/progress'
 import type { Backend } from '@/lib/backend'
 import { UI_COMMIT } from '@/lib/build'
 import { DEFAULT_CONFIG } from '@/types'
 import type {
+  AlteringState,
   BarterPurchaseState,
   BarterShop,
+  ChatGuilds,
+  ChatLine,
   InventoryState,
   ChatQuery,
   Command,
@@ -34,6 +37,8 @@ import type {
 
 // Real progress and names copied from an install (src/dev/local/, never committed), for previews; else the samples.
 const local = import.meta.glob<{ default: unknown }>('./local/*.json', { eager: true })
+// Real guild chat (src/dev/local/chat.json: `{ guilds, lines }`, as the two answers of the backend): shown in place of the samples.
+const LOCAL_CHAT = local['./local/chat.json']?.default as { guilds: ChatGuilds; lines: Record<string, ChatLine[]> } | undefined
 const LOCAL_PROGRESS = local['./local/progress.json']?.default as Progress | undefined
 const LOCAL_NAMES = local['./local/names.json']?.default as Partial<GameNames> | undefined
 // Real barter shops and what a character bought (src/dev/local/barter.json): shown in place of the samples.
@@ -46,9 +51,17 @@ const LOCAL_BARTER = local['./local/barter.json']?.default as
       inventory?: InventoryState
     }
   | undefined
-
+// Real altering queues as told at `t` (src/dev/local/altering.json, from mmk-cli altering --dump), with their names:
+// shown in place of the samples, moved in time so that `t` is now.
+const LOCAL_ALTERING = local['./local/altering.json']?.default as
+  { t: number; names: Pick<GameNames, 'alteringItems' | 'alteringFacilities'>; altering: AlteringState } | undefined
 /** The guild chat the stand-in answers with (src/dev/chat.ts). */
-const CHAT = sampleChat(450)
+const CHAT: Record<string, ChatLine[]> = LOCAL_CHAT?.lines ?? {
+  '1': sampleChat(450),
+  '2': sampleChat(40, Date.UTC(2026, 11, 7, 12, 0)),
+  '3': sampleChat(40, Date.UTC(2026, 11, 8, 11, 0)),
+  '0': sampleChat(12, Date.UTC(2026, 11, 3, 12, 0)),
+}
 
 /** One fight, as the app answers for it. */
 export interface Fixture {
@@ -151,6 +164,10 @@ export async function createFixture(): Promise<Backend> {
     set_config: ({ config: c }) => {
       config = c as Config
     },
+    set_barter: ({ barter }) => {
+      config = { ...config, barter: barter as Config['barter'] }
+      emit('barter', barter)
+    },
     set_prefs: ({ prefs }) => {
       config = { ...config, prefs: prefs as Config['prefs'] }
     },
@@ -193,23 +210,42 @@ export async function createFixture(): Promise<Backend> {
       missions: SAMPLE_MISSIONS,
       barterShops: LOCAL_BARTER?.shops ?? SAMPLE_BARTER_SHOPS,
       ...SAMPLE_RECORD_NAMES,
+      ...LOCAL_ALTERING?.names,
       ...LOCAL_NAMES,
     }),
     progress: () => {
-      const p = LOCAL_PROGRESS ?? sampleProgress()
+      let p = LOCAL_PROGRESS ?? sampleProgress()
       const b = LOCAL_BARTER
-      if (!b) return p
-      return {
-        ...p,
-        characters: p.characters.map((c) => ({
-          ...c,
-          dailyReset: b.dailyReset,
-          weeklyReset: b.weeklyReset,
-          records: c.records && { ...c.records, barter: b.purchases, inventory: b.inventory ?? c.records.inventory },
-        })),
+      if (b) {
+        p = {
+          ...p,
+          characters: p.characters.map((c) => ({
+            ...c,
+            dailyReset: b.dailyReset,
+            weeklyReset: b.weeklyReset,
+            records: c.records && { ...c.records, barter: b.purchases, inventory: b.inventory ?? c.records.inventory },
+          })),
+        }
       }
+      const a = LOCAL_ALTERING
+      if (a) {
+        const by = Date.now() / 1000 - a.t
+        const altering = {
+          queues: a.altering.queues.map((q) => ({
+            ...q,
+            works: q.works.map((w) => ({ ...w, start: w.start + by, end: w.end + by })),
+          })),
+        }
+        p = { ...p, characters: p.characters.map((c, i) => (i ? c : { ...c, records: c.records && { ...c.records, altering } })) }
+      }
+      return p
     },
-    guild_chat: ({ q }) => queryChat(CHAT, q as ChatQuery),
+    guild_chat: ({ q }) => {
+      const c = q as ChatQuery
+      const g = c.guild ?? '1'
+      return queryChat(CHAT[g] ?? [], c, g)
+    },
+    guild_chat_guilds: () => LOCAL_CHAT?.guilds ?? sampleGuilds(),
     icons_ready: () => true,
     region_info: () => ({ active: params.get('region') === 'jp' ? 'jp' : 'tw', setting: 'auto', running: [params.get('region') === 'jp' ? 'jp' : 'tw'] }),
     web_access: () => ({ running: false, error: null, urls: [] }),

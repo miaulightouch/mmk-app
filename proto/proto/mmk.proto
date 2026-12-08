@@ -160,10 +160,15 @@ enum IconKind {
   ICON_KIND_RAID = 4;
   // Field content icons (names as in GameData.dimension_hole_icon, summon_circle_icon). Since contract 1.7.
   ICON_KIND_FIELD = 5;
-  // Item icons (names as in BarterProduct.item_icon, price_icon). Since contract 1.16.
+  // Item icons (names as in BarterProduct.item_icon, price_icon, and since contract 1.18 AlteringItem.icon). Since
+  // contract 1.16.
   ICON_KIND_ITEM = 6;
   // NPC portraits (names as in BarterShop.npc_icon). Since contract 1.16.
   ICON_KIND_NPC = 7;
+  // Status effect icons (names as in GameData.buff_icons). Since contract 1.18.
+  ICON_KIND_BUFF = 8;
+  // Rune icons (names as in GameData.rune_icons). Since contract 1.18.
+  ICON_KIND_RUNE = 9;
 }
 
 // ---------- responses ----------
@@ -227,7 +232,7 @@ message GameData {
   repeated uint32 named_effects = 9;
   // Skill button ("1".."6") by skill key.
   map<uint32, string> slots = 10;
-  // Icon names by skill key and by job key.
+  // Icon names by skill key and by job key. Since contract 1.18 the skill icons include monsters' skills.
   map<uint32, string> skill_icons = 11;
   map<uint32, string> job_icons = 12;
   CalcTables calc = 13;
@@ -278,6 +283,24 @@ message GameData {
   repeated uint32 field_boss_monsters = 34;
   // Barter shops (an NPC's shop that trades goods for goods), with what they sell. Since contract 1.15.
   repeated BarterShop barter_shops = 35;
+  // Icon names (IconKind::Buff) by status effect key: the icon the game shows the effect with. Since contract 1.18.
+  map<uint32, string> buff_icons = 36;
+  // Icon names (IconKind::Rune) by status effect key, for the effects a rune puts on: the rune's own icon. Since
+  // contract 1.18.
+  map<uint32, string> rune_icons = 37;
+  // What the altering facilities make, by AlteringWork.item: its name and icon. Since contract 1.18.
+  map<uint32, AlteringItem> altering_items = 40;
+  // The altering facilities' names as the game shows them, by AlteringFacility (absent: not known). Since
+  // contract 1.18.
+  map<uint32, string> altering_facilities = 41;
+}
+
+// What an altering facility makes. Since contract 1.18.
+message AlteringItem {
+  // As the game shows it (empty: not known).
+  string name = 1;
+  // Its icon, for GetIcon with ICON_KIND_ITEM (empty: none).
+  string icon = 2;
 }
 
 // One NPC's barter shop. Since contract 1.15.
@@ -324,7 +347,7 @@ message BarterProduct {
   // Since contract 1.16: icons (IconKind::Item names) of what is got and of what is paid (empty: none).
   string item_icon = 11;
   string price_icon = 12;
-  // Since contract 1.18: what is paid, to match with what the character holds (Records.inventory): the item's key
+  // Since contract 1.20: what is paid, to match with what the character holds (Records.inventory): the item's key
   // (`ItemStock.key`; 0: not an item), or the money as its 1-based row in the game's money table
   // (`MoneyStock.money`; 0: not money).
   uint32 price_key = 13;
@@ -431,6 +454,10 @@ message MissionInfo {
   // The membership it needs (membership key, as in Records.memberships; 0: none) and its name. Since contract 1.4.
   uint32 membership = 4;
   string membership_name = 5;
+  // When it is open (Unix seconds; 0: no bound): one may take another's place, and the game shows only the one
+  // open now, though the server tells of both. Since contract 1.19.
+  double start = 6;
+  double end = 7;
 }
 
 // What a hit's damage is worked out from.
@@ -612,6 +639,10 @@ message GuildChat {
   string text = 4;
   // The line's number: it grows with each line said, and no two lines have the same one.
   uint64 id = 5;
+  // The guild the line was said in, as told by our own player record: 0 when not known. Since contract 1.18.
+  uint64 guild_id = 6;
+  // The guild's name; empty when not known. Since contract 1.18.
+  string guild_name = 7;
 }
 
 // What the decoder hands the app at once (the host's events callback, see src/abi.rs): the facts read from one
@@ -850,8 +881,40 @@ message Records {
   ArbeitBoard arbeit = 10;
   // What was bought in the barter shops; absent: not told yet. Since contract 1.15.
   BarterRecords barter = 11;
-  // What the character holds, in the bag and in the storages; absent: not told yet. Since contract 1.18.
+  // What the character holds, in the bag and in the storages; absent: not told yet. Since contract 1.20.
   InventoryRecords inventory = 12;
+  // What the altering (processing) facilities are making; absent: not told yet. Since contract 1.18.
+  AlteringBoard altering = 20;
+}
+
+// The character's altering facilities, each with its queue. Since contract 1.18.
+message AlteringBoard {
+  repeated AlteringQueue queues = 1;
+}
+
+message AlteringQueue {
+  AlteringFacility facility = 1;
+  // In the order they are made: each starts when the one before it ends. One done stays until its result is
+  // taken.
+  repeated AlteringWork works = 2;
+}
+
+message AlteringWork {
+  // What it makes, as in GameData.altering_items.
+  uint32 item = 1;
+  // When it starts and ends (Unix seconds, on the clock of the packet times).
+  double start = 2;
+  double end = 3;
+}
+
+enum AlteringFacility {
+  ALTERING_FACILITY_UNSPECIFIED = 0;
+  ALTERING_FACILITY_METAL = 1;
+  ALTERING_FACILITY_WOOD = 2;
+  ALTERING_FACILITY_CLOTH = 3;
+  ALTERING_FACILITY_LEATHER = 4;
+  ALTERING_FACILITY_MEDICINE = 5;
+  ALTERING_FACILITY_FOOD = 6;
 }
 
 // The last purchase of each product ever bought (the game keeps them past a reset: it is for the app to tell

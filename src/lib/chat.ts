@@ -1,6 +1,6 @@
 // The guild chat page's lines laid out: a divider at each day, and a line's sender named once for the lines they say in
 // a row (a pause of `GAP_MS` or someone else's line starts the name again). Days are the device's own.
-import type { ChatLine } from '@/types'
+import type { ChatGuild, ChatGuilds, ChatLine } from '@/types'
 
 /** A pause this long names the sender again. */
 export const GAP_MS = 5 * 60_000
@@ -53,4 +53,23 @@ export function join(shown: readonly ChatLine[], heard: readonly ChatLine[]): Ch
   const have = new Set(shown.map((l) => l.id))
   const add = heard.filter((l) => !have.has(l.id))
   return add.length ? [...shown, ...add] : (shown as ChatLine[])
+}
+
+/** What a guild is called in a list: its name, or when that is not known the id (0: lines told with no guild). */
+export function guildLabel(g: Pick<ChatGuild, 'id' | 'name'>, unknown: string): string {
+  if (g.name) return g.name
+  return g.id === '0' ? unknown : `#${g.id}`
+}
+
+/** The service and guild to show: the remembered one when it is still kept, else the one heard last (the first of
+ * the first service listed that has guilds). */
+export function pick(all: ChatGuilds, want: { region: string; guild: string } | null): { region: string; guild: string } | null {
+  const has = (region: string, guild: string) => all.regions.find((r) => r.region === region)?.guilds.some((g) => g.id === guild)
+  if (want && has(want.region, want.guild)) return want
+  let best: { region: string; guild: string; ms: number } | null = null
+  for (const r of all.regions) {
+    const g = r.guilds[0]
+    if (g && (!best || g.lastMs > best.ms)) best = { region: r.region, guild: g.id, ms: g.lastMs }
+  }
+  return best && { region: best.region, guild: best.guild }
 }

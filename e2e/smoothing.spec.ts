@@ -1,6 +1,6 @@
 // The chart's curve smoothing: windows under a second (0.25 and 0.5) draw curves of their own, from a fight whose
 // chart points are a quarter second wide (the saved fights' are a second, which no window under it can tell apart).
-import { BOSS, expect, fixture, open, show, test } from './lib'
+import { BOSS, expect, fixture, open, settle, show, test } from './lib'
 
 const WIN = [0.25, 0.5, 1] as const
 /** One point split in four, unevenly, so the shorter the window the more the curve shows of it. */
@@ -29,15 +29,22 @@ test('windows under a second smooth the chart differently', async ({ page }, inf
   const body = JSON.stringify(quarter())
   await page.route('**/e2e/fixtures/102.json', (r) => r.fulfill({ contentType: 'application/json', body }))
   const shots: Record<number, Buffer> = {}
-  // A viewer keeps its own choice (the host's would be applied over it).
+  // One page load: the dev server's style sheet reloads itself as other pages bring in new classes, and a page
+  // navigated away from just then fails the import (WebKit) and trips the test's check for errors on the page.
+  // A viewer keeps its own choice (the host's would be applied over it), set here through the prefs store.
   await open(page, { viewer: true })
+  await show(page, BOSS)
+  const chart = page.locator('canvas[touch-pan-y]').first()
+  await expect(chart).toBeVisible()
   for (const secs of WIN) {
-    await page.evaluate((s) => localStorage.setItem('mmk.smoothSecs', String(s)), secs)
-    await open(page, { viewer: true })
-    await show(page, BOSS)
-    const chart = page.locator('canvas[touch-pan-y]').first()
-    await expect(chart).toBeVisible()
-    await page.waitForTimeout(500)
+    await page.evaluate(
+      (s) =>
+        (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$pinia._s
+          .get('prefs')
+          .setPrefs({ smoothSecs: s }),
+      secs,
+    )
+    await settle(page)
     shots[secs] = await chart.screenshot()
     await info.attach(`chart-${secs}s`, { body: shots[secs], contentType: 'image/png' })
   }

@@ -41,9 +41,16 @@ export const SAMPLE_MISSIONS: Record<number, MissionInfo> = Object.fromEntries(
       goal: g,
       membership: [109, 110, 212].includes(k) ? 1 : 0,
       membershipName: [109, 110, 212].includes(k) ? '會員甲' : '',
+      start: 0,
+      end: 0,
     },
   ]),
 )
+
+/** A queue of item 3 from `start`, each work `secs` long, one after another. */
+function queue(start: number, secs: number[]) {
+  return secs.map((s) => ({ item: 3, start, end: (start += s) }))
+}
 
 /** Two characters: one heard just now, one last played before the reset. */
 export function sampleProgress(now = Date.now() / 1000): Progress {
@@ -108,6 +115,26 @@ export function sampleProgress(now = Date.now() / 1000): Progress {
             { product: 2001, lastBuy: reset - 3600, count: 1 },
             { product: 1003, lastBuy: week - 9 * day, count: 1 },
           ],
+          // Metal: one done, one half made, one waiting. Leather: the shape of a recorded queue (six works of these lengths,
+          // started 90,667 s ago), so its fourth work is at 45% and turns 46% some 220 s later, as the game showed it;
+          // the items are made up. The rest idle.
+          altering: {
+            queues: [
+              {
+                facility: 'metal',
+                works: [
+                  { item: 1, start: now - 7200, end: now - 3600 },
+                  { item: 2, start: now - 3600, end: now + 3600 },
+                  { item: 2, start: now + 3600, end: now + 10800 },
+                ],
+              },
+              { facility: 'wood', works: [] },
+              { facility: 'cloth', works: [] },
+              { facility: 'leather', works: queue(now - 90_667, [28_800, 28_800, 22_800, 22_800, 22_800, 3_900]) },
+              { facility: 'medicine', works: [] },
+              { facility: 'food', works: [] },
+            ],
+          },
         },
       },
       {
@@ -133,6 +160,11 @@ export const SAMPLE_RECORD_NAMES = {
     11: { group: 1, difficulty: '普通' },
     12: { group: 1, difficulty: '難度乙' },
     21: { group: 2, difficulty: '普通' },
+  },
+  alteringItems: {
+    1: { name: '錠塊甲', icon: '' },
+    2: { name: '錠塊乙', icon: '' },
+    3: { name: '皮革甲', icon: '' },
   },
 }
 

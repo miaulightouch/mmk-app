@@ -69,6 +69,9 @@ pub struct Records {
     /// What the character holds, once told.
     #[serde(default)]
     pub inventory: Option<InventoryState>,
+    /// What the altering (processing) facilities are making, once told.
+    #[serde(default)]
+    pub altering: Option<AlteringState>,
 }
 
 /// What the character holds: items by kind, and money.
@@ -99,6 +102,63 @@ pub struct ItemStockState {
 pub struct MoneyStockState {
     pub money: u32,
     pub amount: i64,
+}
+
+/// The altering facilities, each with its queue (names in `GameNames::altering_items`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AlteringState {
+    pub queues: Vec<AlteringQueueState>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AlteringQueueState {
+    pub facility: AlteringFacility,
+    /// In the order they are made: each starts when the one before it ends. One done stays until its result is taken.
+    pub works: Vec<AlteringWorkState>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AlteringWorkState {
+    /// What it makes (`GameNames::altering_items`).
+    pub item: u32,
+    /// When it starts and ends (Unix seconds).
+    pub start: f64,
+    pub end: f64,
+}
+
+/// An altering facility, by what it works.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum AlteringFacility {
+    #[default]
+    Unknown,
+    Metal,
+    Wood,
+    Cloth,
+    Leather,
+    Medicine,
+    Food,
+}
+
+impl AlteringFacility {
+    pub fn from_proto(f: v1::AlteringFacility) -> Self {
+        match f {
+            v1::AlteringFacility::Metal => Self::Metal,
+            v1::AlteringFacility::Wood => Self::Wood,
+            v1::AlteringFacility::Cloth => Self::Cloth,
+            v1::AlteringFacility::Leather => Self::Leather,
+            v1::AlteringFacility::Medicine => Self::Medicine,
+            v1::AlteringFacility::Food => Self::Food,
+            v1::AlteringFacility::Unspecified => Self::Unknown,
+        }
+    }
 }
 
 /// The last purchase of a barter shop product (names in `GameNames::barter_shops`).
@@ -252,6 +312,16 @@ impl From<&v1::Records> for Records {
             inventory: r.inventory.as_ref().map(|i| InventoryState {
                 items: i.items.iter().map(|x| ItemStockState { key: x.key, bag: x.bag, account_storage: x.account_storage, character_storage: x.character_storage }).collect(),
                 wallet: i.wallet.iter().map(|m| MoneyStockState { money: m.money, amount: m.amount }).collect(),
+            }),
+            altering: r.altering.as_ref().map(|a| AlteringState {
+                queues: a
+                    .queues
+                    .iter()
+                    .map(|q| AlteringQueueState {
+                        facility: AlteringFacility::from_proto(q.facility()),
+                        works: q.works.iter().map(|w| AlteringWorkState { item: w.item, start: w.start, end: w.end }).collect(),
+                    })
+                    .collect(),
             }),
         }
     }

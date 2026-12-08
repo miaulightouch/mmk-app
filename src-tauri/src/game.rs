@@ -4,6 +4,7 @@
 //! - `<dir>/game.pb`: one line with `GameData.version`, then the contract's `GameData`.
 //! - `<dir>/icons/<skill|job>/<name>.png`, and `<dir>/icons/stamp` = `GameData.icons_version`.
 use crate::decoder::Decoder;
+use crate::progress::AlteringFacility;
 use crate::{log, tracker, web};
 use mmk_proto::Message;
 use mmk_proto::v1::{self, request, response};
@@ -78,6 +79,8 @@ pub fn extract_icons(dec: &Decoder, game: &v1::GameData, dir: &Path) -> Result<u
     }
     let mut names: Vec<(v1::IconKind, &str)> = game.skill_icons.values().map(|n| (v1::IconKind::Skill, n.as_str())).collect();
     names.extend(game.job_icons.values().map(|n| (v1::IconKind::Job, n.as_str())));
+    names.extend(game.buff_icons.values().map(|n| (v1::IconKind::Buff, n.as_str())));
+    names.extend(game.rune_icons.values().map(|n| (v1::IconKind::Rune, n.as_str())));
     names.extend(game.abyss_groups.values().filter(|g| !g.icon.is_empty()).map(|g| (v1::IconKind::Abyss, g.icon.as_str())));
     names.extend(game.raid_groups.values().filter(|g| !g.icon.is_empty()).map(|g| (v1::IconKind::Raid, g.icon.as_str())));
     names.extend([&game.dimension_hole_icon, &game.summon_circle_icon].into_iter().filter(|n| !n.is_empty()).map(|n| (v1::IconKind::Field, n.as_str())));
@@ -85,6 +88,7 @@ pub fn extract_icons(dec: &Decoder, game: &v1::GameData, dir: &Path) -> Result<u
         names.push((v1::IconKind::Npc, s.npc_icon.as_str()));
         names.extend(s.products.iter().flat_map(|p| [&p.item_icon, &p.price_icon]).map(|n| (v1::IconKind::Item, n.as_str())));
     }
+    names.extend(game.altering_items.values().map(|x| (v1::IconKind::Item, x.icon.as_str())));
     names.sort_unstable();
     names.dedup();
     let mut n = 0;
@@ -96,6 +100,8 @@ pub fn extract_icons(dec: &Decoder, game: &v1::GameData, dir: &Path) -> Result<u
             v1::IconKind::Field => "field",
             v1::IconKind::Item => "item",
             v1::IconKind::Npc => "npc",
+            v1::IconKind::Buff => "buff",
+            v1::IconKind::Rune => "rune",
             _ => "job",
         };
         // Only names a file can have (they come from the client).
@@ -163,6 +169,30 @@ pub struct GameNames {
     pub npcs: HashMap<String, String>,
     /// Barter shops and what they sell.
     pub barter_shops: Vec<BarterShop>,
+    /// The client's icons as they were read (`GameData.icons_version`): another client (the other service, or this
+    /// one updated) may hold another image under the same icon name, so icon URLs carry it and none is kept from
+    /// before.
+    pub icons_version: String,
+    /// Icon name (`icon://localhost/buff/<name>.png`) by status effect key.
+    pub buff_icons: HashMap<u32, String>,
+    /// Icon name (`icon://localhost/rune/<name>.png`) by status effect key, for the effects a rune puts on.
+    pub rune_icons: HashMap<u32, String>,
+    /// What the altering facilities make, by `AlteringWorkState.item`.
+    pub altering_items: HashMap<u32, AlteringItem>,
+    /// The altering facilities' names as the game shows them, by `AlteringFacility` (missing: not known).
+    #[cfg_attr(test, ts(type = "Partial<Record<AlteringFacility, string>>"))]
+    pub altering_facilities: HashMap<AlteringFacility, String>,
+}
+
+/// What an altering facility makes.
+#[derive(Default, Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AlteringItem {
+    /// As the game shows it ('': not known).
+    pub name: String,
+    /// Its icon (`IconKind::Item`; '': none).
+    pub icon: String,
 }
 
 /// One NPC's barter shop.
@@ -359,6 +389,9 @@ pub struct MissionInfo {
     /// The membership it needs (membership key, as in `Records::memberships`; 0: none) and its name.
     pub membership: u32,
     pub membership_name: String,
+    /// When it is open (Unix seconds; 0: no bound): the game shows only a mission open now.
+    pub start: f64,
+    pub end: f64,
 }
 
 impl From<&v1::GameData> for GameNames {
@@ -378,7 +411,20 @@ impl From<&v1::GameData> for GameNames {
             missions: g
                 .missions
                 .iter()
-                .map(|(k, x)| (*k, MissionInfo { title: x.title.clone(), description: x.description.clone(), goal: x.goal, membership: x.membership, membership_name: x.membership_name.clone() }))
+                .map(|(k, x)| {
+                    (
+                        *k,
+                        MissionInfo {
+                            title: x.title.clone(),
+                            description: x.description.clone(),
+                            goal: x.goal,
+                            membership: x.membership,
+                            membership_name: x.membership_name.clone(),
+                            start: x.start,
+                            end: x.end,
+                        },
+                    )
+                })
                 .collect(),
             abyss_seasons: m(&g.abyss_seasons),
             raid_groups: g.raid_groups.iter().map(|(k, x)| (*k, RaidGroupInfo { name: x.name.clone(), max_rewards: x.max_rewards, icon: x.icon.clone() })).collect(),
@@ -398,6 +444,8 @@ impl From<&v1::GameData> for GameNames {
             arbeits: g.arbeits.iter().map(|(k, a)| (*k, ArbeitInfo::from(a))).collect(),
             arbeit_renew_minutes: g.arbeit_renew_minutes,
             npcs: g.npcs.clone(),
+            buff_icons: m(&g.buff_icons),
+            rune_icons: m(&g.rune_icons),
             barter_shops: g
                 .barter_shops
                 .iter()
@@ -438,6 +486,14 @@ impl From<&v1::GameData> for GameNames {
                         })
                         .collect(),
                 })
+                .collect(),
+            icons_version: g.icons_version.clone(),
+            altering_items: g.altering_items.iter().map(|(k, x)| (*k, AlteringItem { name: x.name.clone(), icon: x.icon.clone() })).collect(),
+            altering_facilities: g
+                .altering_facilities
+                .iter()
+                .filter_map(|(k, v)| Some((AlteringFacility::from_proto(v1::AlteringFacility::try_from(*k as i32).ok()?), v.clone())))
+                .filter(|(f, _)| *f != AlteringFacility::Unknown)
                 .collect(),
         }
     }
@@ -504,14 +560,14 @@ pub(crate) fn load_game(app: AppHandle, slot: Arc<OnceLock<Arc<Game>>>, dir: Pat
 /// Where the game data is cached, icons included ([`game`]); set once at start.
 pub(crate) static GAME_DIR: OnceLock<PathBuf> = OnceLock::new();
 
-/// `<skill|job|abyss|raid|field|item|npc>/<name>.png` from the icon cache.
+/// `<skill|job|abyss|raid|field|item|npc|buff|rune>/<name>.png` from the icon cache.
 pub(crate) fn icon_bytes(path: &str) -> Option<Vec<u8>> {
     let path = path.trim_start_matches('/');
     let ok = path.split('/').count() == 2 && path.bytes().all(|c| c.is_ascii_alphanumeric() || b"_/.".contains(&c)) && !path.contains("..");
     ok.then(|| std::fs::read(icon_dir(GAME_DIR.get()?).join(path)).ok()).flatten()
 }
 
-/// icon://localhost/<skill|job|abyss|raid|field|item|npc>/<name>.png, from the icon cache.
+/// icon://localhost/<skill|job|abyss|raid|field|item|npc|buff|rune>/<name>.png, from the icon cache.
 pub(crate) fn icon_response(path: &str) -> tauri::http::Response<Vec<u8>> {
     match icon_bytes(path) {
         Some(body) => tauri::http::Response::builder().header("Content-Type", "image/png").header("Cache-Control", "max-age=86400").body(body).unwrap(),

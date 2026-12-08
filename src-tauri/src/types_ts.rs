@@ -3,23 +3,23 @@
 use std::path::PathBuf;
 use ts_rs::{Config, TS};
 
-use crate::chat::{ChatLine, ChatPage, ChatQuery};
+use crate::chat::{ChatGuild, ChatGuilds, ChatHeard, ChatLine, ChatPage, ChatQuery, ChatRegion};
 use crate::dev::{DevRecording, DevReplayInfo};
 use crate::engine::{State, Status};
 use crate::ext::ExtEvent;
 use crate::game::{
-    AbyssDifficulty, AbyssGroupInfo, AbyssSchedule, AbyssStageInfo, ArbeitDifficulty, ArbeitInfo, ArbeitKind, BarterCycle, BarterProduct, BarterScope, BarterShop, DimensionHoleLimits, GameNames,
-    MissionInfo, RaidGroupInfo, RaidInfo,
+    AbyssDifficulty, AbyssGroupInfo, AbyssSchedule, AbyssStageInfo, AlteringItem, ArbeitDifficulty, ArbeitInfo, ArbeitKind, BarterCycle, BarterProduct, BarterScope, BarterShop, DimensionHoleLimits,
+    GameNames, MissionInfo, RaidGroupInfo, RaidInfo,
 };
 use crate::progress::{
-    AbyssSeasonState, AbyssStageState, ArbeitBoardState, ArbeitJobState, ArbeitStatus, BarterPurchaseState, CharacterProgress, DimensionState, InventoryState, ItemStockState, MembershipState, MissionState, MoneyStockState, Progress, RaidGroupState,
-    RaidState, Records,
+    AbyssSeasonState, AbyssStageState, AlteringFacility, AlteringQueueState, AlteringState, AlteringWorkState, ArbeitBoardState, ArbeitJobState, ArbeitStatus, BarterPurchaseState, CharacterProgress,
+    DimensionState, InventoryState, ItemStockState, MembershipState, MissionState, MoneyStockState, Progress, RaidGroupState, RaidState, Records,
 };
 use crate::replay::ReplayFrame;
 use crate::sysstat::Usage;
 use crate::update::UpdateState;
 use crate::web::{Access, AccessUrl, Update};
-use crate::{BuildInfo, CloseAction, Config as AppConfig, DecoderBuild, DeviceInfo, Language, LimitBy, Prefs, RegionInfo};
+use crate::{BarterTrack, BuildInfo, CloseAction, Config as AppConfig, DecoderBuild, DeviceInfo, Language, LimitBy, Prefs, RegionInfo};
 use mmk_ext::host::{HookInfo, Info as ExtensionInfo, Order as HookOrder, Page as ExtensionPage, Ui as ExtensionUi};
 use mmk_meter::calc::{CalcSource, CalcStep, HitCalc, StepKind};
 use mmk_meter::hits::{EffectSpan, HitLog, HitView};
@@ -65,6 +65,7 @@ fn generate() -> String {
         AppConfig,
         RegionInfo,
         Prefs,
+        BarterTrack,
         LimitBy,
         CloseAction,
         Language,
@@ -87,6 +88,7 @@ fn generate() -> String {
         BarterCycle,
         BarterScope,
         BarterProduct,
+        AlteringItem,
         Progress,
         CharacterProgress,
         MissionState,
@@ -101,12 +103,20 @@ fn generate() -> String {
         ArbeitJobState,
         ArbeitStatus,
         BarterPurchaseState,
+        AlteringState,
+        AlteringQueueState,
+        AlteringWorkState,
+        AlteringFacility,
         InventoryState,
         ItemStockState,
         MoneyStockState,
         ChatLine,
         ChatQuery,
         ChatPage,
+        ChatGuild,
+        ChatGuilds,
+        ChatRegion,
+        ChatHeard,
         UpdateState,
         BuildInfo,
         DecoderBuild,

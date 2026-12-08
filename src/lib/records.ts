@@ -43,10 +43,12 @@ export type AbyssGroupRow = {
   name: string
   /** Cleared since the season's weekly cycle began. */
   clearedThisWeek: boolean
-  /** Highest tier ever cleared, party or solo (null: none). */
+  /** Highest tier ever cleared, party or solo (null: none): of every season, this week's or not. */
   bestTier: number | null
   /** That tier as the game shows it: its name and color. */
   best: { name: string; color: string } | null
+  /** Highest tier cleared this week (null: none), as the game shows it. */
+  week: { name: string; color: string } | null
   /** Its boss thumbnail (icon name; empty: none). */
   icon: string
 }
@@ -60,34 +62,42 @@ export type AbyssWeek = {
   groups: AbyssGroupRow[]
 }
 
-/** The abyss season running at `now` (Unix seconds), with the character's record of it. */
-export function abyssWeek(r: Records, names: Names, now: number): AbyssWeek | null {
+/**
+ * The abyss season running at `now` (Unix seconds), with the character's record of it. Past the weekly reset
+ * (`stale`: the character has not been on since) nothing counts as this week's.
+ */
+export function abyssWeek(r: Records, names: Names, now: number, stale = false): AbyssWeek | null {
   const s = names.abyssSchedules.find((x) => x.start <= now && now < x.end)
   if (!s) return null
   const season = r.abyssSeasons.find((x) => x.key === s.season)
   const groups = s.groups.map((g) => {
     let best: number | null = null
-    let week = false
+    let week: number | null = null
     for (const d of r.abyssDungeons) {
       const info = names.abyssDungeons[d.key]
       if (info?.group !== g) continue
       if (d.clears > 0 && (best == null || info.tier > best)) best = info.tier
-      if (d.cycleClears > 0) week = true
+      if (!stale && d.cycleClears > 0 && (week == null || info.tier > week)) week = info.tier
     }
-    const d = best != null ? names.abyssDifficulties[best] : undefined
+    const tier = (n: number | null) => {
+      if (n == null) return null
+      const d = names.abyssDifficulties[n]
+      return d ? { name: d.name, color: d.color } : { name: t('{best} 階', { best: n }), color: '' }
+    }
     return {
       key: g,
       name: names.abyssGroups[g]?.name ?? t('深淵 {g}', { g }),
-      clearedThisWeek: week,
+      clearedThisWeek: week != null,
       bestTier: best,
-      best: best == null ? null : d ? { name: d.name, color: d.color } : { name: t('{best} 階', { best }), color: '' },
+      best: tier(best),
+      week: tier(week),
       icon: names.abyssGroups[g]?.icon ?? '',
     }
   })
   return {
     season: s.season,
     name: names.abyssSeasons[s.season] ?? t('深淵'),
-    taken: season?.rewardsTaken ?? 0,
+    taken: stale ? 0 : (season?.rewardsTaken ?? 0),
     max: s.maxWeeklyRewards,
     groups,
   }
@@ -100,12 +110,13 @@ export type Limit = { used: number; max: number }
  * left, and how many were entered today and this week. The limit is taken as left plus entered (INFERRED: it
  * matched the game while none were entered).
  */
-export function blackHoles(r: Records): { today: Limit; total: Limit } | null {
+export function blackHoles(r: Records, stale: { daily?: boolean; weekly?: boolean } = {}): { today: Limit; total: Limit } | null {
   const d = r.dimension
   if (!d) return null
+  // Past a reset (the character has not been on since) what was entered starts over; the limits stay.
   return {
-    today: { used: d.daily, max: d.availableToday + d.daily },
-    total: { used: d.weekly, max: d.availableTotal + d.weekly },
+    today: { used: stale.daily ? 0 : d.daily, max: d.availableToday + d.daily },
+    total: { used: stale.weekly ? 0 : d.weekly, max: d.availableTotal + d.weekly },
   }
 }
 

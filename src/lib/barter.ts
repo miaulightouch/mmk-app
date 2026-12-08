@@ -41,8 +41,29 @@ export function nextReset(told: number, period: number, now: number): number {
 
 type Told = Pick<CharacterProgress, 'dailyReset' | 'weeklyReset' | 'records'>
 
-/** The products on sale at `now`, with what is left of them, for the character `c`; those in `only` if given. */
-export function shopStock(c: Told, shop: BarterShop, now: number, only?: ReadonlySet<number>): ShopStock {
+/** The latest purchase of `product` among the characters (the account's: each character is told them all at login, but
+    only when it logs in, so the one that bought last knows best). */
+function latest(chars: readonly Told[], product: number): BarterPurchaseState | undefined {
+  let best: BarterPurchaseState | undefined
+  for (const c of chars)
+    for (const p of c.records?.barter ?? [])
+      if (
+        p.product === product &&
+        (!best || p.lastBuy > best.lastBuy || (p.lastBuy === best.lastBuy && p.count > best.count))
+      )
+        best = p
+  return best
+}
+
+/** The products on sale at `now`, with what is left of them, for the character `c`; those in `only` if given.
+    A product limited per account counts the purchases of all the characters `all`. */
+export function shopStock(
+  c: Told,
+  shop: BarterShop,
+  now: number,
+  only?: ReadonlySet<number>,
+  all: readonly Told[] = [c],
+): ShopStock {
   const period = shop.cycle === 'weekly' ? 7 * DAY : DAY
   const reset = nextReset(shop.cycle === 'weekly' ? c.weeklyReset : c.dailyReset, period, now)
   const from = reset > 0 ? reset - period : 0
@@ -51,7 +72,7 @@ export function shopStock(c: Told, shop: BarterShop, now: number, only?: Readonl
     .filter((p) => !only || only.has(p.key))
     .filter((p) => !(p.start > 0 && p.start > now) && !(p.end > 0 && p.end <= now))
     .map((p): BarterRow => {
-      const b = bought.get(p.key)
+      const b = p.scope === 'account' ? latest([c, ...all], p.key) : bought.get(p.key)
       const used = b && b.lastBuy >= from ? b.count : 0
       return {
         key: p.key,

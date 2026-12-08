@@ -78,6 +78,29 @@ pub struct Config {
 
     /// How the meter is shown; None until the UI first saves them.
     pub prefs: Option<Prefs>,
+    /// The barter shops followed; None until the UI first saves it (then a device may bring what it remembered).
+    pub barter: Option<BarterTrack>,
+}
+
+/// The barter shop stock page's own choices, kept here so every device shows the same (any viewer may change them).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase", default)]
+pub struct BarterTrack {
+    /// Products followed, by key.
+    pub tracked: Vec<u32>,
+    /// The shops' order, by key; shops not listed go after.
+    pub order: Vec<u32>,
+    /// Shops grouped by area.
+    pub by_area: bool,
+    /// The order of the materials the shops' products need, by id; those not listed go after.
+    pub need_order: Vec<String>,
+}
+
+impl Default for BarterTrack {
+    fn default() -> Self {
+        Self { tracked: vec![], order: vec![], by_area: true, need_order: vec![] }
+    }
 }
 
 /// Display preferences. Kept here rather than in the window so web clients show the same.
@@ -200,6 +223,7 @@ impl Default for Config {
             extensions_off: vec![],
             extension_order: Default::default(),
             prefs: None,
+            barter: None,
         }
     }
 }

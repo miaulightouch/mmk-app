@@ -553,6 +553,10 @@ export type Config = {
    * How the meter is shown; None until the UI first saves them.
    */
   prefs: Prefs | null
+  /**
+   * The barter shops followed; None until the UI first saves it (then a device may bring what it remembered).
+   */
+  barter: BarterTrack | null
 }
 
 /**
@@ -599,6 +603,28 @@ export type Prefs = {
    * Daily and weekly missions: those needing a membership the account lacks are left out.
    */
   hideMembershipMissions: boolean
+}
+
+/**
+ * The barter shop stock page's own choices, kept here so every device shows the same (any viewer may change them).
+ */
+export type BarterTrack = {
+  /**
+   * Products followed, by key.
+   */
+  tracked: Array<number>
+  /**
+   * The shops' order, by key; shops not listed go after.
+   */
+  order: Array<number>
+  /**
+   * Shops grouped by area.
+   */
+  byArea: boolean
+  /**
+   * The order of the materials the shops' products need, by id; those not listed go after.
+   */
+  needOrder: Array<string>
 }
 
 export type LimitBy = 'days' | 'count'
@@ -733,6 +759,28 @@ export type GameNames = {
    * Barter shops and what they sell.
    */
   barterShops: Array<BarterShop>
+  /**
+   * The client's icons as they were read (`GameData.icons_version`): another client (the other service, or this
+   * one updated) may hold another image under the same icon name, so icon URLs carry it and none is kept from
+   * before.
+   */
+  iconsVersion: string
+  /**
+   * Icon name (`icon://localhost/buff/<name>.png`) by status effect key.
+   */
+  buffIcons: { [key in number]: string }
+  /**
+   * Icon name (`icon://localhost/rune/<name>.png`) by status effect key, for the effects a rune puts on.
+   */
+  runeIcons: { [key in number]: string }
+  /**
+   * What the altering facilities make, by `AlteringWorkState.item`.
+   */
+  alteringItems: { [key in number]: AlteringItem }
+  /**
+   * The altering facilities' names as the game shows them, by `AlteringFacility` (missing: not known).
+   */
+  alteringFacilities: Partial<Record<AlteringFacility, string>>
 }
 
 /**
@@ -750,6 +798,11 @@ export type MissionInfo = {
    */
   membership: number
   membershipName: string
+  /**
+   * When it is open (Unix seconds; 0: no bound): the game shows only a mission open now.
+   */
+  start: number
+  end: number
 }
 
 export type RaidGroupInfo = {
@@ -927,6 +980,20 @@ export type BarterProduct = {
 }
 
 /**
+ * What an altering facility makes.
+ */
+export type AlteringItem = {
+  /**
+   * As the game shows it ('': not known).
+   */
+  name: string
+  /**
+   * Its icon (`IconKind::Item`; '': none).
+   */
+  icon: string
+}
+
+/**
  * Every character's, the one told of last first.
  */
 export type Progress = { characters: Array<CharacterProgress> }
@@ -1004,6 +1071,10 @@ export type Records = {
    * What the character holds, once told.
    */
   inventory: InventoryState | null
+  /**
+   * What the altering (processing) facilities are making, once told.
+   */
+  altering: AlteringState | null
 }
 
 export type AbyssSeasonState = {
@@ -1120,6 +1191,36 @@ export type BarterPurchaseState = {
 }
 
 /**
+ * The altering facilities, each with its queue (names in `GameNames::altering_items`).
+ */
+export type AlteringState = { queues: Array<AlteringQueueState> }
+
+export type AlteringQueueState = {
+  facility: AlteringFacility
+  /**
+   * In the order they are made: each starts when the one before it ends. One done stays until its result is taken.
+   */
+  works: Array<AlteringWorkState>
+}
+
+export type AlteringWorkState = {
+  /**
+   * What it makes (`GameNames::altering_items`).
+   */
+  item: number
+  /**
+   * When it starts and ends (Unix seconds).
+   */
+  start: number
+  end: number
+}
+
+/**
+ * An altering facility, by what it works.
+ */
+export type AlteringFacility = 'unknown' | 'metal' | 'wood' | 'cloth' | 'leather' | 'medicine' | 'food'
+
+/**
  * What the character holds: items by kind, and money.
  */
 export type InventoryState = {
@@ -1149,7 +1250,7 @@ export type MoneyStockState = {
 }
 
 /**
- * One line said in the guild channel.
+ * One line said in a guild channel.
  */
 export type ChatLine = {
   /**
@@ -1165,9 +1266,17 @@ export type ChatLine = {
 }
 
 /**
- * What the UI asks of the log: the newest lines (`limit`, at most `MAX_LIMIT`) of those that match, older than `before`.
+ * What the UI asks of the log: the newest lines (`limit`, at most `MAX_LIMIT`) of one guild's that match, older than `before`.
  */
 export type ChatQuery = {
+  /**
+   * The game service ("tw", "jp"); none: the one followed.
+   */
+  region: string | null
+  /**
+   * The guild (`ChatGuild.id`); none: the one heard last.
+   */
+  guild: string | null
   limit: number | null
   /**
    * Only lines before this one (a line's `id`), for the next page up.
@@ -1188,16 +1297,60 @@ export type ChatQuery = {
  * The answer: lines oldest first.
  */
 export type ChatPage = {
+  /**
+   * The guild they are of (the one asked for, or the one heard last).
+   */
+  guild: string
   lines: Array<ChatLine>
   /**
    * Older lines match too.
    */
   more: boolean
   /**
-   * Lines kept in all.
+   * Lines kept for the guild.
    */
   total: number
 }
+
+/**
+ * A guild whose lines are kept.
+ */
+export type ChatGuild = {
+  /**
+   * The guild's id as a string (it does not fit a JS number); "0": lines told with no guild.
+   */
+  id: string
+  /**
+   * Empty when not known.
+   */
+  name: string
+  lines: number
+  /**
+   * When the last line was said (milliseconds since the Unix epoch).
+   */
+  lastMs: number
+}
+
+/**
+ * The guilds kept, by game service.
+ */
+export type ChatGuilds = { regions: Array<ChatRegion> }
+
+export type ChatRegion = {
+  /**
+   * "tw", "jp".
+   */
+  region: string
+  /**
+   * The one heard last first.
+   */
+  guilds: Array<ChatGuild>
+}
+
+/**
+ * What a line heard live is told with: its game service and guild.
+ */
+export type ChatHeard = { region: string; guild: string; name: string; lines: Array<ChatLine> }
 
 /**
  * What the last look for an update found. Kept here, so a window made again (from the tray) shows it
@@ -1373,6 +1526,7 @@ export type Command =
   | 'get_config'
   | 'set_config'
   | 'set_prefs'
+  | 'set_barter'
   | 'start_live'
   | 'dev_replay'
   | 'dev_recordings'
@@ -1391,6 +1545,7 @@ export type Command =
   | 'icons_ready'
   | 'progress'
   | 'guild_chat'
+  | 'guild_chat_guilds'
   | 'extensions'
   | 'ext_call'
   | 'ext_remove'
@@ -1453,4 +1608,5 @@ export const DEFAULT_CONFIG: Config = {
     middleware: [],
   },
   prefs: null,
+  barter: null,
 }

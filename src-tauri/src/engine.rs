@@ -120,9 +120,14 @@ fn progress_path(world: &Path) -> PathBuf {
     world.with_file_name("progress.json")
 }
 
-/// Where the guild channel's lines are kept, beside who-is-who.
-pub(crate) fn chat_path(world: &Path) -> PathBuf {
-    world.with_file_name("guild-chat.jsonl")
+/// The folder of the service's own files (where the guilds' lines are kept, in `guild-chat`), beside who-is-who.
+pub(crate) fn chat_dir(world: &Path) -> PathBuf {
+    world.parent().map(Path::to_path_buf).unwrap_or_default()
+}
+
+/// The service a world file belongs to ("tw", "jp"), by its folder.
+pub(crate) fn region_of(world: &Path) -> String {
+    world.parent().and_then(|d| d.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 /// Older saved worlds are not resumed.
@@ -159,10 +164,15 @@ impl Engine {
         chart(&self.step_ms, &self.chart_actors)
     }
 
+    /// Where who-is-who is kept (the folder holds the service's own files).
+    pub fn world(&self) -> PathBuf {
+        self.world.clone()
+    }
+
     pub fn new(idle: f64, history: Arc<History>, world: PathBuf) -> Self {
         let mut tracker = Tracker::new(idle);
         tracker.progress = crate::progress::Book::new(crate::progress::load(&progress_path(&world)));
-        tracker.chat = crate::chat::ChatBook::load(&chat_path(&world));
+        tracker.chat = crate::chat::ChatBook::load(&chat_dir(&world));
         tracker.fights.keep = KEEP_IN_MEMORY;
         tracker.fights.number_from(history.next_id());
         tracker.fights.set_recording(true);
@@ -537,11 +547,14 @@ impl Ctx {
             applied.save(&self.history);
             let News { status, raw, ended } = news;
             if !applied.chat.is_empty() {
-                let lines = std::mem::take(&mut applied.chat);
-                if let Err(e) = crate::chat::append(&chat_path(&self.world), &lines) {
-                    crate::log::warn(format_args!("guild chat: {e}"));
+                let region = region_of(&self.world);
+                for f in std::mem::take(&mut applied.chat) {
+                    if let Err(e) = crate::chat::append(&chat_dir(&self.world), f.guild, f.name.as_deref(), &f.lines) {
+                        crate::log::warn(format_args!("guild chat: {e}"));
+                    }
+                    let name = f.name.unwrap_or_default();
+                    crate::web::emit(&self.app, "guild-chat", crate::chat::ChatHeard { region: region.clone(), guild: f.guild.to_string(), name, lines: f.lines });
                 }
-                crate::web::emit(&self.app, "guild-chat", lines);
             }
             if !applied.published.is_empty() {
                 crate::ext::emit(&self.app, std::mem::take(&mut applied.published));

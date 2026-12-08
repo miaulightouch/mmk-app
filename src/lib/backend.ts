@@ -2,7 +2,9 @@
 import { convertFileSrc, invoke as tauriInvoke } from '@tauri-apps/api/core'
 import type { Tail } from '@/lib/tail'
 import type {
+  BarterTrack,
   BuildInfo,
+  ChatGuilds,
   ChatPage,
   ChatQuery,
   Command,
@@ -28,7 +30,7 @@ export interface Backend {
   invoke<T>(cmd: Command, args?: Record<string, unknown>): Promise<T>
   listen<T>(event: string, cb: (payload: T) => void): Promise<() => void>
   /** URL of a cached game icon. */
-  icon(kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field' | 'item' | 'npc', name: string): string
+  icon(kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field' | 'item' | 'npc' | 'buff' | 'rune', name: string): string
   /** URL of a file of an extension's page (lib/extensions.ts). */
   ext(id: string, path: string): string
   /** Viewing only: no settings, no starting or stopping the capture. */
@@ -57,8 +59,17 @@ export function useBackend(b: Backend) {
 export const readOnly = () => backend.readOnly === true
 
 export const extUrl = (id: string, path: string) => backend.ext(id, path)
-export const iconUrl = (kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field' | 'item' | 'npc', name: string) =>
-  backend.icon(kind, name)
+let iconsVersion = ''
+/** The icons now served are those of `GameNames.iconsVersion`. */
+export function useIconsVersion(v: string) {
+  iconsVersion = v
+}
+// Icons are kept a day: another client (the other service, or this one updated) may hold another image under the
+// same name, so its URLs differ.
+export const iconUrl = (kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field' | 'item' | 'npc' | 'buff' | 'rune', name: string) => {
+  const url = backend.icon(kind, name)
+  return iconsVersion ? `${url}${url.includes('?') ? '&' : '?'}v=${encodeURIComponent(iconsVersion)}` : url
+}
 export const listen = <T>(event: string, cb: (payload: T) => void) => backend.listen<T>(event, cb)
 const call = <T>(cmd: Command, args?: Record<string, unknown>) => backend.invoke<T>(cmd, args)
 
@@ -68,6 +79,8 @@ export const api = {
   webRole: () => call<boolean>('web_role'),
   setConfig: (config: Config) => call<void>('set_config', { config }),
   setPrefs: (prefs: Prefs) => call<void>('set_prefs', { prefs }),
+  /** The barter page's list, from any device. */
+  setBarter: (barter: BarterTrack) => call<void>('set_barter', { barter }),
   status: () => call<Status>('status'),
   /** Which of the game's services MMK follows this run, and whose clients run. */
   regionInfo: () => call<RegionInfo>('region_info'),
@@ -90,7 +103,9 @@ export const api = {
   progress: () => call<Progress>('progress'),
   /** The guild channel's lines heard (new ones come as `guild-chat` events). */
   guildChat: (q: Partial<ChatQuery>) =>
-    call<ChatPage>('guild_chat', { q: { limit: null, before: null, search: null, fromMs: null, toMs: null, ...q } }),
+    call<ChatPage>('guild_chat', { q: { region: null, guild: null, limit: null, before: null, search: null, fromMs: null, toMs: null, ...q } }),
+  /** The guilds whose lines are kept, by game service. */
+  guildChatGuilds: () => call<ChatGuilds>('guild_chat_guilds'),
   /** The extensions found, loaded or not (none while they are off in the settings). */
   extensions: () => call<ExtensionInfo[]>('extensions'),
   /** Remove an extension's file or folder (the window only); takes effect at the next start. */

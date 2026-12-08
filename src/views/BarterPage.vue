@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // The stock left in the barter shops the player follows: the products picked in the dialog, by shop, each with what
 // can still be bought this cycle. The shops sit by area or in an order of the player's own (dragged, or moved by the
-// arrows); what is followed and the order are kept on this device.
+// arrows); what is followed and the order are kept by the app, the same on every device.
 import { useIntervalFn, useMediaQuery } from '@vueuse/core'
+import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref } from 'vue'
 import BarterPicker from '@/components/barter/BarterPicker.vue'
 import GameIcon from '@/components/barter/GameIcon.vue'
@@ -11,7 +12,7 @@ import Toggle from '@/components/ui/Toggle.vue'
 import { byRegion, moveShop, needs, shopStock, sortShops, type BarterRow, type ShopStock } from '@/lib/barter'
 import { t } from '@/lib/i18n'
 import { until } from '@/lib/missions'
-import { usePersisted } from '@/lib/persisted'
+import { useBarterStore } from '@/stores/barter'
 import { useNamesStore } from '@/stores/names'
 import { useProgressStore } from '@/stores/progress'
 
@@ -26,9 +27,7 @@ const chars = computed(() => store.progress.characters)
 const char = computed(() => chars.value.find((c) => c.name === pick.value) ?? chars.value[0])
 
 /** Product keys followed, the shops' order (keys), and how they are laid out. */
-const tracked = usePersisted<number[]>('barter.tracked', [])
-const order = usePersisted<number[]>('barter.order', [])
-const byArea = usePersisted<boolean>('barter.byArea', true)
+const { tracked, order, byArea, needOrder } = storeToRefs(useBarterStore())
 const arranging = ref(false)
 const adding = ref(false)
 
@@ -37,7 +36,7 @@ const stocks = computed<ShopStock[]>(() => {
   if (!c) return []
   const only = new Set(tracked.value)
   const list = names.names.barterShops
-    .map((s) => shopStock(c, s, now.value, only))
+    .map((s) => shopStock(c, s, now.value, only, chars.value))
     .filter((x) => x.rows.length)
     .map((x) => ({ ...x, key: x.shop.key }))
   return sortShops(list, order.value)
@@ -52,7 +51,6 @@ const groups = computed(() =>
 const inventory = computed(() => char.value?.records?.inventory ?? null)
 const wanted = computed(() => needs(stocks.value, inventory.value))
 /** The materials' own order (ids), kept on this device; what is not in it yet goes last, in the default order. */
-const needOrder = usePersisted<string[]>('barter.needOrder', [])
 const lacking = computed(() => {
   const at = (id: string) => {
     const i = needOrder.value.indexOf(id)
@@ -284,7 +282,8 @@ function step(shown: number[], i: number, by: -1 | 1) {
                         <span block truncate text-sm>{{ title(r) }}</span>
                         <span flex items-center gap-1 class="hint"
                           ><GameIcon kind="item" :name="r.priceIcon" :size="14" />{{ r.price }} {{ r.priceItem
-                          }}<template v-if="r.conditional">・{{ t('有條件') }}</template></span
+                          }}<template v-if="r.scope === 'account'">・{{ t('帳號共用') }}</template
+                          ><template v-if="r.conditional">・{{ t('有條件') }}</template></span
                         >
                       </span>
                       <span

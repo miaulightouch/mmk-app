@@ -36,6 +36,43 @@ function clamp(from: number, span: number, end: number): TimeView {
   return [a, a + span]
 }
 
+/** Values at the bottom and top edge of a chart zoomed in vertically; null: the chart's own scale. */
+export type ValueView = readonly [number, number]
+
+/** `v` (or all of `0..top`) zoomed by `factor` (over 1: in) around the value `at`, kept within `0..top` and no
+ * narrower than a thousandth of it. Null when that is all of it. */
+export function zoomValues(v: ValueView | null, top: number, factor: number, at: number): ValueView | null {
+  const [a, z] = v ?? [0, top]
+  const span = Math.min(top, Math.max(top / 1000, (z - a) / factor))
+  if (span >= top * (1 - 1e-9)) return null
+  const k = z > a ? (at - a) / (z - a) : 0.5
+  return clampValues(at - k * span, span, top)
+}
+
+/** `v` moved `d` up (negative: down), kept within `0..top`. */
+export function panValues(v: ValueView | null, top: number, d: number): ValueView | null {
+  if (!v) return null
+  return clampValues(v[0] + d, v[1] - v[0], top)
+}
+
+function clampValues(from: number, span: number, top: number): ValueView {
+  const a = Math.min(Math.max(0, from), Math.max(0, top - span))
+  return [a, a + span]
+}
+
+/** Mapping between values and y (CSS px) for a plot `height` px tall from `top`, showing `lo`..`hi`. */
+export function valueAxis(lo: number, hi: number, top: number, height: number) {
+  const span = Math.max(1e-9, hi - lo)
+  return {
+    lo,
+    hi,
+    Y: (v: number) => top + height - ((v - lo) / span) * height,
+    V: (y: number) => lo + ((top + height - y) / height) * span,
+    /** Values per px. */
+    perPx: span / Math.max(1, height),
+  }
+}
+
 /** Mapping between seconds and x (CSS px) for a plot from `left` to `right`. */
 export function timeAxis(v: TimeView | null, end: number, left: number, right: number) {
   const [a, z] = v ?? [0, end]
@@ -53,12 +90,12 @@ export function timeAxis(v: TimeView | null, end: number, left: number, right: n
 
 /** The view as a chart sees it while a gesture runs: what it last asked for shows at once, though the page passes it
  * back only when it next updates (a pinch asks many times in between). */
-export function useLocalView(get: () => TimeView | null, set: (v: TimeView | null) => void) {
-  let mine: { v: TimeView | null } | null = null
+export function useLocalView<V = TimeView>(get: () => V | null, set: (v: V | null) => void) {
+  let mine: { v: V | null } | null = null
   watch(get, () => (mine = null))
   return {
     get: () => (mine ? mine.v : get()),
-    set(v: TimeView | null) {
+    set(v: V | null) {
       mine = { v }
       set(v)
     },

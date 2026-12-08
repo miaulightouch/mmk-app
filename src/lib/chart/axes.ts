@@ -10,8 +10,8 @@ export interface Plot {
   height: number
 }
 
-/** Horizontal grid lines with the values at the left, from `max` at the top to 0. */
-export function drawYGrid(ctx: CanvasRenderingContext2D, p: Plot, max: number, rows: number, t: Theme) {
+/** Horizontal grid lines with the values at the left, from `max` at the top to `min` (0 unless zoomed in). */
+export function drawYGrid(ctx: CanvasRenderingContext2D, p: Plot, max: number, rows: number, t: Theme, min = 0) {
   ctx.font = t.numFont
   ctx.fillStyle = t.muted
   ctx.strokeStyle = t.grid
@@ -24,7 +24,7 @@ export function drawYGrid(ctx: CanvasRenderingContext2D, p: Plot, max: number, r
     ctx.moveTo(p.left, Math.round(y) + 0.5)
     ctx.lineTo(p.right, Math.round(y) + 0.5)
     ctx.stroke()
-    ctx.fillText(compact(max * (1 - k / rows)), p.left - 6, y)
+    ctx.fillText(compact(min + (max - min) * (1 - k / rows)), p.left - 6, y)
   }
 }
 

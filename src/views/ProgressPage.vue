@@ -171,13 +171,17 @@ function membershipBreak(rows: { membership: string }[]): number {
 }
 
 const records = computed(() => {
-  const r = char.value?.records
-  if (!r) return null
+  const c = char.value
+  const r = c?.records
+  if (!c || !r) return null
   const n = names.names
+  // Past a reset the character has not been on since: what was done before it does not count.
+  const daily = c.dailyReset > 0 && now.value >= c.dailyReset
+  const weekly = c.weeklyReset > 0 && now.value >= c.weeklyReset
   return {
     raids: raidRows(r, n),
-    abyss: abyssWeek(r, n, now.value),
-    holes: blackHoles(r),
+    abyss: abyssWeek(r, n, now.value, weekly),
+    holes: blackHoles(r, { daily, weekly }),
     summon: summonBarrier(r, n),
   }
 })
@@ -401,13 +405,14 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
                     :key="g.key"
                     data-abyss
                     :title="g.name"
-                    :count="g.best ? 1 : 0"
+                    :count="g.week ? 1 : 0"
                     :goal="1"
                     :image="g.icon ? iconUrl('abyss', g.icon) : undefined"
                     image-pos="85% 50%"
-                    :label="g.best?.name ?? t('無')"
-                    :color="g.best?.color || undefined"
-                    :rewarded="!g.best"
+                    :label="g.week?.name ?? t('本週未通關')"
+                    :color="g.week?.color || undefined"
+                    :rewarded="!g.week"
+                    :sub="g.best ? t('最高 {name}', { name: g.best.name }) : undefined"
                     :hint="g.best ? t('最高通關：{name}', { name: g.best.name }) : t('還沒通關')"
                   />
                 </ul>
