@@ -65,7 +65,7 @@ const name = () => props.work.name || t('（名稱未知）')
       w-full
       tabular-nums
       whitespace-nowrap
-      class="text-[11px] leading-4 sm:text-xs"
+      class="text-[10.5px] tracking-tight leading-4 sm:text-xs sm:tracking-normal"
       :class="work.done ? 'text-good font-semibold' : work.making ? 'text-muted' : 'text-muted opacity-70'"
       :data-making="work.making || undefined"
       data-left
