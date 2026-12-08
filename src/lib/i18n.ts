@@ -9,8 +9,9 @@ import en, { host as enHost } from '@/locales/en'
 import ja, { host as jaHost } from '@/locales/ja'
 
 export type Lang = 'zh-TW' | 'ja' | 'en'
-/** `auto`: the browser's (the system's, in the app's window). */
-export type LangPref = 'auto' | Lang
+/** `auto`: the browser's (the system's, in the app's window). `region`: the game's service MMK follows (台版 in
+ * 正體中文, 日版 in 日本語). */
+export type LangPref = 'auto' | 'region' | Lang
 
 /** Native names: each is found by its own readers whatever the UI's language is. */
 export const LANGS: { value: Lang; text: string }[] = [
@@ -20,6 +21,7 @@ export const LANGS: { value: Lang; text: string }[] = [
 ]
 
 const KEY = 'mmk.lang'
+const REGION_KEY = 'mmk.region'
 const is = (v: unknown): v is Lang => v === 'zh-TW' || v === 'ja' || v === 'en'
 
 /** The language of the first of `tags` we have; English when none. Any Chinese is shown in 正體中文. */
@@ -41,16 +43,48 @@ function stored(): LangPref {
   try {
     const raw = localStorage.getItem(KEY)
     const v = raw === null ? null : JSON.parse(raw)
-    return v === 'auto' || is(v) ? v : 'auto'
+    return v === 'auto' || v === 'region' || is(v) ? v : 'auto'
   } catch {
     return 'auto'
   }
 }
 
+/** The service MMK follows ("tw", "jp"), as the host last said; null until known. Remembered like the choice, to
+ * start in the right language before the host answers. */
+export const gameRegion = ref<string | null>(storedRegion())
+function storedRegion(): string | null {
+  try {
+    const v = localStorage.getItem(REGION_KEY)
+    return v === 'tw' || v === 'jp' ? v : null
+  } catch {
+    return null
+  }
+}
+/** The host's service (`region_info.active`): the language of `region` follows it, with no restart of the page. */
+export function setGameRegion(r: string) {
+  if (r !== 'tw' && r !== 'jp') return
+  gameRegion.value = r
+  try {
+    localStorage.setItem(REGION_KEY, r)
+  } catch {
+    // Storage is off: known until the page is closed.
+  }
+}
+/** The language of a service's client: 日版 is Japanese; 台版 (and anything else) 正體中文. */
+export const langOfRegion = (r: string): Lang => (r === 'jp' ? 'ja' : 'zh-TW')
+
 /** What was chosen. The app keeps it in its config (src-tauri/src/config.rs) so the tray menu follows; each device
  * remembers it, to start in it before the app answers. A viewer's (remote view) is its own. */
 export const langPref = ref<LangPref>(stored())
-export const lang = computed<Lang>(() => (langPref.value === 'auto' ? browserLang() : langPref.value))
+export const lang = computed<Lang>(() =>
+  langPref.value === 'auto'
+    ? browserLang()
+    : langPref.value === 'region'
+      ? gameRegion.value
+        ? langOfRegion(gameRegion.value)
+        : browserLang() // the service is not known yet
+      : langPref.value,
+)
 
 // The page's own language, for the browser (hyphenation, fonts, screen readers).
 if (typeof document !== 'undefined')

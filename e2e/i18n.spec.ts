@@ -77,3 +77,26 @@ test('numbers are in 萬／億 in Chinese and Japanese, K／M／B in English, un
     await page.evaluate(() => localStorage.clear())
   }
 })
+
+test('“follow game version” shows 正體中文 for TW and Japanese for JP, and moves when the host changes service', async ({ browser }) => {
+  const ctx = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 800 } })
+  const page = await ctx.newPage()
+  await page.addInitScript(() => localStorage.setItem('mmk.lang', JSON.stringify('region')))
+  await open(page, { fights: [EFFECTS], viewer: true, region: 'jp' })
+  await expect(page.getByRole('link', { name: 'ダメージメーター' })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
+  // The host started again on the other service: the page follows, no reload.
+  await page.evaluate(() => (window as unknown as { __fixtureEmit: (n: string, p: unknown) => void }).__fixtureEmit('region', { active: 'tw' }))
+  await expect(page.getByRole('link', { name: '傷害統計' })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-Hant-TW')
+  await ctx.close()
+})
+
+test('a viewer can choose “follow game version” on its settings page, and keeps it', async ({ page }) => {
+  await open(page, { viewer: true, region: 'jp' })
+  await page.evaluate(() => (location.hash = '#/settings'))
+  await page.getByRole('combobox', { name: '語言' }).click()
+  await page.getByRole('option', { name: '自動（跟隨遊戲版本）' }).click()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
+  expect(await page.evaluate(() => localStorage.getItem('mmk.lang'))).toBe('"region"')
+})

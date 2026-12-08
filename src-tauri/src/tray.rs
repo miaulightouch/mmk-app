@@ -22,16 +22,17 @@ struct Words {
     quit: &'static str,
 }
 
-fn words(lang: Language) -> Words {
-    match lang.resolved() {
+fn words(lang: Language, region: &str) -> Words {
+    match lang.resolved(region) {
         Language::Ja => Words { show: "ウィンドウを表示", open: "リモートページを開く", copy: "URLをコピー", off: "リモート表示はオフです", quit: "終了" },
         Language::En => Words { show: "Show window", open: "Open remote page", copy: "Copy address", off: "Remote view is off", quit: "Quit" },
         _ => Words { show: "顯示視窗", open: "開啟遠端頁", copy: "複製網址", off: "遠端檢視未開啟", quit: "結束" },
     }
 }
 
-fn language(app: &AppHandle) -> Language {
-    app.try_state::<crate::App>().map_or_else(Language::default, |st| st.config.lock().language)
+/// The menu's language and the service followed (for `Language::Region`).
+fn language(app: &AppHandle) -> (Language, &'static str) {
+    app.try_state::<crate::App>().map_or_else(|| (Language::default(), "tw"), |st| (st.config.lock().language, st.region.region))
 }
 
 /// The menu items that follow the web server's state and the language.
@@ -44,7 +45,8 @@ struct Items {
 }
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
-    let w = words(language(app));
+    let (lang, region) = language(app);
+    let w = words(lang, region);
     let items = Items {
         show: MenuItem::with_id(app, SHOW, w.show, true, None::<&str>)?,
         url: MenuItem::with_id(app, URL, "", false, None::<&str>)?,
@@ -94,7 +96,8 @@ fn show(app: &AppHandle) {
 /// Show where the page opens, or that it is off; the words in the language chosen now.
 pub fn refresh(app: &AppHandle) {
     let Some(items) = app.try_state::<Items>() else { return };
-    let w = words(language(app));
+    let (lang, region) = language(app);
+    let w = words(lang, region);
     let links = web::links(app);
     let _ = items.show.set_text(w.show);
     let _ = items.open.set_text(w.open);

@@ -217,6 +217,7 @@ export default {
   輸出排行: 'Damage ranking',
   萬: '萬',
   '自動（依系統）': 'Automatic (follow system)',
+  '自動（跟隨遊戲版本）': 'Automatic (follow game version)',
   停止: 'Stop',
   '隱藏側欄（點左上角按鈕叫回）': 'Hide sidebar (bring it back with the button at top left)',
   讓其他裝置查看: 'Let other devices view',
@@ -229,8 +230,8 @@ export default {
   次數: 'Uses',
   '每日／每週': 'Daily / Weekly',
   速度: 'Speed',
-  '介面與系統匣選單的語言。遊戲內的名稱（技能、怪物等）依遊戲客戶端而定，不會翻譯。遠端檢視的裝置可以在自己的設定頁選擇。':
-    'The language of the interface and the tray menu. In-game names (skills, monsters, etc.) come from the game client and are not translated. Devices using the remote view choose their own on their settings page.',
+  '介面與系統匣選單的語言；「跟隨遊戲版本」是台版用正體中文、日版用日本語。遊戲內的名稱（技能、怪物等）依遊戲客戶端而定，不會翻譯。遠端檢視的裝置可以在自己的設定頁選擇。':
+    'The language of the interface and the tray menu. “Follow game version” is Traditional Chinese for the TW version and Japanese for the JP version. In-game names (skills, monsters, etc.) come from the game client and are not translated. Devices using the remote view choose their own on their settings page.',
   '{name} 沒有施放紀錄（只有即時圖表上的前幾名有）':
     'No cast record for {name} (only the top few on the live chart have one)',
   '{team}合計': '{team} combined',

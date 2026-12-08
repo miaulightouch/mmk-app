@@ -41,6 +41,7 @@ const NAV = computed<{ value: NavMode; text: string }[]>(() => [
 /** This device's language: its own, whatever the host's is. */
 const LANG_OPTIONS = computed<{ value: LangPref; text: string }[]>(() => [
   { value: 'auto', text: t('自動（依瀏覽器）') },
+  { value: 'region', text: t('自動（跟隨遊戲版本）') },
   ...LANGS,
 ])
 const language = computed({ get: () => langPref.value, set: (v: LangPref) => setLangPref(v) })

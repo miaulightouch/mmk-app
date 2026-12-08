@@ -86,6 +86,8 @@ export async function createFixture(): Promise<Backend> {
 
   const handlers: Record<string, ((p: unknown) => void)[]> = {}
   const emit = (name: string, payload: unknown) => (handlers[name] || []).forEach((h) => h(payload))
+  // For the UI's tests: the host says something the page did not ask for (the service followed changed).
+  ;(window as unknown as { __fixtureEmit: typeof emit }).__fixtureEmit = emit
   let config: Config = {
     ...DEFAULT_CONFIG,
     device: 'fixture',
@@ -201,7 +203,7 @@ export async function createFixture(): Promise<Backend> {
     },
     guild_chat: ({ q }) => queryChat(CHAT, q as ChatQuery),
     icons_ready: () => true,
-    region_info: () => ({ active: 'tw', setting: 'auto', running: ['tw'] }),
+    region_info: () => ({ active: params.get('region') === 'jp' ? 'jp' : 'tw', setting: 'auto', running: [params.get('region') === 'jp' ? 'jp' : 'tw'] }),
     web_access: () => ({ running: false, error: null, urls: [] }),
     build_info: () => ({
       version: '0.0.0-fixture',

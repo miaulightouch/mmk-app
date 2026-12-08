@@ -610,9 +610,9 @@ export type LimitBy = 'days' | 'count'
 export type CloseAction = 'tray' | 'exit'
 
 /**
- * The language the UI is shown in; `auto` follows the system's.
+ * The language the UI is shown in; `auto` follows the system's, `region` the game's service (台版 正體中文, 日版 日本語).
  */
-export type Language = 'auto' | 'zh-TW' | 'ja' | 'en'
+export type Language = 'auto' | 'region' | 'zh-TW' | 'ja' | 'en'
 
 export type WebAccess = {
   running: boolean

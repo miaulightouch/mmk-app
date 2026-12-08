@@ -82,3 +82,17 @@ describe('i18n', () => {
     expect(host('尚未選擇網路卡')).toBe('尚未選擇網路卡')
   })
 })
+
+describe('language following the game version', () => {
+  it('is Japanese for JP, 正體中文 for TW, and the browser’s until the service is known', async () => {
+    const m = await import('@/lib/i18n')
+    m.setLangPref('region')
+    m.setGameRegion('jp')
+    expect(m.lang.value).toBe('ja')
+    m.setGameRegion('tw')
+    expect(m.lang.value).toBe('zh-TW')
+    m.setGameRegion('xx') // not a service: ignored
+    expect(m.gameRegion.value).toBe('tw')
+    expect(m.langOfRegion('jp')).toBe('ja')
+  })
+})
