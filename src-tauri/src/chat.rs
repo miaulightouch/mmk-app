@@ -1,7 +1,7 @@
 //! The guild channel's lines, as heard while MMK ran, kept between runs in one file (a line of JSON each).
 //!
-//! A line is told once when it is said, and again whenever it is heard again (a recording played again, the same
-//! line from two connections); its number tells them apart ([`ChatBook::event`] keeps each number once).
+//! A line may be told more than once (a recording played again); its number tells lines apart, and
+//! [`ChatBook::event`] keeps each number once.
 
 use mmk_proto::v1::{self, event::Kind};
 use serde::{Deserialize, Serialize};

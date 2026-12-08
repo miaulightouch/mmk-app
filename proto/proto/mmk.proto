@@ -605,8 +605,7 @@ message GuildChat {
   int64 time_ms = 2;
   string sender = 3;
   string text = 4;
-  // The line's number: it grows with each line said, and the same line has the same number whenever it is heard
-  // again, so it tells repeats apart from new lines.
+  // The line's number: it grows with each line said, and no two lines have the same one.
   uint64 id = 5;
 }
 
