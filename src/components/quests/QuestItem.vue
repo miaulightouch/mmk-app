@@ -3,6 +3,7 @@
 // portrait at the left; the title, who gives it and the small labels (its kind, or a job's difficulty and what it is
 // about) in the middle, with what it asks and how far it is under them; and at the right where it is (not accepted, in
 // progress, ready, done: on every row) with the time it has left. A job tells no progress: it has no bar.
+import Icon from '@/components/Icon.vue'
 import GameIcon from '@/components/barter/GameIcon.vue'
 import { t } from '@/lib/i18n'
 import { until } from '@/lib/missions'
@@ -34,7 +35,12 @@ const LOOK: Record<QuestPhase, string> = {
     :data-phase="row.phase"
     data-quest
   >
-    <GameIcon kind="npc" :name="row.icon" :size="48" />
+    <GameIcon kind="npc" :name="row.icon" :size="48">
+      <!-- No portrait (a giver the client has none for): the kind of thing it is, not an empty box. -->
+      <span size-full flex items-center justify-center text-muted data-fallback>
+        <Icon :name="row.job ? 'hammer' : 'tasks'" :size="26" />
+      </span>
+    </GameIcon>
     <div flex-1 min-w-0>
       <div flex items-start gap-2>
         <b flex-1 min-w-0 text-sm break-words data-title>{{ row.title }}</b>

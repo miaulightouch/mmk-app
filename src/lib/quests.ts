@@ -28,6 +28,8 @@ export type QuestRow = {
   quest: number
   instance: number
   kind: QuestKind
+  /** A part-time job (not a quest of the log): what its fallback icon shows when the giver has no portrait. */
+  job?: boolean
   title: string
   description: string
   /** Where it is: not accepted, in progress, ready to be finished (every objective met: INFERRED from the counts) or done. */
@@ -195,6 +197,7 @@ export function arbeitLog(b: ArbeitBoard, now: number): QuestGroup[] {
     quest: j.quest,
     instance: 0,
     kind: 'unknown',
+    job: true,
     title: j.title,
     description: '',
     sub: [j.npc, j.place].filter(Boolean).join('・'),
