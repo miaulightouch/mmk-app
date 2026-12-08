@@ -325,18 +325,20 @@ mod records {
 
 #[test]
 fn one_hit_is_no_fight() {
+    let me = ev(Kind::Actor(actor(1, ActorKind::Self_, Some("me"))));
     let mut f = Fights::new(20.0);
     f.set_recording(true);
     // One hit, then nothing for longer than the idle time; and one hit before the zone changes (also in no zone).
-    run(&mut f, &[hit(1, 0.0, 1, 9, 5, 10, 0), hit(2, 30.0, 1, 9, 5, 10, 0), zone(31.0, 7), hit(3, 32.0, 1, 9, 5, 10, 0), hit(4, 33.0, 9, 1, 5, 10, 0)]);
+    run(&mut f, &[me.clone(), hit(1, 0.0, 1, 9, 5, 10, 0), hit(2, 30.0, 1, 9, 5, 10, 0), zone(31.0, 7)]);
+    // One hit of ours, however often we were hit.
+    run(&mut f, &[me.clone(), hit(3, 32.0, 1, 9, 5, 10, 0), hit(4, 33.0, 9, 1, 5, 10, 0), hit(5, 34.0, 9, 1, 5, 10, 0), zone(35.0, 8)]);
     assert!(f.done.is_empty());
-    // It was shown while it went on, and its number is not given again.
-    assert_eq!((f.current.id, f.current.hit_count()), (3, 2));
     let outs = f.take_records();
-    assert!(outs.contains(&record::Out::Discard { id: 1 }) && outs.contains(&record::Out::Discard { id: 2 }), "{outs:?}");
-    // Two hits are one, whoever hit.
+    assert_eq!(outs.iter().filter(|o| matches!(o, record::Out::Discard { .. })).count(), 3, "{outs:?}");
+    // Two are a fight; its number is not one given before.
+    run(&mut f, &[me, hit(6, 36.0, 1, 9, 5, 10, 0), hit(7, 37.0, 1, 9, 5, 10, 0)]);
     assert!(f.split());
-    assert_eq!(f.done.len(), 1);
+    assert_eq!(f.done.iter().map(|d| d.id).collect::<Vec<_>>(), [4]);
 }
 
 #[test]
