@@ -1,11 +1,11 @@
 mod commands;
 mod config;
 mod core_dl;
-mod extra_dl;
 mod decoder;
 mod dev;
 mod engine;
 mod ext;
+mod extra_dl;
 mod fs;
 mod game;
 mod history;
