@@ -20,3 +20,24 @@ test('saving keeps the settings open', async ({ page }) => {
   await page.getByRole('button', { name: '關閉' }).click()
   await expect.poll(() => page.evaluate(() => location.hash)).not.toBe('#/settings')
 })
+
+test('the extension tab: the load setting’s text stops short of its switch', async ({ page }) => {
+  await open(page, { viewer: true, hostSettings: true })
+  await page.evaluate(() => (location.hash = '#/settings'))
+  await page.getByRole('switch', { name: '主機設定' }).click()
+  await page.getByRole('tab', { name: '擴充' }).click()
+  // The long folder path in the first row's text ran under its switch.
+  const first = page.locator('label', { hasText: '載入擴充' })
+  const hint = (await first.locator('small').boundingBox())!
+  const sw = (await first.getByRole('switch').boundingBox())!
+  expect(hint.x + hint.width).toBeLessThanOrEqual(sw.x)
+  expect(await first.locator('small').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
+  const row = page.locator('[data-extension-row]')
+  await expect(row).toBeVisible()
+  const box = (await row.boundingBox())!
+  for (const el of await row.locator('span, button, div').all()) {
+    const b = await el.boundingBox()
+    if (b) expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width + 1)
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
