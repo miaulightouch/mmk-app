@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { host, pickLang, setLangPref, t, table } from '@/lib/i18n'
 
@@ -19,7 +20,7 @@ function keys(): Set<string> {
       }
     }
   }
-  walk(new URL('../..', import.meta.url).pathname)
+  walk(fileURLToPath(new URL('../..', import.meta.url)))
   return out
 }
 
