@@ -30,18 +30,36 @@ const views = computed<View[]>(() => {
   const q = norm(query.value)
   const now = Date.now() / 1000
   const onSale = (p: BarterProduct) => !(p.start > 0 && p.start > now) && !(p.end > 0 && p.end <= now)
-  return props.shops.map((s) => ({ ...s, products: s.products.filter(onSale) })).flatMap((shop) => {
-    if (!q) return [{ shop, products: shop.products }]
-    if (has(shop.name, q) || has(shop.npc, q) || has(shop.region, q)) return [{ shop, products: shop.products }]
-    const products = shop.products.filter((p) => has(p.item, q) || has(p.priceItem, q))
-    return products.length ? [{ shop, products }] : []
-  })
+  return props.shops
+    .map((s) => ({ ...s, products: s.products.filter(onSale) }))
+    .flatMap((shop) => {
+      if (!q) return [{ shop, products: shop.products }]
+      if (has(shop.name, q) || has(shop.npc, q) || has(shop.region, q)) return [{ shop, products: shop.products }]
+      const products = shop.products.filter((p) => has(p.item, q) || has(p.priceItem, q))
+      return products.length ? [{ shop, products }] : []
+    })
 })
 const regions = computed(() =>
   byRegion(views.value.map((v) => ({ ...v, region: v.shop.region, regionKey: v.shop.regionKey }))),
 )
 
 const tick = computed(() => new Set(tracked.value))
+/** How many of what shows of a shop are followed: all, some or none. */
+const state = (v: View) => {
+  const n = v.products.filter((p) => tick.value.has(p.key)).length
+  return n === 0 ? 'none' : n === v.products.length ? 'all' : 'some'
+}
+/** `text` in parts, those the search names marked. */
+function parts(text: string): { text: string; hit: boolean }[] {
+  const q = norm(query.value)
+  const at = q ? text.toLowerCase().indexOf(q) : -1
+  if (at < 0) return [{ text, hit: false }]
+  return [
+    { text: text.slice(0, at), hit: false },
+    { text: text.slice(at, at + q.length), hit: true },
+    { text: text.slice(at + q.length), hit: false },
+  ].filter((x) => x.text)
+}
 const count = (v: View) => v.shop.products.filter((p) => tick.value.has(p.key)).length
 
 function toggle(key: number) {
@@ -141,11 +159,20 @@ const title = (p: BarterProduct) => (p.item || t('（名稱未知）')) + (p.amo
               <button
                 type="button"
                 class="btn-icon"
+                :class="
+                  state(v) === 'all'
+                    ? 'border-accent bg-accent text-on-accent hover:bg-accent-hover'
+                    : state(v) === 'some'
+                      ? 'border-accent text-accent'
+                      : 'text-muted'
+                "
                 :title="t('全選／全不選')"
                 :aria-label="t('全選／全不選')"
+                :aria-pressed="state(v) === 'some' ? 'mixed' : state(v) === 'all'"
+                :data-state="state(v)"
                 @click="toggleShop(v)"
               >
-                <Icon name="check" />
+                <Icon :name="state(v) === 'none' ? 'plus' : 'check'" />
               </button>
             </div>
             <ul v-if="shopOpen(v)" flex flex-col ml-4 pl-2 border-l border-line>
@@ -169,9 +196,20 @@ const title = (p: BarterProduct) => (p.item || t('（名稱未知）')) + (p.amo
                 >
                   <GameIcon kind="item" :name="p.itemIcon" :size="32" />
                   <span flex-1 min-w-0>
-                    <span block truncate text-sm>{{ title(p) }}</span>
+                    <span block truncate text-sm
+                      ><template v-for="(x, i) in parts(title(p))" :key="i"
+                        ><mark v-if="x.hit" class="bg-accent/30 text-inherit rounded-sm">{{ x.text }}</mark
+                        ><template v-else>{{ x.text }}</template></template
+                      ></span
+                    >
                     <span flex items-center gap-1 class="hint"
-                      ><GameIcon kind="item" :name="p.priceIcon" :size="14" />{{ p.price }} {{ p.priceItem }}</span
+                      ><GameIcon kind="item" :name="p.priceIcon" :size="14" /><span
+                        >{{ p.price }}
+                        <template v-for="(x, i) in parts(p.priceItem)" :key="i"
+                          ><mark v-if="x.hit" class="bg-accent/30 text-inherit rounded-sm">{{ x.text }}</mark
+                          ><template v-else>{{ x.text }}</template></template
+                        ></span
+                      ></span
                     >
                   </span>
                   <span
