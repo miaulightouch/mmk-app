@@ -17,6 +17,8 @@ import { useProgressStore } from '@/stores/progress'
 import { when } from '@/lib/format'
 import { N, t } from '@/lib/i18n'
 
+const PREVIEW = Object.values(import.meta.glob<{ default: any }>('@/dev/local/shop.json', { eager: true }))[0]?.default as any
+
 // Tiles, three to a line, every one as tall as the tallest; or, in a card too small for them, lines of a bar each.
 const GRID = 'px-3 pb-3 grid grid-cols-3 auto-rows-fr gap-2'
 const LINES = 'px-3 pb-3 grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-1'
@@ -105,6 +107,7 @@ const TABS = [
   { key: 'weekly', title: N('每週') },
   { key: 'records', title: N('副本') },
   { key: 'arbeit', title: N('兼職') },
+  { key: 'shop', title: N('以物易物') },
 ] as const
 const tab = ref<(typeof TABS)[number]['key']>('daily')
 /** Leave out the missions that need a membership the account lacks: the setting, switched here too. */
@@ -205,6 +208,7 @@ function jobHint(j: ArbeitRow) {
 
 function tabCount(key: string) {
   if (key === 'records') return recordsDone.value
+  if (key === 'shop') return PREVIEW ? `${PREVIEW.shops.flatMap((s: any) => s.products).filter((p: any) => p.bought < p.limit).length}` : ''
   if (key === 'arbeit') return arbeit.value ? `${arbeit.value.done}/${arbeit.value.rows.length}` : ''
   const l = lists.value.find((x) => x.kind === key)
   return l ? `${l.list.done}/${l.list.rows.length}` : ''
@@ -245,7 +249,7 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
           t('最後更新 {time}', { time: when(char.updated) })
         }}</span>
       </Teleport>
-      <div class="card sm:hidden" shrink-0 p-1 grid grid-cols-4 gap-1 role="tablist" data-tabs>
+      <div class="card sm:hidden" shrink-0 p-1 grid grid-cols-5 gap-1 role="tablist" data-tabs>
         <button
           v-for="tb in TABS"
           :key="tb.key"
@@ -450,6 +454,31 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
           <p v-if="arbeit?.next" class="hint" px-3 pt-1 pb-2 text-right data-reset>
             {{ t('{time}後刷新', { time: until(arbeit.next, now) }) }}
           </p>
+        </section>
+        <section class="card" :class="tab === 'shop' ? '' : 'max-sm:hidden'" min-w-0 min-h-0 flex flex-col max-sm:pt-2 data-kind="shop">
+          <div class="card-head max-sm:hidden">
+            <h2 class="card-title">{{ t('以物易物') }} <span tabular-nums>{{ tabCount('shop') }}</span></h2>
+          </div>
+          <div class="fit-body" data-scroll>
+            <template v-for="(s, i) in PREVIEW?.shops" :key="s.npc">
+              <h3 class="hint" pb-1.5 font-semibold :class="i ? 'mx-3 pt-2 border-t border-line' : 'px-3 pt-1'">{{ s.name }}</h3>
+              <ul :class="grid('shop')">
+                <ProgressRing
+                  v-for="p in s.products"
+                  :key="p.name"
+                  :compact="compact.shop"
+                  :title="p.amount > 1 ? `${p.name} ×${p.amount}` : p.name"
+                  :sub="p.price"
+                  :hint="`${p.price}・${p.scope}每週限 ${p.limit} 次${p.req ? '・需' + p.req : ''}`"
+                  :count="p.limit - p.bought"
+                  :goal="p.limit"
+                  :label="`${p.limit - p.bought}/${p.limit}`"
+                  :rewarded="p.bought >= p.limit"
+                />
+              </ul>
+            </template>
+          </div>
+          <p class="hint" px-3 pt-1 pb-2 text-right>{{ t('{time}後重置', { time: until(PREVIEW?.reset ?? 0, now) }) }}</p>
         </section>
       </div>
     </template>
