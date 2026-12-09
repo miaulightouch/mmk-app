@@ -41,14 +41,16 @@ useTabSwipe(
   useNarrow(),
 )
 
-/** The log's own filters by kind of quest: those some quest falls under, one at a time. */
+/** The log's own filters by kind of quest, and the quests not accepted yet: those some quest falls under, one at a time. */
 const filter = ref<QuestFilter | null>(null)
 const everything = computed(() => {
   const r = char.value?.records
   return r ? questLog(r, names.names, now.value) : null
 })
 const filters = computed(() =>
-  FILTERS.filter((f) => everything.value?.some((g) => g.rows.some((q) => q.filter === f.key))),
+  FILTERS.filter((f) =>
+    everything.value?.some((g) => g.rows.some((q) => (f.key === 'open' ? q.status === 'open' : q.filter === f.key))),
+  ),
 )
 const shown = computed(() => (filters.value.some((f) => f.key === filter.value) ? filter.value : null))
 const log = computed(() => {
