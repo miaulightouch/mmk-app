@@ -25,11 +25,11 @@ describe('the client’s own words for labels', () => {
     gameRegion.value = 'jp'
     setLangPref('en')
     const en = t('貨幣')
-    setGameTerms({ inv_money: '財貨' })
+    setGameTerms({ inv_money: 'zz' })
     expect(t('貨幣')).toBe(en)
     setLangPref('ja')
     gameRegion.value = 'tw'
-    expect(t('貨幣')).not.toBe('財貨') // a zh word is not for a ja UI
+    expect(t('貨幣')).not.toBe('zz') // a zh word is not for a ja UI
   })
 
   it('leave unknown ids and empty words out, and say a label as the client does in its own language', () => {
