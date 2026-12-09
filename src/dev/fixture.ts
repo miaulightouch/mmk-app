@@ -132,7 +132,11 @@ export async function createFixture(): Promise<Backend> {
     extensions: true,
     // The minimap window (#/overlay/minimap) with everything it can mark.
     overlay: params.has('minimapAll')
-      ? { ...DEFAULT_CONFIG.overlay, minimap: { ...DEFAULT_CONFIG.overlay.minimap, on: true, chests: true, orbs: true } }
+      ? {
+          ...DEFAULT_CONFIG.overlay,
+          minimap: { ...DEFAULT_CONFIG.overlay.minimap, on: true, chests: true, orbs: true },
+          meter: { ...DEFAULT_CONFIG.overlay.meter, on: true },
+        }
       : DEFAULT_CONFIG.overlay,
   }
   const usage = { appCpu: 0.1, webviewCpu: 0.4, appMb: 9, webviewMb: 70, webviewProcs: 4 }

@@ -19,7 +19,7 @@ use crate::notify::{
     Channel, DevicePrefs, NoticeKind, Notification, NotifyConfig, NotifyList, NotifyRule,
     QuietHours,
 };
-use crate::overlay::{MinimapConfig, OverlayConfig, OverlayFrame};
+use crate::overlay::{MeterConfig, MinimapConfig, OverlayConfig, OverlayFrame, RankRow, Ranking};
 use crate::profile::ProfileInfo;
 use crate::progress::{
     AbyssSeasonState, AbyssStageState, AlteringFacility, AlteringQueueState, AlteringState,
@@ -95,6 +95,9 @@ fn generate() -> String {
         OverlayFrame,
         OverlayConfig,
         MinimapConfig,
+        MeterConfig,
+        Ranking,
+        RankRow,
         MapView,
         Mate,
         Prop,

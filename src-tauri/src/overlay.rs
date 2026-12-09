@@ -5,8 +5,8 @@
 //! mouse) or pinned (no handle, the mouse goes through it to the game). A pinned window is open only while it has
 //! something to show.
 //!
-//! Two windows so far: the notices' (`Channel::Overlay`: the `Sink` here hands each notice to it) and the minimap's
-//! (drawn over the game's own, from where we and our party are: map.rs).
+//! Three windows so far: the notices' (`Channel::Overlay`: the `Sink` here hands each notice to it), the minimap's
+//! (drawn over the game's own, from where we and our party are: map.rs) and the damage ranking's.
 use crate::notify::{Channel, Device, Notice, Sink};
 use crate::{App, save_config};
 use parking_lot::Mutex;
@@ -26,10 +26,11 @@ const MARGIN: f64 = 24.0;
 pub enum Widget {
     Notice,
     Minimap,
+    Meter,
 }
 
 impl Widget {
-    const ALL: [Widget; 2] = [Widget::Notice, Widget::Minimap];
+    const ALL: [Widget; 3] = [Widget::Notice, Widget::Minimap, Widget::Meter];
 
     fn index(self) -> usize {
         self as usize
@@ -39,6 +40,7 @@ impl Widget {
         match self {
             Widget::Notice => "ov-notice",
             Widget::Minimap => "ov-minimap",
+            Widget::Meter => "ov-meter",
         }
     }
 
@@ -46,6 +48,7 @@ impl Widget {
         match self {
             Widget::Notice => "index.html#/overlay/notice",
             Widget::Minimap => "index.html#/overlay/minimap",
+            Widget::Meter => "index.html#/overlay/meter",
         }
     }
 
@@ -54,6 +57,7 @@ impl Widget {
         match self {
             Widget::Notice => (340.0, 120.0),
             Widget::Minimap => (200.0, 232.0),
+            Widget::Meter => (260.0, 200.0),
         }
     }
 }
@@ -99,6 +103,7 @@ pub struct OverlayConfig {
     /// Seconds a notice stays (0: until closed).
     pub notice_secs: u32,
     pub minimap: MinimapConfig,
+    pub meter: MeterConfig,
 }
 
 impl Default for OverlayConfig {
@@ -107,6 +112,7 @@ impl Default for OverlayConfig {
             notice: OverlayFrame::default(),
             notice_secs: 8,
             minimap: MinimapConfig::default(),
+            meter: MeterConfig::default(),
         }
     }
 }
@@ -117,6 +123,9 @@ impl OverlayConfig {
         self.notice_secs = self.notice_secs.min(300);
         self.minimap.frame = self.minimap.frame.clamped();
         self.minimap.radius = self.minimap.radius.clamp(10, 100);
+        self.meter.frame = self.meter.frame.clamped();
+        self.meter.rows = self.meter.rows.clamp(1, 10);
+        self.meter.opacity = self.meter.opacity.clamp(30, 100);
         self
     }
 
@@ -124,6 +133,7 @@ impl OverlayConfig {
         match w {
             Widget::Notice => &self.notice,
             Widget::Minimap => &self.minimap.frame,
+            Widget::Meter => &self.meter.frame,
         }
     }
 
@@ -131,6 +141,31 @@ impl OverlayConfig {
         match w {
             Widget::Notice => &mut self.notice,
             Widget::Minimap => &mut self.minimap.frame,
+            Widget::Meter => &mut self.meter.frame,
+        }
+    }
+}
+
+/// The damage ranking of the fight going on.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase", default)]
+pub struct MeterConfig {
+    pub on: bool,
+    pub frame: OverlayFrame,
+    /// How many rows (the best ones).
+    pub rows: u32,
+    /// How opaque the window is, percent.
+    pub opacity: u32,
+}
+
+impl Default for MeterConfig {
+    fn default() -> Self {
+        Self {
+            on: false,
+            frame: OverlayFrame::default(),
+            rows: 6,
+            opacity: 90,
         }
     }
 }
@@ -181,7 +216,7 @@ struct Slot {
 /// What the windows hold in the running app.
 #[derive(Default)]
 pub struct Overlay {
-    slots: [Slot; 2],
+    slots: [Slot; 3],
 }
 
 impl Overlay {
@@ -210,11 +245,18 @@ fn start_position(app: &AppHandle, w: Widget, scale: f64) -> Option<PhysicalPosi
     let (pw, ph) = ((size.0 * scale * f) as i32, (size.1 * scale * f) as i32);
     let (mw, mh) = (m.size().width as i32, m.size().height as i32);
     let margin = (MARGIN * f) as i32;
-    let y = match w {
-        Widget::Notice => m.position().y + mh - ph - margin * 2,
-        Widget::Minimap => m.position().y + margin * 2,
+    let (x, y) = match w {
+        Widget::Notice => (
+            m.position().x + mw - pw - margin,
+            m.position().y + mh - ph - margin * 2,
+        ),
+        Widget::Minimap => (
+            m.position().x + mw - pw - margin,
+            m.position().y + margin * 2,
+        ),
+        Widget::Meter => (m.position().x + margin, m.position().y + margin * 2),
     };
-    Some(PhysicalPosition::new(m.position().x + mw - pw - margin, y))
+    Some(PhysicalPosition::new(x, y))
 }
 
 /// Make the window, in another thread (a window made inside a command of the window's own can hang).
@@ -336,19 +378,111 @@ pub fn show(app: &AppHandle, shown: String) {
     open(app, w);
 }
 
-/// What the minimap shows now (map.rs), to its window if there is one.
-pub fn minimap(app: &AppHandle, view: &crate::map::MapView) {
-    let w = Widget::Minimap;
-    if !app.state::<App>().config.lock().overlay.minimap.on {
-        return;
-    }
+/// The latest of what a window shows (not a series of them), to the window if its page listens, else kept for it.
+fn feed(app: &AppHandle, w: Widget, event: &str, data: &impl Serialize) {
     let slot = app.state::<Overlay>();
     let slot = slot.of(w);
     if slot.ready.load(Ordering::SeqCst) {
-        let _ = app.emit_to(w.label(), "minimap", view);
-    } else if let Ok(j) = serde_json::to_string(view) {
+        let _ = app.emit_to(w.label(), event, data);
+    } else if let Ok(j) = serde_json::to_string(data) {
         *slot.pending.lock() = vec![j];
     }
+}
+
+/// What the minimap shows now (map.rs), to its window if there is one.
+pub fn minimap(app: &AppHandle, view: &crate::map::MapView) {
+    if app.state::<App>().config.lock().overlay.minimap.on {
+        feed(app, Widget::Minimap, "minimap", view);
+    }
+}
+
+/// One row of the ranking.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct RankRow {
+    /// Empty: not announced to us.
+    pub name: String,
+    pub job: Option<u32>,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub total: u64,
+    pub dps: f64,
+    /// Of what the rows listed made.
+    pub share: f64,
+    /// One of ours (our own character, or one marked by hand).
+    pub mine: bool,
+    pub pet: bool,
+}
+
+/// The ranking window's view (`ranking` event).
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct Ranking {
+    /// The fight (`MeterView::id`).
+    pub id: u32,
+    pub duration: f64,
+    pub dps: f64,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub total: u64,
+    pub rows: Vec<RankRow>,
+}
+
+/// The best `rows` of a fight, pets left out unless shown, shares of what is left.
+pub fn ranking(v: &mmk_meter::view::MeterView, rows: usize, pets: bool, own: &[String]) -> Ranking {
+    use mmk_meter::view::Role;
+    let mut all: Vec<&mmk_meter::view::ActorView> = v
+        .actors
+        .iter()
+        .filter(|a| pets || a.kind != Role::Pet)
+        .collect();
+    all.sort_by(|a, b| b.total.cmp(&a.total));
+    let sum = all.iter().map(|a| a.total).sum::<u64>().max(1);
+    Ranking {
+        id: v.id,
+        duration: v.duration,
+        dps: v.dps,
+        total: v.total,
+        rows: all
+            .into_iter()
+            .take(rows)
+            .map(|a| RankRow {
+                name: a.name.clone().unwrap_or_default(),
+                job: a.job,
+                total: a.total,
+                dps: a.dps,
+                share: a.total as f64 / sum as f64,
+                mine: a.kind == Role::Me || a.name.as_ref().is_some_and(|n| own.contains(n)),
+                pet: a.kind == Role::Pet,
+            })
+            .collect(),
+    }
+}
+
+/// The fight going on, to the ranking window if it is on: at most a few times a second.
+pub fn meter(app: &AppHandle, v: &mmk_meter::view::MeterView) {
+    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    let (on, rows, pets, own) = {
+        let st = app.state::<App>();
+        let c = st.config.lock();
+        let p = c.prefs.clone().unwrap_or_default();
+        (
+            c.overlay.meter.on,
+            c.overlay.meter.rows as usize,
+            p.show_pets,
+            p.self_names,
+        )
+    };
+    if !on {
+        return;
+    }
+    let mut last = LAST.lock();
+    if last.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(200)) {
+        return;
+    }
+    *last = Some(std::time::Instant::now());
+    drop(last);
+    feed(app, Widget::Meter, "ranking", &ranking(v, rows, pets, &own));
 }
 
 /// Notices for the window, by `Channel::Overlay`; none in quiet hours.
@@ -374,6 +508,7 @@ pub fn apply(app: &AppHandle) {
         let wanted = match w {
             Widget::Notice => open_now.is_some(),
             Widget::Minimap => app.state::<App>().config.lock().overlay.minimap.on,
+            Widget::Meter => app.state::<App>().config.lock().overlay.meter.on,
         };
         match (open_now, wanted) {
             (Some(win), true) => {
@@ -405,7 +540,12 @@ pub fn overlay_edit(app: AppHandle, widget: Widget) {
     {
         let st = app.state::<App>();
         let mut c = st.config.lock();
-        if widget == Widget::Minimap && !c.overlay.minimap.on {
+        let off = match widget {
+            Widget::Notice => false,
+            Widget::Minimap => !c.overlay.minimap.on,
+            Widget::Meter => !c.overlay.meter.on,
+        };
+        if off {
             return;
         }
         c.overlay.frame_mut(widget).pinned = false;

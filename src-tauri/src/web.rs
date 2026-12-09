@@ -133,6 +133,7 @@ impl crate::notify::Sink for InApp {
 /// Send a meter view to the window now, and to web clients at their pace. Like web clients, the
 /// window mostly gets the end of the timelines only.
 pub fn emit_meter(app: &AppHandle, v: MeterView) {
+    crate::overlay::meter(app, &v);
     let Some(hub) = app.try_state::<Hub>() else {
         let _ = app.emit_to(MAIN_WINDOW, "meter", v);
         return;

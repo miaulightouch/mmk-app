@@ -718,6 +718,7 @@ export type OverlayConfig = {
    */
   noticeSecs: number
   minimap: MinimapConfig
+  meter: MeterConfig
 }
 
 /**
@@ -742,6 +743,58 @@ export type MinimapConfig = {
    * Mark the orbs of quests in view.
    */
   orbs: boolean
+}
+
+/**
+ * The damage ranking of the fight going on.
+ */
+export type MeterConfig = {
+  on: boolean
+  frame: OverlayFrame
+  /**
+   * How many rows (the best ones).
+   */
+  rows: number
+  /**
+   * How opaque the window is, percent.
+   */
+  opacity: number
+}
+
+/**
+ * The ranking window's view (`ranking` event).
+ */
+export type Ranking = {
+  /**
+   * The fight (`MeterView::id`).
+   */
+  id: number
+  duration: number
+  dps: number
+  total: number
+  rows: Array<RankRow>
+}
+
+/**
+ * One row of the ranking.
+ */
+export type RankRow = {
+  /**
+   * Empty: not announced to us.
+   */
+  name: string
+  job: number | null
+  total: number
+  dps: number
+  /**
+   * Of what the rows listed made.
+   */
+  share: number
+  /**
+   * One of ours (our own character, or one marked by hand).
+   */
+  mine: boolean
+  pet: boolean
 }
 
 /**
@@ -2270,6 +2323,17 @@ export const DEFAULT_CONFIG: Config = {
       party: true,
       chests: false,
       orbs: false,
+    },
+    meter: {
+      on: false,
+      frame: {
+        pinned: false,
+        x: null,
+        y: null,
+        scale: 100,
+      },
+      rows: 6,
+      opacity: 90,
     },
   },
 }

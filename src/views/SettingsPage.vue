@@ -695,6 +695,21 @@ onMounted(async () => {
                 <SettingRow :title="t('settings.overlay.noticeSize')">
                   <NumberField v-model="form.overlay.notice.scale" unit="%" :min="50" :max="300" :label="t('settings.overlay.noticeSize')" />
                 </SettingRow>
+                <SettingRow :title="t('settings.overlay.meter')" :hint="t('settings.overlay.meterHint')" toggle>
+                  <Toggle v-model="form.overlay.meter.on" :label="t('settings.overlay.meter')" />
+                </SettingRow>
+                <SettingRow :title="t('settings.overlay.meterPosition')" :off="!form.overlay.meter.on">
+                  <button type="button" class="btn" :disabled="!form.overlay.meter.on" @click="api.overlayEdit('meter')">{{ t('settings.notify.overlayAdjust') }}</button>
+                </SettingRow>
+                <SettingRow :title="t('settings.overlay.meterSize')" :off="!form.overlay.meter.on">
+                  <NumberField v-model="form.overlay.meter.frame.scale" unit="%" :min="50" :max="300" :label="t('settings.overlay.meterSize')" :disabled="!form.overlay.meter.on" />
+                </SettingRow>
+                <SettingRow :title="t('settings.overlay.meterRows')" :off="!form.overlay.meter.on">
+                  <NumberField v-model="form.overlay.meter.rows" unit="" :min="1" :max="10" :label="t('settings.overlay.meterRows')" :disabled="!form.overlay.meter.on" />
+                </SettingRow>
+                <SettingRow :title="t('settings.overlay.meterOpacity')" :off="!form.overlay.meter.on">
+                  <NumberField v-model="form.overlay.meter.opacity" unit="%" :min="30" :max="100" :label="t('settings.overlay.meterOpacity')" :disabled="!form.overlay.meter.on" />
+                </SettingRow>
                 <SettingRow :title="t('settings.overlay.minimap')" :hint="t('settings.overlay.minimapHint')" toggle>
                   <Toggle v-model="form.overlay.minimap.on" :label="t('settings.overlay.minimap')" />
                 </SettingRow>

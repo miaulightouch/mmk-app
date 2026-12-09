@@ -37,9 +37,13 @@ if (!inTauri && (matchMedia('(display-mode: standalone), (display-mode: fullscre
 
 if (overlay) {
   document.documentElement.classList.add('overlay')
-  const page = location.hash.startsWith('#/overlay/minimap')
-    ? (await import('./overlay/MinimapApp.vue')).default
-    : (await import('./overlay/OverlayApp.vue')).default
+  const which = location.hash.slice('#/overlay/'.length)
+  const page =
+    which === 'minimap'
+      ? (await import('./overlay/MinimapApp.vue')).default
+      : which === 'meter'
+        ? (await import('./overlay/MeterApp.vue')).default
+        : (await import('./overlay/OverlayApp.vue')).default
   createApp(page).mount('#app')
 } else {
   const app = createApp(App)
