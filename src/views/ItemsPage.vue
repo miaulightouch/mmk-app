@@ -1,10 +1,9 @@
 <script setup lang="ts">
 // What the character carries, as last told: the wallet, how heavy the bag and the two storages are (three bars side
-// by side, or the rings of the daily page where the window is tall enough), and what is in each, the game's way (the
+// by side, or the rings of the daily page where the items keep room under them), and what is in each, the game's way (the
 // icon with its count, the name under it). The fourth tab is the materials the followed barter products still need.
 // A wide window gives the page its whole height and the items scroll by themselves; a phone scrolls the page.
-import { useMediaQuery } from '@vueuse/core'
-import { computed, ref } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import NeedsList from '@/components/barter/NeedsList.vue'
 import Icon from '@/components/Icon.vue'
 import MoneyChoices from '@/components/MoneyChoices.vue'
@@ -14,6 +13,7 @@ import { iconUrl } from '@/lib/backend'
 import { type Place, heldItems, known, loadShare, loadText, wallet } from '@/lib/character'
 import { useBarterNeeds } from '@/lib/barterNeeds'
 import { useCurrentCharacter } from '@/lib/currentCharacter'
+import { useRingFit } from '@/lib/ringFit'
 import { N, t } from '@/lib/i18n'
 import { questText } from '@/lib/quests'
 import { useNamesStore } from '@/stores/names'
@@ -70,12 +70,14 @@ const barTone = (s: number | null) =>
 const ringTone = (s: number | null) =>
   s == null ? 'var(--colors-muted)' : s >= 0.9 ? 'var(--colors-bad)' : s >= 0.7 ? 'var(--colors-warn)' : undefined
 const percent = (s: number | null) => (s == null ? '?' : `${Math.round(s * 100)}%`)
-/** Tall enough for rings (about 7 rem each) rather than bars. */
-const tall = useMediaQuery('(min-height: 760px)')
+/** Rings while the items keep room under them; where they would not, bars (lib/ringFit.ts, as the daily page's cards). */
+const page = useTemplateRef<HTMLElement>('page')
+const area = useTemplateRef<HTMLElement>('area')
+const compact = useRingFit(page, area, () => loads.value.length)
 </script>
 
 <template>
-  <main class="page" min-h-0 overflow-auto p-3 max-sm:p-2>
+  <main ref="page" class="page" min-h-0 overflow-auto p-3 max-sm:p-2>
     <p v-if="!known(c)" class="hint" grid place-items-center text-center h-full p-4 data-empty>
       {{ t('還沒有角色資料，換區域或傳送後出現。') }}
     </p>
@@ -135,8 +137,8 @@ const tall = useMediaQuery('(min-height: 760px)')
         </template>
       </Modal>
 
-      <!-- The weights: three side by side, as bars, or as the daily page's rings where the window is tall. -->
-      <ul v-if="loads.length && tall" px-3 pb-2 grid grid-cols-3 gap-2 data-loads data-rings>
+      <!-- The weights: three side by side, as bars, or as the daily page's rings where the items keep room under them. -->
+      <ul v-if="loads.length && !compact" px-3 pb-2 grid grid-cols-3 gap-2 data-loads data-rings>
         <ProgressRing
           v-for="l in loads"
           :key="l.key"
@@ -151,7 +153,7 @@ const tall = useMediaQuery('(min-height: 760px)')
       </ul>
       <ul v-else-if="loads.length" px-3 pb-2 grid grid-cols-3 gap-3 data-loads data-bars>
         <li v-for="l in loads" :key="l.key" min-w-0 :data-load="l.key">
-          <div flex flex-wrap justify-between gap-x-1 text-xs>
+          <div flex flex-wrap justify-between gap-x-1 max-sm:flex-col text-xs>
             <span text-muted>{{ l.text }}</span>
             <span tabular-nums>{{ loadText(l.load) }}</span>
           </div>
@@ -184,8 +186,8 @@ const tall = useMediaQuery('(min-height: 760px)')
         </button>
       </div>
 
-      <div md:(flex-1 min-h-0 overflow-auto) px-3 pb-2 data-item-scroll>
-        <NeedsList v-if="tab === 'needs'" :lacking="lacking" :has-inventory="!!inventory" :unknown="unknown" />
+      <div ref="area" md:(flex-1 min-h-0 overflow-auto) px-3 pb-2 data-item-scroll>
+        <NeedsList v-if="tab === 'needs'" :lacking="lacking" :has-inventory="!!inventory" :unknown="unknown" bare />
         <ul
           v-else-if="items.length"
           grid
