@@ -371,11 +371,9 @@ function step(shown: number[], i: number, by: -1 | 1) {
               >
                 <GameIcon kind="item" :name="n.icon" :size="32" />
                 <span flex-1 min-w-0>
-                  <span block break-words text-sm>{{ n.name }}</span>
+                  <span block break-words text-sm>{{ n.name }} ×{{ n.need }}</span>
                   <span block break-words class="hint"
-                    >{{ t('需要 {n}', { n: n.need }) }}・{{ t('背包 {n}', { n: n.bag ?? 0 }) }}・{{
-                      t('保管箱 {n}', { n: n.storage ?? 0 })
-                    }}</span
+                    >{{ t('背包 {n}', { n: n.bag ?? 0 }) }}・{{ t('保管箱 {n}', { n: n.storage ?? 0 }) }}</span
                   >
                 </span>
                 <span shrink-0 tabular-nums text-sm font-semibold text-warn>{{
