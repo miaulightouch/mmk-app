@@ -1693,12 +1693,6 @@ export type ChatRegion = {
 export type ChatHeard = { region: string; guild: string; name: string; lines: Array<ChatLine> }
 
 /**
- * What our character is doing.
- */
-export type Activity =
-  'unknown' | 'idle' | 'combat' | 'gathering' | 'fishing' | 'crafting' | 'riding' | 'resting' | 'down'
-
-/**
  * Where a piece of equipment is worn.
  */
 export type EquipSlot =
@@ -1771,7 +1765,6 @@ export type Character = {
    * Zone key (`GameNames.zones`; 0: in a zone not known).
    */
   zone: number | null
-  activity: Activity
   bag: Load | null
   accountStorage: Load | null
   characterStorage: Load | null
