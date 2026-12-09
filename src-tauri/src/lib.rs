@@ -9,6 +9,7 @@ mod ext;
 mod extra_dl;
 mod fs;
 mod game;
+mod gamewin;
 mod history;
 mod log;
 mod map;
