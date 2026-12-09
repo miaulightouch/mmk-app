@@ -129,7 +129,7 @@ const barTone = (s: number | null) =>
 <template>
   <main class="page" min-h-0 overflow-auto p-3 max-sm:p-2>
     <p v-if="!known(c)" class="hint" grid place-items-center text-center h-full p-4 data-empty>
-      {{ t('還沒有角色資料：進遊戲後換一次區域（或傳送）就會出現。') }}
+      {{ t('還沒有角色資料，換區域或傳送後出現。') }}
     </p>
 
     <div v-else class="grid gap-3 items-start lg:(grid-cols-[minmax(0,1fr)_22rem] h-full)">
@@ -283,17 +283,14 @@ const barTone = (s: number | null) =>
             </div>
           </li>
         </ul>
-        <div v-if="records?.inventory" flex gap-1 px-3 pb-2 role="tablist" data-places>
+        <div v-if="records?.inventory" class="tab-bar" mb-2 role="tablist" data-places>
           <button
             v-for="p in PLACES"
             :key="p.key"
             type="button"
             role="tab"
-            class="btn"
-            flex-1
-            text-xs
+            class="tab-item"
             :aria-selected="place === p.key"
-            :class="place === p.key ? 'border-accent text-accent' : ''"
             :data-place="p.key"
             @click="place = p.key"
           >

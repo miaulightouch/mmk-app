@@ -168,7 +168,7 @@ test('altering: each work with how far it is and the time it has left', async ({
 
   // A character with none told yet.
   await page.getByRole('button', { name: '小號' }).click()
-  await expect(page.locator('[data-empty]')).toContainText('還沒有這個角色的加工資料')
+  await expect(page.locator('[data-empty]')).toContainText('還沒有加工資料')
 })
 
 test('altering: a long name takes two lines on a phone, shared evenly, the works of a row level', async ({ page }) => {

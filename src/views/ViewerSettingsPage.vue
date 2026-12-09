@@ -134,7 +134,8 @@ const scanning = ref(false)
       bg-panel
       border-r
       border-line
-      class="max-sm:(flex-row w-auto px-2 py-1 overflow-x-auto border-r-0 border-b)"
+      class="max-sm:(flex-row w-auto px-2 py-0.5 overflow-x-auto border-r-0 border-b)"
+      :class="narrow ? 'bleed-app' : ''"
     >
       <TabsTrigger
         v-for="tb in tabs"
@@ -148,7 +149,7 @@ const scanning = ref(false)
         text-muted
         cursor-pointer
         whitespace-nowrap
-        class="hover:(bg-raised text-text) data-[state=active]:(bg-raised text-text) before:(content-empty absolute left-0 inset-y-2 w-1 rounded-full) data-[state=active]:before:bg-accent max-sm:before:(inset-y-auto bottom-0 inset-x-3 w-auto h-0.5)"
+        class="max-sm:(flex-1 text-center py-1) hover:(bg-raised text-text) data-[state=active]:(bg-raised text-text) before:(content-empty absolute left-0 inset-y-2 w-1 rounded-full) data-[state=active]:before:bg-accent max-sm:before:(inset-y-auto bottom-0 inset-x-3 w-auto h-0.5)"
       >
         {{ t(tb.text) }}
       </TabsTrigger>
@@ -158,77 +159,48 @@ const scanning = ref(false)
         <TabsContent v-for="tb in tabs" :key="tb.key" :value="tb.key" max-w-2xl outline-none>
           <h3 mb-3 text-base font-semibold>{{ t(tb.title) }}</h3>
           <p v-if="tb.key === 'notify'" mb-2 text-xs text-muted>
-            {{ t('只決定這台裝置要不要跳出；有哪些通知、何時通知由主機的設定決定。通知會用這台裝置的語言。') }}
-          </p>
-          <p v-if="tb.key === 'display'" mb-2 text-xs text-muted>
-            {{ t('只改這台裝置的畫面，不會影響主機或其他裝置。') }}
+            {{ t('只決定這台裝置要不要跳出；內容與時機由主機設定。') }}
           </p>
           <div class="card" rounded-xl divide-y divide-line>
             <template v-if="tb.key === 'display'">
-              <SettingRow
-                :title="t('語言')"
-                :hint="t('介面的語言。遊戲內的名稱（技能、怪物等）依遊戲客戶端而定，不會翻譯。')"
-              >
+              <SettingRow :title="t('語言')">
                 <Select v-model="language" :options="LANG_OPTIONS" :label="t('語言')" min-w-40 w-max max-w-full />
               </SettingRow>
-              <SettingRow :title="t('數字單位')" :hint="t('萬、億或 K、M、B。')">
+              <SettingRow :title="t('數字單位')">
                 <Select v-model="units" :options="UNITS" :label="t('數字單位')" w-40 />
               </SettingRow>
-              <SettingRow :title="t('列出寵物')" :hint="t('在輸出排行與 DPS 圖中顯示寵物。')" toggle>
+              <SettingRow :title="t('列出寵物')" toggle>
                 <Toggle v-model="showPets" :label="t('列出寵物')" />
               </SettingRow>
-              <SettingRow :title="t('召喚物併入主人')" :hint="t('戰鬥分析的名單把寵物與NPC算進主人那一列。')" toggle>
+              <SettingRow :title="t('召喚物併入主人')" toggle>
                 <Toggle v-model="foldPets" :label="t('召喚物併入主人')" />
               </SettingRow>
-              <SettingRow
-                :title="t('隱藏 <1%')"
-                :hint="t('戰鬥分析的名單超過 12 列時，占比不到 1% 的先不列出，名單底下可點開。')"
-                toggle
-              >
+              <SettingRow :title="t('隱藏 <1%')" :hint="t('名單超過 12 列時，先隱藏占比不到 1% 的。')" toggle>
                 <Toggle v-model="hideSmall" :label="t('隱藏 <1%')" />
               </SettingRow>
-              <SettingRow
-                :title="t('隱藏會員任務')"
-                :hint="t('帳號沒有任務所需的會籍時，每日／每週不列出這些任務。每日／每週頁上的開關是同一個設定。')"
-                toggle
-              >
+              <SettingRow :title="t('隱藏會員任務')" toggle>
                 <Toggle v-model="hideMembershipMissions" :label="t('隱藏會員任務')" />
               </SettingRow>
-              <SettingRow
-                :title="t('角色資訊的貨幣')"
-                :hint="t('角色資訊頁要顯示錢包裡的哪些貨幣。角色資訊頁點貨幣列是同一個設定。')"
-                below
-              >
+              <SettingRow :title="t('角色資訊的貨幣')" below>
                 <MoneyChoices grow />
               </SettingRow>
-              <SettingRow
-                :title="t('曲線平滑')"
-                :hint="t('取最近幾秒的平均。短於 DPS 圖一點的時間，曲線不會更細（見「DPS 圖精細度」）。')"
-              >
+              <SettingRow :title="t('曲線平滑')" :hint="t('不會比「DPS 圖精細度」更細。')">
                 <Select v-model="smoothSecs" :options="SMOOTH" :label="t('曲線平滑')" w-40 />
               </SettingRow>
-              <SettingRow
-                :title="t('摘要卡片只算自己')"
-                :hint="t('傷害統計頁的摘要卡片只算自己的角色，不算整隊。')"
-                toggle
-              >
+              <SettingRow :title="t('摘要卡片只算自己')" toggle>
                 <Toggle v-model="prefs.personal" :label="t('摘要卡片只算自己')" />
               </SettingRow>
-              <SettingRow
-                v-if="!nav.drawer.value"
-                :title="t('側邊選單')"
-                :hint="t('寬螢幕才有三種；中等寬度只分顯示圖示或隱藏。')"
-              >
+              <SettingRow v-if="!nav.drawer.value" :title="t('側邊選單')" :hint="t('中等寬度只有圖示或隱藏。')">
                 <Select v-model="nav.saved.value" :options="NAV" :label="t('側邊選單')" w-40 />
               </SettingRow>
-              <SettingRow :title="t('DPS 圖縮放')" :hint="t('把 DPS 圖的縮放與捲動位置恢復成預設。')">
+              <SettingRow :title="t('DPS 圖縮放')">
                 <button type="button" class="btn" @click="chart.reset()">{{ t('重設') }}</button>
               </SettingRow>
             </template>
             <template v-else-if="tb.key === 'notify'">
               <SettingRow
                 :title="t('跳出通知')"
-                :hint="t('通知來時在畫面上跳出。不論開關，通知都會記在右上角鈴鐺的清單裡。')"
+                :hint="t('通知來時在畫面上跳出。')"
                 toggle
               >
                 <Toggle v-model="toasts" :label="t('跳出通知')" />
@@ -247,22 +219,15 @@ const scanning = ref(false)
               </SettingRow>
             </template>
             <template v-else-if="tb.key === 'awake'">
-              <SettingRow
-                :title="t('開啟時詢問')"
-                :hint="t('每次開啟或回到前景時詢問是否保持螢幕常亮。關閉後不再詢問，要常亮請按右邊的按鈕。')"
-                toggle
-              >
+              <SettingRow :title="t('開啟時詢問')" :hint="t('每次開啟或回到前景時詢問。')" toggle>
                 <Toggle v-model="askOnOpen" :label="t('開啟時詢問')" />
               </SettingRow>
-              <SettingRow :title="t('現在保持常亮')" :hint="t('離開頁面、切到背景後會解除。')">
+              <SettingRow :title="t('現在保持常亮')" :hint="t('離開頁面或切到背景後解除。')">
                 <button type="button" class="btn" @click="wake()">{{ t('保持常亮') }}</button>
               </SettingRow>
             </template>
             <template v-else-if="tb.key === 'link'">
-              <SettingRow
-                :title="t('重新掃描 QR code')"
-                :hint="t('換密鑰或換成管理模式時，用相機重新掃描主機「用手機開啟」的 QR code。')"
-              >
+              <SettingRow :title="t('重新掃描 QR code')" :hint="t('換密鑰或切換管理模式時使用。')">
                 <button type="button" class="btn" @click="scanning = true">{{ t('掃描') }}</button>
               </SettingRow>
             </template>

@@ -1,10 +1,11 @@
-//! The game's services (regions): TW and JP. MMK follows one at a time, and keeps each one's fights, world,
-//! progress and game data apart:
+//! The game's services (regions): TW and JP. MMK follows one at a time, and keeps each one's game data apart, and
+//! each account's data of it (profile.rs):
 //!
-//! - `<data>/<region>/fights`, `world.pb`, `progress.json`, `captures` (recordings, unless the settings name a folder)
+//! - `<data>/profiles/<region>-<account>/` (fights, world, progress, guild lines, barter shops followed)
 //! - `<cache>/<region>/game` (the game data and icons read from that service's client)
 //!
-//! Settings, the log, the decoder and extensions are shared. Which service: the setting (`Config::region`), or
+//! Settings, the log, the decoder, extensions and recordings (`<data>/captures`, unless the settings name a folder)
+//! are shared. Which service: the setting (`Config::region`), or
 //! with it on auto, the one whose client runs (the client folder says which: [`of_folder`]), else the one
 //! followed last.
 use std::path::{Path, PathBuf};
@@ -59,11 +60,11 @@ pub fn resolve(setting: &str, last: &str, running: &[&'static str]) -> &'static 
     }
 }
 
-/// The folders of one service's own data.
+/// The folders of the service followed.
 #[derive(Clone, Debug)]
 pub struct Dirs {
     pub region: &'static str,
-    /// `<data>/<region>`.
+    /// The data folder.
     pub data: PathBuf,
     /// `<cache>/<region>`.
     pub cache: PathBuf,
@@ -71,19 +72,38 @@ pub struct Dirs {
 
 impl Dirs {
     pub fn new(region: &'static str, data_dir: &Path, cache_dir: &Path) -> Self {
-        Self { region, data: data_dir.join(region), cache: cache_dir.join(region) }
+        Self { region, data: data_dir.to_path_buf(), cache: cache_dir.join(region) }
     }
-    pub fn fights(&self) -> PathBuf {
-        self.data.join("fights")
+    /// The accounts' profiles (profile.rs).
+    pub fn profiles(&self) -> PathBuf {
+        self.data.join(crate::profile::DIR)
     }
-    pub fn world(&self) -> PathBuf {
-        self.data.join("world.pb")
+    /// Where versions before profiles kept this service's data (`<data>/<region>`).
+    pub fn legacy(&self) -> PathBuf {
+        self.data.join(self.region)
     }
+    /// Recordings, of every service.
     pub fn captures(&self) -> PathBuf {
         self.data.join("captures")
     }
     pub fn game(&self) -> PathBuf {
         self.cache.join("game")
+    }
+
+    /// Recordings versions before profiles kept in the service's folder, moved to the shared one (a name there
+    /// already is left).
+    pub fn adopt_legacy_captures(&self) {
+        let old = self.legacy().join("captures");
+        let Ok(rd) = std::fs::read_dir(&old) else { return };
+        let to = self.captures();
+        let _ = std::fs::create_dir_all(&to);
+        for e in rd.flatten() {
+            let dst = to.join(e.file_name());
+            if !dst.exists() {
+                let _ = std::fs::rename(e.path(), dst);
+            }
+        }
+        let _ = std::fs::remove_dir(&old);
     }
 }
 
@@ -118,6 +138,17 @@ mod tests {
     #[test]
     fn each_service_keeps_its_own_folders() {
         let d = Dirs::new("jp", Path::new("D"), Path::new("C"));
-        assert_eq!((d.fights(), d.world(), d.game()), (Path::new("D/jp/fights").into(), Path::new("D/jp/world.pb").into(), Path::new("C/jp/game").into()));
+        assert_eq!((d.profiles(), d.legacy(), d.captures(), d.game()), (Path::new("D/profiles").into(), Path::new("D/jp").into(), Path::new("D/captures").into(), Path::new("C/jp/game").into()));
+    }
+
+    #[test]
+    fn recordings_of_before_move_to_the_shared_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let d = Dirs::new("tw", t.path(), t.path());
+        std::fs::create_dir_all(d.legacy().join("captures")).unwrap();
+        std::fs::write(d.legacy().join("captures").join("a.pcap"), b"a").unwrap();
+        d.adopt_legacy_captures();
+        assert!(d.captures().join("a.pcap").is_file());
+        assert!(!d.legacy().join("captures").exists());
     }
 }

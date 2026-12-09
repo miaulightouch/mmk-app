@@ -97,17 +97,33 @@ pub struct Tracker {
     pub chat: crate::chat::ChatBook,
     /// Our character now.
     pub character: crate::character::Book,
+    /// Whose game it is, as the decoder last told (character key, realm), until taken (`take_identity`). Not given to
+    /// extensions, nor kept in fights.
+    identity: Option<(u64, u32)>,
 }
 
 impl Tracker {
     pub fn new(idle: f64) -> Self {
-        Self { fights: Fights::new(idle), progress: Default::default(), chat: Default::default(), character: Default::default(), ext: mmk_ext::host::Host::none() }
+        Self { fights: Fights::new(idle), progress: Default::default(), chat: Default::default(), character: Default::default(), ext: mmk_ext::host::Host::none(), identity: None }
+    }
+
+    /// Whose game it is, if the decoder told it since last asked: (character key, realm).
+    pub fn take_identity(&mut self) -> Option<(u64, u32)> {
+        self.identity.take()
     }
 
     /// What the decoder read from one game message (or of a connection already open): extensions' middleware gets
     /// it first (with the message itself, if one asked for its kind), then it is counted.
     pub fn events(&mut self, b: v1::Events) -> Change {
         let mut evs = b.events;
+        // Whose game it is is the app's alone.
+        evs.retain(|e| match &e.kind {
+            Some(Kind::SelfIdentity(s)) => {
+                self.identity = Some((s.character_id, s.realm));
+                false
+            }
+            _ => true,
+        });
         let raw = b.message.as_ref().map(|m| (m.t, m.flow.clone().unwrap_or_default(), m.kind, m.body.as_deref()));
         self.ext.process(raw, &mut evs);
         self.count(&mut evs)

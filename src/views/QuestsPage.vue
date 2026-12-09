@@ -75,7 +75,7 @@ const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, now.value) :
 <template>
   <main ref="pageEl" class="page" min-h-0 overflow-auto p-2 flex flex-col gap-1.5>
     <p v-if="!char" class="empty" h-full grid place-items-center text-center>
-      {{ t('還沒有任務資料：進遊戲後換一次區域（或傳送）就會出現。') }}
+      {{ t('還沒有任務資料，換區域或傳送後出現。') }}
     </p>
     <template v-else>
       <div flex flex-wrap items-center gap-1.5>
@@ -93,16 +93,13 @@ const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, now.value) :
       <PageMeta data-updated>{{
         t('最後更新 {time}', { time: when(char.records?.updated || char.updated) })
       }}</PageMeta>
-      <div class="card sm:hidden" shrink-0 p-1 grid grid-cols-2 gap-1 role="tablist" data-tabs>
+      <div class="tab-bar bleed-page sm:hidden" shrink-0 role="tablist" data-tabs>
         <button
           v-for="tb in TABS"
           :key="tb.key"
           role="tab"
-          rounded
-          py-1.5
-          text-sm
+          class="tab-item"
           :aria-selected="tab === tb.key"
-          :class="tab === tb.key ? 'bg-raised text-accent font-semibold' : 'text-muted'"
           @click="tab = tb.key"
         >
           {{ t(tb.title) }} <span tabular-nums>{{ tabCount(tb.key) }}</span>
@@ -138,7 +135,7 @@ const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, now.value) :
                 {{ t(f.title) }}
               </button>
             </div>
-            <p v-if="!log" class="hint" px-3 pb-2>{{ t('還沒有任務資料：這個角色換一次區域後就會出現。') }}</p>
+            <p v-if="!log" class="hint" px-3 pb-2>{{ t('還沒有任務資料，換區域或傳送後出現。') }}</p>
             <p v-else-if="!log.length" class="hint" px-3 pb-2 data-empty>{{ t('目前沒有任務。') }}</p>
             <template v-else>
               <section v-for="g in log" :key="g.key" pb-2 :data-group="g.key">
@@ -168,7 +165,7 @@ const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, now.value) :
             </h2>
           </div>
           <div flex-1 min-h-0 overflow-y-auto data-scroll>
-            <p v-if="!arbeit" class="hint" px-3 pb-2>{{ t('還沒有兼職資料：這個角色換一次區域後就會出現。') }}</p>
+            <p v-if="!arbeit" class="hint" px-3 pb-2>{{ t('還沒有兼職資料，換區域或傳送後出現。') }}</p>
             <template v-else>
               <p v-if="arbeit.stale" class="hint" px-3 pb-1 text-warn>
                 {{ t('兼職板已刷新，要等這個角色上線後才會更新。') }}

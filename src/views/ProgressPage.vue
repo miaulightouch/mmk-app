@@ -220,7 +220,7 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
 <template>
   <main ref="pageEl" class="page" min-h-0 overflow-auto p-2 flex flex-col gap-1.5>
     <p v-if="!char" class="empty" h-full grid place-items-center text-center>
-      {{ t('還沒有任務資料：進遊戲後換一次區域（或傳送）就會出現。') }}
+      {{ t('還沒有任務資料，換區域或傳送後出現。') }}
     </p>
     <template v-else>
       <div flex flex-wrap items-center gap-1.5>
@@ -240,16 +240,13 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
         </label>
       </div>
       <PageMeta data-updated>{{ t('最後更新 {time}', { time: when(char.updated) }) }}</PageMeta>
-      <div class="card sm:hidden" shrink-0 p-1 grid grid-cols-3 gap-1 role="tablist" data-tabs>
+      <div class="tab-bar bleed-page sm:hidden" shrink-0 role="tablist" data-tabs>
         <button
           v-for="tb in TABS"
           :key="tb.key"
           role="tab"
-          rounded
-          py-1.5
-          text-sm
+          class="tab-item"
           :aria-selected="tab === tb.key"
-          :class="tab === tb.key ? 'bg-raised text-accent font-semibold' : 'text-muted'"
           @click="tab = tb.key"
         >
           {{ t(tb.title) }} <span tabular-nums>{{ tabCount(tb.key) }}</span>
@@ -313,7 +310,7 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
             </h2>
           </div>
           <div class="fit-body" data-scroll>
-            <p v-if="!records" class="hint" px-3 pb-2>{{ t('還沒有副本資料：這個角色換一次區域後就會出現。') }}</p>
+            <p v-if="!records" class="hint" px-3 pb-2>{{ t('還沒有副本資料，換區域或傳送後出現。') }}</p>
             <template v-else>
               <h3 class="hint" px-3 pt-1 pb-1.5 font-semibold>{{ t('團隊副本') }}</h3>
               <ul :class="grid('records')">

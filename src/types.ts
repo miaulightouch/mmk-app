@@ -438,6 +438,14 @@ export type Status = {
    * A fight is going on: the current one has hits, the last within the idle time that ends it.
    */
   inCombat: boolean
+  /**
+   * The profile in use (profile.rs).
+   */
+  profile: ProfileInfo
+  /**
+   * The game's traffic is read, and whose game it is is not known: what is made waits to be put in its place.
+   */
+  unidentified: boolean
   usage: Usage
 }
 
@@ -579,6 +587,20 @@ export type RegionInfo = {
    * The services whose client runs now.
    */
   running: Array<string>
+}
+
+/**
+ * What the UI shows of the profile in use.
+ */
+export type ProfileInfo = {
+  /**
+   * The account playing is known.
+   */
+  known: boolean
+  /**
+   * The character playing (empty: not known).
+   */
+  name: string
 }
 
 /**
@@ -1867,6 +1889,7 @@ export type Command =
   | 'dev_replay'
   | 'dev_recordings'
   | 'status'
+  | 'profile'
   | 'region_info'
   | 'fights'
   | 'fight'
@@ -1894,6 +1917,7 @@ export type Command =
   | 'extensions'
   | 'ext_call'
   | 'ext_remove'
+  | 'ext_open_dir'
   | 'open_captures_dir'
   | 'has_captures'
   | 'web_access'
