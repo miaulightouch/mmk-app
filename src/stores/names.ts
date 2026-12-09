@@ -50,6 +50,7 @@ const EMPTY: GameNames = {
   questWords: {},
   questCategories: {},
   uiTerms: {},
+  recipes: {},
 }
 
 export const useNamesStore = defineStore('names', () => {

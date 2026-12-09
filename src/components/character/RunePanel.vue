@@ -8,9 +8,12 @@ import { N, t } from '@/lib/i18n'
 import { type Confidence, gearEffects, suggest, sumEffects } from '@/lib/runePlan'
 import { RECENT_FIGHTS, recentOwnHits } from '@/lib/recentHits'
 import { useNamesStore } from '@/stores/names'
-import type { Gear, GearEffectKind, HitView, Socketable } from '@/types'
+import type { Gear, GearEffect, GearEffectKind, HitView, Socketable, SocketableStockState } from '@/types'
 
-const props = defineProps<{ gear: Gear[]; held: { key: number; count: number }[] }>()
+const props = defineProps<{
+  gear: Gear[]
+  held: (Pick<SocketableStockState, 'key' | 'count'> & Partial<SocketableStockState>)[]
+}>()
 const names = useNamesStore()
 
 const sockets = computed(() => names.names.socketables ?? {})
@@ -30,6 +33,12 @@ const failed = (url: string | undefined) => {
 const worn = computed(() =>
   props.gear.filter((g) => g.socketKeys.some(Boolean) || g.runeKey || g.enchantEffects.length),
 )
+/** Effects as the game words them, one line. */
+const effectText = (effects: readonly GearEffect[] | undefined) =>
+  (effects ?? [])
+    .map((e) => e.text)
+    .filter(Boolean)
+    .join('、')
 const gearName = (g: Gear) => names.names.equipment[g.key] || t('裝備 {key}', { key: g.key })
 
 const KIND_NAME: Record<GearEffectKind, string> = {
@@ -112,10 +121,7 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
                 <template v-if="k">
                   {{ label(k) }}
                   <span class="hint">{{
-                    info(k)
-                      ?.effects.map((e) => e.text)
-                      .filter(Boolean)
-                      .join('、')
+                    effectText(g.socketEffects[i]?.length ? g.socketEffects[i] : info(k)?.effects)
                   }}</span>
                 </template>
                 <span v-else class="hint">{{ t('空') }}</span>
@@ -176,12 +182,7 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
             />
             <span min-w-0 break-words>
               {{ label(h.key) }} ×{{ h.count }}
-              <span class="hint">{{
-                info(h.key)
-                  ?.effects.map((e) => e.text)
-                  .filter(Boolean)
-                  .join('、')
-              }}</span>
+              <span class="hint">{{ effectText(h.effects?.length ? h.effects : info(h.key)?.effects) }}</span>
             </span>
           </li>
         </ul>

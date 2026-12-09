@@ -390,14 +390,14 @@ message ItemInfo {
   // Its icon (empty: none), for GetIcon with `icon_kind` (unspecified: ICON_KIND_ITEM).
   string icon = 2;
   IconKind icon_kind = 3;
-  // Its rarity, as the client's item table gives it (a consumable's or a jewel's; UNSPECIFIED: not known, which is every
-  // equipment, socketable, ridable and companion item: their tables hold no rarity the core could confirm). Since
-  // contract 1.21.
+  // Its rarity, as the client's item table gives it (a consumable's; UNSPECIFIED: not known, which is every equipment,
+  // socketable, ridable and companion item: no field of their tables is confirmed to hold it). Since contract 1.21.
   ItemRarity rarity = 4;
 }
 
-// An item's rarity. COMMON up to LEGENDARY rank in this order (read from the client's names for them); where MYTHIC and
-// UNIQUE rank among them is not known. Since contract 1.21.
+// An item's rarity, in rank order, lowest first: COMMON, UNCOMMON, RARE, ELITE, EPIC, LEGENDARY, MYTHIC, UNIQUE (the
+// order of the game's own filter buttons, CONFIRMED on its screens; the client's words: 一般, 高級, 稀有, 菁英, 史詩, 傳說,
+// 神話, 獨特). Since contract 1.21.
 enum ItemRarity {
   ITEM_RARITY_UNSPECIFIED = 0;
   ITEM_RARITY_COMMON = 1;
@@ -924,6 +924,14 @@ message EquippedItem {
   repeated GearEffect rune_effects = 16;
   // What its enchantment and amplification give, as the item has them. Since contract 1.21.
   repeated GearEffect enchant_effects = 17;
+  // What each of its sockets gives, one entry for each of `socket_keys` (an empty socket: none): the gem's own
+  // effects and the ones it rolled itself, as the game words them. Since contract 1.21.
+  repeated GearEffects socket_effects = 18;
+}
+
+// Effects listed together. Since contract 1.21.
+message GearEffects {
+  repeated GearEffect effects = 1;
 }
 
 // One effect of a gem, a rune or an enchantment, as the game words it, and what it does to damage where that is known
@@ -1337,6 +1345,9 @@ message SocketableStock {
   // GameData.socketables key.
   uint32 key = 1;
   uint32 count = 2;
+  // What this one gives: the gem's own effects and the ones it rolled itself (as EquippedItem.socket_effects). Gems of
+  // one key with other rolls are other stocks. Since contract 1.21.
+  repeated GearEffect effects = 3;
 }
 
 message ItemStock {

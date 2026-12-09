@@ -225,9 +225,9 @@ export function sampleProgress(now = Date.now() / 1000): Progress {
             ],
             wallet: [{ money: 99, amount: 12345 }],
             socketables: [
-              { key: 900101, count: 3 },
-              { key: 900102, count: 1 },
-              { key: 900103, count: 2 },
+              { key: 900101, count: 3, effects: [] },
+              { key: 900102, count: 1, effects: [] },
+              { key: 900103, count: 2, effects: [] },
             ],
           },
           // Product 1002 was bought once this week (twice: its limit), 2001 once today; 3001 was last week.
@@ -358,6 +358,44 @@ export const SAMPLE_RECORD_NAMES = {
     1: { name: '錠塊甲', icon: '', rune: false, rarity: 'rare' },
     2: { name: '錠塊乙', icon: '', rune: false, rarity: 'epic' },
     3: { name: '無圖道具', icon: 'sample_missing', rune: false, rarity: 'unknown' },
+    // What the made ones below are made of.
+    4: { name: '米', icon: '', rune: false, rarity: 'unknown' },
+    11: { name: '合金粉', icon: '', rune: false, rarity: 'unknown' },
+    12: { name: '木炭', icon: '', rune: false, rarity: 'unknown' },
+    13: { name: '鐵礦石', icon: '', rune: false, rarity: 'unknown' },
+    14: { name: '銅礦石', icon: '', rune: false, rarity: 'unknown' },
+  },
+  // How the paid-in items are made: item 1 of alloy powder (made of ore) and charcoal; items 2 and 4 either of ore alone or of
+  // charcoal and copper ore (the second takes fewer base materials, so it is the one to start with); 4 of ore or of copper ore.
+  recipes: {
+    1: [
+      {
+        ingredients: [
+          { key: 11, amount: 2 },
+          { key: 12, amount: 1 },
+        ],
+        amount: 1,
+        facility: 0,
+        start: 0,
+      },
+    ],
+    11: [{ ingredients: [{ key: 13, amount: 3 }], amount: 2, facility: 0, start: 0 }],
+    2: [
+      { ingredients: [{ key: 13, amount: 5 }], amount: 1, facility: 0, start: 0 },
+      {
+        ingredients: [
+          { key: 12, amount: 1 },
+          { key: 14, amount: 1 },
+        ],
+        amount: 1,
+        facility: 0,
+        start: 0,
+      },
+    ],
+    4: [
+      { ingredients: [{ key: 13, amount: 1 }], amount: 5, facility: 0, start: 0 },
+      { ingredients: [{ key: 14, amount: 3 }], amount: 5, facility: 0, start: 0 },
+    ],
   },
   moneys: { 99: { name: '代幣甲', icon: '', rune: false, rarity: 'unknown' } },
   socketables: SAMPLE_SOCKETABLES,

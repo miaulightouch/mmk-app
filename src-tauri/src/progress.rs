@@ -5,6 +5,7 @@
 //! again after each change. Those told on opening are held until our character is named on that
 //! connection; changes after it are our character's of the moment.
 
+use crate::game::GearEffect;
 use mmk_proto::v1::{self, ActorKind, event::Kind};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -156,6 +157,9 @@ pub struct InventoryState {
 pub struct SocketableStockState {
     pub key: u32,
     pub count: u32,
+    /// What this one gives, its own rolls counted (gems of one key with other rolls are other stocks).
+    #[serde(default)]
+    pub effects: Vec<GearEffect>,
 }
 
 /// How many of an item (`BarterProduct.price_key`) are in the bag and in the storages.
@@ -512,6 +516,7 @@ impl From<&v1::Records> for Records {
                     .map(|s| SocketableStockState {
                         key: s.key,
                         count: s.count,
+                        effects: s.effects.iter().map(GearEffect::from).collect(),
                     })
                     .collect(),
             }),

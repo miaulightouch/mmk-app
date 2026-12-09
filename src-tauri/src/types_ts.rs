@@ -12,12 +12,13 @@ use crate::game::{
     AbyssDifficulty, AbyssGroupInfo, AbyssSchedule, AbyssStageInfo, AlteringItem, ArbeitDifficulty,
     ArbeitInfo, ArbeitKind, BarterCycle, BarterProduct, BarterScope, BarterShop,
     DimensionHoleLimits, GameNames, GearEffect, GearEffectKind, ItemInfo, MissionInfo, PlaceSpot,
-    RaidGroupInfo, RaidInfo, RaidSchedule, Rarity, Socketable,
+    RaidGroupInfo, RaidInfo, RaidSchedule, Rarity, Recipe, RecipeIngredient, Socketable,
 };
 use crate::notify::{
     Channel, DevicePrefs, NoticeKind, Notification, NotifyConfig, NotifyList, NotifyRule,
     QuietHours,
 };
+use crate::overlay::{OverlayConfig, OverlayFrame};
 use crate::profile::ProfileInfo;
 use crate::progress::{
     AbyssSeasonState, AbyssStageState, AlteringFacility, AlteringQueueState, AlteringState,
@@ -90,6 +91,8 @@ fn generate() -> String {
         CloseAction,
         Language,
         NotifyConfig,
+        OverlayFrame,
+        OverlayConfig,
         NotifyRule,
         Channel,
         QuietHours,
@@ -123,6 +126,8 @@ fn generate() -> String {
         BarterProduct,
         AlteringItem,
         ItemInfo,
+        Recipe,
+        RecipeIngredient,
         Rarity,
         Progress,
         CharacterProgress,

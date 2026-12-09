@@ -569,6 +569,10 @@ export type Config = {
    * Which notifications are made, and when (src/notify.rs).
    */
   notify: NotifyConfig
+  /**
+   * The floating windows over the game (src/overlay.rs).
+   */
+  overlay: OverlayConfig
 }
 
 /**
@@ -686,6 +690,36 @@ export type NotifyConfig = {
 }
 
 /**
+ * Where a floating window is and how it is held.
+ */
+export type OverlayFrame = {
+  /**
+   * The handle is hidden and the mouse goes through the window.
+   */
+  pinned: boolean
+  /**
+   * Its top left corner on the desktop (pixels); none: not placed yet.
+   */
+  x: number | null
+  y: number | null
+  /**
+   * Size, percent.
+   */
+  scale: number
+}
+
+/**
+ * The floating windows' settings.
+ */
+export type OverlayConfig = {
+  notice: OverlayFrame
+  /**
+   * Seconds a notice stays (0: until closed).
+   */
+  noticeSecs: number
+}
+
+/**
  * When one kind of notice is sent: where (none: not at all), and how long before its moment.
  */
 export type NotifyRule = {
@@ -699,7 +733,7 @@ export type NotifyRule = {
 /**
  * Where a notice goes. Every notice sent is kept in the bell's list, wherever it goes; these say where it pops up.
  */
-export type Channel = 'app' | 'remote' | 'native' | 'push'
+export type Channel = 'app' | 'remote' | 'native' | 'push' | 'overlay'
 
 /**
  * Hours in which notices are kept in the list without popping up (local time, minutes from midnight; `from` after
@@ -969,6 +1003,10 @@ export type GameNames = {
    */
   uiTerms: { [key in string]: string }
   /**
+   * How each item is made (`GameData.recipes`), by the item's key: the ways to make it (missing: not made).
+   */
+  recipes: { [key in number]: Array<Recipe> }
+  /**
    * Gems and runes (`Gear.socketKeys`, `Gear.runeKey`, `SocketableStock.key`) by key.
    */
   socketables: { [key in number]: Socketable }
@@ -1228,7 +1266,31 @@ export type ItemInfo = {
 }
 
 /**
- * An item's rarity: `common` up to `legendary` rank in this order; where `mythic` and `unique` rank is not known.
+ * One way to make an item: what it takes, and how many it gives.
+ */
+export type Recipe = {
+  /**
+   * What it takes: item key and amount.
+   */
+  ingredients: Array<RecipeIngredient>
+  /**
+   * How many one making gives.
+   */
+  amount: number
+  /**
+   * The altering facility (`AlteringFacility` number) it is made at; 0: crafting.
+   */
+  facility: number
+  /**
+   * Seconds since 1970 it can be made from (0: always).
+   */
+  start: number
+}
+
+export type RecipeIngredient = { key: number; amount: number }
+
+/**
+ * An item's rarity, lowest first (the game's own order).
  */
 export type Rarity = 'unknown' | 'common' | 'uncommon' | 'rare' | 'elite' | 'epic' | 'legendary' | 'mythic' | 'unique'
 
@@ -1495,7 +1557,14 @@ export type ItemStockState = {
 /**
  * How many of a gem or a rune (`GameNames.socketables` key) are held.
  */
-export type SocketableStockState = { key: number; count: number }
+export type SocketableStockState = {
+  key: number
+  count: number
+  /**
+   * What this one gives, its own rolls counted (gems of one key with other rolls are other stocks).
+   */
+  effects: Array<GearEffect>
+}
 
 /**
  * One effect, as the game words it, and what it does to damage where known.
@@ -1773,6 +1842,10 @@ export type Gear = {
    * What its enchantment and amplification give.
    */
   enchantEffects: Array<GearEffect>
+  /**
+   * What each socket gives (one list for each of `socket_keys`): the gem's own effects and its own rolls.
+   */
+  socketEffects: Array<Array<GearEffect>>
 }
 
 /**
@@ -2006,6 +2079,11 @@ export type Command =
   | 'push_unsubscribe'
   | 'push_status'
   | 'push_test'
+  | 'overlay_take'
+  | 'overlay_edit'
+  | 'overlay_pin'
+  | 'overlay_fit'
+  | 'overlay_idle'
   | 'notify_try'
   | 'extensions'
   | 'ext_call'
@@ -2102,5 +2180,14 @@ export const DEFAULT_CONFIG: Config = {
       from: 1380,
       to: 480,
     },
+  },
+  overlay: {
+    notice: {
+      pinned: false,
+      x: null,
+      y: null,
+      scale: 100,
+    },
+    noticeSecs: 8,
   },
 }

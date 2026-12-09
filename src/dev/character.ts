@@ -44,6 +44,17 @@ export function sampleCharacter(): Character {
     runeKey: i < 2 ? 900104 : 0,
     runeEffects: i < 2 ? [{ text: '攻擊力 +4%', kind: 'attack', value: 0.04 }] : [],
     enchantEffects: i % 2 === 0 ? [{ text: '最大生命 +67', kind: 'text', value: 0 }] : [],
+    // The gems' own effects and what they rolled.
+    socketEffects:
+      i === 0
+        ? [
+            [
+              { text: '最大體力 +320', kind: 'text', value: 0 },
+              { text: '將#強擊技能的冷卻時間減少 0.65%', kind: 'text', value: 0 },
+            ],
+            [],
+          ]
+        : [],
   }))
   return {
     // The first sample character's (src/dev/progress.ts), so that its quests and items show.
