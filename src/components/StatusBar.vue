@@ -25,12 +25,16 @@ const stateTitle = computed(() => stateText.value + (detail.value ? `：${detail
 const DOT: Record<EngineState, string> = { idle: 'bg-muted', waiting: 'bg-warn', live: 'bg-good ring-3 ring-good/20', error: 'bg-bad' }
 
 const LOSS_TEXT = computed(() => t('擷取驅動丟掉的封包 / 因漏包而跳過的資料段'))
-const LATENCY_TEXT = computed(() => t('網卡收到封包到解碼完成（平均 / 最大）'))
-const cpuText = computed(() => u.value && t('MMK 主程式 {app}% + 介面 {ui}%', { app: u.value.appCpu.toFixed(1), ui: u.value.webviewCpu.toFixed(1) }))
-const ramText = computed(() => u.value && t('私有記憶體：MMK 主程式 {app} MB + 介面 {ui} MB', { app: u.value.appMb.toFixed(0), ui: u.value.webviewMb.toFixed(0) }))
+const LATENCY_TEXT = computed(() => t('收到封包到解碼完成（平均 / 最大）'))
+const cpuText = computed(() => u.value && t('主程式 {app}% + 介面 {ui}%', { app: u.value.appCpu.toFixed(1), ui: u.value.webviewCpu.toFixed(1) }))
+const ramText = computed(() => u.value && t('主程式 {app} MB + 介面 {ui} MB', { app: u.value.appMb.toFixed(0), ui: u.value.webviewMb.toFixed(0) }))
 /** What the details list: each number and what it means. */
+/** The character whose account's data is shown and kept (each account has its own: fights, progress, guild chat…). */
+const profileName = computed(() => (s.value.profile?.known && s.value.profile.name) || '')
+const PROFILE_TEXT = computed(() => t('紀錄、進度與公會聊天存在這個角色所屬帳號的資料裡'))
 const rows = computed(() => {
   const out: [string, string][] = [[t('狀態'), stateTitle.value]]
+  if (profileName.value) out.push([t('帳號'), `${profileName.value}：${PROFILE_TEXT.value}`])
   if (loss.value) out.push([t('漏包'), LOSS_TEXT.value])
   out.push([t('擷取延遲'), `${LATENCY_TEXT.value}：${latency.value}`])
   if (u.value) out.push(['CPU', cpuText.value!], ['RAM', ramText.value!])
@@ -39,7 +43,19 @@ const rows = computed(() => {
 </script>
 
 <template>
-  <PopoverRoot>
+  <!-- Whose game is read is not known: nothing else is shown, only this, until it is (what is made waits meanwhile,
+       and goes to that account's data then). Whole, on a second line if need be: it is the one thing to read here. -->
+  <footer
+    v-if="s.unidentified"
+    class="statusbar max-sm:px-2 short:py-0.5"
+    role="alert"
+    data-unidentified
+    flex items-center gap-2 px-3 py-1 bg-warn text-on-warn text-xs font-bold
+  >
+    <span shrink-0 aria-hidden="true">⚠</span>
+    <span min-w-0>{{ t('認不出是哪個遊戲帳號：資料先暫存，認出後歸到該帳號（換地圖或重新登入角色就認得出）') }}</span>
+  </footer>
+  <PopoverRoot v-else>
     <PopoverTrigger as-child>
       <footer
         class="statusbar @container max-sm:(gap-3 px-2) short:py-0.5"
@@ -50,6 +66,7 @@ const rows = computed(() => {
         @keydown.enter.space.prevent="($event.currentTarget as HTMLElement).click()"
       >
         <span inline-flex items-center gap-1 shrink-0 text-text :title="stateTitle"><span size-2 rounded-full :class="DOT[s.state]"></span>{{ stateText }}</span>
+        <span v-if="profileName" min-w-0 truncate text-text data-account :title="PROFILE_TEXT">{{ profileName }}</span>
         <span v-if="s.state === 'error' && s.error" min-w-0 truncate text-bad>{{ host(s.error) }}</span>
         <span v-if="loss" :title="LOSS_TEXT">
           {{ t('漏包') }} <b font-mono font-medium text-text>{{ fmt(s.dropped || 0) }} / {{ fmt(s.gaps || 0) }}</b>

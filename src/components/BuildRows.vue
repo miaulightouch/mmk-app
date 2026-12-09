@@ -18,13 +18,13 @@ onMounted(() => void update.loadBuild())
   <SettingRow :title="t('版本')" :hint="build?.dev ? t('開發版') : ''">
     <code font-mono text-xs select-all>{{ build ? `v${build.version}` : '—' }}</code>
   </SettingRow>
-  <SettingRow :title="t('建置')" :hint="t('MMK 建置來源的 commit。')">
+  <SettingRow :title="t('建置')">
     <code font-mono text-xs select-all>{{ build?.commit ?? '—' }}</code>
   </SettingRow>
   <SettingRow :title="t('核心')" :hint="build?.decoder ? t('契約 {v}', { v: build.decoder.contract }) : t('尚未載入。')">
     <code font-mono text-xs select-all>{{ build?.decoder ? `v${build.decoder.version}` : '—' }}</code>
   </SettingRow>
-  <SettingRow v-if="staleUi" :title="t('這個頁面的建置')" :hint="t('比主機舊：重新整理後會換成主機的版本。')">
+  <SettingRow v-if="staleUi" :title="t('這個頁面的建置')" :hint="t('比主機舊，重新整理即可更新。')">
     <code font-mono text-xs select-all>{{ UI_COMMIT }}</code>
   </SettingRow>
 </template>

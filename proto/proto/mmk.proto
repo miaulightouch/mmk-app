@@ -92,6 +92,9 @@ message Resume {
   repeated Actor actors = 2;
   // Connections whose first player was our own character.
   repeated Flow flows = 3;
+  // Our own character, when it was known for sure (SelfIdentity): told again once a connection it names goes on.
+  // Since contract 1.20.
+  optional SelfIdentity self_identity = 4;
 }
 
 // Read names, calculation tables and the icon list from the game client installed on this PC.
@@ -673,7 +676,23 @@ message Event {
     GuildChat guild_chat = 18;
     // Since contract 1.20.
     CharacterState character = 19;
+    // Since contract 1.20.
+    SelfIdentity self_identity = 20;
   }
+}
+
+// Who our own character is, for sure: told as a connection opens, as we move to another server, when a player
+// record turns out to be ours by its key, and as a run takes over a connection the last one knew. Told again when
+// anything of it changes (another character, its realm learned). Since contract 1.20.
+message SelfIdentity {
+  // Packet time.
+  double t = 1;
+  // The character's key: the same on every connection and every day. The characters of one account differ only in
+  // its low 16 bits (the account's own number is the rest, `character_id >> 16`); it is unique within a realm of a
+  // service, not across services.
+  uint64 character_id = 2;
+  // The game server group (realm) the character is on; 0: not told yet.
+  uint32 realm = 3;
 }
 
 // Our own character's state: what it is doing, how much it carries, what it wears. Sent whole each time

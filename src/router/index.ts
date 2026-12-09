@@ -69,7 +69,7 @@ const router = createRouter({
       name: 'extension',
       component: () => import('@/views/ExtensionPage.vue'),
       props: true,
-      meta: { title: N('擴充') },
+      meta: { title: N('擴充元件') },
     },
     // A viewer's settings are its own display preferences; the app's are the host's alone.
     {

@@ -370,12 +370,13 @@ pub fn append(dir: &Path, guild: u64, name: Option<&str>, lines: &[ChatLine]) ->
     std::fs::OpenOptions::new().create(true).append(true).open(path)?.write_all(buf.as_bytes())
 }
 
-/// The guilds kept for each of `regions` under `data` (the folder holding each service's own).
-pub fn guilds_of(data: &Path, active: &str, book: &ChatBook, regions: &[&str]) -> ChatGuilds {
+/// The guilds kept for each of `regions`: the one followed from `book`, another from the folder `dir_of` gives
+/// (the newest profile of that service, see profile.rs), if any.
+pub fn guilds_of(active: &str, book: &ChatBook, regions: &[&str], dir_of: impl Fn(&str) -> Option<PathBuf>) -> ChatGuilds {
     let regions = regions
         .iter()
         .filter_map(|r| {
-            let guilds = if *r == active { book.guilds() } else { ChatBook::load(&data.join(r)).guilds() };
+            let guilds = if *r == active { book.guilds() } else { dir_of(r).map(|d| ChatBook::load(&d).guilds()).unwrap_or_default() };
             (*r == active || !guilds.is_empty()).then(|| ChatRegion { region: r.to_string(), guilds })
         })
         .collect();

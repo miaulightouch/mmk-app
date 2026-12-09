@@ -77,7 +77,7 @@ const tall = useMediaQuery('(min-height: 760px)')
 <template>
   <main class="page" min-h-0 overflow-auto p-3 max-sm:p-2>
     <p v-if="!known(c)" class="hint" grid place-items-center text-center h-full p-4 data-empty>
-      {{ t('還沒有角色資料：進遊戲後換一次區域（或傳送）就會出現。') }}
+      {{ t('還沒有角色資料，換區域或傳送後出現。') }}
     </p>
 
     <!-- A wide window: the card is as tall as the page and its items scroll. A phone: it is as tall as it needs. -->

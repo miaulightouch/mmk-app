@@ -15,6 +15,7 @@ mod log;
 mod notify;
 mod notify_native;
 mod pcap;
+mod profile;
 mod progress;
 mod push;
 mod rebuild;
@@ -96,6 +97,9 @@ struct App {
     region: region::Dirs,
     /// `captures` in the data folder: where recordings go unless `Config::capture_dir` names another.
     default_captures_dir: PathBuf,
+    /// The barter shops followed as the settings kept them before each account had its own (profile.rs): given to
+    /// the first account found that has none, then gone from the settings.
+    legacy_barter: Mutex<Option<BarterTrack>>,
     /// The game client's data, once read ([`game`]).
     game: Arc<OnceLock<Arc<game::Game>>>,
     icons: Arc<AtomicBool>,
@@ -118,7 +122,9 @@ impl App {
 }
 
 fn save_config(app: &App) -> Result<(), String> {
-    let c = app.config.lock().clone();
+    let mut c = app.config.lock().clone();
+    // The account's own are in its profile (`barter.json`); the settings keep only those of before, until given.
+    c.barter = app.legacy_barter.lock().clone();
     if let Some(dir) = app.config_path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
@@ -237,15 +243,60 @@ fn set_prefs(app: AppHandle, state: State<'_, App>, prefs: Prefs) -> Result<(), 
 /// The barter page's choices, changed from any device (a viewer too: it is a list on a page, not a setting of the PC).
 #[tauri::command]
 fn set_barter(app: AppHandle, state: State<'_, App>, barter: BarterTrack) -> Result<(), String> {
-    let mut c = state.config.lock();
-    if c.barter.as_ref() == Some(&barter) {
+    if state.config.lock().barter.as_ref() == Some(&barter) {
         return Ok(());
     }
-    c.barter = Some(barter.clone());
-    drop(c);
-    save_config(&state)?;
+    // Each account follows its own: kept in the profile in use, once it is known whose game it is.
+    let dir = {
+        let s = state.engine.store().lock();
+        s.known().then(|| s.dir().to_path_buf())
+    };
+    let dir = dir.ok_or("還不知道是哪個遊戲帳號，等辨識出帳號後再設定")?;
+    let b = serde_json::to_vec_pretty(&barter).map_err(|e| e.to_string())?;
+    fs::write_atomic(&profile::barter(&dir), &b).map_err(|e| e.to_string())?;
+    state.config.lock().barter = Some(barter.clone());
     web::emit(&app, "barter", barter);
     Ok(())
+}
+
+/// The profile in use changed (profile.rs): its barter shops followed (given those of before when it has none),
+/// fights and missions shown.
+pub(crate) fn profile_changed(app: &AppHandle) {
+    let Some(st) = app.try_state::<App>() else { return };
+    let (dir, info) = {
+        let s = st.engine.store().lock();
+        (s.known().then(|| s.dir().to_path_buf()), s.info())
+    };
+    if let Some(dir) = dir {
+        let path = profile::barter(&dir);
+        let mut barter: Option<BarterTrack> = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok());
+        if barter.is_none() {
+            if let Some(old) = st.legacy_barter.lock().take() {
+                match serde_json::to_vec_pretty(&old).map_err(std::io::Error::other).and_then(|b| fs::write_atomic(&path, &b)) {
+                    Ok(()) => {
+                        log::info(format_args!("barter: the shops followed before go to the account playing"));
+                        barter = Some(old);
+                    }
+                    Err(e) => {
+                        log::warn(format_args!("barter: {e}"));
+                        *st.legacy_barter.lock() = Some(old);
+                    }
+                }
+                let _ = save_config(&st);
+            }
+        }
+        st.config.lock().barter = barter.clone();
+        web::emit(app, "barter", barter.unwrap_or_default());
+    }
+    web::emit(app, "profile", info);
+    web::emit(app, "progress", st.engine.tracker.lock().progress.progress.clone());
+    web::emit(app, "history", fights(app.state()));
+}
+
+/// The profile in use.
+#[tauri::command]
+fn profile(state: State<'_, App>) -> profile::ProfileInfo {
+    state.engine.store().lock().info()
 }
 
 /// Start capturing again (after the settings changed, or to retry after an error).
@@ -309,7 +360,7 @@ fn status(state: State<'_, App>) -> Status {
 #[tauri::command]
 fn fights(state: State<'_, App>) -> Vec<FightSummary> {
     let live = view::summaries(&state.engine.tracker.lock().fights);
-    state.engine.history.summaries(live)
+    state.engine.history().summaries(live)
 }
 
 /// A fight's whole view at the chart resolution; the live fight's carries the number of the last
@@ -324,7 +375,7 @@ fn fight_view(app: &AppHandle, id: u32, stream: web::Stream) -> Option<web::Upda
             return Some(web::whole(app, stream, live, || view::meter_view(&tracker.fights, e, step, chart)));
         }
     }
-    let v = st.engine.history.load(id, step, chart)?;
+    let v = st.engine.history().load(id, step, chart)?;
     Some(web::whole(app, stream, false, || v))
 }
 
@@ -345,7 +396,7 @@ fn delete_fights(app: AppHandle, state: State<'_, App>, ids: Vec<u32>) -> usize 
         tracker.fights.forget(&ids);
         ids
     };
-    let n = state.engine.history.delete(&ids);
+    let n = state.engine.history().delete(&ids);
     state.replays.forget(&ids);
     if !ids.is_empty() {
         web::emit(&app, "history", fights(state));
@@ -356,9 +407,9 @@ fn delete_fights(app: AppHandle, state: State<'_, App>, ids: Vec<u32>) -> usize 
 /// Save a saved fight as plain JSON in the Downloads folder and show it there; returns the file's path.
 #[tauri::command]
 fn export_fight(app: AppHandle, state: State<'_, App>, id: u32) -> Result<String, String> {
-    let json = state.engine.history.export(id).ok_or("找不到這場戰鬥的紀錄")?;
+    let json = state.engine.history().export(id).ok_or("找不到這場戰鬥的紀錄")?;
     let dir = app.path().download_dir().map_err(|e| e.to_string())?;
-    let start = state.engine.history.summaries(vec![]).into_iter().find(|s| s.id == id).map_or(0.0, |s| s.start);
+    let start = state.engine.history().summaries(vec![]).into_iter().find(|s| s.id == id).map_or(0.0, |s| s.start);
     let path = dir.join(format!("MMK-{}-{id}.json", engine::local_stamp(start)));
     std::fs::write(&path, json).map_err(|e| e.to_string())?;
     let _ = std::process::Command::new("explorer").arg(format!("/select,{}", path.display())).spawn();
@@ -368,16 +419,16 @@ fn export_fight(app: AppHandle, state: State<'_, App>, id: u32) -> Result<String
 /// Open the folder the fights' record files are in.
 #[tauri::command]
 fn open_records_dir(state: State<'_, App>) -> Result<(), String> {
-    let dir = state.engine.history.dir();
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    std::process::Command::new("explorer").arg(dir).spawn().map_err(|e| e.to_string())?;
+    let dir = state.engine.history().dir().to_path_buf();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::process::Command::new("explorer").arg(&dir).spawn().map_err(|e| e.to_string())?;
     Ok(())
 }
 
 /// A saved fight as it stood `at` seconds in, for a viewer playing it again (each keeps its own clock).
 #[tauri::command]
 fn replay_view(state: State<'_, App>, id: u32, at: f64) -> Result<replay::ReplayFrame, String> {
-    let path = state.engine.history.path(id).ok_or("找不到這場戰鬥的紀錄")?;
+    let path = state.engine.history().path(id).ok_or("找不到這場戰鬥的紀錄")?;
     let (step, chart) = state.engine.chart();
     state.replays.view(id, &path, at, step, chart)
 }
@@ -385,14 +436,14 @@ fn replay_view(state: State<'_, App>, id: u32, at: f64) -> Result<replay::Replay
 /// A saved fight's per-skill damage over time as it stood `at` seconds in.
 #[tauri::command]
 fn replay_detail(state: State<'_, App>, id: u32, at: f64) -> Result<mmk_meter::view::TimelineDetail, String> {
-    let path = state.engine.history.path(id).ok_or("找不到這場戰鬥的紀錄")?;
+    let path = state.engine.history().path(id).ok_or("找不到這場戰鬥的紀錄")?;
     let (step, _) = state.engine.chart();
     state.replays.detail(id, &path, at, step)
 }
 /// A saved fight's hits by `who` (a player and their pets), and the status effects on them and on whom they hit.
 #[tauri::command]
 async fn fight_hits(state: State<'_, App>, id: u32, who: Vec<u64>) -> Result<mmk_meter::hits::HitLog, String> {
-    let path = state.engine.history.path(id).ok_or("戰鬥存檔後才有逐擊資料")?;
+    let path = state.engine.history().path(id).ok_or("戰鬥存檔後才有逐擊資料")?;
     let who: std::collections::HashSet<u64> = who.into_iter().collect();
     // Hits are worked out once the game's tables are read.
     let game = state.game.get().cloned();
@@ -421,7 +472,7 @@ fn fight_detail(state: State<'_, App>, id: u32, from: Option<u32>, have: Option<
             return Some(d);
         }
     }
-    state.engine.history.load_detail(id, step)
+    state.engine.history().load_detail(id, step)
 }
 
 /// Our characters' daily and weekly missions as last told, the one told of last first.
@@ -440,9 +491,13 @@ fn character(state: State<'_, App>) -> character::Character {
 /// guild and game service asked for.
 #[tauri::command]
 fn guild_chat(state: State<'_, App>, q: chat::ChatQuery) -> chat::ChatPage {
-    let world = state.engine.world();
-    match q.region.as_deref().filter(|r| *r != engine::region_of(&world)) {
-        Some(r) => chat::ChatBook::load(&engine::chat_dir(&world).with_file_name(r)).query(&q),
+    let (active, root) = {
+        let s = state.engine.store().lock();
+        (s.region(), s.root().to_path_buf())
+    };
+    // Another service's: its newest profile's.
+    match q.region.as_deref().filter(|r| *r != active) {
+        Some(r) => profile::of_region(&root, r).first().map(|d| chat::ChatBook::load(d).query(&q)).unwrap_or_default(),
         None => state.engine.tracker.lock().chat.query(&q),
     }
 }
@@ -450,9 +505,11 @@ fn guild_chat(state: State<'_, App>, q: chat::ChatQuery) -> chat::ChatPage {
 /// The guilds whose lines are kept, by game service.
 #[tauri::command]
 fn guild_chat_guilds(state: State<'_, App>) -> chat::ChatGuilds {
-    let world = state.engine.world();
-    let data = engine::chat_dir(&world).parent().map(std::path::Path::to_path_buf).unwrap_or_default();
-    chat::guilds_of(&data, &engine::region_of(&world), &state.engine.tracker.lock().chat, &region::REGIONS)
+    let (active, root) = {
+        let s = state.engine.store().lock();
+        (s.region(), s.root().to_path_buf())
+    };
+    chat::guilds_of(active, &state.engine.tracker.lock().chat, &region::REGIONS, |r| profile::of_region(&root, r).into_iter().next())
 }
 
 /// Every notice to come, as things stand at `now`; None until the game's names are read (they say what a mission
@@ -614,6 +671,7 @@ commands::commands! {
     #[cfg(feature = "dev")]
     dev::dev_recordings,
     status => |app, args| commands::ok(status(app.state())),
+    profile => |app, args| commands::ok(profile(app.state())),
     region_info => |app, args| commands::ok(region_info(app.state())),
     fights => |app, args| commands::ok(fights(app.state())),
     fight => |app, args| commands::ok(fight_view(&app, args.get("id")?, web::Stream::Web)),
@@ -658,6 +716,8 @@ commands::commands! {
     ext::ext_call,
     // Removing an extension: the app's own window only.
     ext::ext_remove,
+    // Opening the folder: the app's own window only.
+    ext::ext_open_dir,
     open_captures_dir,
     has_captures,
     web_access,
@@ -913,8 +973,11 @@ pub fn run() {
             let remember = config.last_region != dirs.region;
             config.last_region = dirs.region.into();
             let default_captures_dir = dirs.captures();
-            let history = history::History::open(dirs.fights(), config.history_days, dirs.region);
-            let engine = Engine::new(config.idle_secs, history, dirs.world());
+            dirs.adopt_legacy_captures();
+            // Each account's data apart (profile.rs): none known until the game tells whose it is.
+            let store = profile::Store::open(dirs.profiles(), dirs.region, Some(dirs.legacy()), config.history_days);
+            let engine = Engine::new(config.idle_secs, store);
+            let legacy_barter = Mutex::new(config.barter.take());
             let (host, ext_ui) = ext::load(&data_dir, &cache_dir, &config, &app.package_info().version.to_string());
             engine.tracker.lock().ext = host;
             engine.apply(&config);
@@ -941,13 +1004,18 @@ pub fn run() {
             }
             let gpu = config.gpu_acceleration;
             let in_tray = config.start_in_tray;
-            // Web Push's key and subscriptions are the host's and the devices' (not a game account's): the data folder itself.
+            // Web Push's key and subscriptions, and the notices' list and devices, are the host's and the devices' (not a game
+            // account's): the data folder itself (the notices' file moves up from the service's folder of before profiles).
             app.manage(push::Push::load(data_dir.join("push.json")));
+            let notify_file = data_dir.join("notify.json");
+            if !notify_file.exists() {
+                let _ = std::fs::rename(dirs.legacy().join("notify.json"), &notify_file);
+            }
             app.manage(notify::Notifier::new(
-                dirs.world().with_file_name("notify.json"),
+                notify_file,
                 vec![Box::new(web::InApp(app.handle().clone())), Box::new(notify_native::Native(app.handle().clone())), Box::new(push::WebPush(app.handle().clone()))],
             ));
-            let st = App { engine, region: dirs, default_captures_dir, game, icons, config: Mutex::new(config), config_path, gpu, replays: Default::default(), ext_ui };
+            let st = App { engine, region: dirs, default_captures_dir, legacy_barter, game, icons, config: Mutex::new(config), config_path, gpu, replays: Default::default(), ext_ui };
             app.manage(st);
             // Only now: requests from pages left open (the app restarting) use the state above.
             web::apply(app.handle(), web.0, web.1, &web.2, &web.3, web.4);

@@ -19,6 +19,7 @@ if (!base) {
 const SPECS = {
   'e2e/meter.spec.ts': ['src/views/MeterPage.vue'],
   'e2e/live.spec.ts': ['src/views/MeterPage.vue'],
+  'e2e/profile.spec.ts': ['src/views/MeterPage.vue'],
   'e2e/analysis.spec.ts': ['src/views/MeterPage.vue', 'src/views/AnalysisPage.vue'],
   'e2e/i18n.spec.ts': ['src/views/MeterPage.vue', 'src/views/ViewerSettingsPage.vue'],
   'e2e/personal-only.spec.ts': ['src/views/MeterPage.vue', 'src/views/AnalysisPage.vue'],

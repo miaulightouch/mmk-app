@@ -105,6 +105,8 @@ pub fn kind_name(k: &Kind) -> &'static str {
         Kind::CaptureEnded(_) => "capture_ended",
         Kind::GuildChat(_) => "guild_chat",
         Kind::Character(_) => "character",
+        // Whose game it is: the app's alone, never given to an extension (so not in EVENT_KINDS).
+        Kind::SelfIdentity(_) => "self_identity",
     }
 }
 

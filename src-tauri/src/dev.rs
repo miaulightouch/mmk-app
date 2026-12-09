@@ -128,8 +128,8 @@ pub(crate) struct DevReplayInfo {
 #[tauri::command]
 pub(crate) fn dev_recordings(app: AppHandle, state: State<'_, App>) -> DevReplayInfo {
     let mut dirs = vec![state.captures_dir(), state.default_captures_dir.clone()];
-    // The usual one of the service followed (src/region.rs).
-    if let Ok(usual) = app.path().app_local_data_dir().map(|d| d.join(state.region.region).join("captures")) {
+    // The usual one (src/region.rs).
+    if let Ok(usual) = app.path().app_local_data_dir().map(|d| d.join("captures")) {
         dirs.push(usual);
     }
     let mut seen = std::collections::HashSet::new();

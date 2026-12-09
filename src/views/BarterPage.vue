@@ -92,7 +92,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
 <template>
   <main ref="page" class="page" min-h-0 overflow-auto p-2 flex flex-col gap-2>
     <p v-if="!char" class="empty" h-full grid place-items-center text-center>
-      {{ t('還沒有角色資料：進遊戲後換一次區域（或傳送）就會出現。') }}
+      {{ t('還沒有角色資料，換區域或傳送後出現。') }}
     </p>
     <template v-else>
       <div flex flex-wrap items-center gap-1.5>
@@ -115,7 +115,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
             ><Icon name="shop" :size="32"
           /></span>
           <h2 text-base font-semibold>{{ t('商店庫存追蹤') }}</h2>
-          <p class="hint" text-sm>{{ t('挑選要關注的商品，這裡就會列出每樣還能買幾次，以及多久後重置。') }}</p>
+          <p class="hint" text-sm>{{ t('挑選商品，就會列出剩餘次數與重置時間。') }}</p>
           <button type="button" class="btn-primary" data-add @click="adding = true">
             <Icon name="plus" />{{ t('新增追蹤') }}
           </button>

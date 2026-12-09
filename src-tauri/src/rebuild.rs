@@ -1,6 +1,8 @@
 //! `MMK.exe --rebuild <capture>... --out <folder>`: the fights of saved captures (.pcap) made again with this
-//! version, into a history folder of their own, as live capturing would have saved them: through the same loop
-//! (`Tracker::connect` and `Tracker::apply`), with the app's own settings, extensions and decoder.
+//! version, into a folder of their own, as live capturing would have saved them: through the same loop
+//! (`Tracker::connect` and `Tracker::apply`), with the app's own settings, extensions and decoder. Each account's
+//! fights go to its own profile, as live (profile.rs): `<out>/profiles/<region>-<account>/fights`, so captures of
+//! several accounts come apart; fights of an account never told go to `<region>-unknown`.
 //!
 //! ```text
 //! MMK.exe --rebuild <file.pcap | folder>... --out <folder>
@@ -24,12 +26,12 @@
 //!   `.mmk-ext` inside the output folder, so the app's own are left alone.
 //! - The decoder: as the app finds it (core_dl.rs: `MMK_CORE_DLL`, beside the exe, or the one downloaded).
 //!
-//! It runs without a window and leaves the running MMK alone; it will not write into the app's own history. What
-//! it does goes to `rebuild.log` in the output folder, and the exit code is 0 when it finished.
+//! It runs without a window and leaves the running MMK alone; it will not write into the app's own data folder. What
+//! it does goes to `rebuild.log` in the output folder (no account's number), and the exit code is 0 when it finished.
 use crate::config::Config;
 use crate::decoder::Decoder;
-use crate::history::History;
-use crate::tracker::{News, Tracker};
+use crate::profile::{self, Store};
+use crate::tracker::{Applied, News, Tracker};
 use mmk_proto::v1::{self, request, response};
 use parking_lot::Mutex;
 use std::io::Write;
@@ -152,8 +154,8 @@ fn same_place(a: &Path, b: &Path) -> bool {
 fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
     let (old_config_dir, data_dir) = app_dirs().ok_or("the app's folders are not known (APPDATA, LOCALAPPDATA)")?;
     let region = crate::region::known(&a.region).unwrap_or("tw");
-    if crate::region::REGIONS.iter().any(|r| same_place(&a.out, &data_dir.join(r).join("fights"))) {
-        return Err(format!("{} is the app's own history: rebuild into another folder", a.out.display()));
+    if own_data(&a.out, &data_dir) {
+        return Err(format!("{} is the app's own data: rebuild into another folder", a.out.display()));
     }
     let pcaps = captures(&a.captures)?;
     say(&format!("MMK {} (commit {}): {} captures → {}", env!("CARGO_PKG_VERSION"), crate::COMMIT, pcaps.len(), a.out.display()));
@@ -168,7 +170,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
     let dec = crate::core_dl::local(&data_dir.join("core"))?.ok_or("no decoder: the app has not downloaded one yet (or set MMK_CORE_DLL)")?;
     say(&format!("decoder {} ({})", dec.info.core_version, dec.path.display()));
 
-    let h = History::open(a.out.clone(), 100_000, region);
+    let mut store = Store::open(a.out.join(profile::DIR), region, None, 100_000);
     let mut tracker = Tracker::new(idle);
     if config.extensions {
         let work = a.out.join(".mmk-ext");
@@ -204,7 +206,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
         None => {}
     }
     tracker.fights.record_fields = record_fields;
-    tracker.fights.number_from(a.first_id.unwrap_or_else(|| h.next_id()));
+    tracker.fights.number_from(a.first_id.unwrap_or_else(|| store.first_id()));
     tracker.fights.set_recording(true);
     let tracker = Arc::new(Mutex::new(tracker));
 
@@ -233,9 +235,11 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
                 // As the app restarts: the fight going on is saved and closed, and a new decoder takes over who is
                 // who as the last one left it (world.pb) when that is recent enough. It tells the zone again once
                 // the game's connection shows it is the same one; until then, as live, the zone is not known.
-                tracker.lock().apply(rx.try_iter(), &mut news).save(&h);
+                let got = tracker.lock().apply(rx.try_iter(), &mut news);
+                keep(&mut store, &tracker, got);
                 let world = dec.resume_state().filter(|_| ts - prev < crate::engine::WORLD_MAX_AGE.as_secs_f64()).unwrap_or_default();
-                tracker.lock().restart().save(&h);
+                let got = tracker.lock().restart();
+                keep(&mut store, &tracker, got);
                 Tracker::disconnect(&dec);
                 // SAFETY: the decoder loaded above, again.
                 let next = unsafe { Decoder::load(&dec.path) }?;
@@ -245,19 +249,45 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
         }
         last = Some(last.map_or(ts, |l| l.max(ts)));
         dec.feed(ts, data, start, port)?;
-        tracker.lock().apply(rx.try_iter(), &mut news).save(&h);
+        let got = tracker.lock().apply(rx.try_iter(), &mut news);
+        keep(&mut store, &tracker, got);
         if let Some(e) = news.ended.take() {
             return Err(e);
         }
     }
-    tracker.lock().finish().save(&h);
+    let got = tracker.lock().finish();
+    keep(&mut store, &tracker, got);
     Tracker::disconnect(&dec);
-    h.wait();
-    let saved = h.summaries(vec![]);
-    for s in &saved {
-        say(&format!("{} {} {:.0}s {}", s.id, h.path(s.id).map_or_else(String::new, |p| p.display().to_string()), s.duration, s.total));
+    store.history().wait();
+    store.finish();
+    // Each profile made, by its fights (the folders' names carry the accounts' numbers: not written here).
+    let mut n = 0;
+    let dirs: Vec<PathBuf> = crate::region::REGIONS.iter().flat_map(|r| profile::of_region(store.root(), r)).collect();
+    for (i, d) in dirs.iter().enumerate() {
+        let h = crate::history::History::open(profile::fights(d), 100_000, region);
+        let saved = h.summaries(vec![]);
+        say(&format!("profile {}: {} fights", i + 1, saved.len()));
+        for s in &saved {
+            say(&format!("{} {} {:.0}s {}", s.id, h.path(s.id).and_then(|p| p.file_name().map(|f| f.to_string_lossy().into_owned())).unwrap_or_default(), s.duration, s.total));
+        }
+        n += saved.len();
     }
-    Ok(saved.len())
+    Ok(n)
+}
+
+/// What the facts made, saved in the profile in use; then the profile follows whose game it is, as live.
+fn keep(store: &mut Store, tracker: &Mutex<Tracker>, mut got: Applied) {
+    got.save(&store.history());
+    profile::follow(store, &mut tracker.lock());
+}
+
+/// `out` is the app's data folder, or in its profiles, or one of the services' folders of before profiles.
+fn own_data(out: &Path, data_dir: &Path) -> bool {
+    let profiles = data_dir.join(profile::DIR);
+    same_place(out, data_dir)
+        || out.canonicalize().ok().zip(profiles.canonicalize().ok()).is_some_and(|(o, p)| o.starts_with(p))
+        || out.starts_with(&profiles)
+        || crate::region::REGIONS.iter().any(|r| same_place(out, &data_dir.join(r)) || same_place(out, &data_dir.join(r).join("fights")))
 }
 
 /// When the app started, as its logs tell, as local times YYYYMMDD-HHMMSS (`engine::local_stamp`), sorted. A log

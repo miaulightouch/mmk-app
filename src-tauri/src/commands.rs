@@ -137,7 +137,7 @@ mod tests {
 
     #[test]
     fn viewers_get_nothing_that_changes_anything() {
-        for name in ["set_prefs", "delete_fights", "export_fight", "ext_call", "install_update", "web_access", "open_records_dir"] {
+        for name in ["set_prefs", "delete_fights", "export_fight", "ext_call", "install_update", "web_access", "open_records_dir", "ext_open_dir"] {
             assert!(find(name).is_some_and(|c| c.web.is_none()), "{name}");
         }
         // These two only with the admin key (`Args::admin`).

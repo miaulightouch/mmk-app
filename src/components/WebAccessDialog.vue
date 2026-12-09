@@ -76,13 +76,10 @@ const adminOn = computed(() => !!access.value?.urls.some((u) => u.adminUrl))
         <button type="button" class="btn" @click="copy(link!.url)">{{ copied ? t('已複製') : t('複製') }}</button>
       </div>
       <small text-xs text-muted>
-        {{ t('手機要和這台電腦在同一個網路（或同一個 Tailscale 網路）。網址含存取密鑰，請勿外流；要作廢舊連結，到設定重新產生密鑰。') }}
+        {{ t('手機要和這台電腦在同一個網路。連結含存取密鑰，請勿外流。') }}
       </small>
       <small v-if="access.httpsOff" text-xs text-muted>
-        {{ t('手機要保持螢幕常亮需要安全連線（https），要透過 Tailscale：{why}。', { why: hostText(access.httpsOff) }) }}
-      </small>
-      <small v-else text-xs text-muted>
-        {{ t('從 Tailscale 網路開的連結是安全連線（https），手機可以保持螢幕常亮；區網的連結開啟後，手機有連上 Tailscale 時也會自己換過去。') }}
+        {{ t('要保持螢幕常亮需用 Tailscale：{why}。', { why: hostText(access.httpsOff) }) }}
       </small>
     </template>
     <template #actions>

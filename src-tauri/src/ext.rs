@@ -106,6 +106,15 @@ pub fn ext_call(st: State<App>, id: String, method: String, args: Option<serde_j
     serde_json::from_str(&answer).map_err(|e| format!("{id}.{method}: not JSON: {e}"))
 }
 
+/// Open the extensions folder (made first if it isn't there). The app's own window only.
+#[tauri::command]
+pub fn ext_open_dir(st: State<App>) -> Result<(), String> {
+    let dir = st.config_path.parent().ok_or("no data folder")?.join("extensions");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::process::Command::new("explorer").arg(&dir).spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// Remove extension `id` from the extensions folder (its zip or folder; what it kept in `extension-data` stays).
 /// Takes effect at the next start. `extra` is not installed again after this.
 #[tauri::command]

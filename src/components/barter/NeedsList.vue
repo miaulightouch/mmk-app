@@ -51,7 +51,7 @@ function up() {
         lacking.length
       }}</span>
     </h2>
-    <p v-if="!hasInventory" class="hint">{{ t('還沒有背包資料：這個角色換一次區域後就會出現。') }}</p>
+    <p v-if="!hasInventory" class="hint">{{ t('還沒有背包資料，換區域或傳送後出現。') }}</p>
     <p v-else-if="!lacking.length" class="hint">{{ t('材料都夠了') }}</p>
     <ul v-else flex flex-col gap-2>
       <li
