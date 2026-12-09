@@ -162,6 +162,11 @@ pub fn extract_icons(dec: &Core, game: &v1::GameData, dir: &Path) -> Result<usiz
             .chain(game.moneys.values())
             .map(|x| (item_icon_kind(x), x.icon.as_str())),
     );
+    names.extend(
+        game.socketables
+            .values()
+            .map(|x| (socketable_icon_kind(x), x.icon.as_str())),
+    );
     names.sort_unstable();
     names.dedup();
     // Current when the client's icons are the same and so are those asked for (a newer app asks for more).
@@ -292,6 +297,8 @@ pub struct GameNames {
     pub ui_terms: HashMap<String, String>,
     /// How each item is made (`GameData.recipes`), by the item's key: the ways to make it (missing: not made).
     pub recipes: HashMap<u32, Vec<Recipe>>,
+    /// Gems and runes (`Gear.socketKeys`, `Gear.runeKey`, `SocketableStock.key`) by key.
+    pub socketables: HashMap<u32, Socketable>,
 }
 
 /// One way to make an item: what it takes, and how many it gives.
@@ -345,6 +352,98 @@ fn item_icon_kind(x: &v1::ItemInfo) -> v1::IconKind {
         v1::IconKind::Rune
     } else {
         v1::IconKind::Item
+    }
+}
+
+/// Which kind of icon a socketable's is.
+fn socketable_icon_kind(x: &v1::Socketable) -> v1::IconKind {
+    if x.icon_kind() == v1::IconKind::Rune {
+        v1::IconKind::Rune
+    } else {
+        v1::IconKind::Item
+    }
+}
+
+/// What a gem's, a rune's or an enchantment's effect does to damage, where that is worked out.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum GearEffectKind {
+    /// Shown as words only.
+    #[default]
+    Text,
+    Attack,
+    AttackFlat,
+    Damage,
+    Final,
+    CritRate,
+    CritDamage,
+    PowerfulDamage,
+    RapidDamage,
+}
+
+impl From<v1::GearEffectKind> for GearEffectKind {
+    fn from(k: v1::GearEffectKind) -> Self {
+        use v1::GearEffectKind as K;
+        match k {
+            K::GearEffectUnspecified => Self::Text,
+            K::GearEffectAttack => Self::Attack,
+            K::GearEffectAttackFlat => Self::AttackFlat,
+            K::GearEffectDamage => Self::Damage,
+            K::GearEffectFinal => Self::Final,
+            K::GearEffectCritRate => Self::CritRate,
+            K::GearEffectCritDamage => Self::CritDamage,
+            K::GearEffectPowerfulDamage => Self::PowerfulDamage,
+            K::GearEffectRapidDamage => Self::RapidDamage,
+        }
+    }
+}
+
+/// One effect, as the game words it, and what it does to damage where known.
+#[derive(Default, Debug, Clone, PartialEq, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GearEffect {
+    pub text: String,
+    pub kind: GearEffectKind,
+    /// A share (0.02: 2%), or attack power for `attackFlat`.
+    pub value: f64,
+}
+
+impl From<&v1::GearEffect> for GearEffect {
+    fn from(e: &v1::GearEffect) -> Self {
+        Self {
+            text: e.text.clone(),
+            kind: e.kind().into(),
+            value: e.value,
+        }
+    }
+}
+
+/// A gem or a rune that can be set into an item.
+#[derive(Default, Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct Socketable {
+    /// As the game shows it ('': not known).
+    pub name: String,
+    /// Its icon ('': none), of the kind `rune` says.
+    pub icon: String,
+    pub rune: bool,
+    /// As the game numbers it; missing: not read.
+    pub rarity: Option<u32>,
+    pub effects: Vec<GearEffect>,
+}
+
+impl From<&v1::Socketable> for Socketable {
+    fn from(x: &v1::Socketable) -> Self {
+        Self {
+            name: x.name.clone(),
+            icon: x.icon.clone(),
+            rune: socketable_icon_kind(x) == v1::IconKind::Rune,
+            rarity: x.rarity,
+            effects: x.effects.iter().map(GearEffect::from).collect(),
+        }
     }
 }
 
@@ -717,6 +816,11 @@ impl From<&v1::GameData> for GameNames {
                 .moneys
                 .iter()
                 .map(|(k, x)| (*k, ItemInfo::from(x)))
+                .collect(),
+            socketables: g
+                .socketables
+                .iter()
+                .map(|(k, x)| (*k, Socketable::from(x)))
                 .collect(),
             barter_shops: g
                 .barter_shops

@@ -1,24 +1,22 @@
 <script setup lang="ts">
-// Our character as it is now: its gear in two columns around who it is (name, level, job, combat score), what it is
-// doing (and the quest it is on) and where. Dyed gear shows as dyed (colored by the app as the game does, as near as
-// known). Under it, the places for the runes and for planning equipment, which are not made yet. What is not known is
+// Our character as it is now: its gear in two columns around who it is (name, level, job, combat score) and
+// where it is (what it is doing, and the quest it is on, the game does not tell: not shown). Dyed gear shows as dyed
+// (colored by the app as the game does, as near as known). Under it, the places for the runes and for planning equipment, which are not made yet. What is not known is
 // left out, not guessed. What it carries is the bag and storage page.
 import { computed, ref } from 'vue'
+import RunePanel from '@/components/character/RunePanel.vue'
 import Icon from '@/components/Icon.vue'
 import MoneyChoices from '@/components/MoneyChoices.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { iconUrl } from '@/lib/backend'
 import {
-  ACTIVITIES,
   LEFT,
   type Place,
   RIGHT,
   SLOT_NAMES,
-  activeQuest,
   column,
   known,
   others,
-  questLine,
   wallet,
 } from '@/lib/character'
 import { N, t } from '@/lib/i18n'
@@ -30,10 +28,10 @@ import type { Gear } from '@/types'
 
 const names = useNamesStore()
 const prefs = usePrefsStore()
-const { c, records, progress } = useCurrentCharacter()
+const { c, records } = useCurrentCharacter()
 
 /** The places not made yet. */
-const TODO = [N('符文'), N('裝備規劃')]
+const TODO = [N('裝備規劃')]
 
 const left = computed(() => column(c.value, LEFT))
 const right = computed(() => column(c.value, RIGHT))
@@ -48,12 +46,6 @@ const zoneName = computed(() => {
   const z = c.value?.zone
   if (z == null) return undefined
   return names.zoneName(z) ?? (z ? t('區域 {key}', { key: z }) : t('未知區域'))
-})
-const activity = computed(() => ACTIVITIES[c.value?.activity ?? 'unknown'])
-const quest = computed(() => {
-  const name = c.value?.name ?? progress.progress.characters[0]?.name
-  const q = activeQuest(records.value?.quests, (name ? progress.recentQuest[name] : undefined) ?? null)
-  return q ? questLine(q, names.names) : null
 })
 
 /** Icons the app could not give (the client has none): the slot's letter stands in; not asked for twice. */
@@ -211,16 +203,8 @@ const gearTip = (g: Gear) =>
             <span class="hint" block>{{ t('戰鬥力') }}</span>
             <span text-2xl font-semibold tabular-nums>{{ c.combatScore.toLocaleString() }}</span>
           </p>
-          <p flex flex-wrap justify-center items-center gap-x-3 gap-y-1 text-sm>
-            <span :class="activity.tone" font-semibold data-activity :data-value="c?.activity"
-              >● {{ t(activity.text) }}</span
-            >
-            <span v-if="zoneName" inline-flex items-center gap-1 text-muted data-zone>
-              <Icon name="pin" :size="14" />{{ zoneName }}
-            </span>
-          </p>
-          <p v-if="quest" max-w-full text-sm data-quest :title="t('遊戲沒說追蹤哪一個任務：取最近有進度的')">
-            <span class="hint">{{ t('任務') }}</span> {{ quest }}
+          <p v-if="zoneName" inline-flex items-center justify-center gap-1 text-sm text-muted data-zone>
+            <Icon name="pin" :size="14" />{{ zoneName }}
           </p>
           <p v-if="c && !c.equipmentKnown" class="hint" data-gear-unknown>{{ t('裝備在換一次區域後顯示。') }}</p>
           <ul v-if="extra.length" class="hint" data-other-gear>
@@ -278,6 +262,7 @@ const gearTip = (g: Gear) =>
       </Modal>
       <!-- Not made yet: the runes, and planning equipment. Nothing is shown in them until they are. -->
       <div grid gap-3 md:grid-cols-2>
+        <RunePanel :gear="c?.equipment ?? []" :held="records?.inventory?.socketables ?? []" />
         <section v-for="k in TODO" :key="k" class="card" data-todo :data-todo-name="k">
           <div class="card-head">
             <h2 class="card-title">{{ t(k) }}</h2>

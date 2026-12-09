@@ -1,5 +1,5 @@
 // Made-up daily and weekly missions for the dev server and the e2e tests (src/dev/fixture.ts) (titles are not the game's).
-import type { BarterProduct, BarterShop, MissionInfo, Progress } from '@/types'
+import type { BarterProduct, BarterShop, GameNames, MissionInfo, Progress } from '@/types'
 
 const DAILY = [
   '擊敗怪物',
@@ -224,6 +224,11 @@ export function sampleProgress(now = Date.now() / 1000): Progress {
               { key: 3, bag: 2, accountStorage: 0, characterStorage: 0 },
             ],
             wallet: [{ money: 99, amount: 12345 }],
+            socketables: [
+              { key: 900101, count: 3 },
+              { key: 900102, count: 1 },
+              { key: 900103, count: 2 },
+            ],
           },
           // Product 1002 was bought once this week (twice: its limit), 2001 once today; 3001 was last week.
           barter: [
@@ -276,6 +281,41 @@ export function sampleProgress(now = Date.now() / 1000): Progress {
 }
 
 /** Made-up names for the records above. */
+/** Gems and a rune of the sample (`GameNames.socketables`): a damage gem, a better one, and one that is words only. */
+export const SAMPLE_SOCKETABLES: GameNames['socketables'] = {
+  900101: {
+    name: '樣本寶石甲',
+    icon: '',
+    rune: false,
+    rarity: null,
+    effects: [{ text: '傷害 +2%', kind: 'damage', value: 0.02 }],
+  },
+  900102: {
+    name: '樣本寶石乙',
+    icon: '',
+    rune: false,
+    rarity: null,
+    effects: [{ text: '傷害 +5%', kind: 'damage', value: 0.05 }],
+  },
+  900103: {
+    name: '樣本寶石丙',
+    icon: '',
+    rune: false,
+    rarity: null,
+    effects: [
+      { text: '暴擊率 +10%', kind: 'critRate', value: 0.1 },
+      { text: '冷卻時間 −3%', kind: 'text', value: 0 },
+    ],
+  },
+  900104: {
+    name: '樣本符文',
+    icon: '',
+    rune: true,
+    rarity: null,
+    effects: [{ text: '攻擊力 +4%', kind: 'attack', value: 0.04 }],
+  },
+}
+
 export const SAMPLE_RECORD_NAMES = {
   abyssSeasons: { 1: '深淵賽季甲', 2: '深淵賽季乙' },
   raidGroups: { 1: { name: '團隊首領甲', maxRewards: 1 }, 2: { name: '團隊首領乙', maxRewards: 1 } },
@@ -358,6 +398,7 @@ export const SAMPLE_RECORD_NAMES = {
     ],
   },
   moneys: { 99: { name: '代幣甲', icon: '', rune: false } },
+  socketables: SAMPLE_SOCKETABLES,
 }
 
 /** Made-up barter shops: two with weekly stock, one daily; one product of each kind of limit. */

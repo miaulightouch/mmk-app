@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use ts_rs::{Config, TS};
 
-use crate::character::{Activity, Character, EquipSlot, Gear, Load};
+use crate::character::{Character, EquipSlot, Gear, Load};
 use crate::chat::{ChatGuild, ChatGuilds, ChatHeard, ChatLine, ChatPage, ChatQuery, ChatRegion};
 use crate::dev::{DevRecording, DevReplayInfo};
 use crate::engine::{State, Status};
@@ -11,8 +11,8 @@ use crate::ext::ExtEvent;
 use crate::game::{
     AbyssDifficulty, AbyssGroupInfo, AbyssSchedule, AbyssStageInfo, AlteringItem, ArbeitDifficulty,
     ArbeitInfo, ArbeitKind, BarterCycle, BarterProduct, BarterScope, BarterShop,
-    DimensionHoleLimits, GameNames, ItemInfo, MissionInfo, RaidGroupInfo, RaidInfo, RaidSchedule,
-    Recipe, RecipeIngredient,
+    DimensionHoleLimits, GameNames, GearEffect, GearEffectKind, ItemInfo, MissionInfo,
+    RaidGroupInfo, RaidInfo, RaidSchedule, Recipe, RecipeIngredient, Socketable,
 };
 use crate::notify::{
     Channel, DevicePrefs, NoticeKind, Notification, NotifyConfig, NotifyList, NotifyRule,
@@ -24,7 +24,7 @@ use crate::progress::{
     AlteringWorkState, ArbeitBoardState, ArbeitJobState, ArbeitStatus, BarterPurchaseState,
     CharacterProgress, DimensionState, InventoryState, ItemStockState, MembershipState,
     MissionState, MoneyStockState, Progress, QuestKind, QuestObjectiveState, QuestState,
-    QuestStatus, RaidGroupState, RaidState, Records,
+    QuestStatus, RaidGroupState, RaidState, Records, SocketableStockState,
 };
 use crate::push::{PushStatus, SubKeys, Subscription};
 use crate::replay::ReplayFrame;
@@ -144,6 +144,10 @@ fn generate() -> String {
         AlteringFacility,
         InventoryState,
         ItemStockState,
+        SocketableStockState,
+        GearEffect,
+        GearEffectKind,
+        Socketable,
         MoneyStockState,
         QuestState,
         QuestObjectiveState,
@@ -156,7 +160,6 @@ fn generate() -> String {
         ChatGuilds,
         ChatRegion,
         ChatHeard,
-        Activity,
         EquipSlot,
         Load,
         Gear,

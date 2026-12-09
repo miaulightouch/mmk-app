@@ -38,6 +38,7 @@ const EMPTY: GameNames = {
   equipmentIcons: {},
   items: {},
   moneys: {},
+  socketables: {},
   summonCircleMaxRewards: 0,
   iconsVersion: '',
   buffIcons: {},
