@@ -43,7 +43,7 @@ pub fn load(dec: &Core, dir: &Path, region: &str) -> Result<v1::GameData, String
 
 /// Asks for the game data of `region`'s client (`region::REGIONS`); `known`: the version of the copy kept, if any.
 pub fn load_request(known: String, region: &str) -> request::Kind {
-    request::Kind::LoadGameData(v1::LoadGameData { client_root: String::new(), region: region.into(), known_version: known, calc_keys: None })
+    request::Kind::LoadGameData(v1::LoadGameData { client_root: String::new(), region: region.into(), known_version: known })
 }
 
 fn keep(path: &Path, game: v1::GameData) -> Result<v1::GameData, String> {

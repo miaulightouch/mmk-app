@@ -105,8 +105,7 @@ message LoadGameData {
   // GameData with only version, icons_version and unchanged set (and the app hands its copy over with
   // UseGameData). Since contract 1.4.
   string known_version = 2;
-  // Not sent since contract 1.10: the core resolves what damage receipts need (CalcRules). Since contract 1.5.
-  CalcKeys calc_keys = 3;
+  reserved 3;
   // The service whose client to read ("tw", "jp"; Client.region) when client_root is empty; empty: the client
   // running, else one installed. Since contract 1.8.
   string region = 4;
@@ -127,14 +126,6 @@ message Client {
   string root = 2;
   // It runs now.
   bool running = 3;
-}
-
-// Not sent by the app since contract 1.10: the core resolves what it needs from its tables (CalcRules).
-message CalcKeys {
-  repeated uint32 skill_args = 1;
-  repeated uint32 skill_effects = 2;
-  repeated uint32 magic_effects = 3;
-  repeated uint32 effect_rows = 4;
 }
 
 // Game data the app kept from an earlier LoadGameData, for the core to use as if it had read it again. Since
@@ -519,10 +510,7 @@ message CalcTables {
   map<uint32, Numbers> coefs = 3;
   // Coefficient multiplier by enhancement grade, by skill key.
   map<uint32, GradeTable> enhance = 4;
-  // Not read by the app since contract 1.10 (the core resolves them into `coefs` and `rules`).
-  map<uint32, double> skill_effects = 5;
-  map<uint32, Strings> magic_args = 6;
-  map<uint32, string> skill_args = 7;
+  reserved 5, 6, 7, 13;
   double variance = 8;
   // The standard defence factor.
   double defence = 9;
@@ -530,7 +518,6 @@ message CalcTables {
   uint32 level_cap = 11;
   // A monster's defence by level.
   map<uint32, double> armor_scale = 12;
-  map<uint32, EffectRows> effect_rows = 13;
   // What the core knows about hits beyond the tables. Absent: none. Since contract 1.10.
   CalcRules rules = 14;
 }
@@ -603,8 +590,7 @@ message BuffParams {
 }
 
 message BuffParam {
-  // Not read by the app since contract 1.10 (`effect` says what it does).
-  string parameter = 1;
+  reserved 1;
   // Per stack.
   double value = 2;
   // What it does to a hit, as the core classified it; unspecified: nothing the receipt counts. Since contract 1.10.
@@ -638,17 +624,8 @@ message Numbers {
   repeated double values = 1;
 }
 
-message Strings {
-  repeated string values = 1;
-}
-
 message GradeTable {
   map<uint32, double> by_grade = 1;
-}
-
-message EffectRows {
-  // Four numbers per row, rows one after another.
-  repeated double values = 1;
 }
 
 // ---------- events ----------
