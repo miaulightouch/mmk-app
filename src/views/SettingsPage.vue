@@ -10,13 +10,13 @@ import MoneyChoices from '@/components/MoneyChoices.vue'
 import SettingRow from '@/components/SettingRow.vue'
 import Icon from '@/components/Icon.vue'
 import NumberField from '@/components/ui/NumberField.vue'
-import MultiSelect from '@/components/ui/MultiSelect.vue'
+import ChannelButtons from '@/components/ChannelButtons.vue'
 import Select from '@/components/ui/Select.vue'
 import Toggle from '@/components/ui/Toggle.vue'
 import { api, readOnly } from '@/lib/backend'
 import type { DevReplayInfo, RegionInfo } from '@/types'
 import type { Units } from '@/lib/format'
-import { useNarrow } from '@/lib/media'
+import { useNarrow, useWide } from '@/lib/media'
 import { useTabSwipe } from '@/lib/tabSwipe'
 import { useExtensions } from '@/lib/extensions'
 import ExtensionSettings from '@/components/ExtensionSettings.vue'
@@ -37,6 +37,8 @@ const update = useUpdateStore()
 const back = useBack()
 useEscape(back)
 const narrow = useNarrow()
+// Room for the places' names beside their icons (else the icons alone, with the legend above the rows).
+const wide = useWide()
 const root = ref<HTMLElement | null>(null)
 /** Opened from another device, where the host allows it: the host's settings that are safe to change from there.
  * What could lock the viewer out is not shown, and the app refuses it too (`Config::for_remote`); the display
@@ -57,7 +59,9 @@ const TABS = [
 const HOST_ONLY: string[] = ['web', 'ext', 'dev', 'about']
 const route = useRoute()
 // Opened at a tab (the bell's 通知設定: ?tab=notify).
-const tab = ref<string>(typeof route.query.tab === 'string' && TABS.some((x) => x.key === route.query.tab) ? route.query.tab : 'capture')
+const tab = ref<string>(
+  typeof route.query.tab === 'string' && TABS.some((x) => x.key === route.query.tab) ? route.query.tab : 'capture',
+)
 /** The dev tab in dev builds (where `dev` is known), and in others while recordings are left to find. */
 const tabs = computed(() => TABS.filter((x) => x.key !== 'dev' || dev.value || hasCaptures.value))
 // On a phone the tabs are a row on top: swipe sideways over the page to the next.
@@ -108,8 +112,7 @@ const regionHint = computed(() => {
   const r = region.value
   if (!r) return t('自動：跟隨執行中的遊戲。')
   const running = r.running.length ? t('（執行中：{names}）', { names: r.running.map(regionName).join(t('、')) }) : ''
-  const change =
-    form.value && form.value.region !== r.setting ? t('儲存後會重新啟動。') : t('切換會重新啟動。')
+  const change = form.value && form.value.region !== r.setting ? t('儲存後會重新啟動。') : t('切換會重新啟動。')
   return t('目前跟隨{name}{running}。{change}', {
     name: regionName(r.active),
     running,
@@ -273,9 +276,7 @@ const deviceOptions = computed(() => [
   ...devices.value.map((d) => ({ value: d.name, text: d.description || d.name })),
 ])
 const STEPS = computed(() => [1, 0.5, 0.25, 0.2, 0.1].map((s) => ({ value: s, text: t('每 {n} 秒一點', { n: s }) })))
-const SMOOTH = computed(() => [
-  ...[0.25, 0.5, 1, 3, 5].map((n) => ({ value: n, text: t('{n} 秒', { n }) })),
-])
+const SMOOTH = computed(() => [...[0.25, 0.5, 1, 3, 5].map((n) => ({ value: n, text: t('{n} 秒', { n }) }))])
 const UNITS = computed<{ value: Units; text: string }[]>(() => [
   { value: 'cjk', text: t('萬、億') },
   { value: 'en', text: 'K、M、B' },
@@ -320,10 +321,10 @@ const quietTo = computed({
 })
 /** Where a notice can go; Web Push (to a phone, also with its page closed) is offered but not provided yet. */
 const CHANNELS = computed(() => [
-  { value: 'app' as Channel, text: t('MMK 視窗') },
-  { value: 'remote' as Channel, text: t('遠端檢視頁面') },
-  { value: 'native' as Channel, text: t('Windows 通知') },
-  { value: 'push' as Channel, text: t('手機推播'), note: pushDevices.value ? undefined : t('尚無手機啟用') },
+  { value: 'app' as Channel, text: t('MMK 視窗'), icon: 'window' as const },
+  { value: 'remote' as Channel, text: t('遠端檢視頁面'), icon: 'globe' as const },
+  { value: 'native' as Channel, text: t('Windows 通知'), icon: 'desktop' as const },
+  { value: 'push' as Channel, text: t('手機推播'), icon: 'phone' as const, note: pushDevices.value ? undefined : t('尚無手機啟用') },
 ])
 /** Where the rules send notices now (as set here, saved or not): where a try goes. */
 const chosenChannels = computed(() => {
@@ -334,7 +335,16 @@ const chosenChannels = computed(() => {
 })
 // Web Push is turned on from each phone (its own settings page); here, how many phones the host sends to.
 const pushDevices = ref(0)
-watch(tab, (now) => now === 'notify' && void api.pushStatus(deviceId()).then((s) => (pushDevices.value = s.devices)).catch(() => {}), { immediate: true })
+watch(
+  tab,
+  (now) =>
+    now === 'notify' &&
+    void api
+      .pushStatus(deviceId())
+      .then((s) => (pushDevices.value = s.devices))
+      .catch(() => {}),
+  { immediate: true },
+)
 const tried = ref(false)
 async function tryNotice() {
   await api.notifyTry(chosenChannels.value).catch(() => {})
@@ -454,7 +464,9 @@ onMounted(async () => {
         <template v-else>
           <TabsContent v-for="tb in tabs" :key="tb.key" :value="tb.key" max-w-2xl outline-none>
             <h3 mb-3 text-base font-semibold>{{ t(tb.title) }}</h3>
-            <p v-if="remote && HOST_ONLY.includes(tb.key)" mb-2 text-xs text-muted>{{ t('這一頁只能在主機上修改。') }}</p>
+            <p v-if="remote && HOST_ONLY.includes(tb.key)" mb-2 text-xs text-muted>
+              {{ t('這一頁只能在主機上修改。') }}
+            </p>
             <div class="card" rounded-xl divide-y divide-line>
               <template v-if="tb.key === 'capture'">
                 <SettingRow :title="t('遊戲版本')" :hint="regionHint">
@@ -502,14 +514,7 @@ onMounted(async () => {
               </template>
 
               <template v-else-if="tb.key === 'display'">
-                <SettingRow
-                  :title="t('語言')"
-                  :hint="
-                    t(
-                      '「自動（遊戲版本）」：台版用正體中文、日版用日本語。',
-                    )
-                  "
-                >
+                <SettingRow :title="t('語言')" :hint="t('「自動（遊戲版本）」：台版用正體中文、日版用日本語。')">
                   <Select v-model="language" :options="LANG_OPTIONS" :label="t('語言')" min-w-40 w-max max-w-full />
                 </SettingRow>
                 <SettingRow :title="t('列出寵物')" toggle>
@@ -521,12 +526,7 @@ onMounted(async () => {
                 <SettingRow :title="t('DPS 圖精細度')" :hint="t('越細越耗資源。')">
                   <Select v-model="form.chartStep" :options="STEPS" :label="t('DPS 圖精細度')" w-40 />
                 </SettingRow>
-                <SettingRow
-                  :title="t('DPS 圖畫幾名')"
-                  :hint="
-                    t('只畫前幾名，自己一定會畫。')
-                  "
-                >
+                <SettingRow :title="t('DPS 圖畫幾名')" :hint="t('只畫前幾名，自己一定會畫。')">
                   <NumberField
                     v-model="form.chartActors"
                     :unit="t('名')"
@@ -535,26 +535,16 @@ onMounted(async () => {
                     :label="t('DPS 圖畫幾名')"
                   />
                 </SettingRow>
-                <SettingRow
-                  :title="t('召喚物併入主人')"
-                  toggle
-                >
+                <SettingRow :title="t('召喚物併入主人')" toggle>
                   <Toggle v-model="form.foldPets" />
                 </SettingRow>
-                <SettingRow
-                  :title="t('隱藏 <1%')"
-                  :hint="t('名單超過 12 列時，先隱藏占比不到 1% 的。')"
-                  toggle
-                >
+                <SettingRow :title="t('隱藏 <1%')" :hint="t('名單超過 12 列時，先隱藏占比不到 1% 的。')" toggle>
                   <Toggle v-model="form.hideSmall" />
                 </SettingRow>
-                <SettingRow
-                  :title="t('隱藏會員任務')"
-                  toggle
-                >
+                <SettingRow :title="t('隱藏會員任務')" toggle>
                   <Toggle v-model="form.hideMembershipMissions" />
                 </SettingRow>
-                <SettingRow :title="t('角色資訊的貨幣')" below>
+                <SettingRow :title="t('道具頁的貨幣')" below>
                   <MoneyChoices grow />
                 </SettingRow>
                 <SettingRow :title="t('曲線平滑')" :hint="t('不會比「DPS 圖精細度」更細。')">
@@ -571,11 +561,7 @@ onMounted(async () => {
               <template v-else-if="tb.key === 'window'">
                 <SettingRow
                   :title="t('關閉視窗時')"
-                  :hint="
-                    t(
-                      '按 X 收進系統匣，仍會擷取與記錄；要結束請用系統匣選單的「結束」。',
-                    )
-                  "
+                  :hint="t('按 X 收進系統匣，仍會擷取與記錄；要結束請用系統匣選單的「結束」。')"
                 >
                   <Select v-model="form.closeAction" :options="CLOSE_ACTIONS" :label="t('關閉視窗時')" w-40 />
                 </SettingRow>
@@ -587,10 +573,15 @@ onMounted(async () => {
               <template v-else-if="tb.key === 'notify'">
                 <SettingRow
                   :title="t('啟用通知')"
-                  :hint="t('每種通知可選送到哪裡，都不選就不通知。遠端檢視頁面要開著才收得到；手機推播需先在手機上啟用。')"
+                  :hint="
+                    t('每種通知可選送到哪裡，一個都不亮就不通知。遠端檢視頁面要開著才收得到；手機推播需先在手機上啟用。')
+                  "
                   toggle
                 >
                   <Toggle v-model="form.notify.enabled" :label="t('啟用通知')" />
+                </SettingRow>
+                <SettingRow v-if="!wide" :title="t('通知送到哪裡')" :hint="t('亮的圖示會送到那裡，暗的不送；一個都不亮就不通知。')" :off="!form.notify.enabled" below>
+                  <span v-for="c in CHANNELS" :key="c.value" flex items-center gap-1.5 text-sm text-muted><Icon :name="c.icon" :size="16" />{{ c.text }}</span>
                 </SettingRow>
                 <SettingRow
                   v-for="r in NOTICE_ROWS"
@@ -598,7 +589,8 @@ onMounted(async () => {
                   :title="t(r.title)"
                   :hint="t(r.hint)"
                   :off="!form.notify.enabled"
-                  wrap
+                  :below="wide"
+                  :keep="!wide"
                 >
                   <NumberField
                     v-if="r.key !== 'barter'"
@@ -609,25 +601,51 @@ onMounted(async () => {
                     :label="t('{name}：提前幾分鐘', { name: t(r.title) })"
                     :disabled="!form.notify[r.key].channels.length"
                   />
-                  <MultiSelect
+                  <ChannelButtons
                     v-model="form.notify[r.key].channels"
                     :options="CHANNELS"
-                    :none="t('不通知')"
                     :label="t('{name}：通知到哪裡', { name: t(r.title) })"
+                    :text="wide"
                     :disabled="!form.notify.enabled"
-                    w-72
+                    :class="wide ? '' : 'ml-auto'"
                   />
                 </SettingRow>
-                <SettingRow :title="t('手機推播')" :hint="t('手機推播要在手機上啟用：用手機開啟遠端檢視頁面，到「設定」的「通知」按「在這支手機啟用推播」。目前有 {n} 支手機啟用。', { n: pushDevices })" />
+                <SettingRow
+                  :title="t('手機推播')"
+                  :hint="
+                    t(
+                      '手機推播要在手機上啟用：用手機開啟遠端檢視頁面，到「設定」的「通知」按「在這支手機啟用推播」。目前有 {n} 支手機啟用。',
+                      { n: pushDevices },
+                    )
+                  "
+                />
                 <SettingRow
                   :title="t('安靜時段')"
-                  :hint="t('這段時間的通知只記在鈴鐺的清單裡，不跳出，也不發 Windows 通知與手機推播。依這台電腦的時間。')"
+                  :hint="
+                    t('這段時間的通知只記在鈴鐺的清單裡，不跳出，也不發 Windows 通知與手機推播。依這台電腦的時間。')
+                  "
                   :off="!form.notify.enabled"
                   wrap
                 >
-                  <input v-model="quietFrom" class="field" w-34 font-mono type="time" :aria-label="t('安靜時段開始')" :disabled="!form.notify.quiet.on" />
+                  <input
+                    v-model="quietFrom"
+                    class="field"
+                    w-34
+                    font-mono
+                    type="time"
+                    :aria-label="t('安靜時段開始')"
+                    :disabled="!form.notify.quiet.on"
+                  />
                   <span text-muted>–</span>
-                  <input v-model="quietTo" class="field" w-34 font-mono type="time" :aria-label="t('安靜時段結束')" :disabled="!form.notify.quiet.on" />
+                  <input
+                    v-model="quietTo"
+                    class="field"
+                    w-34
+                    font-mono
+                    type="time"
+                    :aria-label="t('安靜時段結束')"
+                    :disabled="!form.notify.quiet.on"
+                  />
                   <Toggle v-model="form.notify.quiet.on" :label="t('安靜時段')" />
                 </SettingRow>
                 <SettingRow
@@ -637,7 +655,14 @@ onMounted(async () => {
                   wrap
                 >
                   <span v-if="tried" text-xs text-muted role="status">{{ t('已發出') }}</span>
-                  <button type="button" class="btn" :disabled="!form.notify.enabled || !chosenChannels.length" @click="tryNotice">{{ t('試發') }}</button>
+                  <button
+                    type="button"
+                    class="btn"
+                    :disabled="!form.notify.enabled || !chosenChannels.length"
+                    @click="tryNotice"
+                  >
+                    {{ t('試發') }}
+                  </button>
                 </SettingRow>
               </template>
 
@@ -666,18 +691,10 @@ onMounted(async () => {
 
               <template v-else-if="tb.key === 'web'">
                 <fieldset class="contents" :disabled="remote">
-                  <SettingRow
-                    :title="t('讓其他裝置查看')"
-                    :hint="t('按側邊選單的「用手機開啟」取得連結。')"
-                    toggle
-                  >
+                  <SettingRow :title="t('讓其他裝置查看')" :hint="t('按側邊選單的「用手機開啟」取得連結。')" toggle>
                     <Toggle v-model="form.webEnabled" />
                   </SettingRow>
-                  <SettingRow
-                    :title="t('連接埠')"
-                    :hint="t('Windows 防火牆詢問時請允許。')"
-                    :off="!form.webEnabled"
-                  >
+                  <SettingRow :title="t('連接埠')" :hint="t('Windows 防火牆詢問時請允許。')" :off="!form.webEnabled">
                     <input
                       v-model.number="form.webPort"
                       class="field"
@@ -693,11 +710,7 @@ onMounted(async () => {
                   </SettingRow>
                   <SettingRow
                     :title="t('管理模式')"
-                    :hint="
-                      t(
-                        '管理模式的連結也能改設定；遠端檢視、網路卡、戰鬥回放、擴充元件只能在這台電腦改。',
-                      )
-                    "
+                    :hint="t('管理模式的連結也能改設定；遠端檢視、網路卡、戰鬥回放、擴充元件只能在這台電腦改。')"
                     :off="!form.webEnabled"
                     toggle
                   >
@@ -715,7 +728,12 @@ onMounted(async () => {
                     :off="!form.webEnabled || !form.webAdmin"
                   >
                     <code font-mono text-xs select-all>{{ form.webAdmin ? form.webAdminKey || '—' : '—' }}</code>
-                    <button type="button" class="btn" :disabled="!form.webEnabled || !form.webAdmin" @click="newKey('webAdminKey')">
+                    <button
+                      type="button"
+                      class="btn"
+                      :disabled="!form.webEnabled || !form.webAdmin"
+                      @click="newKey('webAdminKey')"
+                    >
                       {{ t('重新產生') }}
                     </button>
                   </SettingRow>
@@ -742,17 +760,10 @@ onMounted(async () => {
                 <fieldset class="contents" :disabled="remote">
                   <!-- Raw packets are kept by dev builds only. -->
                   <template v-if="dev">
-                    <SettingRow
-                      :title="t('保存戰鬥回放')"
-                      :hint="t('戰鬥回放含帳號資料，請勿外流。')"
-                      toggle
-                    >
+                    <SettingRow :title="t('保存戰鬥回放')" :hint="t('戰鬥回放含帳號資料，請勿外流。')" toggle>
                       <Toggle v-model="form.saveCaptures" />
                     </SettingRow>
-                    <SettingRow
-                      :title="t('戰鬥回放保留')"
-                      :off="!form.saveCaptures"
-                    >
+                    <SettingRow :title="t('戰鬥回放保留')" :off="!form.saveCaptures">
                       <Select
                         v-model="form.captureLimitBy"
                         :options="LIMIT_BY"
@@ -781,11 +792,7 @@ onMounted(async () => {
                     </SettingRow>
                     <SettingRow
                       :title="t('戰鬥回放存放位置')"
-                      :hint="
-                        t(
-                          '留空則存在資料夾內的 captures。超出保留的 .pcap 會被刪除，請用專用資料夾。',
-                        )
-                      "
+                      :hint="t('留空則存在資料夾內的 captures。超出保留的 .pcap 會被刪除，請用專用資料夾。')"
                       :off="!form.saveCaptures"
                       below
                     >

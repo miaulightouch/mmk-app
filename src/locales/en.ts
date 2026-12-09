@@ -3,7 +3,6 @@
 export default {
   更新: 'Update',
   '{n} 秒': '{n} s',
-  已關閉: 'Off',
   '前 {n} 名': 'Top {n}',
   別人的: 'Others’',
   遠端檢視: 'Remote view',
@@ -578,7 +577,6 @@ export default {
   '無法開啟擴充元件資料夾：{e}': 'Couldn’t open the extension components folder: {e}',
   '擴充元件能讀到擷取的資料，只放信任的。重新啟動後生效。': 'Extension components can read the captured data: only add ones you trust. Takes effect after MMK restarts.',
   '掃描 QR code 或複製網址，在手機上開啟。': 'Scan the QR code or copy the address to open it on your phone.',
-  角色資訊: 'Character',
   '區域 {key}': 'Zone {key}',
   未知區域: 'Unknown zone',
   '裝備 {key}': 'Equipment {key}',
@@ -622,7 +620,6 @@ export default {
   '這裡沒有道具。': 'Nothing here.',
   '道具在角色下次上線後顯示。': 'Items show once the character is next online.',
   '貨幣 {key}': 'Currency {key}',
-  角色資訊的貨幣: 'Currencies on the character page',
   '還沒看到錢包：角色上線後就會列出。': 'No wallet seen yet: it is listed once the character is online.',
   選擇要顯示的貨幣: 'Choose the currencies to show',
   // Notifications.
@@ -657,7 +654,7 @@ export default {
   安靜時段結束: 'Quiet hours end',
   '只決定這台裝置要不要跳出；內容與時機由主機設定。': 'Only whether this device pops them up; what and when is set on the host.',
   跳出通知: 'Pop-ups',
-  '每種通知可選送到哪裡，都不選就不通知。遠端檢視頁面要開著才收得到；手機推播需先在手機上啟用。': 'Choose where each kind goes; with none chosen, it is not sent. A remote-view page gets them only while it is open; phone push must be turned on from the phone first.',
+  '每種通知可選送到哪裡，一個都不亮就不通知。遠端檢視頁面要開著才收得到；手機推播需先在手機上啟用。': 'Choose where each kind goes; with none lit, it is not sent. A remote-view page gets them only while it is open; phone push must be turned on from the phone first.',
   '這段時間的通知只記在鈴鐺的清單裡，不跳出，也不發 Windows 通知與手機推播。依這台電腦的時間。':
     'Notifications in these hours only go to the bell’s list: no pop-ups, no Windows notifications and no phone push. By this PC’s clock.',
   'MMK 視窗': 'MMK window',
@@ -678,13 +675,20 @@ export default {
   在這支手機啟用推播: 'Turn on push on this phone',
   測試推播: 'Test push',
   關閉推播: 'Turn off push',
-  不通知: 'Off',
+  '{name}目前{state}': '{name}: currently {state}',
+  '已開啟': 'on',
+  '已關閉': 'off',
+  '通知送到哪裡': 'Where notifications go',
+  '亮的圖示會送到那裡，暗的不送；一個都不亮就不通知。': 'A lit icon means it goes there, a dim one not; with none lit, it is not sent.',
   '{name}：通知到哪裡': '{name}: where to send',
   試發一則通知: 'Send a test notification',
   '發一則試用通知，不記在鈴鐺清單。': 'Sends a test notification; it is not kept in the bell’s list.',
   已發出: 'Sent',
   試發: 'Send test',
   '通知來時在畫面上跳出。': 'Pop up notifications as they come.',
+  道具頁的貨幣: 'Currencies on the items page',
+  裝備規劃: 'Equipment planning',
+  尚未實作: 'Not made yet',
 } as Record<string, string>
 
 /** Texts the app's backend writes (errors, status); `{e}` stands for a part that varies. */

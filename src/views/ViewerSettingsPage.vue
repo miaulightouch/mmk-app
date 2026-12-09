@@ -67,7 +67,10 @@ const smoothSecs = computed({ get: () => prefs.smoothSecs, set: (v: number) => v
 const awake = canKeepAwake()
 // This device's own choices about notices: kept here and told to the host, which never changes them.
 const notify = useNotifyStore()
-const toasts = computed({ get: () => notify.prefs.toasts, set: (v: boolean) => (notify.prefs = { ...notify.prefs, toasts: v }) })
+const toasts = computed({
+  get: () => notify.prefs.toasts,
+  set: (v: boolean) => (notify.prefs = { ...notify.prefs, toasts: v }),
+})
 /** A kind pops up here unless muted. */
 const popsHere = (k: NoticeKind) => !notify.prefs.muted.includes(k)
 function setPops(k: NoticeKind, on: boolean) {
@@ -100,7 +103,9 @@ const TABS = [
 ] as const
 const route = useRoute()
 // Opened at a tab (the bell's 通知設定: ?tab=notify).
-const tab = ref<string>(typeof route.query.tab === 'string' && TABS.some((x) => x.key === route.query.tab) ? route.query.tab : 'display')
+const tab = ref<string>(
+  typeof route.query.tab === 'string' && TABS.some((x) => x.key === route.query.tab) ? route.query.tab : 'display',
+)
 /** No screen-on tab where this browser cannot keep the screen on. */
 const tabs = computed(() => TABS.filter((x) => x.key !== 'awake' || awake))
 // On a phone the tabs are a row on top: swipe sideways over the page to the next.
@@ -181,7 +186,7 @@ const scanning = ref(false)
               <SettingRow :title="t('隱藏會員任務')" toggle>
                 <Toggle v-model="hideMembershipMissions" :label="t('隱藏會員任務')" />
               </SettingRow>
-              <SettingRow :title="t('角色資訊的貨幣')" below>
+              <SettingRow :title="t('道具頁的貨幣')" below>
                 <MoneyChoices grow />
               </SettingRow>
               <SettingRow :title="t('曲線平滑')" :hint="t('不會比「DPS 圖精細度」更細。')">
@@ -198,23 +203,36 @@ const scanning = ref(false)
               </SettingRow>
             </template>
             <template v-else-if="tb.key === 'notify'">
-              <SettingRow
-                :title="t('跳出通知')"
-                :hint="t('通知來時在畫面上跳出。')"
-                toggle
-              >
+              <SettingRow :title="t('跳出通知')" :hint="t('通知來時在畫面上跳出。')" toggle>
                 <Toggle v-model="toasts" :label="t('跳出通知')" />
               </SettingRow>
               <SettingRow v-for="k in KINDS" :key="k.kind" :title="t(k.text)" :off="!toasts" toggle>
-                <Toggle :model-value="popsHere(k.kind)" :label="t(k.text)" :disabled="!toasts" @update:model-value="setPops(k.kind, !!$event)" />
+                <Toggle
+                  :model-value="popsHere(k.kind)"
+                  :label="t(k.text)"
+                  :disabled="!toasts"
+                  @update:model-value="setPops(k.kind, !!$event)"
+                />
               </SettingRow>
               <SettingRow :title="t('手機推播')" :hint="pushHint" wrap>
                 <span v-if="push.error.value" text-xs text-bad role="alert">{{ host(push.error.value) }}</span>
                 <span v-else-if="push.tested.value" text-xs text-muted role="status">{{ t('已發出') }}</span>
-                <button v-if="push.state.value === 'off'" type="button" class="btn" :disabled="push.busy.value" @click="push.enable">{{ t('在這支手機啟用推播') }}</button>
+                <button
+                  v-if="push.state.value === 'off'"
+                  type="button"
+                  class="btn"
+                  :disabled="push.busy.value"
+                  @click="push.enable"
+                >
+                  {{ t('在這支手機啟用推播') }}
+                </button>
                 <template v-else-if="push.state.value === 'on'">
-                  <button type="button" class="btn" :disabled="push.busy.value" @click="push.test">{{ t('測試推播') }}</button>
-                  <button type="button" class="btn" :disabled="push.busy.value" @click="push.disable">{{ t('關閉推播') }}</button>
+                  <button type="button" class="btn" :disabled="push.busy.value" @click="push.test">
+                    {{ t('測試推播') }}
+                  </button>
+                  <button type="button" class="btn" :disabled="push.busy.value" @click="push.disable">
+                    {{ t('關閉推播') }}
+                  </button>
                 </template>
               </SettingRow>
             </template>
