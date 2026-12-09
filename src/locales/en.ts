@@ -422,6 +422,8 @@ export default {
   縮小頁面: 'Zoom out',
   放大頁面: 'Zoom in',
   '頁面縮放 {n}%（點一下回到 100%）': 'Page zoom {n}% (click to reset to 100%)',
+  '回到 100%': 'Reset to 100%',
+  '頁面縮放 {n}%': 'Page zoom {n}%',
   頁面縮放: 'Page zoom',
   隱藏側欄: 'Hide sidebar',
   破防中: 'Broken',

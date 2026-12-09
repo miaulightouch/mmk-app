@@ -44,6 +44,7 @@ let wanted = DEFAULT
 
 function apply(pct: number) {
   current = pct
+  document.documentElement.dataset.zoom = String(pct)
   document.documentElement.style.fontSize = pct === DEFAULT ? '' : `${pct}%`
   resetTheme()
   sync()
