@@ -37,6 +37,7 @@ export type IconName =
   | 'globe'
   | 'hammer'
   | 'person'
+  | 'bell'
 type Part =
   | { d: string; stroke?: number; opacity?: number }
   | { ellipse: [number, number, number, number] }
@@ -110,6 +111,7 @@ const ICONS = {
     { d: 'M13 4.5h5l2 2-2 2-1.5-1.5-6 6M9.5 9.5l-5.6 5.6a2 2 0 0 0 2.8 2.8l5.6-5.6M11 4.5l5.5 5.5', stroke: 1.9 },
   ],
   person: [{ circle: [12, 8, 3.6] }, { d: 'M4.5 20c.8-4 3.8-6 7.5-6s6.7 2 7.5 6', stroke: 1.9 }],
+  bell: [{ d: 'M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15ZM10 21a2.2 2.2 0 0 0 4 0', stroke: 1.9 }],
 } satisfies Record<IconName, Part[]>
 </script>
 

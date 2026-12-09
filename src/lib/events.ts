@@ -7,9 +7,10 @@ import { useCharacterStore } from '@/stores/character'
 import { useChatStore } from '@/stores/chat'
 import { useMeterStore } from '@/stores/meter'
 import { useNamesStore } from '@/stores/names'
+import { useNotifyStore } from '@/stores/notify'
 import { usePrefsStore } from '@/stores/prefs'
 import { useProgressStore } from '@/stores/progress'
-import type { BarterTrack, Character, ChatHeard, FightSummary, MeterView, Prefs, Progress, Status } from '@/types'
+import type { BarterTrack, Character, ChatHeard, FightSummary, MeterView, Notification, Prefs, Progress, Status } from '@/types'
 
 export async function connect() {
   const app = useAppStore()
@@ -20,6 +21,7 @@ export async function connect() {
   const chat = useChatStore()
   const barter = useBarterStore()
   const character = useCharacterStore()
+  const notify = useNotifyStore()
 
   let pending: MeterView | null = null
   let frame = 0
@@ -64,6 +66,9 @@ export async function connect() {
     listen<Prefs>('prefs', (p) => (readOnly() ? (prefs.selfNames = p.selfNames) : prefs.applyPrefs(p))),
     // The barter page's list is shared by every device, viewers too.
     listen<BarterTrack>('barter', (b) => barter.apply(b)),
+    // A notice, in this device's language; the list again after a reconnect (lib/web.ts).
+    listen<Notification>('notify', (n) => notify.hear(n)),
+    listen('notices', () => notify.load()),
     // Changed outside the settings page (`MMK.exe --web on|off`).
     listen('config', async () => (app.config = await api.getConfig())),
   ])
@@ -77,6 +82,7 @@ export async function connect() {
   } else if (app.config.prefs) prefs.applyPrefs(app.config.prefs)
   else void prefs.setPrefs({})
   barter.start(app.config.barter)
+  void notify.start()
   void names.load()
   names.iconsReady = await api.iconsReady()
   app.status = await api.status()

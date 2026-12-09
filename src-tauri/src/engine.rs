@@ -406,6 +406,12 @@ fn local(unix: f64) -> windows_sys::Win32::Foundation::SYSTEMTIME {
     local
 }
 
+/// The local time of day, in minutes from midnight.
+pub(crate) fn local_minute(unix: f64) -> u32 {
+    let l = local(unix);
+    l.wHour as u32 * 60 + l.wMinute as u32
+}
+
 /// Local time as YYYYMMDD-HHMMSS.
 pub(crate) fn local_stamp(unix: f64) -> String {
     let l = local(unix);

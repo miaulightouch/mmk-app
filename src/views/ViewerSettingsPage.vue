@@ -4,6 +4,7 @@
 // below goes to those). Changes apply at once. In tabs like the host's settings page.
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { computed, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import ModeSwitch from '@/components/ModeSwitch.vue'
 import { useNarrow } from '@/lib/media'
 import { useTabSwipe } from '@/lib/tabSwipe'
@@ -23,6 +24,9 @@ import { useChartViewStore } from '@/stores/chartView'
 import { usePrefsStore } from '@/stores/prefs'
 import { useLanguage } from '@/lib/language'
 import { N, t } from '@/lib/i18n'
+import { KINDS } from '@/lib/notify'
+import { useNotifyStore } from '@/stores/notify'
+import type { NoticeKind } from '@/types'
 
 const prefs = usePrefsStore()
 const nav = useSideNav()
@@ -60,13 +64,25 @@ const units = computed({ get: () => prefs.units, set: (v: Units) => void prefs.s
 const smoothSecs = computed({ get: () => prefs.smoothSecs, set: (v: number) => void prefs.setPrefs({ smoothSecs: v }) })
 // The side menu is a drawer on a phone, with no mode to choose.
 const awake = canKeepAwake()
+// This device's own choices about notices: kept here and told to the host, which never changes them.
+const notify = useNotifyStore()
+const toasts = computed({ get: () => notify.prefs.toasts, set: (v: boolean) => (notify.prefs = { ...notify.prefs, toasts: v }) })
+/** A kind pops up here unless muted. */
+const popsHere = (k: NoticeKind) => !notify.prefs.muted.includes(k)
+function setPops(k: NoticeKind, on: boolean) {
+  const muted = notify.prefs.muted.filter((x) => x !== k)
+  notify.prefs = { ...notify.prefs, muted: on ? muted : [...muted, k] }
+}
 const TABS = [
   { key: 'display', text: N('顯示'), title: N('顯示') },
+  { key: 'notify', text: N('通知'), title: N('通知') },
   { key: 'awake', text: N('螢幕常亮'), title: N('螢幕常亮') },
   { key: 'link', text: N('連線'), title: N('連線') },
   { key: 'about', text: N('關於'), title: N('關於 MMK') },
 ] as const
-const tab = ref<string>('display')
+const route = useRoute()
+// Opened at a tab (the bell's 通知設定: ?tab=notify).
+const tab = ref<string>(typeof route.query.tab === 'string' && TABS.some((x) => x.key === route.query.tab) ? route.query.tab : 'display')
 /** No screen-on tab where this browser cannot keep the screen on. */
 const tabs = computed(() => TABS.filter((x) => x.key !== 'awake' || awake))
 // On a phone the tabs are a row on top: swipe sideways over the page to the next.
@@ -123,6 +139,9 @@ const scanning = ref(false)
       <div ref="pane" flex-1 min-h-0 overflow-auto px-6 py-4 max-sm:p-3>
         <TabsContent v-for="tb in tabs" :key="tb.key" :value="tb.key" max-w-2xl outline-none>
           <h3 mb-3 text-base font-semibold>{{ t(tb.title) }}</h3>
+          <p v-if="tb.key === 'notify'" mb-2 text-xs text-muted>
+            {{ t('只決定這台裝置要不要跳出；有哪些通知、何時通知由主機的設定決定。通知會用這台裝置的語言。') }}
+          </p>
           <p v-if="tb.key === 'display'" mb-2 text-xs text-muted>
             {{ t('只改這台裝置的畫面，不會影響主機或其他裝置。') }}
           </p>
@@ -186,6 +205,18 @@ const scanning = ref(false)
               </SettingRow>
               <SettingRow :title="t('DPS 圖縮放')" :hint="t('把 DPS 圖的縮放與捲動位置恢復成預設。')">
                 <button type="button" class="btn" @click="chart.reset()">{{ t('重設') }}</button>
+              </SettingRow>
+            </template>
+            <template v-else-if="tb.key === 'notify'">
+              <SettingRow
+                :title="t('跳出通知')"
+                :hint="t('通知來時在畫面上跳出。不論開關，通知都會記在右上角鈴鐺的清單裡。')"
+                toggle
+              >
+                <Toggle v-model="toasts" :label="t('跳出通知')" />
+              </SettingRow>
+              <SettingRow v-for="k in KINDS" :key="k.kind" :title="t(k.text)" :off="!toasts" toggle>
+                <Toggle :model-value="popsHere(k.kind)" :label="t(k.text)" :disabled="!toasts" @update:model-value="setPops(k.kind, !!$event)" />
               </SettingRow>
             </template>
             <template v-else-if="tb.key === 'awake'">

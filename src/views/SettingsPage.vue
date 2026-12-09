@@ -3,12 +3,14 @@
 // The form starts as a copy of the app's settings: their defaults live in the app only (src-tauri/src/lib.rs).
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import BuildRows from '@/components/BuildRows.vue'
 import ModeSwitch from '@/components/ModeSwitch.vue'
 import MoneyChoices from '@/components/MoneyChoices.vue'
 import SettingRow from '@/components/SettingRow.vue'
 import Icon from '@/components/Icon.vue'
 import NumberField from '@/components/ui/NumberField.vue'
+import MultiSelect from '@/components/ui/MultiSelect.vue'
 import Select from '@/components/ui/Select.vue'
 import Toggle from '@/components/ui/Toggle.vue'
 import { api, readOnly } from '@/lib/backend'
@@ -23,7 +25,8 @@ import { useAppStore } from '@/stores/app'
 import { useMeterStore } from '@/stores/meter'
 import { usePrefsStore } from '@/stores/prefs'
 import { useUpdateStore } from '@/stores/update'
-import type { Config, DeviceInfo } from '@/types'
+import { clockOf, minutesOf } from '@/lib/notify'
+import type { Channel, Config, DeviceInfo } from '@/types'
 import { host, N, t, type LangPref } from '@/lib/i18n'
 import { useLanguage } from '@/lib/language'
 
@@ -44,6 +47,7 @@ const TABS = [
   { key: 'capture', text: N('擷取'), title: N('網路擷取') },
   { key: 'display', text: N('顯示'), title: N('顯示') },
   { key: 'window', text: N('視窗'), title: N('視窗與系統匣') },
+  { key: 'notify', text: N('通知'), title: N('通知') },
   { key: 'web', text: N('遠端檢視'), title: N('遠端檢視') },
   { key: 'ext', text: N('擴充'), title: N('擴充') },
   { key: 'dev', text: N('開發'), title: N('開發用') },
@@ -51,7 +55,9 @@ const TABS = [
 ] as const
 /** Tabs a viewer sees but cannot change: the app refuses it too (`Config::for_remote`). */
 const HOST_ONLY: string[] = ['web', 'ext', 'dev', 'about']
-const tab = ref<string>('capture')
+const route = useRoute()
+// Opened at a tab (the bell's 通知設定: ?tab=notify).
+const tab = ref<string>(typeof route.query.tab === 'string' && TABS.some((x) => x.key === route.query.tab) ? route.query.tab : 'capture')
 /** The dev tab in dev builds (where `dev` is known), and in others while recordings are left to find. */
 const tabs = computed(() => TABS.filter((x) => x.key !== 'dev' || dev.value || hasCaptures.value))
 // On a phone the tabs are a row on top: swipe sideways over the page to the next.
@@ -287,6 +293,44 @@ const language = computed<LangPref>({
   },
 })
 const LANG_OPTIONS = lang.options
+
+/** The notices made, each with how long before its moment (barter's stock is back at the shop's reset: no lead). */
+const NOTICE_ROWS = [
+  { key: 'altering', title: N('加工完成'), hint: N('加工設施做完一件時。設提前幾分鐘，會在完成前通知。') },
+  { key: 'daily', title: N('每日任務未完成'), hint: N('每日任務重置前，今天玩過的角色還有沒做完的任務時。') },
+  { key: 'weekly', title: N('每週任務未完成'), hint: N('每週任務重置前，本週玩過的角色還有沒做完的任務時。') },
+  { key: 'barter', title: N('以物易物可再買'), hint: N('商店庫存追蹤裡追蹤的商品這一輪買完了，在商店重置時。') },
+  { key: 'quest', title: N('任務快結束'), hint: N('進行中的任務或打工到期前。') },
+] as const
+/** Quiet hours, as the time fields show them. */
+const quietFrom = computed({
+  get: () => clockOf(form.value?.notify.quiet.from ?? 0),
+  set: (v: string) => form.value && (form.value.notify.quiet.from = minutesOf(v, form.value.notify.quiet.from)),
+})
+const quietTo = computed({
+  get: () => clockOf(form.value?.notify.quiet.to ?? 0),
+  set: (v: string) => form.value && (form.value.notify.quiet.to = minutesOf(v, form.value.notify.quiet.to)),
+})
+/** Where a notice can go; Web Push (to a phone, also with its page closed) is offered but not provided yet. */
+const CHANNELS = computed(() => [
+  { value: 'app' as Channel, text: t('MMK 視窗') },
+  { value: 'remote' as Channel, text: t('遠端檢視頁面') },
+  { value: 'native' as Channel, text: t('Windows 通知') },
+  { value: 'push' as Channel, text: t('手機推播'), disabled: true, note: t('尚未提供') },
+])
+/** Where the rules send notices now (as set here, saved or not): where a try goes. */
+const chosenChannels = computed(() => {
+  const n = form.value?.notify
+  if (!n) return []
+  const all = new Set(NOTICE_ROWS.flatMap((r) => n[r.key].channels))
+  return CHANNELS.value.map((c) => c.value).filter((c) => all.has(c))
+})
+const tried = ref(false)
+async function tryNotice() {
+  await api.notifyTry(chosenChannels.value).catch(() => {})
+  tried.value = true
+  setTimeout(() => (tried.value = false), 3000)
+}
 
 // Replaying a recording in place of capturing: dev builds only (devRecordings fails in others).
 /** What can be replayed; null in release builds, where the section is left out. */
@@ -532,6 +576,62 @@ onMounted(async () => {
                 </SettingRow>
                 <SettingRow :title="t('啟動時收進系統匣')" :hint="t('開啟 MMK 時不顯示視窗。')" toggle>
                   <Toggle v-model="form.startInTray" />
+                </SettingRow>
+              </template>
+
+              <template v-else-if="tb.key === 'notify'">
+                <SettingRow
+                  :title="t('啟用通知')"
+                  :hint="t('依角色的進度預先排好通知；MMK 重新開啟後依保存的進度重新排程。每種通知可選擇送到哪裡，一個都不選就不通知；送出的通知都會記在鈴鐺的清單裡。遠端檢視頁面要開著才收得到；手機推播（關掉頁面也收得到）尚未提供。')"
+                  toggle
+                >
+                  <Toggle v-model="form.notify.enabled" :label="t('啟用通知')" />
+                </SettingRow>
+                <SettingRow
+                  v-for="r in NOTICE_ROWS"
+                  :key="r.key"
+                  :title="t(r.title)"
+                  :hint="t(r.hint)"
+                  :off="!form.notify.enabled"
+                  wrap
+                >
+                  <NumberField
+                    v-if="r.key !== 'barter'"
+                    v-model="form.notify[r.key].leadMins"
+                    :unit="t('分')"
+                    :min="0"
+                    :max="10080"
+                    :label="t('{name}：提前幾分鐘', { name: t(r.title) })"
+                    :disabled="!form.notify[r.key].channels.length"
+                  />
+                  <MultiSelect
+                    v-model="form.notify[r.key].channels"
+                    :options="CHANNELS"
+                    :none="t('不通知')"
+                    :label="t('{name}：通知到哪裡', { name: t(r.title) })"
+                    :disabled="!form.notify.enabled"
+                    w-72
+                  />
+                </SettingRow>
+                <SettingRow
+                  :title="t('安靜時段')"
+                  :hint="t('這段時間的通知只記在鈴鐺的清單裡，不跳出，也不發 Windows 通知。依這台電腦的時間。')"
+                  :off="!form.notify.enabled"
+                  wrap
+                >
+                  <input v-model="quietFrom" class="field" w-34 font-mono type="time" :aria-label="t('安靜時段開始')" :disabled="!form.notify.quiet.on" />
+                  <span text-muted>–</span>
+                  <input v-model="quietTo" class="field" w-34 font-mono type="time" :aria-label="t('安靜時段結束')" :disabled="!form.notify.quiet.on" />
+                  <Toggle v-model="form.notify.quiet.on" :label="t('安靜時段')" />
+                </SettingRow>
+                <SettingRow
+                  :title="t('試發一則通知')"
+                  :hint="t('依上面選的地方發一則試用的通知，不記在鈴鐺的清單裡。')"
+                  :off="!form.notify.enabled || !chosenChannels.length"
+                  wrap
+                >
+                  <span v-if="tried" text-xs text-muted role="status">{{ t('已發出') }}</span>
+                  <button type="button" class="btn" :disabled="!form.notify.enabled || !chosenChannels.length" @click="tryNotice">{{ t('試發') }}</button>
                 </SettingRow>
               </template>
 
