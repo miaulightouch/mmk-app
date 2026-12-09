@@ -4,6 +4,7 @@
 // known). Under it, the places for the runes and for planning equipment, which are not made yet. What is not known is
 // left out, not guessed. What it carries is the items page.
 import { computed, ref } from 'vue'
+import RunePanel from '@/components/character/RunePanel.vue'
 import Icon from '@/components/Icon.vue'
 import { iconUrl } from '@/lib/backend'
 import {
@@ -27,7 +28,7 @@ const names = useNamesStore()
 const { c, records, progress } = useCurrentCharacter()
 
 /** The places not made yet. */
-const TODO = [N('符文'), N('裝備規劃')]
+const TODO = [N('裝備規劃')]
 
 const left = computed(() => column(c.value, LEFT))
 const right = computed(() => column(c.value, RIGHT))
@@ -216,6 +217,7 @@ const gearTip = (g: Gear) =>
 
       <!-- Not made yet: the runes, and planning equipment. Nothing is shown in them until they are. -->
       <div grid gap-3 md:grid-cols-2>
+        <RunePanel :gear="c?.equipment ?? []" :held="records?.inventory?.socketables ?? []" />
         <section v-for="k in TODO" :key="k" class="card" data-todo :data-todo-name="k">
           <div class="card-head">
             <h2 class="card-title">{{ t(k) }}</h2>

@@ -1,6 +1,6 @@
 // The character page on a made-up character (src/dev/character.ts): its gear in two columns with how far each piece
 // is enhanced, who it is in between, what it is doing (and the quest it is on) and where; under them the places for
-// the runes and for planning equipment, not made yet. On a phone it is one column, nothing wider than the page. A
+// the runes, and the place for planning equipment, not made yet. On a phone it is one column, nothing wider than the page. A
 // change told by the app shows at once. What it carries is the items page (items.spec.ts).
 import { expect, open, test } from './lib'
 
@@ -31,9 +31,16 @@ test('character: gear, who and where, the places not made yet', async ({ page },
   await expect(page.locator('[data-quest]')).toContainText('第一步：收集素材 3/5')
   // What it carries is not here; the runes and the equipment plan are places only, with nothing made up in them.
   await expect(page.locator('[data-items]')).toHaveCount(0)
-  await expect(page.locator('[data-todo]')).toHaveCount(2)
-  await expect(page.locator('[data-todo][data-todo-name="符文"]')).toContainText('尚未實作')
+  await expect(page.locator('[data-todo]')).toHaveCount(1)
   await expect(page.locator('[data-todo][data-todo-name="裝備規劃"]')).toContainText('尚未實作')
+  // The runes: what is set in each worn piece (src/dev/character.ts), the total, and the gems held.
+  await expect(page.locator('[data-runes] [data-worn-gear]')).not.toHaveCount(0)
+  await expect(page.locator('[data-worn-gear]').first().locator('[data-socket]')).toHaveCount(2)
+  await expect(page.locator('[data-worn-gear]').first().locator('[data-socket]').first()).toContainText('樣本寶石甲')
+  await expect(page.locator('[data-worn-gear]').first().locator('[data-carved]')).toContainText('樣本符文')
+  await expect(page.locator('[data-total]')).toContainText('攻擊力 +8%')
+  await expect(page.locator('[data-held-row]')).toHaveCount(3)
+  await expect(page.locator('[data-held-row]').first()).toContainText('樣本寶石甲 ×3')
   await info.attach('character', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
 
   // The app tells of a change: shown as it comes.

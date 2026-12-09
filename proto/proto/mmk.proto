@@ -316,6 +316,9 @@ message GameData {
   // The altering facilities' icons (IconKind::Facility names), by AlteringFacility (absent: none read). Since
   // contract 1.20.
   map<uint32, string> altering_facility_icons = 50;
+  // Every socketable (a gem or a rune: what EquippedItem.socket_keys, EquippedItem.rune_key and SocketableStock.key
+  // name), by its key. Since contract 1.21.
+  map<uint32, Socketable> socketables = 52;
 }
 
 // An item's or a money's name and icon. Since contract 1.20.
@@ -756,6 +759,56 @@ message EquippedItem {
   bool enchanted = 11;
   // Its dye, channel by channel (empty: not told; a 0: that channel not dyed), for GetIcon.dye. Since contract 1.20.
   repeated uint32 dye = 13;
+  // What each of its sockets holds, in order (GameData.socketables key; 0: empty). Since contract 1.21.
+  repeated uint32 socket_keys = 14;
+  // The rune carved into it (a GameData.socketables key; 0: none), and what it gives at the item's enhancement
+  // (`enhance`). Since contract 1.21.
+  uint32 rune_key = 15;
+  repeated GearEffect rune_effects = 16;
+  // What its enchantment and amplification give, as the item has them. Since contract 1.21.
+  repeated GearEffect enchant_effects = 17;
+}
+
+// One effect of a gem, a rune or an enchantment, as the game words it, and what it does to damage where that is known
+// (the rest is shown as words only). Since contract 1.21.
+message GearEffect {
+  // As the game shows it (empty: not known).
+  string text = 1;
+  GearEffectKind kind = 2;
+  // A share (0.02: 2%) or, for GEAR_EFFECT_ATTACK_FLAT, attack power; 0 for an unspecified kind.
+  double value = 3;
+}
+
+enum GearEffectKind {
+  // Not worked into damage: shown as words.
+  GEAR_EFFECT_UNSPECIFIED = 0;
+  // Attack power ×(1 + value) (AttackPowerMultiplier).
+  GEAR_EFFECT_ATTACK = 1;
+  // Attack power + value (AttackPower).
+  GEAR_EFFECT_ATTACK_FLAT = 2;
+  // Damage dealt + value (DamageMultiplier).
+  GEAR_EFFECT_DAMAGE = 3;
+  // Final damage ×(1 + value) (MultiplicativeDamageAmplification).
+  GEAR_EFFECT_FINAL = 4;
+  // Critical rate + value, and the critical hit's extra (CriticalRate, CriticalDamageAmplification).
+  GEAR_EFFECT_CRIT_RATE = 5;
+  GEAR_EFFECT_CRIT_DAMAGE = 6;
+  // Damage of Powerful and of Rapid hits + value.
+  GEAR_EFFECT_POWERFUL_DAMAGE = 7;
+  GEAR_EFFECT_RAPID_DAMAGE = 8;
+}
+
+// A gem or a rune that can be set into an item. Since contract 1.21.
+message Socketable {
+  // As the game shows it (empty: not known).
+  string name = 1;
+  // Its icon, for GetIcon with `icon_kind` (empty: none).
+  string icon = 2;
+  IconKind icon_kind = 3;
+  // What it gives (for a rune carved into an item: EquippedItem.rune_effects, which has its enhancement counted).
+  repeated GearEffect effects = 4;
+  // Its rarity as the game numbers it (absent: not read).
+  optional uint32 rarity = 5;
 }
 
 // A line said in the guild channel, as the server told it. Lines already said when the app started listening are not
@@ -1119,6 +1172,14 @@ message BarterRecords {
 message InventoryRecords {
   repeated ItemStock items = 1;
   repeated MoneyStock wallet = 2;
+  // Gems and runes held. Since contract 1.21.
+  repeated SocketableStock socketables = 3;
+}
+
+message SocketableStock {
+  // GameData.socketables key.
+  uint32 key = 1;
+  uint32 count = 2;
 }
 
 message ItemStock {

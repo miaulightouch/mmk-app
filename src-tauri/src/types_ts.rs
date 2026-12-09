@@ -11,7 +11,8 @@ use crate::ext::ExtEvent;
 use crate::game::{
     AbyssDifficulty, AbyssGroupInfo, AbyssSchedule, AbyssStageInfo, AlteringItem, ArbeitDifficulty,
     ArbeitInfo, ArbeitKind, BarterCycle, BarterProduct, BarterScope, BarterShop,
-    DimensionHoleLimits, GameNames, ItemInfo, MissionInfo, RaidGroupInfo, RaidInfo, RaidSchedule,
+    DimensionHoleLimits, GameNames, GearEffect, GearEffectKind, ItemInfo, MissionInfo,
+    RaidGroupInfo, RaidInfo, RaidSchedule, Socketable,
 };
 use crate::notify::{
     Channel, DevicePrefs, NoticeKind, Notification, NotifyConfig, NotifyList, NotifyRule,
@@ -23,7 +24,7 @@ use crate::progress::{
     AlteringWorkState, ArbeitBoardState, ArbeitJobState, ArbeitStatus, BarterPurchaseState,
     CharacterProgress, DimensionState, InventoryState, ItemStockState, MembershipState,
     MissionState, MoneyStockState, Progress, QuestKind, QuestObjectiveState, QuestState,
-    QuestStatus, RaidGroupState, RaidState, Records,
+    QuestStatus, RaidGroupState, RaidState, Records, SocketableStockState,
 };
 use crate::push::{PushStatus, SubKeys, Subscription};
 use crate::replay::ReplayFrame;
@@ -141,6 +142,10 @@ fn generate() -> String {
         AlteringFacility,
         InventoryState,
         ItemStockState,
+        SocketableStockState,
+        GearEffect,
+        GearEffectKind,
+        Socketable,
         MoneyStockState,
         QuestState,
         QuestObjectiveState,

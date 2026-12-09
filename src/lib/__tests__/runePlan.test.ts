@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest'
+import type { Gear, HitView, Socketable } from '@/types'
+import { gearEffects, suggest, sumEffects, swapRatio } from '@/lib/runePlan'
+
+const hit = (amount: number, over: Partial<HitView> = {}, steps: { kind: string; factor: number }[] = []): HitView =>
+  ({
+    t: 0,
+    seq: 0,
+    src: 1,
+    dst: 2,
+    skill: 3,
+    amount,
+    crit: false,
+    tags: [],
+    absorbed: 0,
+    calc: {
+      attack: 1000,
+      coef: 1,
+      enhance: 1,
+      base: 1000,
+      steps: steps.map((s) => ({ ...s, inferred: false, sources: [] })),
+      predicted: amount,
+      defence: null,
+      target: null,
+      rest: 1,
+      missing: [],
+    },
+    ...over,
+  }) as HitView
+
+const gem = (value: number, kind: 'attack' | 'damage' | 'critRate' | 'text' = 'damage'): Socketable => ({
+  name: 'g',
+  icon: '',
+  rune: false,
+  rarity: null,
+  effects: [{ text: '', kind, value }],
+})
+
+describe('swapRatio', () => {
+  it('moves the damage bonus step by its share', () => {
+    // dmg step 1.2 → 1.3 with +0.1 more.
+    const hits = [hit(100, {}, [{ kind: 'dmg', factor: 1.2 }])]
+    const { ratio } = swapRatio(hits, {}, { damage: 0.1 })
+    expect(ratio).toBeCloseTo(1.3 / 1.2)
+  })
+  it('counts a bonus no step has yet from 1', () => {
+    expect(swapRatio([hit(100)], {}, { damage: 0.1 }).ratio).toBeCloseTo(1.1)
+  })
+  it('takes the removed effect off', () => {
+    // The step holds the removed 0.1 (1.1 in all).
+    const hits = [hit(100, {}, [{ kind: 'dmg', factor: 1.1 }])]
+    expect(swapRatio(hits, { damage: 0.1 }, { damage: 0.1 }).ratio).toBe(1)
+    expect(swapRatio(hits, { damage: 0.1 }, {}).ratio).toBeCloseTo(1 / 1.1)
+  })
+  it('changes the expected share of critical hits', () => {
+    const hits = [hit(100, { crit: true }, [{ kind: 'crit', factor: 2.4 }]), hit(100), hit(100), hit(100)]
+    // 25% → 35%: (1+.35×1.4)/(1+.25×1.4)
+    expect(swapRatio(hits, {}, { critRate: 0.1 }).ratio).toBeCloseTo((1 + 0.35 * 1.4) / (1 + 0.25 * 1.4))
+  })
+  it('leaves out hits without a receipt', () => {
+    expect(swapRatio([hit(100, { calc: null })], {}, { damage: 1 })).toEqual({ ratio: 1, used: 0 })
+  })
+})
+
+describe('suggest', () => {
+  const sockets = { 1: gem(0.02), 2: gem(0.05), 3: gem(0, 'text') }
+  const gear = [{ slot: 'weapon', key: 9, socketKeys: [1, 0] }] as unknown as Gear[]
+  it('ranks swaps best first and skips what changes nothing', () => {
+    const got = suggest(
+      gear,
+      sockets,
+      [
+        { key: 2, count: 1 },
+        { key: 3, count: 4 },
+      ],
+      [hit(100)],
+    )
+    // Gem 3 is words only: into the empty socket it changes nothing; over gem 1 it only loses.
+    expect(got.map((s) => [s.socket, s.to])).toEqual([
+      [1, 2],
+      [0, 2],
+      [0, 3],
+    ])
+    expect(got[0]!.change).toBeCloseTo(0.05)
+    expect(got[2]!.change).toBeLessThan(0)
+  })
+  it('sums what is counted and leaves the words', () => {
+    expect(
+      sumEffects([
+        { text: 'a', kind: 'damage', value: 0.1 },
+        { text: 'b', kind: 'text', value: 0 },
+      ]),
+    ).toEqual({ damage: 0.1 })
+  })
+  it('gathers sockets, rune and enchantment', () => {
+    const g = {
+      socketKeys: [1, 0],
+      runeEffects: [{ text: 'r', kind: 'text', value: 0 }],
+      enchantEffects: [],
+    } as unknown as Gear
+    expect(gearEffects(g, sockets)).toHaveLength(2)
+  })
+})
