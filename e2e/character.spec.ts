@@ -25,10 +25,10 @@ test('character: gear, who and where, the places not made yet', async ({ page },
   await expect(page.locator('[data-level]')).toHaveText('Lv.85')
   await expect(page.locator('[data-job]')).toHaveText('職業 001')
   await expect(page.locator('[data-combat-score]')).toContainText((42367).toLocaleString('en-US'))
-  await expect(page.locator('[data-activity]')).toHaveAttribute('data-value', 'gathering')
+  // What it is doing and the quest it is on are not shown: the game tells neither (nothing is guessed).
+  await expect(page.locator('[data-activity]')).toHaveCount(0)
+  await expect(page.locator('[data-quest]')).toHaveCount(0)
   await expect(page.locator('[data-zone]')).toHaveText('地區甲 002')
-  // The quest it is on: the first accepted one still to be done, the main story first (src/dev/progress.ts).
-  await expect(page.locator('[data-quest]')).toContainText('第一步：收集素材 3/5')
   // What it carries is not here; the runes and the equipment plan are places only, with nothing made up in them.
   await expect(page.locator('[data-items]')).toHaveCount(0)
   await expect(page.locator('[data-todo]')).toHaveCount(2)
@@ -45,7 +45,6 @@ test('character: gear, who and where, the places not made yet', async ({ page },
       level: 86,
       combatScore: 43000,
       zone: 100001,
-      activity: 'combat',
       bag: null,
       accountStorage: null,
       characterStorage: null,
@@ -54,7 +53,6 @@ test('character: gear, who and where, the places not made yet', async ({ page },
     })
   })
   await expect(page.locator('[data-level]')).toHaveText('Lv.86')
-  await expect(page.locator('[data-activity]')).toHaveAttribute('data-value', 'combat')
   await expect(page.locator('[data-gear-unknown]')).toBeVisible()
 })
 

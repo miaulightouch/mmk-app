@@ -63,7 +63,6 @@ test('items: weights, what is held, the wallet', async ({ page }, info) => {
       level: 86,
       combatScore: 43000,
       zone: 100001,
-      activity: 'combat',
       bag: null,
       accountStorage: null,
       characterStorage: null,

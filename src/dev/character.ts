@@ -47,7 +47,6 @@ export function sampleCharacter(): Character {
     level: 85,
     combatScore: 42367,
     zone: 100002,
-    activity: 'gathering',
     bag: { weight: 869.7, capacity: 1230 },
     accountStorage: { weight: 3120.5, capacity: 5000 },
     characterStorage: { weight: null, capacity: 2000 },

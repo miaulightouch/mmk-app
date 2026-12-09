@@ -1,17 +1,13 @@
 // What the character page shows of our character (views/CharacterPage.vue): its gear in two columns as the game lays
-// it out around the character, what it is doing, and how much it carries.
+// it out around the character, and how much it carries.
 import { N } from '@/lib/i18n'
-import { questText } from '@/lib/quests'
 import type {
-  Activity,
   Character,
   EquipSlot,
-  GameNames,
   Gear,
   InventoryState,
   ItemInfo,
   Load,
-  QuestState,
 } from '@/types'
 
 /** The gear's two columns, top to bottom. */
@@ -30,18 +26,6 @@ export const SLOT_NAMES: Record<EquipSlot, string> = {
   ring2: N('戒指 2'),
   emblem: N('徽章'),
   other: N('其他'),
-}
-
-export const ACTIVITIES: Record<Activity, { text: string; tone: string }> = {
-  unknown: { text: N('未知'), tone: 'text-muted' },
-  idle: { text: N('閒置'), tone: 'text-muted' },
-  combat: { text: N('戰鬥中'), tone: 'text-bad' },
-  gathering: { text: N('採集中'), tone: 'text-good' },
-  fishing: { text: N('釣魚中'), tone: 'text-good' },
-  crafting: { text: N('製作中'), tone: 'text-warn' },
-  riding: { text: N('騎乘中'), tone: 'text-accent' },
-  resting: { text: N('休息中'), tone: 'text-muted' },
-  down: { text: N('倒地'), tone: 'text-bad' },
 }
 
 /** A column's slots, each with what is worn there (null: nothing, or not known yet). */
@@ -74,7 +58,7 @@ export function loadShare(l: Load | null | undefined): number | null {
 
 /** Whether anything at all is known of our character. */
 export function known(c: Character | null): boolean {
-  return !!c && (c.name != null || c.equipmentKnown || c.activity !== 'unknown' || c.bag != null)
+  return !!c && (c.name != null || c.equipmentKnown || c.bag != null)
 }
 
 /** Where items are kept: the bag and the two storages. */
@@ -120,51 +104,3 @@ export function seenMoneys(characters: { records?: { inventory: InventoryState |
   return [...s].sort((a, b) => a - b)
 }
 
-/** Counts of each accepted quest's objectives, to tell which one moved last. */
-export type QuestCounts = Map<number, string>
-
-export function questCounts(quests: QuestState[] | null | undefined): QuestCounts {
-  return new Map(
-    (quests ?? [])
-      .filter((q) => q.status === 'accepted')
-      .map((q) => [q.instance, q.objectives.map((o) => o.count).join(',')]),
-  )
-}
-
-/** The accepted quest whose objectives moved between two tellings (none: none did, or it was the first). */
-export function movedQuest(before: QuestCounts | null, now: QuestCounts): number | null {
-  if (!before) return null
-  for (const [instance, counts] of now) {
-    const was = before.get(instance)
-    if (was != null && was !== counts) return instance
-  }
-  for (const instance of now.keys()) if (!before.has(instance)) return instance
-  return null
-}
-
-/** Which kinds of quest one is likelier on, first. */
-const ON: Record<QuestState['kind'], number> = { main: 0, side: 1, event: 2, lowMain: 3, unknown: 4 }
-
-/**
- * The quest the character is on, as best told: the game says nothing of which one is tracked, so it is the one whose
- * objectives moved last (`recent`), or else the first accepted one still to be done: the main story, then side quests,
- * events, and the weekly goals last (always there, seldom what one is on).
- */
-export function activeQuest(quests: QuestState[] | null | undefined, recent: number | null): QuestState | null {
-  const accepted = (quests ?? []).filter((q) => q.status === 'accepted')
-  const open = (q: QuestState) => q.objectives.some((o) => o.goal > 0 && o.count < o.goal)
-  return (
-    accepted.find((q) => q.instance === recent && open(q)) ??
-    accepted.filter(open).sort((a, b) => ON[a.kind] - ON[b.kind])[0] ??
-    null
-  )
-}
-
-/** A quest as one line: its step (or title), then the objective at hand and how far it is ("採集：採 某物 0/10"). */
-export function questLine(q: QuestState, names: Pick<GameNames, 'npcs' | 'questWords'>): string {
-  const text = (x: string) => questText(x, names.npcs, names.questWords ?? {})
-  const head = text(q.stepTitle) || text(q.title)
-  const o = q.objectives.find((o) => o.goal > 0 && o.count < o.goal) ?? q.objectives[0]
-  const what = o ? [text(o.text), o.goal > 0 ? `${o.count}/${o.goal}` : ''].filter(Boolean).join(' ') : ''
-  return [head, what].filter(Boolean).join('：')
-}
