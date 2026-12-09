@@ -327,6 +327,16 @@ message GameData {
   // is an item key too, so a recipe can be followed down to what has no recipe. Since contract 1.21. (51 is ui_terms,
   // 52 socketables.)
   map<uint32, RecipeList> recipes = 53;
+  // The kinds of map objects the client has (chests, quest orbs), by the key a MapObject carries. Since contract 1.21.
+  repeated MapObjectType map_objects = 54;
+}
+
+// What a map object's key stands for. Since contract 1.21.
+message MapObjectType {
+  uint32 key = 1;
+  MapObjectKind kind = 2;
+  // The client's name for it, in its language (a chest: 木箱, 黃金箱); empty: none read.
+  string name = 3;
 }
 
 // Every way to make one item. Since contract 1.21.
@@ -698,6 +708,14 @@ message Event {
     CharacterState character = 19;
     // Since contract 1.20.
     SelfIdentity self_identity = 20;
+    // Since contract 1.21.
+    Positions positions = 21;
+    // Since contract 1.21.
+    PartyMembers party_members = 22;
+    // Since contract 1.21.
+    MapObject map_object = 23;
+    // Since contract 1.21.
+    MapObjectGone map_object_gone = 24;
   }
 }
 
@@ -713,6 +731,63 @@ message SelfIdentity {
   uint64 character_id = 2;
   // The game server group (realm) the character is on; 0: not told yet.
   uint32 realm = 3;
+}
+
+// Where we and our party members are: told when it changed, in a batch at most every 150 ms of packet time.
+// Coordinates are metres on the zone's own plane (a new Zone starts them over); north is +y. Other players and
+// monsters are not told. Since contract 1.21.
+message Positions {
+  // Packet time.
+  double t = 1;
+  repeated EntityPosition positions = 2;
+}
+
+message EntityPosition {
+  // The entity's id in this zone (an Actor tells who it is); 0 when it is us and our entity is not known yet.
+  uint64 id = 1;
+  // True for our own character.
+  bool is_self = 2;
+  float x = 3;
+  float y = 4;
+  // Radians clockwise from north (+y): 0 north, π/2 east. Absent when the message did not tell it.
+  optional float heading = 5;
+}
+
+// Who is in our party, as far as they are in view (told whole, when it changes). Since contract 1.21.
+message PartyMembers {
+  // Packet time.
+  double t = 1;
+  bool in_party = 2;
+  // Entity ids of the other members in view (ours not included).
+  repeated uint64 members = 3;
+}
+
+// A prop of the map that came into view (told once; again if it changes). Only props within about 30 m of us are
+// ever told by the game, and none far away. Since contract 1.21.
+message MapObject {
+  // Packet time.
+  double t = 1;
+  uint64 id = 2;
+  MapObjectKind kind = 3;
+  // The prop's row key in the client's tables (GameData.map_objects tells what it is).
+  uint32 key = 4;
+  float x = 5;
+  float y = 6;
+  // Height; absent when not read.
+  optional float z = 7;
+}
+
+// A map object left view (or the zone). Since contract 1.21.
+message MapObjectGone {
+  double t = 1;
+  uint64 id = 2;
+}
+
+enum MapObjectKind {
+  MAP_OBJECT_KIND_UNSPECIFIED = 0;
+  MAP_OBJECT_KIND_CHEST = 1;
+  // The glittering orbs of quests ("小珠子").
+  MAP_OBJECT_KIND_QUEST_ORB = 2;
 }
 
 // Our own character's state: what it is doing, how much it carries, what it wears. Sent whole each time
