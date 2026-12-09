@@ -145,6 +145,17 @@ pub enum QuestStatus {
 pub struct InventoryState {
     pub items: Vec<ItemStockState>,
     pub wallet: Vec<MoneyStockState>,
+    /// Gems and runes held.
+    pub socketables: Vec<SocketableStockState>,
+}
+
+/// How many of a gem or a rune (`GameNames.socketables` key) are held.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SocketableStockState {
+    pub key: u32,
+    pub count: u32,
 }
 
 /// How many of an item (`BarterProduct.price_key`) are in the bag and in the storages.
@@ -493,6 +504,14 @@ impl From<&v1::Records> for Records {
                     .map(|m| MoneyStockState {
                         money: m.money,
                         amount: m.amount,
+                    })
+                    .collect(),
+                socketables: i
+                    .socketables
+                    .iter()
+                    .map(|s| SocketableStockState {
+                        key: s.key,
+                        count: s.count,
                     })
                     .collect(),
             }),

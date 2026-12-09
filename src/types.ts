@@ -964,6 +964,10 @@ export type GameNames = {
    * The client's own words for the app's labels, by term id (`GameData.ui_terms`).
    */
   uiTerms: { [key in string]: string }
+  /**
+   * Gems and runes (`Gear.socketKeys`, `Gear.runeKey`, `SocketableStock.key`) by key.
+   */
+  socketables: { [key in number]: Socketable }
 }
 
 /**
@@ -1450,7 +1454,14 @@ export type AlteringFacility = 'unknown' | 'metal' | 'wood' | 'cloth' | 'leather
 /**
  * What the character holds: items by kind, and money.
  */
-export type InventoryState = { items: Array<ItemStockState>; wallet: Array<MoneyStockState> }
+export type InventoryState = {
+  items: Array<ItemStockState>
+  wallet: Array<MoneyStockState>
+  /**
+   * Gems and runes held.
+   */
+  socketables: Array<SocketableStockState>
+}
 
 /**
  * How many of an item (`BarterProduct.price_key`) are in the bag and in the storages.
@@ -1463,6 +1474,49 @@ export type ItemStockState = {
    */
   accountStorage: number
   characterStorage: number
+}
+
+/**
+ * How many of a gem or a rune (`GameNames.socketables` key) are held.
+ */
+export type SocketableStockState = { key: number; count: number }
+
+/**
+ * One effect, as the game words it, and what it does to damage where known.
+ */
+export type GearEffect = {
+  text: string
+  kind: GearEffectKind
+  /**
+   * A share (0.02: 2%), or attack power for `attackFlat`.
+   */
+  value: number
+}
+
+/**
+ * What a gem's, a rune's or an enchantment's effect does to damage, where that is worked out.
+ */
+export type GearEffectKind =
+  'text' | 'attack' | 'attackFlat' | 'damage' | 'final' | 'critRate' | 'critDamage' | 'powerfulDamage' | 'rapidDamage'
+
+/**
+ * A gem or a rune that can be set into an item.
+ */
+export type Socketable = {
+  /**
+   * As the game shows it ('': not known).
+   */
+  name: string
+  /**
+   * Its icon ('': none), of the kind `rune` says.
+   */
+  icon: string
+  rune: boolean
+  /**
+   * As the game numbers it; missing: not read.
+   */
+  rarity: number | null
+  effects: Array<GearEffect>
 }
 
 /**
@@ -1648,12 +1702,6 @@ export type ChatRegion = {
 export type ChatHeard = { region: string; guild: string; name: string; lines: Array<ChatLine> }
 
 /**
- * What our character is doing.
- */
-export type Activity =
-  'unknown' | 'idle' | 'combat' | 'gathering' | 'fishing' | 'crafting' | 'riding' | 'resting' | 'down'
-
-/**
  * Where a piece of equipment is worn.
  */
 export type EquipSlot =
@@ -1696,6 +1744,19 @@ export type Gear = {
    * Its dye, as the end of its icon's name (`<icon>.<dye>`: the icon as dyed so); '': not dyed, or not told.
    */
   dye: string
+  /**
+   * What each socket holds, in order (`GameNames.socketables` key; 0: empty).
+   */
+  socketKeys: Array<number>
+  /**
+   * The rune carved into it (`GameNames.socketables` key; 0: none), and what it gives as enhanced.
+   */
+  runeKey: number
+  runeEffects: Array<GearEffect>
+  /**
+   * What its enchantment and amplification give.
+   */
+  enchantEffects: Array<GearEffect>
 }
 
 /**
@@ -1713,7 +1774,6 @@ export type Character = {
    * Zone key (`GameNames.zones`; 0: in a zone not known).
    */
   zone: number | null
-  activity: Activity
   bag: Load | null
   accountStorage: Load | null
   characterStorage: Load | null

@@ -320,10 +320,23 @@ message GameData {
   // language, by the app's term id (`crit`, `cancel`, `cat_weapon`, …; the ids are the core's `UI_TERMS`). A term
   // the client does not give is absent. Since contract 1.21.
   map<string, string> ui_terms = 51;
+  // Every socketable (a gem or a rune: what EquippedItem.socket_keys, EquippedItem.rune_key and SocketableStock.key
+  // name), by its key. Since contract 1.21.
+  map<uint32, Socketable> socketables = 52;
   // How each item is made, by the item's key (the key an ItemStock has): every recipe that makes it. Each ingredient
   // is an item key too, so a recipe can be followed down to what has no recipe. Since contract 1.21. (51 is ui_terms,
   // 52 socketables.)
   map<uint32, RecipeList> recipes = 53;
+  // The kinds of map objects the client has (chests, quest orbs), by the key a MapObject carries. Since contract 1.21.
+  repeated MapObjectType map_objects = 54;
+}
+
+// What a map object's key stands for. Since contract 1.21.
+message MapObjectType {
+  uint32 key = 1;
+  MapObjectKind kind = 2;
+  // The client's name for it, in its language (a chest: 木箱, 黃金箱); empty: none read.
+  string name = 3;
 }
 
 // Every way to make one item. Since contract 1.21.
@@ -713,6 +726,14 @@ message Event {
     CharacterState character = 19;
     // Since contract 1.20.
     SelfIdentity self_identity = 20;
+    // Since contract 1.21.
+    Positions positions = 21;
+    // Since contract 1.21.
+    PartyMembers party_members = 22;
+    // Since contract 1.21.
+    MapObject map_object = 23;
+    // Since contract 1.21.
+    MapObjectGone map_object_gone = 24;
   }
 }
 
@@ -728,6 +749,63 @@ message SelfIdentity {
   uint64 character_id = 2;
   // The game server group (realm) the character is on; 0: not told yet.
   uint32 realm = 3;
+}
+
+// Where we and our party members are: told when it changed, in a batch at most every 150 ms of packet time.
+// Coordinates are metres on the zone's own plane (a new Zone starts them over); north is +y. Other players and
+// monsters are not told. Since contract 1.21.
+message Positions {
+  // Packet time.
+  double t = 1;
+  repeated EntityPosition positions = 2;
+}
+
+message EntityPosition {
+  // The entity's id in this zone (an Actor tells who it is); 0 when it is us and our entity is not known yet.
+  uint64 id = 1;
+  // True for our own character.
+  bool is_self = 2;
+  float x = 3;
+  float y = 4;
+  // Radians clockwise from north (+y): 0 north, π/2 east. Absent when the message did not tell it.
+  optional float heading = 5;
+}
+
+// Who is in our party, as far as they are in view (told whole, when it changes). Since contract 1.21.
+message PartyMembers {
+  // Packet time.
+  double t = 1;
+  bool in_party = 2;
+  // Entity ids of the other members in view (ours not included).
+  repeated uint64 members = 3;
+}
+
+// A prop of the map that came into view (told once; again if it changes). Only props within about 30 m of us are
+// ever told by the game, and none far away. Since contract 1.21.
+message MapObject {
+  // Packet time.
+  double t = 1;
+  uint64 id = 2;
+  MapObjectKind kind = 3;
+  // The prop's row key in the client's tables (GameData.map_objects tells what it is).
+  uint32 key = 4;
+  float x = 5;
+  float y = 6;
+  // Height; absent when not read.
+  optional float z = 7;
+}
+
+// A map object left view (or the zone). Since contract 1.21.
+message MapObjectGone {
+  double t = 1;
+  uint64 id = 2;
+}
+
+enum MapObjectKind {
+  MAP_OBJECT_KIND_UNSPECIFIED = 0;
+  MAP_OBJECT_KIND_CHEST = 1;
+  // The glittering orbs of quests ("小珠子").
+  MAP_OBJECT_KIND_QUEST_ORB = 2;
 }
 
 // Our own character's state: what it is doing, how much it carries, what it wears. Sent whole each time
@@ -814,6 +892,56 @@ message EquippedItem {
   bool enchanted = 11;
   // Its dye, channel by channel (empty: not told; a 0: that channel not dyed), for GetIcon.dye. Since contract 1.20.
   repeated uint32 dye = 13;
+  // What each of its sockets holds, in order (GameData.socketables key; 0: empty). Since contract 1.21.
+  repeated uint32 socket_keys = 14;
+  // The rune carved into it (a GameData.socketables key; 0: none), and what it gives at the item's enhancement
+  // (`enhance`). Since contract 1.21.
+  uint32 rune_key = 15;
+  repeated GearEffect rune_effects = 16;
+  // What its enchantment and amplification give, as the item has them. Since contract 1.21.
+  repeated GearEffect enchant_effects = 17;
+}
+
+// One effect of a gem, a rune or an enchantment, as the game words it, and what it does to damage where that is known
+// (the rest is shown as words only). Since contract 1.21.
+message GearEffect {
+  // As the game shows it (empty: not known).
+  string text = 1;
+  GearEffectKind kind = 2;
+  // A share (0.02: 2%) or, for GEAR_EFFECT_ATTACK_FLAT, attack power; 0 for an unspecified kind.
+  double value = 3;
+}
+
+enum GearEffectKind {
+  // Not worked into damage: shown as words.
+  GEAR_EFFECT_UNSPECIFIED = 0;
+  // Attack power ×(1 + value) (AttackPowerMultiplier).
+  GEAR_EFFECT_ATTACK = 1;
+  // Attack power + value (AttackPower).
+  GEAR_EFFECT_ATTACK_FLAT = 2;
+  // Damage dealt + value (DamageMultiplier).
+  GEAR_EFFECT_DAMAGE = 3;
+  // Final damage ×(1 + value) (MultiplicativeDamageAmplification).
+  GEAR_EFFECT_FINAL = 4;
+  // Critical rate + value, and the critical hit's extra (CriticalRate, CriticalDamageAmplification).
+  GEAR_EFFECT_CRIT_RATE = 5;
+  GEAR_EFFECT_CRIT_DAMAGE = 6;
+  // Damage of Powerful and of Rapid hits + value.
+  GEAR_EFFECT_POWERFUL_DAMAGE = 7;
+  GEAR_EFFECT_RAPID_DAMAGE = 8;
+}
+
+// A gem or a rune that can be set into an item. Since contract 1.21.
+message Socketable {
+  // As the game shows it (empty: not known).
+  string name = 1;
+  // Its icon, for GetIcon with `icon_kind` (empty: none).
+  string icon = 2;
+  IconKind icon_kind = 3;
+  // What it gives (for a rune carved into an item: EquippedItem.rune_effects, which has its enhancement counted).
+  repeated GearEffect effects = 4;
+  // Its rarity as the game numbers it (absent: not read).
+  optional uint32 rarity = 5;
 }
 
 // A line said in the guild channel, as the server told it. Lines already said when the app started listening are not
@@ -1177,6 +1305,14 @@ message BarterRecords {
 message InventoryRecords {
   repeated ItemStock items = 1;
   repeated MoneyStock wallet = 2;
+  // Gems and runes held. Since contract 1.21.
+  repeated SocketableStock socketables = 3;
+}
+
+message SocketableStock {
+  // GameData.socketables key.
+  uint32 key = 1;
+  uint32 count = 2;
 }
 
 message ItemStock {

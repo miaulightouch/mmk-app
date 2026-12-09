@@ -39,6 +39,11 @@ export function sampleCharacter(): Character {
     enchanted: i % 2 === 0,
     // The head piece dyed red in its first channel.
     dye: slot === 'head' ? 'dyeff0000ff' + '0'.repeat(40) : '',
+    // Sockets: the first piece's hold gem 1 and 2, the rest's one gem 1 (or nothing).
+    socketKeys: i === 0 ? [900101, 900102] : i < 4 ? [900101, 0] : i < 6 ? [900101] : [],
+    runeKey: i < 2 ? 900104 : 0,
+    runeEffects: i < 2 ? [{ text: '攻擊力 +4%', kind: 'attack', value: 0.04 }] : [],
+    enchantEffects: i % 2 === 0 ? [{ text: '最大生命 +67', kind: 'text', value: 0 }] : [],
   }))
   return {
     // The first sample character's (src/dev/progress.ts), so that its quests and items show.
@@ -47,7 +52,6 @@ export function sampleCharacter(): Character {
     level: 85,
     combatScore: 42367,
     zone: 100002,
-    activity: 'gathering',
     bag: { weight: 869.7, capacity: 1230 },
     accountStorage: { weight: 3120.5, capacity: 5000 },
     characterStorage: { weight: null, capacity: 2000 },
