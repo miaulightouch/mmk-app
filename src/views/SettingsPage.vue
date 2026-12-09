@@ -10,13 +10,13 @@ import MoneyChoices from '@/components/MoneyChoices.vue'
 import SettingRow from '@/components/SettingRow.vue'
 import Icon from '@/components/Icon.vue'
 import NumberField from '@/components/ui/NumberField.vue'
-import MultiSelect from '@/components/ui/MultiSelect.vue'
+import ChannelButtons from '@/components/ChannelButtons.vue'
 import Select from '@/components/ui/Select.vue'
 import Toggle from '@/components/ui/Toggle.vue'
 import { api, readOnly } from '@/lib/backend'
 import type { DevReplayInfo, RegionInfo } from '@/types'
 import type { Units } from '@/lib/format'
-import { useNarrow } from '@/lib/media'
+import { useNarrow, useWide } from '@/lib/media'
 import { useTabSwipe } from '@/lib/tabSwipe'
 import { useExtensions } from '@/lib/extensions'
 import ExtensionSettings from '@/components/ExtensionSettings.vue'
@@ -37,6 +37,8 @@ const update = useUpdateStore()
 const back = useBack()
 useEscape(back)
 const narrow = useNarrow()
+// Room for the places' names beside their icons (else the icons alone, with the legend above the rows).
+const wide = useWide()
 const root = ref<HTMLElement | null>(null)
 /** Opened from another device, where the host allows it: the host's settings that are safe to change from there.
  * What could lock the viewer out is not shown, and the app refuses it too (`Config::for_remote`); the display
@@ -319,10 +321,10 @@ const quietTo = computed({
 })
 /** Where a notice can go; Web Push (to a phone, also with its page closed) is offered but not provided yet. */
 const CHANNELS = computed(() => [
-  { value: 'app' as Channel, text: t('MMK 視窗') },
-  { value: 'remote' as Channel, text: t('遠端檢視頁面') },
-  { value: 'native' as Channel, text: t('Windows 通知') },
-  { value: 'push' as Channel, text: t('手機推播'), note: pushDevices.value ? undefined : t('尚無手機啟用') },
+  { value: 'app' as Channel, text: t('MMK 視窗'), icon: 'window' as const },
+  { value: 'remote' as Channel, text: t('遠端檢視頁面'), icon: 'globe' as const },
+  { value: 'native' as Channel, text: t('Windows 通知'), icon: 'desktop' as const },
+  { value: 'push' as Channel, text: t('手機推播'), icon: 'phone' as const, note: pushDevices.value ? undefined : t('尚無手機啟用') },
 ])
 /** Where the rules send notices now (as set here, saved or not): where a try goes. */
 const chosenChannels = computed(() => {
@@ -572,11 +574,14 @@ onMounted(async () => {
                 <SettingRow
                   :title="t('啟用通知')"
                   :hint="
-                    t('每種通知可選送到哪裡，都不選就不通知。遠端檢視頁面要開著才收得到；手機推播需先在手機上啟用。')
+                    t('每種通知可選送到哪裡，一個都不亮就不通知。遠端檢視頁面要開著才收得到；手機推播需先在手機上啟用。')
                   "
                   toggle
                 >
                   <Toggle v-model="form.notify.enabled" :label="t('啟用通知')" />
+                </SettingRow>
+                <SettingRow v-if="!wide" :title="t('通知送到哪裡')" :hint="t('亮的圖示會送到那裡，暗的不送；一個都不亮就不通知。')" :off="!form.notify.enabled" below>
+                  <span v-for="c in CHANNELS" :key="c.value" flex items-center gap-1.5 text-sm text-muted><Icon :name="c.icon" :size="16" />{{ c.text }}</span>
                 </SettingRow>
                 <SettingRow
                   v-for="r in NOTICE_ROWS"
@@ -584,7 +589,8 @@ onMounted(async () => {
                   :title="t(r.title)"
                   :hint="t(r.hint)"
                   :off="!form.notify.enabled"
-                  wrap
+                  :below="wide"
+                  :keep="!wide"
                 >
                   <NumberField
                     v-if="r.key !== 'barter'"
@@ -595,13 +601,13 @@ onMounted(async () => {
                     :label="t('{name}：提前幾分鐘', { name: t(r.title) })"
                     :disabled="!form.notify[r.key].channels.length"
                   />
-                  <MultiSelect
+                  <ChannelButtons
                     v-model="form.notify[r.key].channels"
                     :options="CHANNELS"
-                    :none="t('不通知')"
                     :label="t('{name}：通知到哪裡', { name: t(r.title) })"
+                    :text="wide"
                     :disabled="!form.notify.enabled"
-                    w-72
+                    :class="wide ? '' : 'ml-auto'"
                   />
                 </SettingRow>
                 <SettingRow
