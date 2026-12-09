@@ -9,26 +9,39 @@ use crate::dev::{DevRecording, DevReplayInfo};
 use crate::engine::{State, Status};
 use crate::ext::ExtEvent;
 use crate::game::{
-    AbyssDifficulty, AbyssGroupInfo, AbyssSchedule, AbyssStageInfo, AlteringItem, ArbeitDifficulty, ArbeitInfo, ArbeitKind, BarterCycle, BarterProduct, BarterScope, BarterShop, DimensionHoleLimits,
-    GameNames, ItemInfo, MissionInfo, RaidGroupInfo, RaidInfo, RaidSchedule,
+    AbyssDifficulty, AbyssGroupInfo, AbyssSchedule, AbyssStageInfo, AlteringItem, ArbeitDifficulty,
+    ArbeitInfo, ArbeitKind, BarterCycle, BarterProduct, BarterScope, BarterShop,
+    DimensionHoleLimits, GameNames, ItemInfo, MissionInfo, RaidGroupInfo, RaidInfo, RaidSchedule,
 };
-use crate::notify::{Channel, DevicePrefs, NoticeKind, Notification, NotifyConfig, NotifyList, NotifyRule, QuietHours};
+use crate::notify::{
+    Channel, DevicePrefs, NoticeKind, Notification, NotifyConfig, NotifyList, NotifyRule,
+    QuietHours,
+};
 use crate::profile::ProfileInfo;
 use crate::progress::{
-    AbyssSeasonState, AbyssStageState, AlteringFacility, AlteringQueueState, AlteringState, AlteringWorkState, ArbeitBoardState, ArbeitJobState, ArbeitStatus, BarterPurchaseState, CharacterProgress,
-    DimensionState, InventoryState, ItemStockState, MembershipState, MissionState, MoneyStockState, Progress, QuestKind, QuestObjectiveState, QuestState, QuestStatus, RaidGroupState, RaidState,
-    Records,
+    AbyssSeasonState, AbyssStageState, AlteringFacility, AlteringQueueState, AlteringState,
+    AlteringWorkState, ArbeitBoardState, ArbeitJobState, ArbeitStatus, BarterPurchaseState,
+    CharacterProgress, DimensionState, InventoryState, ItemStockState, MembershipState,
+    MissionState, MoneyStockState, Progress, QuestKind, QuestObjectiveState, QuestState,
+    QuestStatus, RaidGroupState, RaidState, Records,
 };
 use crate::push::{PushStatus, SubKeys, Subscription};
 use crate::replay::ReplayFrame;
 use crate::sysstat::Usage;
 use crate::update::UpdateState;
 use crate::web::{Access, AccessUrl, Update};
-use crate::{BarterTrack, BuildInfo, CloseAction, Config as AppConfig, CoreBuild, DeviceInfo, Language, LimitBy, Prefs, RegionInfo};
-use mmk_ext::host::{HookInfo, Info as ExtensionInfo, Order as HookOrder, Page as ExtensionPage, Ui as ExtensionUi};
+use crate::{
+    BarterTrack, BuildInfo, CloseAction, Config as AppConfig, CoreBuild, DeviceInfo, Language,
+    LimitBy, Prefs, RegionInfo,
+};
+use mmk_ext::host::{
+    HookInfo, Info as ExtensionInfo, Order as HookOrder, Page as ExtensionPage, Ui as ExtensionUi,
+};
 use mmk_meter::calc::{CalcSource, CalcStep, HitCalc, StepKind};
 use mmk_meter::hits::{EffectSpan, HitLog, HitView};
-use mmk_meter::view::{ActorSeries, ActorView, FightSummary, MeterView, Role, SkillSeries, SkillView, TimelineDetail};
+use mmk_meter::view::{
+    ActorSeries, ActorView, FightSummary, MeterView, Role, SkillSeries, SkillView, TimelineDetail,
+};
 
 const HEADER: &str = "// Shapes of what the backend sends, generated from the Rust types (src-tauri/src/types_ts.rs).\n// Do not edit: change the Rust types and run `npm run types`.\n";
 
@@ -159,14 +172,39 @@ fn generate() -> String {
         DevRecording,
     );
     // Every command, by the name the UI calls it with (commands.rs).
-    let names: Vec<String> = crate::COMMANDS.iter().map(|c| format!("  | '{}'", c.name)).collect();
+    let names: Vec<String> = crate::COMMANDS
+        .iter()
+        .map(|c| format!("  | '{}'", c.name))
+        .collect();
     out.push_str(&format!("\n/** The app's commands (the list is in src-tauri/src/lib.rs). */\nexport type Command =\n{}\n", names.join("\n")));
     // Values the UI has to agree with the backend on.
-    let mut value = |docs: &str, name: &str, ty: &str, v: String| out.push_str(&format!("\n/** {docs} */\nexport const {name}{ty} = {v}\n"));
-    value("`skill` of extra damage that belongs to no skill or status effect.", "EXTRA_SKILL", "", mmk_proto::EXTRA_SKILL.to_string());
-    value("Set in `skill` when the damage is a status effect's: the other bits are the effect's key.", "EFFECT_SKILL", "", mmk_proto::EFFECT_SKILL.to_string());
-    value("Seconds of each timeline a partial meter update carries (web.rs).", "TAIL_SECS", "", crate::web::TAIL_SECS.to_string());
-    value("Every this many meter updates, the whole view goes (web.rs).", "FULL_EVERY", "", crate::web::FULL_EVERY.to_string());
+    let mut value = |docs: &str, name: &str, ty: &str, v: String| {
+        out.push_str(&format!("\n/** {docs} */\nexport const {name}{ty} = {v}\n"))
+    };
+    value(
+        "`skill` of extra damage that belongs to no skill or status effect.",
+        "EXTRA_SKILL",
+        "",
+        mmk_proto::EXTRA_SKILL.to_string(),
+    );
+    value(
+        "Set in `skill` when the damage is a status effect's: the other bits are the effect's key.",
+        "EFFECT_SKILL",
+        "",
+        mmk_proto::EFFECT_SKILL.to_string(),
+    );
+    value(
+        "Seconds of each timeline a partial meter update carries (web.rs).",
+        "TAIL_SECS",
+        "",
+        crate::web::TAIL_SECS.to_string(),
+    );
+    value(
+        "Every this many meter updates, the whole view goes (web.rs).",
+        "FULL_EVERY",
+        "",
+        crate::web::FULL_EVERY.to_string(),
+    );
     value(
         "The settings of a first start (`saveCaptures` as in a dev build; a release build starts with it off).",
         "DEFAULT_CONFIG",
@@ -180,5 +218,9 @@ fn generate() -> String {
 #[test]
 #[ignore]
 fn write_types_ts() {
-    std::fs::write(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src/types.ts"), generate()).unwrap();
+    std::fs::write(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src/types.ts"),
+        generate(),
+    )
+    .unwrap();
 }

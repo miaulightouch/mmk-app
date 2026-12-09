@@ -6,9 +6,13 @@ use std::mem::{size_of, zeroed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, INVALID_HANDLE_VALUE};
-use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
 use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
-use windows_sys::Win32::System::Threading::{GetCurrentProcessId, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows_sys::Win32::System::Threading::{
+    GetCurrentProcessId, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+};
 
 #[derive(Clone, Copy, Debug, Default, serde::Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -39,7 +43,8 @@ fn proc_info(pid: u32) -> Option<(u64, u64)> {
         if h.is_null() {
             return None;
         }
-        let (mut c, mut e, mut k, mut u): (FILETIME, FILETIME, FILETIME, FILETIME) = (zeroed(), zeroed(), zeroed(), zeroed());
+        let (mut c, mut e, mut k, mut u): (FILETIME, FILETIME, FILETIME, FILETIME) =
+            (zeroed(), zeroed(), zeroed(), zeroed());
         let mut m: PROCESS_MEMORY_COUNTERS_EX = zeroed();
         m.cb = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
         let ok_t = GetProcessTimes(h, &mut c, &mut e, &mut k, &mut u) != 0;
@@ -61,7 +66,10 @@ struct Proc {
 fn processes() -> Arc<Vec<Proc>> {
     static LAST: Mutex<Option<(Instant, Arc<Vec<Proc>>)>> = Mutex::new(None);
     let mut last = LAST.lock();
-    if let Some((_, p)) = last.as_ref().filter(|(t, _)| t.elapsed() < Duration::from_millis(900)) {
+    if let Some((_, p)) = last
+        .as_ref()
+        .filter(|(t, _)| t.elapsed() < Duration::from_millis(900))
+    {
         return p.clone();
     }
     let mut out = vec![];
@@ -72,9 +80,17 @@ fn processes() -> Arc<Vec<Proc>> {
             e.dwSize = size_of::<PROCESSENTRY32W>() as u32;
             if Process32FirstW(snap, &mut e) != 0 {
                 loop {
-                    let len = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+                    let len = e
+                        .szExeFile
+                        .iter()
+                        .position(|&c| c == 0)
+                        .unwrap_or(e.szExeFile.len());
                     let exe = String::from_utf16_lossy(&e.szExeFile[..len]).to_lowercase();
-                    out.push(Proc { pid: e.th32ProcessID, parent: e.th32ParentProcessID, exe });
+                    out.push(Proc {
+                        pid: e.th32ProcessID,
+                        parent: e.th32ParentProcessID,
+                        exe,
+                    });
                     if Process32NextW(snap, &mut e) == 0 {
                         break;
                     }
@@ -95,7 +111,12 @@ fn process_tree(root: u32) -> Vec<u32> {
     let mut i = 0;
     while i < out.len() {
         let p = out[i];
-        out.extend(procs.iter().filter(|c| c.parent == p && c.pid != p).map(|c| c.pid));
+        out.extend(
+            procs
+                .iter()
+                .filter(|c| c.parent == p && c.pid != p)
+                .map(|c| c.pid),
+        );
         i += 1;
     }
     out
@@ -112,12 +133,19 @@ impl Sampler {
         let mut times = HashMap::new();
         let mut u = Usage::default();
         let prev = self.last.take();
-        let wall = prev.as_ref().map(|(t, _)| now.duration_since(*t).as_secs_f32()).unwrap_or(0.0);
+        let wall = prev
+            .as_ref()
+            .map(|(t, _)| now.duration_since(*t).as_secs_f32())
+            .unwrap_or(0.0);
         for pid in process_tree(me) {
-            let Some((cpu, private)) = proc_info(pid) else { continue };
+            let Some((cpu, private)) = proc_info(pid) else {
+                continue;
+            };
             times.insert(pid, cpu);
             let pct = match (&prev, wall > 0.0) {
-                (Some((_, old)), true) => old.get(&pid).map_or(0.0, |o| (cpu.saturating_sub(*o)) as f32 / 1e7 / wall / self.cpus * 100.0),
+                (Some((_, old)), true) => old.get(&pid).map_or(0.0, |o| {
+                    (cpu.saturating_sub(*o)) as f32 / 1e7 / wall / self.cpus * 100.0
+                }),
                 _ => 0.0,
             };
             let mb = private as f32 / 1048576.0;
@@ -157,7 +185,9 @@ pub fn image_paths(exe: &str) -> Vec<std::path::PathBuf> {
             let mut buf = [0u16; 1024];
             let mut n = buf.len() as u32;
             if QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut n) != 0 {
-                out.push(std::path::PathBuf::from(String::from_utf16_lossy(&buf[..n as usize])));
+                out.push(std::path::PathBuf::from(String::from_utf16_lossy(
+                    &buf[..n as usize],
+                )));
             }
             CloseHandle(h);
         }

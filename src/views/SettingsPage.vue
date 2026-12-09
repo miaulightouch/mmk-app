@@ -319,10 +319,10 @@ const LANG_OPTIONS = lang.options
 /** The notices made, each with how long before its moment (barter's stock is back at the shop's reset: no lead). */
 const NOTICE_ROWS = [
   { key: 'altering', title: N('加工完成') },
-  { key: 'daily', title: N('每日任務未完成'), hint: N('重置前還有沒做完的任務時。') },
-  { key: 'weekly', title: N('每週任務未完成'), hint: N('重置前還有沒做完的任務時。') },
-  { key: 'barter', title: N('以物易物可再買'), hint: N('已追蹤的商品在商店重置時。') },
-  { key: 'quest', title: N('任務快結束'), hint: N('任務或兼職到期前。') },
+  { key: 'daily', title: N('每日任務未完成') },
+  { key: 'weekly', title: N('每週任務未完成') },
+  { key: 'barter', title: N('以物易物可再買') },
+  { key: 'quest', title: N('任務快結束') },
 ] as const
 /** Quiet hours, as the time fields show them. */
 const quietFrom = computed({
@@ -592,8 +592,7 @@ onMounted(async () => {
                   v-for="r in NOTICE_ROWS"
                   :key="r.key"
                   :title="t(r.title)"
-                  :hint="'hint' in r ? t(r.hint) : undefined"
-                  :off="!form.notify.enabled"
+                                    :off="!form.notify.enabled"
                   :below="wide"
                   :keep="!wide"
                 >
@@ -679,7 +678,7 @@ onMounted(async () => {
                     :list="extensions"
                     @removed="(id) => (extensions = extensions.filter((e) => e.id !== id))"
                   />
-                  <p v-else-if="app.config?.extensions" class="empty">{{ t('extensions 資料夾裡沒有擴充元件。') }}</p>
+                  <p v-else-if="app.config?.extensions" class="empty">{{ t('沒有擴充元件。') }}</p>
                 </fieldset>
               </template>
 

@@ -61,23 +61,36 @@ pub struct Meta {
 }
 
 pub fn read_meta(dir: &Path) -> Meta {
-    std::fs::read(dir.join(META)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    std::fs::read(dir.join(META))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
 }
 
 fn write_meta(dir: &Path, m: &Meta) {
-    if let Err(e) = serde_json::to_vec_pretty(m).map_err(std::io::Error::other).and_then(|b| crate::fs::write_atomic(&dir.join(META), &b)) {
+    if let Err(e) = serde_json::to_vec_pretty(m)
+        .map_err(std::io::Error::other)
+        .and_then(|b| crate::fs::write_atomic(&dir.join(META), &b))
+    {
         crate::log::warn(format_args!("profile: meta: {e}"));
     }
 }
 
 /// The profiles of `region` under `root` (the account's ones, then unknown; not the one waiting), newest first.
 pub fn of_region(root: &Path, region: &str) -> Vec<PathBuf> {
-    let Ok(rd) = std::fs::read_dir(root) else { return vec![] };
+    let Ok(rd) = std::fs::read_dir(root) else {
+        return vec![];
+    };
     let prefix = format!("{region}-");
     let mut v: Vec<(std::time::SystemTime, PathBuf)> = rd
         .flatten()
         .filter(|e| e.path().is_dir())
-        .filter(|e| e.file_name().to_str().is_some_and(|n| n.strip_prefix(&prefix).is_some_and(|rest| rest != PENDING && !rest.is_empty())))
+        .filter(|e| {
+            e.file_name().to_str().is_some_and(|n| {
+                n.strip_prefix(&prefix)
+                    .is_some_and(|rest| rest != PENDING && !rest.is_empty())
+            })
+        })
         .map(|e| (touched(&e.path()), e.path()))
         .collect();
     v.sort_by(|a, b| b.0.cmp(&a.0));
@@ -86,7 +99,16 @@ pub fn of_region(root: &Path, region: &str) -> Vec<PathBuf> {
 
 /// When a profile was last written to: its world, progress or fights index, whichever is newest.
 fn touched(dir: &Path) -> std::time::SystemTime {
-    [world(dir), progress(dir), fights(dir).join("index.json"), dir.join(META)].iter().filter_map(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok()).max().unwrap_or(std::time::UNIX_EPOCH)
+    [
+        world(dir),
+        progress(dir),
+        fights(dir).join("index.json"),
+        dir.join(META),
+    ]
+    .iter()
+    .filter_map(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
+    .max()
+    .unwrap_or(std::time::UNIX_EPOCH)
 }
 
 /// Every world kept for `region` (by the account profiles, unknown and the one waiting) with when it was written,
@@ -105,30 +127,48 @@ pub fn worlds(root: &Path, region: &str) -> Vec<(std::time::SystemTime, PathBuf)
 
 /// Whether `dir` is an account's profile (not the unknown one, nor the one waiting).
 pub fn is_account(dir: &Path) -> bool {
-    dir.file_name().and_then(|n| n.to_str()).is_some_and(|n| !n.ends_with(&format!("-{UNKNOWN}")) && !n.ends_with(&format!("-{PENDING}")))
+    dir.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+        !n.ends_with(&format!("-{UNKNOWN}")) && !n.ends_with(&format!("-{PENDING}"))
+    })
 }
 
 /// The largest fight id in a fights folder's index.
 fn max_id(fights: &Path) -> u32 {
-    let Ok(b) = std::fs::read(fights.join("index.json")) else { return 0 };
-    let Ok(v) = serde_json::from_slice::<Vec<serde_json::Value>>(&b) else { return 0 };
-    v.iter().filter_map(|s| s.pointer("/summary/id")?.as_u64()).max().unwrap_or(0) as u32
+    let Ok(b) = std::fs::read(fights.join("index.json")) else {
+        return 0;
+    };
+    let Ok(v) = serde_json::from_slice::<Vec<serde_json::Value>>(&b) else {
+        return 0;
+    };
+    v.iter()
+        .filter_map(|s| s.pointer("/summary/id")?.as_u64())
+        .max()
+        .unwrap_or(0) as u32
 }
 
 /// Move what `from` holds into `to` (made if need be), leaving `from` gone. Fights, guild channel lines and missions are joined with what `to` has; a world, the newer;
 /// anything else `to` has already stays and the other copy is set aside in `to/leftover-<from's name>/`.
 pub fn merge_into(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
-    let aside = to.join(format!("leftover-{}", from.file_name().and_then(|n| n.to_str()).unwrap_or("old")));
-    let entries: Vec<PathBuf> = std::fs::read_dir(from)?.flatten().map(|e| e.path()).collect();
+    let aside = to.join(format!(
+        "leftover-{}",
+        from.file_name().and_then(|n| n.to_str()).unwrap_or("old")
+    ));
+    let entries: Vec<PathBuf> = std::fs::read_dir(from)?
+        .flatten()
+        .map(|e| e.path())
+        .collect();
     for src in entries {
-        let Some(name) = src.file_name().map(|n| n.to_owned()) else { continue };
+        let Some(name) = src.file_name().map(|n| n.to_owned()) else {
+            continue;
+        };
         let dst = to.join(&name);
         match name.to_str().unwrap_or_default() {
             "fights" => merge_fights(&src, &dst, &aside.join("fights"))?,
             "guild-chat" => merge_chat(&src, &dst)?,
             "progress.json" => {
-                let joined = join_progress(crate::progress::load(&dst), crate::progress::load(&src));
+                let joined =
+                    join_progress(crate::progress::load(&dst), crate::progress::load(&src));
                 crate::progress::save(&dst, &joined);
                 std::fs::remove_file(&src)?;
             }
@@ -175,7 +215,12 @@ fn move_or_aside(src: &Path, dst: &Path, aside: &Path) -> std::io::Result<()> {
 /// which are not given twice).
 fn merge_fights(from: &Path, to: &Path, aside: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
-    let index = |d: &Path| -> Vec<serde_json::Value> { std::fs::read(d.join("index.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() };
+    let index = |d: &Path| -> Vec<serde_json::Value> {
+        std::fs::read(d.join("index.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    };
     let (mut kept, theirs) = (index(to), index(from));
     for e in std::fs::read_dir(from)?.flatten() {
         let name = e.file_name();
@@ -184,13 +229,27 @@ fn merge_fights(from: &Path, to: &Path, aside: &Path) -> std::io::Result<()> {
         }
         move_or_aside(&e.path(), &to.join(&name), &aside.join(&name))?;
     }
-    let listed: BTreeSet<String> = kept.iter().filter_map(|s| s.get("file")?.as_str().map(String::from)).collect();
-    kept.extend(theirs.into_iter().filter(|s| s.get("file").and_then(|f| f.as_str()).is_some_and(|f| !listed.contains(f) && to.join(f).is_file())));
+    let listed: BTreeSet<String> = kept
+        .iter()
+        .filter_map(|s| s.get("file")?.as_str().map(String::from))
+        .collect();
+    kept.extend(theirs.into_iter().filter(|s| {
+        s.get("file")
+            .and_then(|f| f.as_str())
+            .is_some_and(|f| !listed.contains(f) && to.join(f).is_file())
+    }));
     kept.sort_by(|a, b| {
-        let start = |s: &serde_json::Value| s.pointer("/summary/start").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let start = |s: &serde_json::Value| {
+            s.pointer("/summary/start")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0)
+        };
         start(a).total_cmp(&start(b))
     });
-    crate::fs::write_atomic(&to.join("index.json"), &serde_json::to_vec(&kept).map_err(std::io::Error::other)?)?;
+    crate::fs::write_atomic(
+        &to.join("index.json"),
+        &serde_json::to_vec(&kept).map_err(std::io::Error::other)?,
+    )?;
     let _ = std::fs::remove_file(from.join("index.json"));
     let _ = std::fs::remove_dir(from);
     Ok(())
@@ -205,7 +264,10 @@ fn merge_chat(from: &Path, to: &Path) -> std::io::Result<()> {
         let (src, dst) = (e.path(), to.join(e.file_name()));
         if src.extension().is_some_and(|x| x == "jsonl") && dst.exists() {
             let body = std::fs::read(&src)?;
-            std::fs::OpenOptions::new().append(true).open(&dst)?.write_all(&body)?;
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(&dst)?
+                .write_all(&body)?;
             std::fs::remove_file(&src)?;
         } else if dst.exists() {
             std::fs::remove_file(&src)?;
@@ -218,7 +280,10 @@ fn merge_chat(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 /// Each character's progress from whichever told it last.
-fn join_progress(a: crate::progress::Progress, b: crate::progress::Progress) -> crate::progress::Progress {
+fn join_progress(
+    a: crate::progress::Progress,
+    b: crate::progress::Progress,
+) -> crate::progress::Progress {
     let mut all = a.characters;
     for c in b.characters {
         match all.iter().position(|x| x.name == c.name) {
@@ -278,13 +343,28 @@ impl Store {
         if has_content(&pending) {
             let unknown = root.join(format!("{region}-{UNKNOWN}"));
             match merge_into(&pending, &unknown) {
-                Ok(()) => crate::log::info(format_args!("profile: what a run before left of an account not known moved to {region}-{UNKNOWN}")),
+                Ok(()) => crate::log::info(format_args!(
+                    "profile: what a run before left of an account not known moved to {region}-{UNKNOWN}"
+                )),
                 Err(e) => crate::log::warn(format_args!("profile: {e}")),
             }
         }
         let history = History::open(fights(&pending), keep_days, region);
-        let current = Current { account: None, character: None, realm: 0, dir: pending };
-        Self { root, region, keep_days, current, history, want: None, me: None }
+        let current = Current {
+            account: None,
+            character: None,
+            realm: 0,
+            dir: pending,
+        };
+        Self {
+            root,
+            region,
+            keep_days,
+            current,
+            history,
+            want: None,
+            me: None,
+        }
     }
 
     pub fn region(&self) -> &'static str {
@@ -319,7 +399,14 @@ impl Store {
     }
 
     pub fn info(&self) -> ProfileInfo {
-        ProfileInfo { known: self.known(), name: if self.known() { self.me.clone().unwrap_or_default() } else { String::new() } }
+        ProfileInfo {
+            known: self.known(),
+            name: if self.known() {
+                self.me.clone().unwrap_or_default()
+            } else {
+                String::new()
+            },
+        }
     }
 
     pub fn set_keep_days(&mut self, days: u32) {
@@ -331,7 +418,12 @@ impl Store {
     pub fn first_id(&self) -> u32 {
         let mut dirs = of_region(&self.root, self.region);
         dirs.push(self.current.dir.clone());
-        dirs.iter().map(|d| max_id(&fights(d))).max().unwrap_or(0).max(self.history.next_id().saturating_sub(1)) + 1
+        dirs.iter()
+            .map(|d| max_id(&fights(d)))
+            .max()
+            .unwrap_or(0)
+            .max(self.history.next_id().saturating_sub(1))
+            + 1
     }
 
     /// The core told whose game it is: moved to (see [`Store::settle`]) when it is another account's.
@@ -383,7 +475,9 @@ impl Store {
     /// Move to the account told ([`Store::identity`]) once no fight is being recorded (one goes on until the zone
     /// changes, which a new connection does): what the pending folder holds goes with it. True if it moved.
     pub fn settle(&mut self, tracker: &mut Tracker) -> bool {
-        let Some((character, realm)) = self.want else { return false };
+        let Some((character, realm)) = self.want else {
+            return false;
+        };
         if !tracker.fights.current.is_empty() || self.history.recording() {
             return false;
         }
@@ -397,10 +491,21 @@ impl Store {
                 crate::log::warn(format_args!("profile: {e}"));
             }
         }
-        let name_known = self.me.clone().filter(|_| self.current.character == Some(character));
-        self.current = Current { account: Some(account), character: Some(character), realm, dir: to };
+        let name_known = self
+            .me
+            .clone()
+            .filter(|_| self.current.character == Some(character));
+        self.current = Current {
+            account: Some(account),
+            character: Some(character),
+            realm,
+            dir: to,
+        };
         self.me = name_known;
-        crate::log::info(format_args!("profile: the account playing is known ({} profile)", self.region));
+        crate::log::info(format_args!(
+            "profile: the account playing is known ({} profile)",
+            self.region
+        ));
         self.reopen(tracker);
         self.write_meta();
         true
@@ -409,7 +514,9 @@ impl Store {
     /// The profile in use's fights, missions and guild lines, read again.
     fn reopen(&mut self, tracker: &mut Tracker) {
         self.history = History::open(fights(&self.current.dir), self.keep_days, self.region);
-        tracker.progress.replace(crate::progress::load(&self.progress()));
+        tracker
+            .progress
+            .replace(crate::progress::load(&self.progress()));
         tracker.chat = crate::chat::ChatBook::load(&self.current.dir);
         let next = tracker.fights.current.id.max(self.first_id());
         tracker.fights.number_from(next);
@@ -447,7 +554,16 @@ mod tests {
     use crate::progress::{CharacterProgress, Progress};
 
     fn chars(names: &[(&str, f64)]) -> Progress {
-        Progress { characters: names.iter().map(|(n, u)| CharacterProgress { name: n.to_string(), updated: *u, ..Default::default() }).collect() }
+        Progress {
+            characters: names
+                .iter()
+                .map(|(n, u)| CharacterProgress {
+                    name: n.to_string(),
+                    updated: *u,
+                    ..Default::default()
+                })
+                .collect(),
+        }
     }
 
     #[test]
@@ -465,8 +581,9 @@ mod tests {
             std::fs::create_dir_all(fights(d)).unwrap();
             std::fs::create_dir_all(d.join("guild-chat")).unwrap();
         }
-        let idx =
-            |entries: &[(&str, u32, f64)]| serde_json::to_vec(&entries.iter().map(|(f, id, s)| serde_json::json!({ "file": f, "summary": { "id": id, "start": s } })).collect::<Vec<_>>()).unwrap();
+        let idx = |entries: &[(&str, u32, f64)]| {
+            serde_json::to_vec(&entries.iter().map(|(f, id, s)| serde_json::json!({ "file": f, "summary": { "id": id, "start": s } })).collect::<Vec<_>>()).unwrap()
+        };
         std::fs::write(fights(&b).join("1_1.mmkr"), b"x").unwrap();
         std::fs::write(fights(&b).join("index.json"), idx(&[("1_1.mmkr", 1, 1.0)])).unwrap();
         std::fs::write(fights(&a).join("5_2.mmkr"), b"y").unwrap();
@@ -480,26 +597,56 @@ mod tests {
         merge_into(&a, &b).unwrap();
 
         assert!(!a.exists());
-        let index: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(fights(&b).join("index.json")).unwrap()).unwrap();
-        assert_eq!(index.iter().map(|s| s["file"].as_str().unwrap()).collect::<Vec<_>>(), ["1_1.mmkr", "5_2.mmkr"]);
+        let index: Vec<serde_json::Value> =
+            serde_json::from_slice(&std::fs::read(fights(&b).join("index.json")).unwrap()).unwrap();
+        assert_eq!(
+            index
+                .iter()
+                .map(|s| s["file"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["1_1.mmkr", "5_2.mmkr"]
+        );
         assert!(fights(&b).join("5_2.mmkr").is_file());
-        assert_eq!(std::fs::read_to_string(b.join("guild-chat").join("7.jsonl")).unwrap(), "{\"id\":\"1\"}\n{\"id\":\"2\"}\n");
+        assert_eq!(
+            std::fs::read_to_string(b.join("guild-chat").join("7.jsonl")).unwrap(),
+            "{\"id\":\"1\"}\n{\"id\":\"2\"}\n"
+        );
         let p = crate::progress::load(&progress(&b));
-        assert_eq!(p.characters.iter().map(|c| (c.name.as_str(), c.updated)).collect::<Vec<_>>(), [("甲", 20.0), ("乙", 10.0)]);
+        assert_eq!(
+            p.characters
+                .iter()
+                .map(|c| (c.name.as_str(), c.updated))
+                .collect::<Vec<_>>(),
+            [("甲", 20.0), ("乙", 10.0)]
+        );
         assert_eq!(std::fs::read(barter(&b)).unwrap(), b"kept");
-        assert_eq!(std::fs::read(b.join("leftover-tw-pending").join("barter.json")).unwrap(), b"other");
+        assert_eq!(
+            std::fs::read(b.join("leftover-tw-pending").join("barter.json")).unwrap(),
+            b"other"
+        );
     }
 
     #[test]
     fn the_newest_world_of_a_service_is_found_among_its_profiles() {
         let t = tempfile::tempdir().unwrap();
-        let (a, b, c) = (t.path().join("tw-1"), t.path().join("tw-2"), t.path().join("jp-3"));
+        let (a, b, c) = (
+            t.path().join("tw-1"),
+            t.path().join("tw-2"),
+            t.path().join("jp-3"),
+        );
         for (d, age) in [(&a, 100), (&b, 10), (&c, 1)] {
             std::fs::create_dir_all(d).unwrap();
             let f = std::fs::File::create(world(d)).unwrap();
-            f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(age)).unwrap();
+            f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(age))
+                .unwrap();
         }
-        assert_eq!(worlds(t.path(), "tw").into_iter().map(|(_, w)| w).collect::<Vec<_>>(), [world(&b), world(&a)]);
+        assert_eq!(
+            worlds(t.path(), "tw")
+                .into_iter()
+                .map(|(_, w)| w)
+                .collect::<Vec<_>>(),
+            [world(&b), world(&a)]
+        );
         assert_eq!(of_region(t.path(), "tw"), [b.clone(), a.clone()]);
     }
 
@@ -521,7 +668,12 @@ mod tests {
         assert!(s.known());
         assert_eq!(s.dir(), root.join("tw-abc"));
         assert!(!root.join("tw-pending").exists());
-        assert_eq!(crate::progress::load(&progress(&root.join("tw-abc"))).characters.len(), 1);
+        assert_eq!(
+            crate::progress::load(&progress(&root.join("tw-abc")))
+                .characters
+                .len(),
+            1
+        );
         assert_eq!(read_meta(s.dir()).realm, 3);
         // Another character of the same account: no move.
         s.identity(0xabc_0002, 3);
@@ -571,7 +723,11 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join(DIR);
         std::fs::create_dir_all(fights(&root.join("tw-1"))).unwrap();
-        std::fs::write(fights(&root.join("tw-1")).join("index.json"), b"[{\"file\":\"x\",\"summary\":{\"id\":41}}]").unwrap();
+        std::fs::write(
+            fights(&root.join("tw-1")).join("index.json"),
+            b"[{\"file\":\"x\",\"summary\":{\"id\":41}}]",
+        )
+        .unwrap();
         let s = Store::open(root, "tw", 30);
         assert_eq!(s.first_id(), 42);
     }
@@ -586,7 +742,10 @@ mod tests {
                 if p.is_dir() {
                     todo.push(p);
                 } else {
-                    out.push((p.strip_prefix(dir).unwrap().to_path_buf(), std::fs::read(&p).unwrap()));
+                    out.push((
+                        p.strip_prefix(dir).unwrap().to_path_buf(),
+                        std::fs::read(&p).unwrap(),
+                    ));
                 }
             }
         }
@@ -600,7 +759,8 @@ mod tests {
         std::thread::spawn(move || {
             let _ = tx.send(f());
         });
-        rx.recv_timeout(std::time::Duration::from_secs(secs)).expect("deadlock: did not finish in time")
+        rx.recv_timeout(std::time::Duration::from_secs(secs))
+            .expect("deadlock: did not finish in time")
     }
 
     /// The first identification of an account with the earlier folder (`<data>/<region>/`) in place, driven the way
@@ -614,7 +774,11 @@ mod tests {
         let old = data.join("tw");
         std::fs::create_dir_all(fights(&old)).unwrap();
         std::fs::create_dir_all(old.join("guild-chat")).unwrap();
-        std::fs::write(fights(&old).join("index.json"), b"[{\"file\":\"9_1.mmkr\",\"summary\":{\"id\":1,\"start\":9.0}}]").unwrap();
+        std::fs::write(
+            fights(&old).join("index.json"),
+            b"[{\"file\":\"9_1.mmkr\",\"summary\":{\"id\":1,\"start\":9.0}}]",
+        )
+        .unwrap();
         std::fs::write(fights(&old).join("9_1.mmkr"), b"old fight").unwrap();
         std::fs::write(old.join("guild-chat").join("7.jsonl"), "{\"id\":\"1\"}\n").unwrap();
         std::fs::write(old.join("world.pb"), b"old world").unwrap();
@@ -629,14 +793,21 @@ mod tests {
         std::fs::create_dir_all(fights(&target)).unwrap();
         crate::progress::save(&progress(&target), &chars(&[("乙", 2.0)]));
 
-        let engine = std::sync::Arc::new(crate::engine::Engine::new(20.0, Store::open(root.clone(), "tw", 30)));
+        let engine = std::sync::Arc::new(crate::engine::Engine::new(
+            20.0,
+            Store::open(root.clone(), "tw", 30),
+        ));
         // What was heard before the account was known sits in the pending folder.
         {
             let s = engine.store().lock();
             crate::progress::save(&s.progress(), &chars(&[("甲", 5.0)]));
             std::fs::write(world(s.dir()), b"pending world").unwrap();
         }
-        engine.tracker.lock().progress.replace(chars(&[("甲", 5.0)]));
+        engine
+            .tracker
+            .lock()
+            .progress
+            .replace(chars(&[("甲", 5.0)]));
 
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let readers: Vec<_> = (0..3)
@@ -683,10 +854,23 @@ mod tests {
         }
 
         assert!(moved, "the profile follows the account");
-        assert_eq!(snapshot(&old), before, "the earlier folder is not touched (nor moved from)");
-        assert!(!root.join("tw-pending").exists(), "what was pending went to the profile");
+        assert_eq!(
+            snapshot(&old),
+            before,
+            "the earlier folder is not touched (nor moved from)"
+        );
+        assert!(
+            !root.join("tw-pending").exists(),
+            "what was pending went to the profile"
+        );
         let p = crate::progress::load(&progress(&target));
-        assert_eq!(p.characters.iter().map(|c| c.name.as_str()).collect::<std::collections::BTreeSet<_>>(), ["乙", "甲"].into_iter().collect());
+        assert_eq!(
+            p.characters
+                .iter()
+                .map(|c| c.name.as_str())
+                .collect::<std::collections::BTreeSet<_>>(),
+            ["乙", "甲"].into_iter().collect()
+        );
         assert_eq!(read_meta(&target).realm, 3);
         assert_eq!(std::fs::read(data.join("notify.json")).unwrap(), b"{}");
     }

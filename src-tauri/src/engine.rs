@@ -41,7 +41,11 @@ const KEEP_IN_MEMORY: usize = 4;
 #[derive(Clone, Debug)]
 pub enum Source {
     /// A network adapter; `record`: also save the raw packets as a .pcap.
-    Live { device: String, description: String, record: Option<Recording> },
+    Live {
+        device: String,
+        description: String,
+        record: Option<Recording>,
+    },
     /// A recording played at `speed` times its pace, as if live (`MMK_REPLAY`, for measuring and
     /// testing; dev builds only, see the `dev` feature). A folder plays its recordings one after
     /// another, waiting at most `MAX_GAP_SECS` between them.
@@ -130,7 +134,11 @@ pub(crate) const WORLD_MAX_AGE: Duration = Duration::from_secs(12 * 3600);
 /// seen again, `try_resume`).
 fn resume_of(root: &Path, region: &str) -> Option<v1::Resume> {
     let recent = |t: &SystemTime| t.elapsed().is_ok_and(|a| a < WORLD_MAX_AGE);
-    let read = |p: &Path| std::fs::read(p).ok().and_then(|b| v1::Resume::decode(&b[..]).ok());
+    let read = |p: &Path| {
+        std::fs::read(p)
+            .ok()
+            .and_then(|b| v1::Resume::decode(&b[..]).ok())
+    };
     let worlds = crate::profile::worlds(root, region);
     let (first, rest) = worlds.split_first().filter(|(f, _)| recent(&f.0))?;
     let mut resume = read(&first.1)?;
@@ -153,7 +161,10 @@ fn save_world(path: &std::path::Path, w: &v1::Resume) {
 }
 
 fn chart(step_ms: &AtomicU32, actors: &AtomicU32) -> (f64, usize) {
-    (step_ms.load(Ordering::Relaxed) as f64 / 1000.0, actors.load(Ordering::Relaxed) as usize)
+    (
+        step_ms.load(Ordering::Relaxed) as f64 / 1000.0,
+        actors.load(Ordering::Relaxed) as usize,
+    )
 }
 
 impl Engine {
@@ -166,7 +177,8 @@ impl Engine {
             tracker.ext.set_order(&c.extension_order);
         }
         self.throttle.store(c.throttle_ui, Ordering::Relaxed);
-        self.step_ms.store(crate::config::step_ms(c.chart_step), Ordering::Relaxed);
+        self.step_ms
+            .store(crate::config::step_ms(c.chart_step), Ordering::Relaxed);
         self.chart_actors.store(c.chart_actors, Ordering::Relaxed);
         self.store.lock().set_keep_days(c.history_days);
     }
@@ -203,7 +215,10 @@ impl Engine {
             step_ms: Arc::new(AtomicU32::new(1000)),
             chart_actors: Arc::new(AtomicU32::new(mmk_meter::view::TIMELINE_ACTORS as u32)),
             running: Mutex::new(None),
-            status: Arc::new(Mutex::new(Status { state: State::Idle, ..Default::default() })),
+            status: Arc::new(Mutex::new(Status {
+                state: State::Idle,
+                ..Default::default()
+            })),
         }
     }
 
@@ -230,7 +245,11 @@ impl Engine {
         let history = self.history();
         history.finish_all(&self.tracker.lock().fights);
         // Not handed to the core (nothing captured this run): kept as it was.
-        let w = self.resume.lock().take().or_else(|| mmk_core::get().and_then(|d| d.resume_state()));
+        let w = self
+            .resume
+            .lock()
+            .take()
+            .or_else(|| mmk_core::get().and_then(|d| d.resume_state()));
         history.wait();
         let mut store = self.store.lock();
         if let Some(w) = w {
@@ -241,14 +260,21 @@ impl Engine {
     }
 
     pub fn is_running(&self) -> bool {
-        self.running.lock().as_ref().is_some_and(|(_, h)| !h.is_finished())
+        self.running
+            .lock()
+            .as_ref()
+            .is_some_and(|(_, h)| !h.is_finished())
     }
 
     /// Stop capturing and wait (for the game, or for its traffic); `note` says what for.
     pub fn wait_for_game(&self, app: &AppHandle, note: &str) {
         self.stop();
         let mut s = self.status.lock();
-        *s = Status { state: State::Waiting, source: note.into(), ..Default::default() };
+        *s = Status {
+            state: State::Waiting,
+            source: note.into(),
+            ..Default::default()
+        };
         crate::web::emit(app, "status", s.clone());
     }
 
@@ -275,7 +301,10 @@ impl Engine {
             port,
             resume: self.resume.clone(),
         };
-        let h = std::thread::Builder::new().name("mmk-capture".into()).spawn(move || ctx.run(source)).expect("spawn capture thread");
+        let h = std::thread::Builder::new()
+            .name("mmk-capture".into())
+            .spawn(move || ctx.run(source))
+            .expect("spawn capture thread");
         *running = Some((stop, h));
     }
 }
@@ -306,7 +335,13 @@ impl Packets {
         match self {
             Packets::Live(_) => ts,
             #[cfg(feature = "dev")]
-            Packets::Replay(r) => r.start.map_or(ts, |(unix, _)| if r.speed > 0.0 { unix + r.played(ts) / r.speed } else { unix_now() }),
+            Packets::Replay(r) => r.start.map_or(ts, |(unix, _)| {
+                if r.speed > 0.0 {
+                    unix + r.played(ts) / r.speed
+                } else {
+                    unix_now()
+                }
+            }),
         }
     }
 }
@@ -339,7 +374,17 @@ const MAX_GAP_SECS: f64 = 2.0;
 impl Replay {
     /// `files` one after another, at `speed` times their pace (0 = as fast as it can).
     fn new(files: impl IntoIterator<Item = PathBuf>, speed: f64) -> Result<Replay, String> {
-        Ok(Replay { files: pcapfile::Files::new(files)?, speed, start: None, first: 0.0, skipped: 0.0, last: 0.0, switched: false, next: None, data: vec![] })
+        Ok(Replay {
+            files: pcapfile::Files::new(files)?,
+            speed,
+            start: None,
+            first: 0.0,
+            skipped: 0.0,
+            last: 0.0,
+            switched: false,
+            next: None,
+            data: vec![],
+        })
     }
 
     fn next(&mut self) -> Result<Option<(f64, &[u8])>, String> {
@@ -366,7 +411,12 @@ impl Replay {
         }
         let (_, at) = self.start.unwrap();
         // Speed 0: as fast as it can.
-        let due = at + Duration::from_secs_f64(if self.speed > 0.0 { (self.played(ts)).max(0.0) / self.speed } else { 0.0 });
+        let due = at
+            + Duration::from_secs_f64(if self.speed > 0.0 {
+                (self.played(ts)).max(0.0) / self.speed
+            } else {
+                0.0
+            });
         let now = Instant::now();
         if due > now {
             std::thread::sleep((due - now).min(Duration::from_millis(20)));
@@ -386,16 +436,35 @@ impl Replay {
 
 /// Delete recordings beyond `keep`, leaving room for one more when keeping by count.
 fn prune(dir: &Path, keep: Keep, now: SystemTime) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
-    let mut old: Vec<(SystemTime, PathBuf)> =
-        rd.filter_map(|e| e.ok()).filter(|e| e.path().extension().is_some_and(|x| x == "pcap")).map(|e| (e.metadata().and_then(|m| m.modified()).unwrap_or(UNIX_EPOCH), e.path())).collect();
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut old: Vec<(SystemTime, PathBuf)> = rd
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().extension().is_some_and(|x| x == "pcap"))
+        .map(|e| {
+            (
+                e.metadata()
+                    .and_then(|m| m.modified())
+                    .unwrap_or(UNIX_EPOCH),
+                e.path(),
+            )
+        })
+        .collect();
     old.sort();
     let doomed: Vec<&PathBuf> = match keep {
         Keep::Days(d) => {
             let cutoff = now - Duration::from_secs(d as u64 * 86_400);
-            old.iter().filter(|(t, _)| *t < cutoff).map(|(_, p)| p).collect()
+            old.iter()
+                .filter(|(t, _)| *t < cutoff)
+                .map(|(_, p)| p)
+                .collect()
         }
-        Keep::Count(n) => old.iter().take((old.len() + 1).saturating_sub(n)).map(|(_, p)| p).collect(),
+        Keep::Count(n) => old
+            .iter()
+            .take((old.len() + 1).saturating_sub(n))
+            .map(|(_, p)| p)
+            .collect(),
     };
     for p in doomed {
         let _ = std::fs::remove_file(p);
@@ -414,8 +483,12 @@ fn local(unix: f64) -> windows_sys::Win32::Foundation::SYSTEMTIME {
     use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
     use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
     let t = (unix * 1e7) as u64 + 116_444_736_000_000_000;
-    let ft = FILETIME { dwLowDateTime: t as u32, dwHighDateTime: (t >> 32) as u32 };
-    let (mut utc, mut local): (SYSTEMTIME, SYSTEMTIME) = unsafe { (std::mem::zeroed(), std::mem::zeroed()) };
+    let ft = FILETIME {
+        dwLowDateTime: t as u32,
+        dwHighDateTime: (t >> 32) as u32,
+    };
+    let (mut utc, mut local): (SYSTEMTIME, SYSTEMTIME) =
+        unsafe { (std::mem::zeroed(), std::mem::zeroed()) };
     unsafe {
         FileTimeToSystemTime(&ft, &mut utc);
         SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut local);
@@ -432,19 +505,26 @@ pub(crate) fn local_minute(unix: f64) -> u32 {
 /// Local time as YYYYMMDD-HHMMSS.
 pub(crate) fn local_stamp(unix: f64) -> String {
     let l = local(unix);
-    format!("{:04}{:02}{:02}-{:02}{:02}{:02}", l.wYear, l.wMonth, l.wDay, l.wHour, l.wMinute, l.wSecond)
+    format!(
+        "{:04}{:02}{:02}-{:02}{:02}{:02}",
+        l.wYear, l.wMonth, l.wDay, l.wHour, l.wMinute, l.wSecond
+    )
 }
 
 /// Local time as YYYY-MM-DD HH:MM:SS.mmm.
 pub(crate) fn local_time(unix: f64) -> String {
     let l = local(unix);
-    format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}", l.wYear, l.wMonth, l.wDay, l.wHour, l.wMinute, l.wSecond, l.wMilliseconds)
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}",
+        l.wYear, l.wMonth, l.wDay, l.wHour, l.wMinute, l.wSecond, l.wMilliseconds
+    )
 }
 
 /// Where to append one status line a second (`MMK_STATUS_LOG`, for tools/measure.ps1), read once.
 fn status_log() -> Option<&'static PathBuf> {
     static PATH: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
-    PATH.get_or_init(|| std::env::var_os("MMK_STATUS_LOG").map(PathBuf::from)).as_ref()
+    PATH.get_or_init(|| std::env::var_os("MMK_STATUS_LOG").map(PathBuf::from))
+        .as_ref()
 }
 
 impl Ctx {
@@ -462,16 +542,26 @@ impl Ctx {
             #[cfg(feature = "dev")]
             Source::Replay { path, .. } => format!("重播 {}", path.display()),
         };
-        let Some(dec) = mmk_core::get() else { return self.set_error(mmk_core::MISSING.into()) };
+        let Some(dec) = mmk_core::get() else {
+            return self.set_error(mmk_core::MISSING.into());
+        };
         {
             let mut s = self.status.lock();
-            *s = Status { state: State::Live, source: name.clone(), ..Default::default() };
+            *s = Status {
+                state: State::Live,
+                source: name.clone(),
+                ..Default::default()
+            };
         }
         crate::log::info(format_args!("capture: start on {name}"));
         // Who is who as the last run left it; a replay comes out the same every time: nothing taken over.
         let resume = self.resume.lock().take();
         #[cfg(feature = "dev")]
-        let resume = if matches!(source, Source::Replay { .. }) { Some(v1::Resume::default()) } else { resume };
+        let resume = if matches!(source, Source::Replay { .. }) {
+            Some(v1::Resume::default())
+        } else {
+            resume
+        };
         if let Some(r) = resume {
             if let Err(e) = dec.ask(request::Kind::Resume(r)) {
                 crate::log::warn(format_args!("capture: resume: {e}"));
@@ -479,7 +569,9 @@ impl Ctx {
         }
         match source {
             Source::Live { device, record, .. } => {
-                let out = record.as_ref().and_then(|rec| open_recording(rec, LINKTYPE_ETHERNET));
+                let out = record
+                    .as_ref()
+                    .and_then(|rec| open_recording(rec, LINKTYPE_ETHERNET));
                 self.pump(&dec, Packets::Live(out), Some(device))
             }
             #[cfg(feature = "dev")]
@@ -487,7 +579,11 @@ impl Ctx {
                 // A folder: its recordings one after another, in name (= time) order.
                 let files: Vec<PathBuf> = match std::fs::read_dir(&path) {
                     Ok(dir) => {
-                        let mut f: Vec<PathBuf> = dir.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "pcap")).collect();
+                        let mut f: Vec<PathBuf> = dir
+                            .flatten()
+                            .map(|e| e.path())
+                            .filter(|p| p.extension().is_some_and(|x| x == "pcap"))
+                            .collect();
                         f.sort();
                         f
                     }
@@ -506,7 +602,10 @@ impl Ctx {
         let tap = matches!(src, Packets::Live(Some(_)));
         let started = Tracker::connect(&self.tracker, dec, tap).and_then(|rx| {
             if let Some(d) = &device {
-                dec.ask(request::Kind::StartCapture(v1::StartCapture { device: d.clone(), port: self.port as u32 }))?;
+                dec.ask(request::Kind::StartCapture(v1::StartCapture {
+                    device: d.clone(),
+                    port: self.port as u32,
+                }))?;
             }
             Ok(rx)
         });
@@ -547,7 +646,9 @@ impl Ctx {
             if let (Packets::Replay(r), false) = (&mut *src, stopping) {
                 match r.next() {
                     Ok(Some((ts, data))) => {
-                        if let Err(e) = dec.feed(ts, data.to_vec(), std::mem::take(&mut first), self.port) {
+                        if let Err(e) =
+                            dec.feed(ts, data.to_vec(), std::mem::take(&mut first), self.port)
+                        {
                             return self.set_error(e);
                         }
                     }
@@ -591,11 +692,21 @@ impl Ctx {
                     (s.region().to_string(), s.dir().to_path_buf())
                 };
                 for f in std::mem::take(&mut applied.chat) {
-                    if let Err(e) = crate::chat::append(&dir, f.guild, f.name.as_deref(), &f.lines) {
+                    if let Err(e) = crate::chat::append(&dir, f.guild, f.name.as_deref(), &f.lines)
+                    {
                         crate::log::warn(format_args!("guild chat: {e}"));
                     }
                     let name = f.name.unwrap_or_default();
-                    crate::web::emit(&self.app, "guild-chat", crate::chat::ChatHeard { region: region.clone(), guild: f.guild.to_string(), name, lines: f.lines });
+                    crate::web::emit(
+                        &self.app,
+                        "guild-chat",
+                        crate::chat::ChatHeard {
+                            region: region.clone(),
+                            guild: f.guild.to_string(),
+                            name,
+                            lines: f.lines,
+                        },
+                    );
                 }
             }
             if !applied.published.is_empty() {
@@ -650,10 +761,13 @@ impl Ctx {
             // The meter is made only for someone to show it (in the tray with no web clients, nobody does); it
             // waits until then. Saved fights played again are asked for by each viewer, not sent from here.
             let show = dirty && crate::web::meter_wanted();
-            if (show || history_dirty) && (!self.throttle.load(Ordering::Relaxed) || last_emit.elapsed() >= EMIT_MIN) {
+            if (show || history_dirty)
+                && (!self.throttle.load(Ordering::Relaxed) || last_emit.elapsed() >= EMIT_MIN)
+            {
                 let tracker = self.tracker.lock();
                 let (step, actors) = chart(&self.step_ms, &self.chart_actors);
-                let v = show.then(|| meter_view(&tracker.fights, &tracker.fights.current, step, actors));
+                let v = show
+                    .then(|| meter_view(&tracker.fights, &tracker.fights.current, step, actors));
                 let hist = history_dirty.then(|| history.summaries(summaries(&tracker.fights)));
                 drop(tracker);
                 if let Some(v) = v {
@@ -671,7 +785,11 @@ impl Ctx {
                 let usage = sampler.sample();
                 let (in_combat, fight, idle) = {
                     let tracker = self.tracker.lock();
-                    (in_combat(&tracker.fights.current, tracker.fights.idle, unix_now()), tracker.fights.current.id, tracker.fights.idle)
+                    (
+                        in_combat(&tracker.fights.current, tracker.fights.idle, unix_now()),
+                        tracker.fights.current.id,
+                        tracker.fights.idle,
+                    )
                 };
                 let mut s = self.status.lock();
                 if in_combat != s.in_combat {
@@ -688,7 +806,11 @@ impl Ctx {
                 s.flows = core.flows as usize;
                 s.gaps = core.gaps;
                 s.dropped = core.dropped;
-                s.latency_avg_ms = if lat_n > 0 { lat_sum / lat_n as f64 } else { 0.0 };
+                s.latency_avg_ms = if lat_n > 0 {
+                    lat_sum / lat_n as f64
+                } else {
+                    0.0
+                };
                 s.latency_max_ms = lat_max;
                 s.usage = usage;
                 let store = self.store.lock();
@@ -699,7 +821,11 @@ impl Ctx {
                 crate::web::emit(&self.app, "status", s.clone());
                 if let Some(p) = status_log() {
                     use std::io::Write;
-                    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+                    if let Ok(mut f) = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(p)
+                    {
                         let _ = writeln!(f, "{}", serde_json::to_string(&*s).unwrap_or_default());
                     }
                 }
@@ -709,7 +835,10 @@ impl Ctx {
         let mut s = self.status.lock();
         s.state = State::Idle;
         s.in_combat = false;
-        crate::log::info(format_args!("capture: stopped ({} packets, {} dropped, {} gaps)", s.packets, s.dropped, s.gaps));
+        crate::log::info(format_args!(
+            "capture: stopped ({} packets, {} dropped, {} gaps)",
+            s.packets, s.dropped, s.gaps
+        ));
         crate::web::emit(&self.app, "status", s.clone());
     }
 }
@@ -736,12 +865,24 @@ mod tests {
 
     fn flow(client_port: u32) -> v1::Flow {
         let ep = |ip, port| Some(v1::Endpoint { ip, port });
-        v1::Flow { server: ep(0x0a00_0001, 16000), client: ep(0x0a00_0002, client_port) }
+        v1::Flow {
+            server: ep(0x0a00_0001, 16000),
+            client: ep(0x0a00_0002, client_port),
+        }
     }
 
     /// A world written `age` seconds ago at `<root>/<dir>/world.pb`.
     fn keep(root: &std::path::Path, dir: &str, age: u64, flows: Vec<v1::Flow>, who: Option<u64>) {
-        let w = v1::Resume { zone: Some(7), flows, self_identity: who.map(|c| v1::SelfIdentity { t: 0.0, character_id: c, realm: 3 }), ..Default::default() };
+        let w = v1::Resume {
+            zone: Some(7),
+            flows,
+            self_identity: who.map(|c| v1::SelfIdentity {
+                t: 0.0,
+                character_id: c,
+                realm: 3,
+            }),
+            ..Default::default()
+        };
         keep_world(root, dir, age, &w);
     }
 
@@ -750,7 +891,12 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let p = d.join("world.pb");
         std::fs::write(&p, w.encode_to_vec()).unwrap();
-        std::fs::File::options().write(true).open(&p).unwrap().set_modified(SystemTime::now() - Duration::from_secs(age)).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&p)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(age))
+            .unwrap();
     }
 
     #[test]
@@ -758,9 +904,18 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         // The run that did not know the account (the unknown profile) is the newest; the account's world is older.
         keep(t.path(), "tw-unknown", 10, vec![flow(50001)], None);
-        keep(t.path(), "tw-abc", 1000, vec![flow(50001)], Some(0xabc_0001));
+        keep(
+            t.path(),
+            "tw-abc",
+            1000,
+            vec![flow(50001)],
+            Some(0xabc_0001),
+        );
         let r = super::resume_of(t.path(), "tw").unwrap();
-        assert_eq!(r.self_identity.map(|s| (s.character_id, s.realm)), Some((0xabc_0001, 3)));
+        assert_eq!(
+            r.self_identity.map(|s| (s.character_id, s.realm)),
+            Some((0xabc_0001, 3))
+        );
         // Its own state is the newest world's.
         assert_eq!(r.flows, vec![flow(50001)]);
     }
@@ -769,24 +924,66 @@ mod tests {
     fn the_account_of_another_connection_is_not_taken() {
         let t = tempfile::tempdir().unwrap();
         keep(t.path(), "tw-pending", 10, vec![flow(50001)], None);
-        keep(t.path(), "tw-abc", 1000, vec![flow(50002)], Some(0xabc_0001));
-        assert_eq!(super::resume_of(t.path(), "tw").unwrap().self_identity, None);
+        keep(
+            t.path(),
+            "tw-abc",
+            1000,
+            vec![flow(50002)],
+            Some(0xabc_0001),
+        );
+        assert_eq!(
+            super::resume_of(t.path(), "tw").unwrap().self_identity,
+            None
+        );
         // Nor from a profile that is not an account's, nor from one too old to resume.
-        keep(t.path(), "tw-unknown", 500, vec![flow(50001)], Some(0xdef_0000));
-        keep(t.path(), "tw-old", 13 * 3600, vec![flow(50001)], Some(0x123_0000));
-        assert_eq!(super::resume_of(t.path(), "tw").unwrap().self_identity, None);
+        keep(
+            t.path(),
+            "tw-unknown",
+            500,
+            vec![flow(50001)],
+            Some(0xdef_0000),
+        );
+        keep(
+            t.path(),
+            "tw-old",
+            13 * 3600,
+            vec![flow(50001)],
+            Some(0x123_0000),
+        );
+        assert_eq!(
+            super::resume_of(t.path(), "tw").unwrap().self_identity,
+            None
+        );
     }
 
     #[test]
     fn a_world_that_has_the_account_is_taken_as_it_is_and_an_old_one_is_not_resumed() {
         let t = tempfile::tempdir().unwrap();
         keep(t.path(), "tw-abc", 100, vec![flow(50001)], Some(0xabc_0001));
-        keep(t.path(), "tw-def", 1000, vec![flow(50001)], Some(0xdef_0000));
-        assert_eq!(super::resume_of(t.path(), "tw").unwrap().self_identity.map(|s| s.character_id), Some(0xabc_0001));
+        keep(
+            t.path(),
+            "tw-def",
+            1000,
+            vec![flow(50001)],
+            Some(0xdef_0000),
+        );
+        assert_eq!(
+            super::resume_of(t.path(), "tw")
+                .unwrap()
+                .self_identity
+                .map(|s| s.character_id),
+            Some(0xabc_0001)
+        );
         // Another service's worlds are not looked at.
         assert!(super::resume_of(t.path(), "jp").is_none());
         let t = tempfile::tempdir().unwrap();
-        keep(t.path(), "tw-abc", 13 * 3600, vec![flow(50001)], Some(0xabc_0001));
+        keep(
+            t.path(),
+            "tw-abc",
+            13 * 3600,
+            vec![flow(50001)],
+            Some(0xabc_0001),
+        );
         assert!(super::resume_of(t.path(), "tw").is_none());
     }
 
@@ -799,7 +996,12 @@ mod tests {
     fn resume_alone_tells_whose_game_it_is_on_a_connection_already_open() {
         use crate::mmk_core::Core;
         use v1::request::Kind;
-        let (Some(dll), Some(pcap)) = (std::env::var_os("MMK_CORE_DLL"), std::env::var_os("MMK_TEST_PCAP")) else { return };
+        let (Some(dll), Some(pcap)) = (
+            std::env::var_os("MMK_CORE_DLL"),
+            std::env::var_os("MMK_TEST_PCAP"),
+        ) else {
+            return;
+        };
         let mut files = crate::pcap::Files::new([std::path::PathBuf::from(pcap)]).unwrap();
         let mut packets = vec![];
         while let Some(p) = files.next_packet().unwrap() {
@@ -810,23 +1012,66 @@ mod tests {
             let core = unsafe { Core::load(std::path::Path::new(&dll)) }.unwrap();
             let (tx, rx) = std::sync::mpsc::channel();
             core.set_sink(Some(tx));
-            core.ask(Kind::SetOptions(v1::SetOptions { tap: false, rewrite: vec![], raw: vec![] })).unwrap();
+            core.ask(Kind::SetOptions(v1::SetOptions {
+                tap: false,
+                rewrite: vec![],
+                raw: vec![],
+            }))
+            .unwrap();
             core.ask(Kind::Resume(resume)).unwrap();
             (core, rx)
         };
-        let events = |rx: &std::sync::mpsc::Receiver<v1::Events>| rx.try_iter().flat_map(|b| b.events).filter_map(|e| e.kind).collect::<Vec<_>>();
+        let events = |rx: &std::sync::mpsc::Receiver<v1::Events>| {
+            rx.try_iter()
+                .flat_map(|b| b.events)
+                .filter_map(|e| e.kind)
+                .collect::<Vec<_>>()
+        };
         // (Another key than the recording's own, to tell what the world said from what the game does.)
         const FAKE: u64 = 0x999_0001;
         // The next run's start, as the app makes it from what is on disk: the newest world is the unknown profile's,
         // without the account; the account's is older. `world` is what the last run left, `rest` the packets after it.
         let next = |world: &v1::Resume, with_account: bool| {
             let t = tempfile::tempdir().unwrap();
-            let id = |c| Some(v1::SelfIdentity { t: 0.0, character_id: c, realm: 3 });
-            keep_world(t.path(), "tw-abc", 1000, &v1::Resume { self_identity: id(FAKE), ..world.clone() });
-            keep_world(t.path(), "tw-unknown", 10, &v1::Resume { self_identity: None, ..world.clone() });
+            let id = |c| {
+                Some(v1::SelfIdentity {
+                    t: 0.0,
+                    character_id: c,
+                    realm: 3,
+                })
+            };
+            keep_world(
+                t.path(),
+                "tw-abc",
+                1000,
+                &v1::Resume {
+                    self_identity: id(FAKE),
+                    ..world.clone()
+                },
+            );
+            keep_world(
+                t.path(),
+                "tw-unknown",
+                10,
+                &v1::Resume {
+                    self_identity: None,
+                    ..world.clone()
+                },
+            );
             let resume = super::resume_of(t.path(), "tw").unwrap();
-            assert_eq!(resume.self_identity.is_some(), true, "the account is taken from the account's world");
-            if with_account { resume } else { v1::Resume { self_identity: None, ..resume } }
+            assert_eq!(
+                resume.self_identity.is_some(),
+                true,
+                "the account is taken from the account's world"
+            );
+            if with_account {
+                resume
+            } else {
+                v1::Resume {
+                    self_identity: None,
+                    ..resume
+                }
+            }
         };
         // Run 1: the recording from its start; every so often, the world as it would be left if the run ended there,
         // and the first packet after that tried: the connection in the world is the one it is on (a recording
@@ -836,20 +1081,32 @@ mod tests {
         let mut at = None;
         for (i, (ts, data, first)) in packets.iter().enumerate() {
             core.feed(*ts, data.clone(), *first, 16000).unwrap();
-            told |= events(&rx).iter().any(|k| matches!(k, v1::event::Kind::SelfIdentity(_)));
+            told |= events(&rx)
+                .iter()
+                .any(|k| matches!(k, v1::event::Kind::SelfIdentity(_)));
             if !told || i % 20 != 0 || i + 1 >= packets.len() {
                 continue;
             }
-            let Some(world) = core.resume_state().filter(|w| w.self_identity.is_some() && !w.flows.is_empty()) else { continue };
+            let Some(world) = core
+                .resume_state()
+                .filter(|w| w.self_identity.is_some() && !w.flows.is_empty())
+            else {
+                continue;
+            };
             let (c2, rx2) = start(next(&world, true));
-            c2.feed(packets[i + 1].0, packets[i + 1].1.clone(), true, 16000).unwrap();
-            let on = events(&rx2).into_iter().any(|k| matches!(k, v1::event::Kind::Joined(f) if world.flows.contains(&f)));
+            c2.feed(packets[i + 1].0, packets[i + 1].1.clone(), true, 16000)
+                .unwrap();
+            let on = events(&rx2)
+                .into_iter()
+                .any(|k| matches!(k, v1::event::Kind::Joined(f) if world.flows.contains(&f)));
             if on {
                 at = Some((i, world));
                 break;
             }
         }
-        let (at, world) = at.expect("some point of the recording where the next packet is on the connection the world has");
+        let (at, world) = at.expect(
+            "some point of the recording where the next packet is on the connection the world has",
+        );
         let rest = &packets[at + 1..];
         let first_told = |r: v1::Resume| {
             let (core, rx) = start(r);
@@ -866,16 +1123,28 @@ mod tests {
         };
         let with = first_told(next(&world, true));
         let control = first_told(next(&world, false));
-        println!("world left after packet {at}; with the account in the world: {with:?}; without it: {control:?}");
-        assert_eq!(with.map(|w| w.1), Some(FAKE), "what the world said is told first, before the game says anything");
-        assert!(control.is_none_or(|c| c.1 != FAKE), "without the account in the world nothing is told from it");
+        println!(
+            "world left after packet {at}; with the account in the world: {with:?}; without it: {control:?}"
+        );
+        assert_eq!(
+            with.map(|w| w.1),
+            Some(FAKE),
+            "what the world said is told first, before the game says anything"
+        );
+        assert!(
+            control.is_none_or(|c| c.1 != FAKE),
+            "without the account in the world nothing is told from it"
+        );
     }
     #[test]
     fn the_world_is_replaced_whole() {
         use mmk_proto::{Message, v1};
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("world.pb");
-        let w = |zone| v1::Resume { zone: Some(zone), ..Default::default() };
+        let w = |zone| v1::Resume {
+            zone: Some(zone),
+            ..Default::default()
+        };
         super::save_world(&path, &w(7));
         super::save_world(&path, &w(8));
         let back = v1::Resume::decode(&std::fs::read(&path).unwrap()[..]).unwrap();
@@ -901,11 +1170,15 @@ mod tests {
         for (i, age_days) in [10u64, 8, 3, 1, 0].iter().enumerate() {
             let p = dir.join(format!("{i}.pcap"));
             let f = std::fs::File::create(&p).unwrap();
-            f.set_modified(now - Duration::from_secs(age_days * 86_400 + 60)).unwrap();
+            f.set_modified(now - Duration::from_secs(age_days * 86_400 + 60))
+                .unwrap();
         }
         std::fs::write(dir.join("note.txt"), "x").unwrap();
         let names = || {
-            let mut v: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+            let mut v: Vec<String> = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
             v.sort();
             v
         };

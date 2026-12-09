@@ -111,14 +111,21 @@ const NOTICE: &str = "notify";
 pub struct InApp(pub AppHandle);
 
 impl crate::notify::Sink for InApp {
-    fn deliver(&self, n: &crate::notify::Notice, _devices: &HashMap<String, crate::notify::Device>) {
-        let Ok(json) = serde_json::to_string(n) else { return };
+    fn deliver(
+        &self,
+        n: &crate::notify::Notice,
+        _devices: &HashMap<String, crate::notify::Device>,
+    ) {
+        let Ok(json) = serde_json::to_string(n) else {
+            return;
+        };
         if let Some(hub) = self.0.try_state::<Hub>()
             && hub.tx.receiver_count() > 0
         {
             let _ = hub.tx.send(Arc::new((NOTICE.to_string(), json.clone())));
         }
-        let shown: serde_json::Value = serde_json::from_str(&crate::notice_for(&self.0, None, &json)).unwrap_or_default();
+        let shown: serde_json::Value =
+            serde_json::from_str(&crate::notice_for(&self.0, None, &json)).unwrap_or_default();
         let _ = self.0.emit_to(MAIN_WINDOW, NOTICE, shown);
     }
 }
@@ -156,7 +163,10 @@ struct OpenWindow {
 
 impl OpenWindow {
     const fn new() -> Self {
-        Self { current: AtomicU64::new(0), last: AtomicU64::new(0) }
+        Self {
+            current: AtomicU64::new(0),
+            last: AtomicU64::new(0),
+        }
     }
 
     fn opened(&self) -> u64 {
@@ -166,7 +176,9 @@ impl OpenWindow {
     }
 
     fn closed(&self, n: u64) {
-        let _ = self.current.compare_exchange(n, 0, Ordering::Relaxed, Ordering::Relaxed);
+        let _ = self
+            .current
+            .compare_exchange(n, 0, Ordering::Relaxed, Ordering::Relaxed);
     }
 
     fn is_open(&self) -> bool {
@@ -189,7 +201,10 @@ pub fn meter_wanted() -> bool {
 pub fn window_opened(app: &AppHandle) -> u64 {
     if let Some(hub) = app.try_state::<Hub>() {
         let mut f = hub.window.lock();
-        *f = Feed { seq: f.seq, ..Feed::default() };
+        *f = Feed {
+            seq: f.seq,
+            ..Feed::default()
+        };
     }
     WINDOW.opened()
 }
@@ -222,7 +237,9 @@ async fn tick(app: AppHandle) {
     loop {
         every.tick().await;
         let hub = app.state::<Hub>();
-        let Some(v) = hub.pending.lock().take() else { continue };
+        let Some(v) = hub.pending.lock().take() else {
+            continue;
+        };
         let u = hub.web.lock().pack(v);
         if let Ok(json) = serde_json::to_string(&u) {
             let _ = hub.tx.send(Arc::new(("meter".to_string(), json)));
@@ -268,9 +285,30 @@ impl Feed {
         self.sent = if whole { 1 } else { self.sent.wrapping_add(1) };
         self.seq += 1;
         self.lines = (v.timeline.clone(), v.hit_timeline.clone());
-        let before = std::mem::replace(&mut self.actors, v.actors.iter().filter(|a| !a.timeline.is_empty()).map(|a| (a.id, ((a.timeline.clone(), a.hit_timeline.clone()), a.casts.clone()))).collect());
+        let before = std::mem::replace(
+            &mut self.actors,
+            v.actors
+                .iter()
+                .filter(|a| !a.timeline.is_empty())
+                .map(|a| {
+                    (
+                        a.id,
+                        (
+                            (a.timeline.clone(), a.hit_timeline.clone()),
+                            a.casts.clone(),
+                        ),
+                    )
+                })
+                .collect(),
+        );
         let whole_actors = tail_from.map(|from| cut(&mut v, from, &before));
-        Update { view: v, tail_from, whole_actors, seq: Some(self.seq), stream: stream_id() }
+        Update {
+            view: v,
+            tail_from,
+            whole_actors,
+            seq: Some(self.seq),
+            stream: stream_id(),
+        }
     }
 }
 
@@ -278,7 +316,11 @@ impl Feed {
 /// is `old` followed by empty points.
 fn kept<T: PartialEq + Default>(old: &[T], new: &[T], from: usize) -> bool {
     let n = old.len().min(from);
-    new.len() >= old.len() && new[..n] == old[..n] && new[n..from.min(new.len())].iter().all(|x| *x == T::default())
+    new.len() >= old.len()
+        && new[..n] == old[..n]
+        && new[n..from.min(new.len())]
+            .iter()
+            .all(|x| *x == T::default())
 }
 
 /// Which stream a whole view fetched by command is for.
@@ -290,13 +332,27 @@ pub enum Stream {
 
 /// A fight's whole view, fetched by command. `view` makes the view; if it is the live fight's, the view
 /// carries the number of the last update of `stream`, which it includes all of.
-pub fn whole(app: &AppHandle, stream: Stream, live: bool, view: impl FnOnce() -> MeterView) -> Update {
+pub fn whole(
+    app: &AppHandle,
+    stream: Stream,
+    live: bool,
+    view: impl FnOnce() -> MeterView,
+) -> Update {
     // Read before the view is made: the update it names was made from an older view.
-    let seq = live.then(|| app.try_state::<Hub>()).flatten().map(|hub| match stream {
-        Stream::Window => hub.window.lock().seq,
-        Stream::Web => hub.web.lock().seq,
-    });
-    Update { view: view(), tail_from: None, whole_actors: None, seq, stream: stream_id() }
+    let seq = live
+        .then(|| app.try_state::<Hub>())
+        .flatten()
+        .map(|hub| match stream {
+            Stream::Window => hub.window.lock().seq,
+            Stream::Web => hub.web.lock().seq,
+        });
+    Update {
+        view: view(),
+        tail_from: None,
+        whole_actors: None,
+        seq,
+        stream: stream_id(),
+    }
 }
 
 /// Picked at random when the app starts: numbers (`seq`) and fight ids of an earlier run of the app
@@ -336,7 +392,9 @@ pub struct Update {
 
 /// First point of the last `TAIL_SECS` of the timelines.
 fn tail_start(v: &MeterView) -> usize {
-    v.timeline.len().saturating_sub((TAIL_SECS / v.step.max(0.01)).ceil() as usize)
+    v.timeline
+        .len()
+        .saturating_sub((TAIL_SECS / v.step.max(0.01)).ceil() as usize)
 }
 
 /// Keep only the timelines from point `from` on (and the skill uses from then), but whole those of
@@ -352,8 +410,11 @@ fn cut(v: &mut MeterView, from: usize, before: &HashMap<u64, Sent>) -> Vec<u64> 
     let mut whole = vec![];
     for a in v.actors.iter_mut() {
         let early = |c: &&(f64, u32)| c.0 < at;
-        let joins =
-            before.get(&a.id).is_some_and(|((tl, hits), casts)| kept(tl, &a.timeline, from) && kept(hits, &a.hit_timeline, from) && casts.iter().filter(early).eq(a.casts.iter().filter(early)));
+        let joins = before.get(&a.id).is_some_and(|((tl, hits), casts)| {
+            kept(tl, &a.timeline, from)
+                && kept(hits, &a.hit_timeline, from)
+                && casts.iter().filter(early).eq(a.casts.iter().filter(early))
+        });
         if a.timeline.is_empty() || !joins {
             whole.push(a.id);
             continue;
@@ -373,12 +434,21 @@ pub fn new_key() -> String {
 }
 
 /// Start, restart or stop the server to match the settings.
-pub fn apply(app: &AppHandle, enabled: bool, port: u16, key: &str, admin_key: &str, tailscale: bool) {
+pub fn apply(
+    app: &AppHandle,
+    enabled: bool,
+    port: u16,
+    key: &str,
+    admin_key: &str,
+    tailscale: bool,
+) {
     let hub = app.state::<Hub>();
     *hub.key.lock() = key.to_string();
     *hub.admin_key.lock() = admin_key.to_string();
     let mut running = hub.running.lock();
-    if running.as_ref().is_some_and(|r| enabled && r.port == port && r.tailscale == tailscale && r.error.lock().is_none()) {
+    if running.as_ref().is_some_and(|r| {
+        enabled && r.port == port && r.tailscale == tailscale && r.error.lock().is_none()
+    }) {
         return;
     }
     if let Some(r) = running.take() {
@@ -406,9 +476,17 @@ pub fn apply(app: &AppHandle, enabled: bool, port: u16, key: &str, admin_key: &s
         serve(listener, router(a.clone()), a).await;
     });
     let ticker = tauri::async_runtime::spawn(tick(app.clone()));
-    *hub.https.lock() = (!tailscale).then(|| crate::tailscale::Https::Off("Tailscale 整合沒有啟用（設定 > 遠端檢視）".into()));
+    *hub.https.lock() = (!tailscale)
+        .then(|| crate::tailscale::Https::Off("Tailscale 整合沒有啟用（設定 > 遠端檢視）".into()));
     let https = tauri::async_runtime::spawn(follow_https(app.clone(), tailscale));
-    *running = Some(Running { port, tailscale, task, ticker, https, error });
+    *running = Some(Running {
+        port,
+        tailscale,
+        task,
+        ticker,
+        https,
+        error,
+    });
 }
 
 #[derive(Serialize)]
@@ -442,13 +520,17 @@ fn interfaces() -> Vec<(String, std::net::IpAddr)> {
     let mut found: Vec<(String, std::net::IpAddr)> = if_addrs::get_if_addrs()
         .unwrap_or_default()
         .into_iter()
-        .filter(|i| !i.is_loopback() && i.ip().is_ipv4() && !i.ip().to_string().starts_with("169.254."))
+        .filter(|i| {
+            !i.is_loopback() && i.ip().is_ipv4() && !i.ip().to_string().starts_with("169.254.")
+        })
         .map(|i| {
             let ip = i.ip();
             (i.name, ip)
         })
         .collect();
-    found.sort_by_key(|(name, _)| name.to_lowercase().contains("vethernet") || name.to_lowercase().contains("virtual"));
+    found.sort_by_key(|(name, _)| {
+        name.to_lowercase().contains("vethernet") || name.to_lowercase().contains("virtual")
+    });
     found
 }
 
@@ -456,7 +538,14 @@ fn interfaces() -> Vec<(String, std::net::IpAddr)> {
 pub fn access(app: &AppHandle) -> Access {
     let hub = app.state::<Hub>();
     let running = hub.running.lock();
-    let Some(r) = running.as_ref() else { return Access { running: false, error: None, urls: vec![], https_off: None } };
+    let Some(r) = running.as_ref() else {
+        return Access {
+            running: false,
+            error: None,
+            urls: vec![],
+            https_off: None,
+        };
+    };
     let error = r.error.lock().clone();
     let key = hub.key.lock().clone();
     let admin_key = hub.admin_key.lock().clone();
@@ -470,20 +559,42 @@ pub fn access(app: &AppHandle) -> Access {
         .map(|(name, ip)| {
             // On the tailnet, at this PC's name there over https; elsewhere over http.
             let with = |key: &str| match &domain {
-                Some(d) if crate::tailscale::is_tailnet_ip(&ip) => format!("https://{d}:{}/?k={key}", r.port),
+                Some(d) if crate::tailscale::is_tailnet_ip(&ip) => {
+                    format!("https://{d}:{}/?k={key}", r.port)
+                }
                 _ => format!("http://{ip}:{}/?k={key}", r.port),
             };
-            let qr = |url: &str| qrcode::QrCode::new(url.as_bytes()).map(|c| c.render::<qrcode::render::svg::Color>().min_dimensions(220, 220).quiet_zone(true).build()).unwrap_or_default();
+            let qr = |url: &str| {
+                qrcode::QrCode::new(url.as_bytes())
+                    .map(|c| {
+                        c.render::<qrcode::render::svg::Color>()
+                            .min_dimensions(220, 220)
+                            .quiet_zone(true)
+                            .build()
+                    })
+                    .unwrap_or_default()
+            };
             let url = with(&key);
             let admin_url = (!admin_key.is_empty()).then(|| with(&admin_key));
-            AccessUrl { name, qr: qr(&url), admin_qr: admin_url.as_deref().map(qr), admin_url, url }
+            AccessUrl {
+                name,
+                qr: qr(&url),
+                admin_qr: admin_url.as_deref().map(qr),
+                admin_url,
+                url,
+            }
         })
         .collect();
     let https_off = match https {
         Some(crate::tailscale::Https::Off(why)) => Some(why),
         _ => None,
     };
-    Access { running: error.is_none(), error, urls, https_off }
+    Access {
+        running: error.is_none(),
+        error,
+        urls,
+        https_off,
+    }
 }
 
 /// Where the server's page opens, key included.
@@ -505,7 +616,11 @@ pub fn links(app: &AppHandle) -> Option<Links> {
     let base = |host: &str| format!("http://{host}:{}/", r.port);
     let lan_base = interfaces().first().map(|(_, ip)| base(&ip.to_string()));
     let local_base = base("localhost");
-    Some(Links { local: format!("{local_base}?k={key}"), lan: lan_base.as_ref().map(|b| format!("{b}?k={key}")), shown: lan_base.unwrap_or(local_base) })
+    Some(Links {
+        local: format!("{local_base}?k={key}"),
+        lan: lan_base.as_ref().map(|b| format!("{b}?k={key}")),
+        shown: lan_base.unwrap_or(local_base),
+    })
 }
 
 /// How long a certificate is used on after it was last fetched, while fetching fails. `tailscale cert` hands one
@@ -521,7 +636,12 @@ const RETRY_CERT: Duration = Duration::from_secs(5 * 60);
 /// Whether to ask Tailscale for a certificate now: when the name on the tailnet is not the one the certificate in
 /// use is for (the PC moved to another tailnet), or when it is time to refresh; not again right after a failure.
 /// `have` is the name of the certificate in use, `now` the name on the tailnet (None: not known right now).
-fn should_fetch(have: Option<&str>, now: Option<&str>, since_fetch: Option<Duration>, since_try: Option<Duration>) -> bool {
+fn should_fetch(
+    have: Option<&str>,
+    now: Option<&str>,
+    since_fetch: Option<Duration>,
+    since_try: Option<Duration>,
+) -> bool {
     let Some(now) = now else { return false };
     if since_try.is_some_and(|t| t < RETRY_CERT) {
         return false;
@@ -539,34 +659,59 @@ async fn follow_https(app: AppHandle, on: bool) {
     if !on {
         return;
     }
-    let Ok(data) = crate::dev::data_dir(&app) else { return };
+    let Ok(data) = crate::dev::data_dir(&app) else {
+        return;
+    };
     let dir = data.join("tailscale");
-    let (mut last_fetch, mut last_try): (Option<std::time::Instant>, Option<std::time::Instant>) = (None, None);
+    let (mut last_fetch, mut last_try): (Option<std::time::Instant>, Option<std::time::Instant>) =
+        (None, None);
     loop {
-        let name = tauri::async_runtime::spawn_blocking(crate::tailscale::current_domain).await.unwrap_or_else(|e| Err(e.to_string()));
+        let name = tauri::async_runtime::spawn_blocking(crate::tailscale::current_domain)
+            .await
+            .unwrap_or_else(|e| Err(e.to_string()));
         let have = match app.state::<Hub>().https.lock().as_ref() {
             Some(Https::Ready { domain, .. }) => Some(domain.clone()),
             _ => None,
         };
         let known = name.as_ref().ok().map(String::as_str);
-        if should_fetch(have.as_deref(), known, last_fetch.map(|t| t.elapsed()), last_try.map(|t| t.elapsed())) {
+        if should_fetch(
+            have.as_deref(),
+            known,
+            last_fetch.map(|t| t.elapsed()),
+            last_try.map(|t| t.elapsed()),
+        ) {
             last_try = Some(std::time::Instant::now());
             let (d, n) = (dir.clone(), known.unwrap_or_default().to_string());
-            if let Ok(h) = tauri::async_runtime::spawn_blocking(move || crate::tailscale::https_for(&d, &n)).await {
+            if let Ok(h) =
+                tauri::async_runtime::spawn_blocking(move || crate::tailscale::https_for(&d, &n))
+                    .await
+            {
                 let hub = app.state::<Hub>();
                 let mut https = hub.https.lock();
                 match h {
                     Https::Ready { .. } => {
                         if have.as_deref() != known {
-                            crate::log::info(format_args!("web: https: certificate for {} now", known.unwrap_or_default()));
+                            crate::log::info(format_args!(
+                                "web: https: certificate for {} now",
+                                known.unwrap_or_default()
+                            ));
                         }
                         last_fetch = Some(std::time::Instant::now());
                         *https = Some(h);
                     }
                     Https::Off(why) => {
                         // The certificate in use is still good for its own name, as long as that is still this PC's name.
-                        let keep = have.is_some() && have.as_deref() == known && last_fetch.is_some_and(|t| t.elapsed() < KEEP_CERT);
-                        crate::log::warn(format_args!("web: https: {why}{}", if keep { " (the last certificate is used on)" } else { "" }));
+                        let keep = have.is_some()
+                            && have.as_deref() == known
+                            && last_fetch.is_some_and(|t| t.elapsed() < KEEP_CERT);
+                        crate::log::warn(format_args!(
+                            "web: https: {why}{}",
+                            if keep {
+                                " (the last certificate is used on)"
+                            } else {
+                                ""
+                            }
+                        ));
                         if !keep {
                             *https = Some(Https::Off(why));
                         }
@@ -578,7 +723,8 @@ async fn follow_https(app: AppHandle, on: bool) {
             // for a while, then goes.
             let hub = app.state::<Hub>();
             let mut https = hub.https.lock();
-            let keep = matches!(*https, Some(Https::Ready { .. })) && last_fetch.is_some_and(|t| t.elapsed() < KEEP_CERT);
+            let keep = matches!(*https, Some(Https::Ready { .. }))
+                && last_fetch.is_some_and(|t| t.elapsed() < KEEP_CERT);
             if !keep && !matches!(*https, Some(Https::Off(ref w)) if w == why) {
                 crate::log::warn(format_args!("web: https: {why}"));
                 *https = Some(Https::Off(why.clone()));
@@ -614,7 +760,11 @@ async fn serve(listener: tokio::net::TcpListener, router: Router, app: AppHandle
         let (router, app) = (router.clone().layer(Extension(Peer(peer))), app.clone());
         tauri::async_runtime::spawn(async move {
             let mut first = [0u8; 1];
-            let Ok(Ok(1)) = tokio::time::timeout(Duration::from_secs(30), stream.peek(&mut first)).await else { return };
+            let Ok(Ok(1)) =
+                tokio::time::timeout(Duration::from_secs(30), stream.peek(&mut first)).await
+            else {
+                return;
+            };
             if first[0] != 0x16 {
                 return serve_connection(stream, router).await;
             }
@@ -630,9 +780,16 @@ async fn serve(listener: tokio::net::TcpListener, router: Router, app: AppHandle
     }
 }
 
-async fn serve_connection<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static>(stream: S, router: Router) {
+async fn serve_connection<
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+>(
+    stream: S,
+    router: Router,
+) {
     let service = hyper_util::service::TowerToHyperService::new(router);
-    let _ = hyper::server::conn::http1::Builder::new().serve_connection(hyper_util::rt::TokioIo::new(stream), service).await;
+    let _ = hyper::server::conn::http1::Builder::new()
+        .serve_connection(hyper_util::rt::TokioIo::new(stream), service)
+        .await;
 }
 
 fn router(app: AppHandle) -> Router {
@@ -658,12 +815,22 @@ enum Role {
 
 /// `given` is `key` (compared in constant time); an empty key matches nothing.
 fn same_key(given: &str, key: &str) -> bool {
-    !key.is_empty() && given.len() == key.len() && given.bytes().zip(key.bytes()).fold(0u8, |a, (x, y)| a | (x ^ y)) == 0
+    !key.is_empty()
+        && given.len() == key.len()
+        && given
+            .bytes()
+            .zip(key.bytes())
+            .fold(0u8, |a, (x, y)| a | (x ^ y))
+            == 0
 }
 
 fn role(app: &AppHandle, headers: &HeaderMap, query: &HashMap<String, String>) -> Role {
     let hub = app.state::<Hub>();
-    let given = headers.get("x-mmk-key").and_then(|v| v.to_str().ok()).or(query.get("k").map(String::as_str)).unwrap_or("");
+    let given = headers
+        .get("x-mmk-key")
+        .and_then(|v| v.to_str().ok())
+        .or(query.get("k").map(String::as_str))
+        .unwrap_or("");
     // Checked both, so the time taken does not say which key was near.
     let admin = same_key(given, &hub.admin_key.lock());
     let view = same_key(given, &hub.key.lock());
@@ -699,13 +866,28 @@ fn local(peer: std::net::IpAddr) -> bool {
 }
 
 /// What is running, for other programs on this PC (a check before a restart, say): read-only, no key.
-async fn health(AxState(app): AxState<AppHandle>, Extension(Peer(peer)): Extension<Peer>) -> Response {
+async fn health(
+    AxState(app): AxState<AppHandle>,
+    Extension(Peer(peer)): Extension<Peer>,
+) -> Response {
     if !local(peer.ip()) {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let h = Health { version: env!("CARGO_PKG_VERSION"), commit: crate::COMMIT, pid: std::process::id(), status: crate::status(app.state::<App>()) };
+    let h = Health {
+        version: env!("CARGO_PKG_VERSION"),
+        commit: crate::COMMIT,
+        pid: std::process::id(),
+        status: crate::status(app.state::<App>()),
+    };
     match serde_json::to_string(&h) {
-        Ok(json) => ([(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "no-store")], json).into_response(),
+        Ok(json) => (
+            [
+                (header::CONTENT_TYPE, "application/json"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            json,
+        )
+            .into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }
@@ -714,7 +896,11 @@ fn denied() -> Response {
     (StatusCode::UNAUTHORIZED, "需要存取密鑰").into_response()
 }
 
-async fn events(AxState(app): AxState<AppHandle>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+async fn events(
+    AxState(app): AxState<AppHandle>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
     if !authorized(&app, &headers, &q) {
         return denied();
     }
@@ -725,31 +911,42 @@ async fn events(AxState(app): AxState<AppHandle>, headers: HeaderMap, Query(q): 
     // The device (the id it keeps for itself, `d=`): notices go to it in its language.
     let device = q.get("d").cloned();
     let who = (app.clone(), device);
-    let stream = futures_util::stream::unfold((rx, gen_rx, Following::new(), who), |(mut rx, mut gen_rx, f, who)| async move {
-        loop {
-            tokio::select! {
-                m = rx.recv() => match m {
-                    Ok(m) => {
-                        let ev = if m.0 == NOTICE {
-                            Event::default().event(NOTICE).data(crate::notice_for(&who.0, who.1.as_deref(), &m.1))
-                        } else {
-                            Event::default().event(&m.0).data(&m.1)
-                        };
-                        return Some((Ok::<_, Infallible>(ev), (rx, gen_rx, f, who)));
-                    }
-                    // Too slow: skip to the newest events.
-                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(broadcast::error::RecvError::Closed) => return None,
-                },
-                _ = gen_rx.changed() => return None,
+    let stream = futures_util::stream::unfold(
+        (rx, gen_rx, Following::new(), who),
+        |(mut rx, mut gen_rx, f, who)| async move {
+            loop {
+                tokio::select! {
+                    m = rx.recv() => match m {
+                        Ok(m) => {
+                            let ev = if m.0 == NOTICE {
+                                Event::default().event(NOTICE).data(crate::notice_for(&who.0, who.1.as_deref(), &m.1))
+                            } else {
+                                Event::default().event(&m.0).data(&m.1)
+                            };
+                            return Some((Ok::<_, Infallible>(ev), (rx, gen_rx, f, who)));
+                        }
+                        // Too slow: skip to the newest events.
+                        Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(broadcast::error::RecvError::Closed) => return None,
+                    },
+                    _ = gen_rx.changed() => return None,
+                }
             }
-        }
-    });
-    Sse::new(stream).keep_alive(KeepAlive::default()).into_response()
+        },
+    );
+    Sse::new(stream)
+        .keep_alive(KeepAlive::default())
+        .into_response()
 }
 
 /// A command, for a page opened from another device: those `COMMANDS` has an answer for viewers for.
-async fn call(AxState(app): AxState<AppHandle>, Path(cmd): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, body: String) -> Response {
+async fn call(
+    AxState(app): AxState<AppHandle>,
+    Path(cmd): Path<String>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: String,
+) -> Response {
     use crate::commands::{Args, Refused};
     let who = role(&app, &headers, &q);
     if who == Role::None {
@@ -774,23 +971,47 @@ async fn call(AxState(app): AxState<AppHandle>, Path(cmd): Path<String>, headers
     }
 }
 
-async fn icon(AxState(app): AxState<AppHandle>, Path((kind, name)): Path<(String, String)>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+async fn icon(
+    AxState(app): AxState<AppHandle>,
+    Path((kind, name)): Path<(String, String)>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
     if !authorized(&app, &headers, &q) {
         return denied();
     }
     match crate::game::icon_bytes(&format!("{kind}/{name}")) {
-        Some(b) => ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "max-age=86400")], b).into_response(),
+        Some(b) => (
+            [
+                (header::CONTENT_TYPE, "image/png"),
+                (header::CACHE_CONTROL, "max-age=86400"),
+            ],
+            b,
+        )
+            .into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
 /// A file of an extension's page (ext.rs); like the API, it needs the key.
-async fn ext_file(AxState(app): AxState<AppHandle>, Path((id, path)): Path<(String, String)>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+async fn ext_file(
+    AxState(app): AxState<AppHandle>,
+    Path((id, path)): Path<(String, String)>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
     if !authorized(&app, &headers, &q) {
         return denied();
     }
     match crate::ext::file(&app, &format!("/{id}/{path}")) {
-        Some((b, mime)) => ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "no-cache")], b).into_response(),
+        Some((b, mime)) => (
+            [
+                (header::CONTENT_TYPE, mime),
+                (header::CACHE_CONTROL, "no-cache"),
+            ],
+            b,
+        )
+            .into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     }
 }
@@ -802,7 +1023,10 @@ const CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-
 
 async fn asset(AxState(app): AxState<AppHandle>, uri: Uri) -> Response {
     let path = uri.path().to_string();
-    let found = app.asset_resolver().get(path.clone()).or_else(|| app.asset_resolver().get("index.html".into()));
+    let found = app
+        .asset_resolver()
+        .get(path.clone())
+        .or_else(|| app.asset_resolver().get("index.html".into()));
     match found {
         Some(a) => {
             let mut r = Response::new(Body::from(a.bytes));
@@ -812,12 +1036,22 @@ async fn asset(AxState(app): AxState<AppHandle>, uri: Uri) -> Response {
             }
             // An http page may check whether the https one can be reached (src/lib/web.ts), at that origin alone.
             let csp = match https_origin(&app) {
-                Some(o) => HeaderValue::from_str(&CSP.replace("connect-src 'self'", &format!("connect-src 'self' {o}"))).ok(),
+                Some(o) => HeaderValue::from_str(
+                    &CSP.replace("connect-src 'self'", &format!("connect-src 'self' {o}")),
+                )
+                .ok(),
                 None => None,
             };
-            h.insert(header::CONTENT_SECURITY_POLICY, csp.unwrap_or(HeaderValue::from_static(CSP)));
+            h.insert(
+                header::CONTENT_SECURITY_POLICY,
+                csp.unwrap_or(HeaderValue::from_static(CSP)),
+            );
             // Hashed file names can be kept; the page itself is checked each time.
-            let cache = if path.starts_with("/assets/") { "max-age=31536000, immutable" } else { "no-cache" };
+            let cache = if path.starts_with("/assets/") {
+                "max-age=31536000, immutable"
+            } else {
+                "no-cache"
+            };
             h.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
             r
         }
@@ -833,13 +1067,33 @@ mod tests {
         // First time.
         assert!(should_fetch(None, Some("pc-one"), None, None));
         // Same name, fresh: no.
-        assert!(!should_fetch(Some("pc-one"), Some("pc-one"), Some(h), Some(h)));
+        assert!(!should_fetch(
+            Some("pc-one"),
+            Some("pc-one"),
+            Some(h),
+            Some(h)
+        ));
         // Same name, due.
-        assert!(should_fetch(Some("pc-one"), Some("pc-one"), Some(REFRESH_CERT), Some(REFRESH_CERT)));
+        assert!(should_fetch(
+            Some("pc-one"),
+            Some("pc-one"),
+            Some(REFRESH_CERT),
+            Some(REFRESH_CERT)
+        ));
         // Another tailnet: at once, even right after a fetch...
-        assert!(should_fetch(Some("pc-one"), Some("pc-two"), Some(h), Some(h)));
+        assert!(should_fetch(
+            Some("pc-one"),
+            Some("pc-two"),
+            Some(h),
+            Some(h)
+        ));
         // ...but not again within the retry time after a failure.
-        assert!(!should_fetch(Some("pc-one"), Some("pc-two"), Some(h), Some(Duration::from_secs(10))));
+        assert!(!should_fetch(
+            Some("pc-one"),
+            Some("pc-two"),
+            Some(h),
+            Some(Duration::from_secs(10))
+        ));
         // Tailscale not answering: nothing to ask for.
         assert!(!should_fetch(Some("pc-one"), None, None, None));
     }
@@ -916,14 +1170,19 @@ mod tests {
     #[test]
     fn updates_are_numbered() {
         let mut f = Feed::default();
-        let seqs: Vec<u64> = (0..3).map(|_| f.pack(view(1, 0.5, 10)).seq.unwrap()).collect();
+        let seqs: Vec<u64> = (0..3)
+            .map(|_| f.pack(view(1, 0.5, 10)).seq.unwrap())
+            .collect();
         assert_eq!(seqs, vec![1, 2, 3]);
         let json = serde_json::to_value(f.pack(view(1, 0.5, 10))).unwrap();
         assert_eq!(json["seq"], 4);
         assert_eq!(json["tailFrom"], 4);
         let mut g = Feed::default();
         let json = serde_json::to_value(g.pack(view(1, 0.5, 10))).unwrap();
-        assert!(json.get("tailFrom").is_none(), "a whole view has no tailFrom");
+        assert!(
+            json.get("tailFrom").is_none(),
+            "a whole view has no tailFrom"
+        );
     }
 
     #[test]
@@ -1085,7 +1344,13 @@ mod tests {
 
     #[test]
     fn a_fetched_view_of_the_live_fight_is_numbered() {
-        let u = Update { view: view(1, 0.5, 3), tail_from: None, whole_actors: None, seq: Some(5), stream: 1 };
+        let u = Update {
+            view: view(1, 0.5, 3),
+            tail_from: None,
+            whole_actors: None,
+            seq: Some(5),
+            stream: 1,
+        };
         let json = serde_json::to_value(&u).unwrap();
         assert_eq!(json["seq"], 5);
         assert!(json.get("tailFrom").is_none() && json.get("wholeActors").is_none());

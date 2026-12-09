@@ -65,11 +65,19 @@ pub struct Buf {
 }
 
 impl Buf {
-    pub const EMPTY: Buf = Buf { ptr: core::ptr::null_mut(), len: 0, cap: 0 };
+    pub const EMPTY: Buf = Buf {
+        ptr: core::ptr::null_mut(),
+        len: 0,
+        cap: 0,
+    };
 
     pub fn from_vec(v: Vec<u8>) -> Buf {
         let mut v = core::mem::ManuallyDrop::new(v);
-        Buf { ptr: v.as_mut_ptr(), len: v.len(), cap: v.capacity() }
+        Buf {
+            ptr: v.as_mut_ptr(),
+            len: v.len(),
+            cap: v.capacity(),
+        }
     }
 
     /// # Safety
@@ -86,7 +94,11 @@ impl Buf {
     /// # Safety
     /// `self` points at `len` readable bytes (or is null).
     pub unsafe fn as_slice(&self) -> &[u8] {
-        if self.ptr.is_null() { &[] } else { unsafe { core::slice::from_raw_parts(self.ptr, self.len) } }
+        if self.ptr.is_null() {
+            &[]
+        } else {
+            unsafe { core::slice::from_raw_parts(self.ptr, self.len) }
+        }
     }
 }
 
@@ -95,5 +107,9 @@ impl Buf {
 /// # Safety
 /// `ptr` points at `len` readable bytes, or is null.
 pub unsafe fn slice<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
-    if ptr.is_null() || len == 0 { &[] } else { unsafe { core::slice::from_raw_parts(ptr, len) } }
+    if ptr.is_null() || len == 0 {
+        &[]
+    } else {
+        unsafe { core::slice::from_raw_parts(ptr, len) }
+    }
 }

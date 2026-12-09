@@ -48,14 +48,27 @@ use dev::{data_dir, replay};
 /// The WebView's arguments (`base`, from tauri.conf.json: drawn without the GPU), with the GPU let back
 /// in when `gpu`.
 fn browser_args(base: &str, gpu: bool) -> String {
-    base.split_whitespace().filter(|a| !(gpu && matches!(*a, "--disable-gpu" | "--disable-gpu-compositing"))).collect::<Vec<_>>().join(" ")
+    base.split_whitespace()
+        .filter(|a| !(gpu && matches!(*a, "--disable-gpu" | "--disable-gpu-compositing")))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The main window, made here rather than from tauri.conf.json, for `browser_args`. Made again each time
 /// it is shown from the tray (closing it destroys it); the window-state plugin puts it back where it was.
 fn open_main_window(app: &AppHandle, gpu: bool) -> tauri::Result<()> {
-    let mut wc = app.config().app.windows.iter().find(|w| w.label == web::MAIN_WINDOW).cloned().expect("main window in tauri.conf.json");
-    wc.additional_browser_args = Some(browser_args(wc.additional_browser_args.as_deref().unwrap_or_default(), gpu));
+    let mut wc = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == web::MAIN_WINDOW)
+        .cloned()
+        .expect("main window in tauri.conf.json");
+    wc.additional_browser_args = Some(browser_args(
+        wc.additional_browser_args.as_deref().unwrap_or_default(),
+        gpu,
+    ));
     wc.create = true;
     let n = web::window_opened(app);
     let w = match tauri::WebviewWindowBuilder::from_config(app, &wc).and_then(|b| b.build()) {
@@ -114,7 +127,11 @@ impl App {
     /// The folder recordings are saved to now.
     fn captures_dir(&self) -> PathBuf {
         let c = self.config.lock();
-        if c.capture_dir.is_empty() { self.default_captures_dir.clone() } else { PathBuf::from(&c.capture_dir) }
+        if c.capture_dir.is_empty() {
+            self.default_captures_dir.clone()
+        } else {
+            PathBuf::from(&c.capture_dir)
+        }
     }
 }
 
@@ -125,7 +142,8 @@ fn save_config(app: &App) -> Result<(), String> {
     if let Some(dir) = app.config_path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    fs::write_atomic(&app.config_path, &serde_json::to_vec_pretty(&c).unwrap()).map_err(|e| e.to_string())
+    fs::write_atomic(&app.config_path, &serde_json::to_vec_pretty(&c).unwrap())
+        .map_err(|e| e.to_string())
 }
 
 #[derive(Serialize)]
@@ -138,21 +156,41 @@ struct DeviceInfo {
 
 #[tauri::command]
 fn list_devices() -> Result<Vec<DeviceInfo>, String> {
-    let d = mmk_core::get().ok_or(mmk_core::MISSING)?.devices(request::Kind::ListDevices(v1::ListDevices {}))?;
-    Ok(d.into_iter().map(|d| DeviceInfo { name: d.name, description: d.description }).collect())
+    let d = mmk_core::get()
+        .ok_or(mmk_core::MISSING)?
+        .devices(request::Kind::ListDevices(v1::ListDevices {}))?;
+    Ok(d.into_iter()
+        .map(|d| DeviceInfo {
+            name: d.name,
+            description: d.description,
+        })
+        .collect())
 }
 
 /// Physical adapters that see game traffic within ~2.5 s (the core probes them).
 fn find_devices(port: u16) -> Result<Vec<v1::Device>, String> {
-    mmk_core::get().ok_or(mmk_core::MISSING)?.devices(request::Kind::DetectDevices(v1::DetectDevices { wait_ms: 2500, port: port as u32 }))
+    mmk_core::get()
+        .ok_or(mmk_core::MISSING)?
+        .devices(request::Kind::DetectDevices(v1::DetectDevices {
+            wait_ms: 2500,
+            port: port as u32,
+        }))
 }
 
 /// Probe all physical adapters for ~2.5 s and return those carrying game traffic.
 #[tauri::command]
 async fn detect_devices(state: State<'_, App>) -> Result<Vec<DeviceInfo>, String> {
     let port = state.config.lock().port;
-    let found = tauri::async_runtime::spawn_blocking(move || find_devices(port)).await.map_err(|e| e.to_string())??;
-    Ok(found.into_iter().map(|d| DeviceInfo { name: d.name, description: d.description }).collect())
+    let found = tauri::async_runtime::spawn_blocking(move || find_devices(port))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(found
+        .into_iter()
+        .map(|d| DeviceInfo {
+            name: d.name,
+            description: d.description,
+        })
+        .collect())
 }
 
 /// Open the folder recordings are saved to.
@@ -160,7 +198,10 @@ async fn detect_devices(state: State<'_, App>) -> Result<Vec<DeviceInfo>, String
 fn open_captures_dir(state: State<'_, App>) -> Result<(), String> {
     let dir = state.captures_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    std::process::Command::new("explorer").arg(&dir).spawn().map_err(|e| e.to_string())?;
+    std::process::Command::new("explorer")
+        .arg(&dir)
+        .spawn()
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -190,11 +231,20 @@ fn set_config(app: AppHandle, state: State<'_, App>, config: Config) -> Result<(
         config.web_key = state.config.lock().web_key.clone();
     }
     // Admin mode on: an admin key, unlike the view key (made when first turned on).
-    if config.web_admin && (config.web_admin_key.is_empty() || config.web_admin_key == config.web_key) {
+    if config.web_admin
+        && (config.web_admin_key.is_empty() || config.web_admin_key == config.web_key)
+    {
         config.web_admin_key = web::new_key();
     }
     state.engine.apply(&config);
-    web::apply(&app, config.web_enabled, config.web_port, &config.web_key, config.admin_key(), config.web_tailscale);
+    web::apply(
+        &app,
+        config.web_enabled,
+        config.web_port,
+        &config.web_key,
+        config.admin_key(),
+        config.web_tailscale,
+    );
     *state.config.lock() = config;
     save_config(&state)?;
     tray::refresh(&app);
@@ -258,19 +308,27 @@ fn set_barter(app: AppHandle, state: State<'_, App>, barter: BarterTrack) -> Res
 
 /// The profile in use changed (profile.rs): its barter shops followed, fights and missions shown.
 pub(crate) fn profile_changed(app: &AppHandle) {
-    let Some(st) = app.try_state::<App>() else { return };
+    let Some(st) = app.try_state::<App>() else {
+        return;
+    };
     let (dir, info) = {
         let s = st.engine.store().lock();
         (s.known().then(|| s.dir().to_path_buf()), s.info())
     };
     if let Some(dir) = dir {
         let path = profile::barter(&dir);
-        let barter: Option<BarterTrack> = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok());
+        let barter: Option<BarterTrack> = std::fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok());
         st.config.lock().barter = barter.clone();
         web::emit(app, "barter", barter.unwrap_or_default());
     }
     web::emit(app, "profile", info);
-    web::emit(app, "progress", st.engine.tracker.lock().progress.progress.clone());
+    web::emit(
+        app,
+        "progress",
+        st.engine.tracker.lock().progress.progress.clone(),
+    );
     web::emit(app, "history", fights(app.state()));
 }
 
@@ -284,7 +342,10 @@ fn profile(state: State<'_, App>) -> profile::ProfileInfo {
 #[tauri::command]
 async fn start_live(app: AppHandle) -> Result<(), String> {
     let a = app.clone();
-    tauri::async_runtime::spawn_blocking(move || begin(&a)).await.map_err(|e| e.to_string())?.map(|_| ())
+    tauri::async_runtime::spawn_blocking(move || begin(&a))
+        .await
+        .map_err(|e| e.to_string())?
+        .map(|_| ())
 }
 
 /// Start capturing if the game runs, detecting the adapter unless one was picked by hand.
@@ -294,7 +355,8 @@ fn begin(app: &AppHandle) -> Result<bool, String> {
     let port = st.config.lock().port;
     #[cfg(feature = "dev")]
     if let Some((path, speed)) = replay() {
-        st.engine.start(app.clone(), Source::Replay { path, speed }, port);
+        st.engine
+            .start(app.clone(), Source::Replay { path, speed }, port);
         return Ok(true);
     }
     #[cfg(not(feature = "dev"))]
@@ -307,7 +369,11 @@ fn begin(app: &AppHandle) -> Result<bool, String> {
     if !running.contains(&st.region.region) {
         let msg = match running.first() {
             None => "等待遊戲啟動".to_string(),
-            Some(other) => format!("執行中的是{}遊戲，MMK 目前跟隨{}", region_name(other), region_name(st.region.region)),
+            Some(other) => format!(
+                "執行中的是{}遊戲，MMK 目前跟隨{}",
+                region_name(other),
+                region_name(st.region.region)
+            ),
         };
         st.engine.wait_for_game(app, &msg);
         return Ok(false);
@@ -326,10 +392,24 @@ fn begin(app: &AppHandle) -> Result<bool, String> {
         c = cfg.clone();
     }
     let device = c.device.clone().ok_or("尚未選擇網路卡")?;
-    let description = c.device_description.clone().unwrap_or_else(|| device.clone());
+    let description = c
+        .device_description
+        .clone()
+        .unwrap_or_else(|| device.clone());
     // Raw packets are kept in dev builds only.
-    let record = (cfg!(feature = "dev") && c.save_captures).then(|| Recording { dir: st.captures_dir(), keep: c.keep() });
-    st.engine.start(app.clone(), Source::Live { device, description, record }, c.port);
+    let record = (cfg!(feature = "dev") && c.save_captures).then(|| Recording {
+        dir: st.captures_dir(),
+        keep: c.keep(),
+    });
+    st.engine.start(
+        app.clone(),
+        Source::Live {
+            device,
+            description,
+            record,
+        },
+        c.port,
+    );
     Ok(true)
 }
 
@@ -353,7 +433,9 @@ fn fight_view(app: &AppHandle, id: u32, stream: web::Stream) -> Option<web::Upda
         let tracker = st.engine.tracker.lock();
         if let Some(e) = tracker.fights.get(id) {
             let live = e.id == tracker.fights.current.id;
-            return Some(web::whole(app, stream, live, || view::meter_view(&tracker.fights, e, step, chart)));
+            return Some(web::whole(app, stream, live, || {
+                view::meter_view(&tracker.fights, e, step, chart)
+            }));
         }
     }
     let v = st.engine.history().load(id, step, chart)?;
@@ -388,12 +470,24 @@ fn delete_fights(app: AppHandle, state: State<'_, App>, ids: Vec<u32>) -> usize 
 /// Save a saved fight as plain JSON in the Downloads folder and show it there; returns the file's path.
 #[tauri::command]
 fn export_fight(app: AppHandle, state: State<'_, App>, id: u32) -> Result<String, String> {
-    let json = state.engine.history().export(id).ok_or("找不到這場戰鬥的紀錄")?;
+    let json = state
+        .engine
+        .history()
+        .export(id)
+        .ok_or("找不到這場戰鬥的紀錄")?;
     let dir = app.path().download_dir().map_err(|e| e.to_string())?;
-    let start = state.engine.history().summaries(vec![]).into_iter().find(|s| s.id == id).map_or(0.0, |s| s.start);
+    let start = state
+        .engine
+        .history()
+        .summaries(vec![])
+        .into_iter()
+        .find(|s| s.id == id)
+        .map_or(0.0, |s| s.start);
     let path = dir.join(format!("MMK-{}-{id}.json", engine::local_stamp(start)));
     std::fs::write(&path, json).map_err(|e| e.to_string())?;
-    let _ = std::process::Command::new("explorer").arg(format!("/select,{}", path.display())).spawn();
+    let _ = std::process::Command::new("explorer")
+        .arg(format!("/select,{}", path.display()))
+        .spawn();
     Ok(path.display().to_string())
 }
 
@@ -402,35 +496,64 @@ fn export_fight(app: AppHandle, state: State<'_, App>, id: u32) -> Result<String
 fn open_records_dir(state: State<'_, App>) -> Result<(), String> {
     let dir = state.engine.history().dir().to_path_buf();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    std::process::Command::new("explorer").arg(&dir).spawn().map_err(|e| e.to_string())?;
+    std::process::Command::new("explorer")
+        .arg(&dir)
+        .spawn()
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
 /// A saved fight as it stood `at` seconds in, for a viewer playing it again (each keeps its own clock).
 #[tauri::command]
 fn replay_view(state: State<'_, App>, id: u32, at: f64) -> Result<replay::ReplayFrame, String> {
-    let path = state.engine.history().path(id).ok_or("找不到這場戰鬥的紀錄")?;
+    let path = state
+        .engine
+        .history()
+        .path(id)
+        .ok_or("找不到這場戰鬥的紀錄")?;
     let (step, chart) = state.engine.chart();
     state.replays.view(id, &path, at, step, chart)
 }
 
 /// A saved fight's per-skill damage over time as it stood `at` seconds in.
 #[tauri::command]
-fn replay_detail(state: State<'_, App>, id: u32, at: f64) -> Result<mmk_meter::view::TimelineDetail, String> {
-    let path = state.engine.history().path(id).ok_or("找不到這場戰鬥的紀錄")?;
+fn replay_detail(
+    state: State<'_, App>,
+    id: u32,
+    at: f64,
+) -> Result<mmk_meter::view::TimelineDetail, String> {
+    let path = state
+        .engine
+        .history()
+        .path(id)
+        .ok_or("找不到這場戰鬥的紀錄")?;
     let (step, _) = state.engine.chart();
     state.replays.detail(id, &path, at, step)
 }
 /// A saved fight's hits by `who` (a player and their pets), and the status effects on them and on whom they hit.
 #[tauri::command]
-async fn fight_hits(state: State<'_, App>, id: u32, who: Vec<u64>) -> Result<mmk_meter::hits::HitLog, String> {
-    let path = state.engine.history().path(id).ok_or("戰鬥存檔後才有逐擊資料")?;
+async fn fight_hits(
+    state: State<'_, App>,
+    id: u32,
+    who: Vec<u64>,
+) -> Result<mmk_meter::hits::HitLog, String> {
+    let path = state
+        .engine
+        .history()
+        .path(id)
+        .ok_or("戰鬥存檔後才有逐擊資料")?;
     let who: std::collections::HashSet<u64> = who.into_iter().collect();
     // Hits are worked out once the game's tables are read.
     let game = state.game.get().cloned();
     tauri::async_runtime::spawn_blocking(move || {
         let p = history::playable(&path)?;
-        mmk_meter::hits::hit_log(&p.snapshot, &p.events, p.idle, &who, game.as_ref().map(|g| &g.data))
+        mmk_meter::hits::hit_log(
+            &p.snapshot,
+            &p.events,
+            p.idle,
+            &who,
+            game.as_ref().map(|g| &g.data),
+        )
     })
     .await
     .map_err(|e| e.to_string())?
@@ -438,7 +561,12 @@ async fn fight_hits(state: State<'_, App>, id: u32, who: Vec<u64>) -> Result<mmk
 
 /// Per-skill damage over time of a fight, at the chart resolution.
 #[tauri::command]
-fn fight_detail(state: State<'_, App>, id: u32, from: Option<u32>, have: Option<Vec<u64>>) -> Option<view::TimelineDetail> {
+fn fight_detail(
+    state: State<'_, App>,
+    id: u32,
+    from: Option<u32>,
+    have: Option<Vec<u64>>,
+) -> Option<view::TimelineDetail> {
     let (step, _) = state.engine.chart();
     {
         let tracker = state.engine.tracker.lock();
@@ -478,7 +606,10 @@ fn guild_chat(state: State<'_, App>, q: chat::ChatQuery) -> chat::ChatPage {
     };
     // Another service's: its newest profile's.
     match q.region.as_deref().filter(|r| *r != active) {
-        Some(r) => profile::of_region(&root, r).first().map(|d| chat::ChatBook::load(d).query(&q)).unwrap_or_default(),
+        Some(r) => profile::of_region(&root, r)
+            .first()
+            .map(|d| chat::ChatBook::load(d).query(&q))
+            .unwrap_or_default(),
         None => state.engine.tracker.lock().chat.query(&q),
     }
 }
@@ -490,7 +621,12 @@ fn guild_chat_guilds(state: State<'_, App>) -> chat::ChatGuilds {
         let s = state.engine.store().lock();
         (s.region(), s.root().to_path_buf())
     };
-    chat::guilds_of(active, &state.engine.tracker.lock().chat, &region::REGIONS, |r| profile::of_region(&root, r).into_iter().next())
+    chat::guilds_of(
+        active,
+        &state.engine.tracker.lock().chat,
+        &region::REGIONS,
+        |r| profile::of_region(&root, r).into_iter().next(),
+    )
 }
 
 /// Every notice to come, as things stand at `now`; None until the game's names are read (they say what a mission
@@ -503,7 +639,13 @@ fn notice_plan(app: &AppHandle, now: f64) -> Option<Vec<notify::Planned>> {
         (c.notify.clone(), c.barter.clone())
     };
     let progress = st.engine.tracker.lock().progress.progress.clone();
-    Some(notify::plan(&progress, &game.names, barter.as_ref(), &rules, now))
+    Some(notify::plan(
+        &progress,
+        &game.names,
+        barter.as_ref(),
+        &rules,
+        now,
+    ))
 }
 
 /// The language notices go to `device` in (one that has not said what it is: the app's).
@@ -512,12 +654,18 @@ fn notice_language(app: &AppHandle, device: Option<&str>) -> Language {
     let host = st.config.lock().language;
     let n = app.state::<notify::Notifier>();
     let s = n.store.lock();
-    notify::language_of(device.and_then(|d| s.devices.get(d)), host, st.region.region)
+    notify::language_of(
+        device.and_then(|d| s.devices.get(d)),
+        host,
+        st.region.region,
+    )
 }
 
 /// A notice (`notify::Notice` as JSON) as `device` shows it, as JSON.
 pub(crate) fn notice_for(app: &AppHandle, device: Option<&str>, notice: &str) -> String {
-    let Ok(n) = serde_json::from_str::<notify::Notice>(notice) else { return "null".into() };
+    let Ok(n) = serde_json::from_str::<notify::Notice>(notice) else {
+        return "null".into();
+    };
     serde_json::to_string(&n.shown(notice_language(app, device))).unwrap_or_else(|_| "null".into())
 }
 
@@ -527,15 +675,36 @@ fn notifications(app: AppHandle, device: Option<String>) -> notify::NotifyList {
     let lang = notice_language(&app, device.as_deref());
     let now = notify::unix_now();
     let plan = notice_plan(&app, now).unwrap_or_default();
-    app.state::<notify::Notifier>().store.lock().list(&plan, now, lang)
+    app.state::<notify::Notifier>()
+        .store
+        .lock()
+        .list(&plan, now, lang)
 }
 
 /// A device says what it is: its language setting, its browser's language, and what it does with notices (its own,
 /// never the host's). Any viewer may: it is about that device alone.
 #[tauri::command]
-fn notify_device(app: AppHandle, id: String, lang: Language, browser: String, prefs: notify::DevicePrefs) -> Result<(), String> {
-    let d = notify::Device { lang, browser, prefs, seen: 0.0 };
-    if app.state::<notify::Notifier>().device(&id, d, notify::unix_now()) { Ok(()) } else { Err("裝置代號不對".into()) }
+fn notify_device(
+    app: AppHandle,
+    id: String,
+    lang: Language,
+    browser: String,
+    prefs: notify::DevicePrefs,
+) -> Result<(), String> {
+    let d = notify::Device {
+        lang,
+        browser,
+        prefs,
+        seen: 0.0,
+    };
+    if app
+        .state::<notify::Notifier>()
+        .device(&id, d, notify::unix_now())
+    {
+        Ok(())
+    } else {
+        Err("裝置代號不對".into())
+    }
 }
 
 /// The key a phone subscribes against, to get Web Push (src/push.rs).
@@ -547,8 +716,19 @@ fn push_key(app: AppHandle) -> String {
 /// A phone's subscription to Web Push, kept by the id of the device (as `notify_device`: about that device alone, so any
 /// viewer may).
 #[tauri::command]
-fn push_subscribe(app: AppHandle, id: String, subscription: push::Subscription) -> Result<(), String> {
-    if app.state::<push::Push>().subscribe(&id, subscription, notify::unix_now()) { Ok(()) } else { Err("這個推播訂閱不能用".into()) }
+fn push_subscribe(
+    app: AppHandle,
+    id: String,
+    subscription: push::Subscription,
+) -> Result<(), String> {
+    if app
+        .state::<push::Push>()
+        .subscribe(&id, subscription, notify::unix_now())
+    {
+        Ok(())
+    } else {
+        Err("這個推播訂閱不能用".into())
+    }
 }
 
 #[tauri::command]
@@ -571,7 +751,8 @@ fn push_test(app: AppHandle, id: String) -> Result<(), String> {
 /// Show what a notice looks like where `channels` say (from the settings: the host's, or a viewer with the admin key).
 #[tauri::command]
 fn notify_try(app: AppHandle, channels: Vec<notify::Channel>) {
-    app.state::<notify::Notifier>().try_out(channels, notify::unix_now());
+    app.state::<notify::Notifier>()
+        .try_out(channels, notify::unix_now());
 }
 
 /// Look for notices due every `notify::TICK`, from what is known then (so the plan is made again after a restart, from
@@ -583,7 +764,8 @@ fn watch_notices(app: AppHandle) {
             if let Some(plan) = notice_plan(&app, now) {
                 let rules = app.state::<App>().config.lock().notify.clone();
                 let quiet = rules.quiet.contains(engine::local_minute(now));
-                app.state::<notify::Notifier>().tick(&plan, &rules, now, quiet);
+                app.state::<notify::Notifier>()
+                    .tick(&plan, &rules, now, quiet);
             }
             std::thread::sleep(notify::TICK);
         }
@@ -731,8 +913,15 @@ fn switch_region(app: &AppHandle) -> bool {
         return false;
     }
     let running = region::running();
-    let Some(&other) = running.first().filter(|_| !running.contains(&st.region.region)) else { return false };
-    log::info(format_args!("service: the {other} client runs; starting again to follow it"));
+    let Some(&other) = running
+        .first()
+        .filter(|_| !running.contains(&st.region.region))
+    else {
+        return false;
+    };
+    log::info(format_args!(
+        "service: the {other} client runs; starting again to follow it"
+    ));
     st.config.lock().last_region = other.into();
     if let Err(e) = save_config(&st) {
         log::warn(format_args!("config: {e}"));
@@ -778,7 +967,14 @@ struct CoreBuild {
 }
 
 fn build_info_of(core: Option<&v1::CoreInfo>) -> BuildInfo {
-    BuildInfo { version: env!("CARGO_PKG_VERSION").into(), commit: COMMIT.into(), dev: cfg!(feature = "dev"), core: core.map(|i| CoreBuild { version: i.core_version.clone() }) }
+    BuildInfo {
+        version: env!("CARGO_PKG_VERSION").into(),
+        commit: COMMIT.into(),
+        dev: cfg!(feature = "dev"),
+        core: core.map(|i| CoreBuild {
+            version: i.core_version.clone(),
+        }),
+    }
 }
 
 #[tauri::command]
@@ -788,7 +984,11 @@ fn build_info() -> BuildInfo {
 
 #[tauri::command]
 fn region_info(state: State<'_, App>) -> RegionInfo {
-    RegionInfo { active: state.region.region.into(), setting: state.config.lock().region.clone(), running: region::running().into_iter().map(String::from).collect() }
+    RegionInfo {
+        active: state.region.region.into(),
+        setting: state.config.lock().region.clone(),
+        running: region::running().into_iter().map(String::from).collect(),
+    }
 }
 
 /// Capture only while the game runs: start when it appears, stop when it exits. Until game traffic is
@@ -801,7 +1001,8 @@ fn watch_game(app: AppHandle) {
         loop {
             if replay().is_some() {
                 let st = app.state::<App>();
-                if !st.engine.is_running() && st.engine.status.lock().state != engine::State::Error {
+                if !st.engine.is_running() && st.engine.status.lock().state != engine::State::Error
+                {
                     let _ = begin(&app);
                 }
                 was = None;
@@ -856,13 +1057,23 @@ fn set_web_enabled(app: &AppHandle, on: bool) {
         c.web_enabled = on;
         c.clone()
     };
-    web::apply(app, c.web_enabled, c.web_port, &c.web_key, c.admin_key(), c.web_tailscale);
+    web::apply(
+        app,
+        c.web_enabled,
+        c.web_port,
+        &c.web_key,
+        c.admin_key(),
+        c.web_tailscale,
+    );
     if let Err(e) = save_config(&st) {
         log::warn(format_args!("config: {e}"));
     }
     tray::refresh(app);
     web::emit(app, "config", ());
-    log::info(format_args!("web: turned {} from the command line", if on { "on" } else { "off" }));
+    log::info(format_args!(
+        "web: turned {} from the command line",
+        if on { "on" } else { "off" }
+    ));
 }
 
 /// What of the window is kept: where it was and how big.
@@ -870,7 +1081,9 @@ fn set_web_enabled(app: &AppHandle, on: bool) {
 pub(crate) const COMMIT: &str = env!("MMK_COMMIT");
 
 const WINDOW_STATE: tauri_plugin_window_state::StateFlags =
-    tauri_plugin_window_state::StateFlags::SIZE.union(tauri_plugin_window_state::StateFlags::POSITION).union(tauri_plugin_window_state::StateFlags::MAXIMIZED);
+    tauri_plugin_window_state::StateFlags::SIZE
+        .union(tauri_plugin_window_state::StateFlags::POSITION)
+        .union(tauri_plugin_window_state::StateFlags::MAXIMIZED);
 
 /// What `--version` prints: one line of JSON.
 fn version_line(version: &str, identifier: &str) -> String {
@@ -893,7 +1106,14 @@ pub fn run() {
     if std::env::args().any(|a| a == "--version") {
         // Not println!: that panics when whoever asked has already closed the pipe.
         use std::io::Write;
-        let _ = writeln!(std::io::stdout(), "{}", version_line(&context.package_info().version.to_string(), &context.config().identifier));
+        let _ = writeln!(
+            std::io::stdout(),
+            "{}",
+            version_line(
+                &context.package_info().version.to_string(),
+                &context.config().identifier
+            )
+        );
         return;
     }
     update::after_start();
@@ -916,10 +1136,16 @@ pub fn run() {
             std::thread::spawn(move || show_main_window(&app));
         }))
         // Open where and as big as it was last closed.
-        .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(WINDOW_STATE).build())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(WINDOW_STATE)
+                .build(),
+        )
         .plugin(tauri_plugin_notification::init())
         .register_uri_scheme_protocol("icon", |_, req| game::icon_response(req.uri().path()))
-        .register_uri_scheme_protocol("ext", |ctx, req| ext::response(ctx.app_handle(), req.uri().path()))
+        .register_uri_scheme_protocol("ext", |ctx, req| {
+            ext::response(ctx.app_handle(), req.uri().path())
+        })
         .setup(|app| {
             // `--web on|off` and `--quit` are for an MMK already running; with none, there is nothing to do.
             let args: Vec<String> = std::env::args().collect();
@@ -935,14 +1161,27 @@ pub fn run() {
                 config.web_key = web::new_key();
             }
             app.manage(web::Hub::new());
-            let web = (config.web_enabled, config.web_port, config.web_key.clone(), config.admin_key().to_string(), config.web_tailscale);
+            let web = (
+                config.web_enabled,
+                config.web_port,
+                config.web_key.clone(),
+                config.admin_key().to_string(),
+                config.web_tailscale,
+            );
             let game = Arc::new(OnceLock::new());
             let icons = Arc::new(AtomicBool::new(false));
             let cache_dir = dev::cache_dir(app.handle(), &data_dir);
             // The service followed this run: each keeps its own fights, world and game data.
             let running = region::running();
-            let dirs = region::Dirs::new(region::resolve(&config.region, &config.last_region, &running), &data_dir, &cache_dir);
-            log::info(format_args!("service {} (setting {}, running {running:?})", dirs.region, config.region));
+            let dirs = region::Dirs::new(
+                region::resolve(&config.region, &config.last_region, &running),
+                &data_dir,
+                &cache_dir,
+            );
+            log::info(format_args!(
+                "service {} (setting {}, running {running:?})",
+                dirs.region, config.region
+            ));
             let remember = config.last_region != dirs.region;
             config.last_region = dirs.region.into();
             let default_captures_dir = dirs.captures();
@@ -951,13 +1190,24 @@ pub fn run() {
             let engine = Engine::new(config.idle_secs, store);
             // Each account's list is in its profile (`profile_changed`): the settings' is not read.
             config.barter = None;
-            let (host, ext_ui) = ext::load(&data_dir, &cache_dir, &config, &app.package_info().version.to_string());
+            let (host, ext_ui) = ext::load(
+                &data_dir,
+                &cache_dir,
+                &config,
+                &app.package_info().version.to_string(),
+            );
             engine.tracker.lock().ext = host;
             engine.apply(&config);
             let game_dir = game::GAME_DIR.get_or_init(|| dirs.game()).clone();
             // The core: kept or downloaded (core_dl.rs); the game data is read through it once it is there.
             {
-                let (a, game, icons, tracker, r) = (app.handle().clone(), game.clone(), icons.clone(), engine.tracker.clone(), dirs.region);
+                let (a, game, icons, tracker, r) = (
+                    app.handle().clone(),
+                    game.clone(),
+                    icons.clone(),
+                    engine.tracker.clone(),
+                    dirs.region,
+                );
                 // First install of mmk-extra: turn the extensions on (read at start, so from the next one).
                 let handle = app.handle().clone();
                 extra_dl::start(data_dir.clone(), move || {
@@ -973,7 +1223,16 @@ pub fn run() {
                         log::warn(format_args!("extra: could not save the settings: {e}"));
                     }
                 });
-                core_dl::start(data_dir.join("core"), move || game::load_game(a.clone(), game.clone(), game_dir.clone(), r, icons.clone(), tracker.clone()));
+                core_dl::start(data_dir.join("core"), move || {
+                    game::load_game(
+                        a.clone(),
+                        game.clone(),
+                        game_dir.clone(),
+                        r,
+                        icons.clone(),
+                        tracker.clone(),
+                    )
+                });
             }
             let gpu = config.gpu_acceleration;
             let in_tray = config.start_in_tray;
@@ -982,9 +1241,24 @@ pub fn run() {
             app.manage(push::Push::load(data_dir.join("push.json")));
             app.manage(notify::Notifier::new(
                 data_dir.join("notify.json"),
-                vec![Box::new(web::InApp(app.handle().clone())), Box::new(notify_native::Native(app.handle().clone())), Box::new(push::WebPush(app.handle().clone()))],
+                vec![
+                    Box::new(web::InApp(app.handle().clone())),
+                    Box::new(notify_native::Native(app.handle().clone())),
+                    Box::new(push::WebPush(app.handle().clone())),
+                ],
             ));
-            let st = App { engine, region: dirs, default_captures_dir, game, icons, config: Mutex::new(config), config_path, gpu, replays: Default::default(), ext_ui };
+            let st = App {
+                engine,
+                region: dirs,
+                default_captures_dir,
+                game,
+                icons,
+                config: Mutex::new(config),
+                config_path,
+                gpu,
+                replays: Default::default(),
+                ext_ui,
+            };
             app.manage(st);
             // Only now: requests from pages left open (the app restarting) use the state above.
             web::apply(app.handle(), web.0, web.1, &web.2, &web.3, web.4);
@@ -1007,7 +1281,9 @@ pub fn run() {
         .run(|app, ev| match ev {
             // The window was closed: keep running in the tray unless closing it should quit. Quitting from
             // the tray or for an update asks with a code, and goes ahead.
-            tauri::RunEvent::ExitRequested { code: None, api, .. } => {
+            tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } => {
                 if app.state::<App>().config.lock().close_action == CloseAction::Tray {
                     api.prevent_exit();
                     // Where the window was, kept should MMK not get to quit normally.
@@ -1032,9 +1308,17 @@ mod tests {
     #[test]
     fn the_build_says_its_core_version() {
         let none = build_info_of(None);
-        assert_eq!((none.version.as_str(), none.commit.as_str()), (env!("CARGO_PKG_VERSION"), COMMIT));
+        assert_eq!(
+            (none.version.as_str(), none.commit.as_str()),
+            (env!("CARGO_PKG_VERSION"), COMMIT)
+        );
         assert!(none.core.is_none());
-        let info = v1::CoreInfo { core_version: "1.8.0".into(), major: 1, minor: 13, ..Default::default() };
+        let info = v1::CoreInfo {
+            core_version: "1.8.0".into(),
+            major: 1,
+            minor: 13,
+            ..Default::default()
+        };
         let d = build_info_of(Some(&info)).core.unwrap();
         assert_eq!(d.version, "1.8.0");
     }
@@ -1055,8 +1339,16 @@ mod tests {
         assert!(a(&["MMK.exe", "--quit"]));
         assert!(!a(&["MMK.exe"]));
         assert!(!a(&["MMK.exe", "--web", "off"]));
-        let v: serde_json::Value = serde_json::from_str(&version_line("1.2.3", "net.lightouch.mmk")).unwrap();
-        assert_eq!((v["version"].as_str(), v["identifier"].as_str(), v["commit"].as_str()), (Some("1.2.3"), Some("net.lightouch.mmk"), Some(COMMIT)));
+        let v: serde_json::Value =
+            serde_json::from_str(&version_line("1.2.3", "net.lightouch.mmk")).unwrap();
+        assert_eq!(
+            (
+                v["version"].as_str(),
+                v["identifier"].as_str(),
+                v["commit"].as_str()
+            ),
+            (Some("1.2.3"), Some("net.lightouch.mmk"), Some(COMMIT))
+        );
     }
 
     /// A folder for one test, removed when it is dropped.
@@ -1077,7 +1369,8 @@ mod tests {
 
     #[test]
     fn the_webview_uses_the_gpu_only_when_asked() {
-        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let w = &conf["app"]["windows"][0];
         assert_eq!(w["create"], false, "made in setup (open_main_window)");
         let base = w["additionalBrowserArgs"].as_str().unwrap();
@@ -1114,10 +1407,20 @@ mod tests {
 
     #[test]
     fn recordings_go_to_an_absolute_folder_only() {
-        let c = |d: &str| Config { capture_dir: d.into(), ..Config::default() }.clamped().capture_dir;
+        let c = |d: &str| {
+            Config {
+                capture_dir: d.into(),
+                ..Config::default()
+            }
+            .clamped()
+            .capture_dir
+        };
         assert_eq!(c(""), "");
         assert_eq!(c("captures"), "", "relative");
-        let abs = std::env::temp_dir().join("mmk-captures").display().to_string();
+        let abs = std::env::temp_dir()
+            .join("mmk-captures")
+            .display()
+            .to_string();
         assert_eq!(c(&format!("  {abs} ")), abs);
         // Older settings files: the data folder's.
         let d = dir();
@@ -1133,7 +1436,13 @@ mod tests {
         let p = d.join("config.json");
         std::fs::write(&p, b"{\"chartStep\": 0.").unwrap();
         assert_eq!(load_config(&p).chart_step, Config::default().chart_step);
-        assert_eq!(std::fs::read(d.join("config.json.bad")).unwrap(), b"{\"chartStep\": 0.");
-        assert_eq!(load_config(&d.join("none.json")).chart_step, Config::default().chart_step);
+        assert_eq!(
+            std::fs::read(d.join("config.json.bad")).unwrap(),
+            b"{\"chartStep\": 0."
+        );
+        assert_eq!(
+            load_config(&d.join("none.json")).chart_step,
+            Config::default().chart_step
+        );
     }
 }

@@ -35,7 +35,10 @@ impl Change {
     fn add(&mut self, e: &v1::Event, c: mmk_meter::Change) {
         self.updated |= c.updated;
         self.closed |= c.closed;
-        self.world |= matches!(e.kind, Some(Kind::Zone(_) | Kind::Actor(_) | Kind::IdChanged(_) | Kind::SelfNamed(_)));
+        self.world |= matches!(
+            e.kind,
+            Some(Kind::Zone(_) | Kind::Actor(_) | Kind::IdChanged(_) | Kind::SelfNamed(_))
+        );
     }
 }
 
@@ -104,7 +107,14 @@ pub struct Tracker {
 
 impl Tracker {
     pub fn new(idle: f64) -> Self {
-        Self { fights: Fights::new(idle), progress: Default::default(), chat: Default::default(), character: Default::default(), ext: mmk_ext::host::Host::none(), identity: None }
+        Self {
+            fights: Fights::new(idle),
+            progress: Default::default(),
+            chat: Default::default(),
+            character: Default::default(),
+            ext: mmk_ext::host::Host::none(),
+            identity: None,
+        }
     }
 
     /// Whose game it is, if the core told it since last asked: (character key, realm).
@@ -124,7 +134,14 @@ impl Tracker {
             }
             _ => true,
         });
-        let raw = b.message.as_ref().map(|m| (m.t, m.flow.clone().unwrap_or_default(), m.kind, m.body.as_deref()));
+        let raw = b.message.as_ref().map(|m| {
+            (
+                m.t,
+                m.flow.clone().unwrap_or_default(),
+                m.kind,
+                m.body.as_deref(),
+            )
+        });
         self.ext.process(raw, &mut evs);
         self.count(&mut evs)
     }
@@ -132,7 +149,11 @@ impl Tracker {
     /// Have `dec` send its facts to the returned receiver, extensions' preprocessors rewriting the game messages
     /// they asked for on its call back (while it holds its own lock: nothing calls the core while holding the
     /// tracker's), and the messages middleware asked for coming with their facts. `tap`: the captured packets too.
-    pub fn connect(this: &Arc<Mutex<Tracker>>, dec: &Core, tap: bool) -> Result<Receiver<v1::Events>, String> {
+    pub fn connect(
+        this: &Arc<Mutex<Tracker>>,
+        dec: &Core,
+        tap: bool,
+    ) -> Result<Receiver<v1::Events>, String> {
         let (tx, rx) = std::sync::mpsc::channel();
         dec.set_sink(Some(tx));
         let (rewrite, raw) = {
@@ -143,13 +164,31 @@ impl Tracker {
             let tracker = this.clone();
             dec.set_rewriter(Some(Box::new(move |m: v1::GameMessage| {
                 let flow = m.flow.unwrap_or_default();
-                let out = tracker.lock().ext.rewrite_message(m.t, flow.clone(), m.kind, m.body.as_deref());
-                Some(out.into_iter().map(|(kind, body)| v1::GameMessage { flow: Some(flow.clone()), kind, body: Some(body), t: m.t }).collect())
+                let out = tracker.lock().ext.rewrite_message(
+                    m.t,
+                    flow.clone(),
+                    m.kind,
+                    m.body.as_deref(),
+                );
+                Some(
+                    out.into_iter()
+                        .map(|(kind, body)| v1::GameMessage {
+                            flow: Some(flow.clone()),
+                            kind,
+                            body: Some(body),
+                            t: m.t,
+                        })
+                        .collect(),
+                )
             })));
         } else {
             dec.set_rewriter(None);
         }
-        dec.ask(request::Kind::SetOptions(v1::SetOptions { tap, rewrite, raw }))?;
+        dec.ask(request::Kind::SetOptions(v1::SetOptions {
+            tap,
+            rewrite,
+            raw,
+        }))?;
         Ok(rx)
     }
 
@@ -161,13 +200,22 @@ impl Tracker {
 
     /// What the core sent, in order: its facts counted, the records of the fights they open, grow or close
     /// made ready to save, and its other news set aside.
-    pub fn apply(&mut self, batches: impl IntoIterator<Item = v1::Events>, news: &mut News) -> Applied {
+    pub fn apply(
+        &mut self,
+        batches: impl IntoIterator<Item = v1::Events>,
+        news: &mut News,
+    ) -> Applied {
         self.apply_at(batches, news, None)
     }
 
     /// [`Tracker::apply`], and with `now` (live only: the clock of the packets' times) the fight going on closes
     /// once it was idle that long, as it would when the next hit came.
-    pub fn apply_at(&mut self, batches: impl IntoIterator<Item = v1::Events>, news: &mut News, now: Option<f64>) -> Applied {
+    pub fn apply_at(
+        &mut self,
+        batches: impl IntoIterator<Item = v1::Events>,
+        news: &mut News,
+        now: Option<f64>,
+    ) -> Applied {
         let mut a = Applied::default();
         let mut progress = false;
         let mut character = false;
@@ -218,14 +266,20 @@ impl Tracker {
     pub fn restart(&mut self) -> Applied {
         self.fights.restart();
         let outs = self.fights.take_records();
-        Applied { pending: (!outs.is_empty()).then(|| History::pending(outs, &self.fights)), ..Default::default() }
+        Applied {
+            pending: (!outs.is_empty()).then(|| History::pending(outs, &self.fights)),
+            ..Default::default()
+        }
     }
 
     /// The end of capturing for good (rebuild.rs): the fight going on closes, to be saved.
     pub fn finish(&mut self) -> Applied {
         self.fights.split();
         let outs = self.fights.take_records();
-        Applied { pending: (!outs.is_empty()).then(|| History::pending(outs, &self.fights)), ..Default::default() }
+        Applied {
+            pending: (!outs.is_empty()).then(|| History::pending(outs, &self.fights)),
+            ..Default::default()
+        }
     }
 
     /// The game's tables came: which zones are open-world fields (not counted unless `record_fields`), and which
@@ -241,7 +295,11 @@ impl Tracker {
     /// Facts made by hand (tests), counted as the core's.
     #[cfg(test)]
     pub fn facts(&mut self, evs: Vec<v1::Event>) -> Change {
-        self.events(v1::Events { t: 0.0, events: evs, message: None })
+        self.events(v1::Events {
+            t: 0.0,
+            events: evs,
+            message: None,
+        })
     }
 
     fn count(&mut self, evs: &mut Vec<v1::Event>) -> Change {
@@ -263,16 +321,31 @@ mod tests {
     use super::*;
 
     fn zone(t: f64, zone: u32) -> v1::Event {
-        v1::Event { kind: Some(Kind::Zone(v1::Zone { t, zone })) }
+        v1::Event {
+            kind: Some(Kind::Zone(v1::Zone { t, zone })),
+        }
     }
 
     fn hit(seq: u64, t: f64) -> v1::Event {
-        v1::Event { kind: Some(Kind::Hit(v1::Hit { seq, t, src: 1, dst: 9, skill: 5, amount: 10, ..Default::default() })) }
+        v1::Event {
+            kind: Some(Kind::Hit(v1::Hit {
+                seq,
+                t,
+                src: 1,
+                dst: 9,
+                skill: 5,
+                amount: 10,
+                ..Default::default()
+            })),
+        }
     }
 
     #[test]
     fn the_games_field_zones_are_left_out_unless_recorded() {
-        let game = v1::GameData { field_zones: vec![7], ..Default::default() };
+        let game = v1::GameData {
+            field_zones: vec![7],
+            ..Default::default()
+        };
         let mut t = Tracker::new(20.0);
         t.use_game(&game);
         t.facts(vec![zone(0.0, 7), hit(1, 1.0)]);

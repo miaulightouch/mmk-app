@@ -22,7 +22,11 @@ pub const RULES_VERSION: u32 = 4;
 #[derive(Debug, PartialEq)]
 pub enum Out {
     /// Fight `id` started at `start` (time of its first hit); `snapshot` is where its events start from.
-    Open { id: u32, start: f64, snapshot: Vec<u8> },
+    Open {
+        id: u32,
+        start: f64,
+        snapshot: Vec<u8>,
+    },
     /// More of fight `id`'s events, to append to those before.
     Events { id: u32, bytes: Vec<u8>, count: u32 },
     /// Fight `id` closed: no more events.
@@ -42,14 +46,22 @@ pub(crate) struct Recorder {
 impl Recorder {
     pub(crate) fn open(&mut self, id: u32, start: f64, snapshot: &[v1::Event]) {
         self.close(true);
-        self.out.push(Out::Open { id, start, snapshot: encode(snapshot) });
+        self.out.push(Out::Open {
+            id,
+            start,
+            snapshot: encode(snapshot),
+        });
         self.open = Some((id, vec![], 0));
     }
 
     pub(crate) fn close(&mut self, keep: bool) {
         self.flush();
         if let Some((id, ..)) = self.open.take() {
-            self.out.push(if keep { Out::Close { id } } else { Out::Discard { id } });
+            self.out.push(if keep {
+                Out::Close { id }
+            } else {
+                Out::Discard { id }
+            });
         }
     }
 
@@ -72,7 +84,11 @@ impl Recorder {
     fn flush(&mut self) {
         if let Some((id, b, n)) = &mut self.open {
             if *n > 0 {
-                self.out.push(Out::Events { id: *id, bytes: std::mem::take(b), count: std::mem::take(n) });
+                self.out.push(Out::Events {
+                    id: *id,
+                    bytes: std::mem::take(b),
+                    count: std::mem::take(n),
+                });
             }
         }
     }
@@ -125,13 +141,24 @@ impl Fights {
         ids.dedup();
         v.extend(ids.into_iter().map(|id| ev(Kind::Actor(r.actor(t, id)))));
         if !r.grades.is_empty() {
-            v.push(ev(Kind::SkillGrades(v1::SkillGrades { grades: r.grades.clone() })));
+            v.push(ev(Kind::SkillGrades(v1::SkillGrades {
+                grades: r.grades.clone(),
+            })));
         }
         // Status effects already on, in the order they came.
         let mut on: Vec<&v1::Effect> = self.effects.values().collect();
-        on.sort_by(|a, b| a.t.total_cmp(&b.t).then(a.entity.cmp(&b.entity)).then(a.instance.cmp(&b.instance)));
+        on.sort_by(|a, b| {
+            a.t.total_cmp(&b.t)
+                .then(a.entity.cmp(&b.entity))
+                .then(a.instance.cmp(&b.instance))
+        });
         v.extend(on.into_iter().map(|x| ev(Kind::Effect(x.clone()))));
-        v.extend(self.lead.iter().filter(|l| t - l.0 <= LEAD_IN).map(|&(lt, src, skill)| ev(Kind::Cast(v1::Cast { t: lt, src, skill }))));
+        v.extend(
+            self.lead
+                .iter()
+                .filter(|l| t - l.0 <= LEAD_IN)
+                .map(|&(lt, src, skill)| ev(Kind::Cast(v1::Cast { t: lt, src, skill }))),
+        );
         v
     }
 
@@ -143,9 +170,18 @@ impl Fights {
             return;
         }
         let live = |t: f64| !f.is_empty() && t - f.last <= self.idle;
-        let in_fight = |id: &u64| f.actors.contains_key(id) || f.actors.values().any(|a| a.targets.contains_key(id));
+        let in_fight = |id: &u64| {
+            f.actors.contains_key(id) || f.actors.values().any(|a| a.targets.contains_key(id))
+        };
         // Also the owners of pets in it (who may have fought through them only).
-        let ours = |id: &u64| in_fight(id) || self.roster.pets.iter().any(|(pet, (owner, _))| owner == id && in_fight(pet));
+        let ours = |id: &u64| {
+            in_fight(id)
+                || self
+                    .roster
+                    .pets
+                    .iter()
+                    .any(|(pet, (owner, _))| owner == id && in_fight(pet))
+        };
         let keep = match e.kind.as_ref() {
             Some(Kind::Hit(_)) => true,
             Some(Kind::HitCorrected(_)) => corrected,
@@ -178,7 +214,10 @@ pub(crate) fn encode(events: &[v1::Event]) -> Vec<u8> {
 pub fn decode(mut b: &[u8]) -> Result<Vec<v1::Event>, String> {
     let mut v = vec![];
     while !b.is_empty() {
-        v.push(v1::Event::decode_length_delimited(&mut b).map_err(|e| format!("event {}: {e}", v.len()))?);
+        v.push(
+            v1::Event::decode_length_delimited(&mut b)
+                .map_err(|e| format!("event {}: {e}", v.len()))?,
+        );
     }
     Ok(v)
 }
@@ -197,7 +236,10 @@ pub fn replay(snapshot: &[u8], events: &[u8], id: u32, idle: f64) -> Result<Figh
 }
 
 /// `b`'s events with `change` applied to each Actor; None when none changed.
-fn map_actors(b: &[u8], mut change: impl FnMut(&mut v1::Actor) -> bool) -> Result<Option<Vec<u8>>, String> {
+fn map_actors(
+    b: &[u8],
+    mut change: impl FnMut(&mut v1::Actor) -> bool,
+) -> Result<Option<Vec<u8>>, String> {
     let mut evs = decode(b)?;
     let mut changed = false;
     for e in &mut evs {
@@ -210,7 +252,12 @@ fn map_actors(b: &[u8], mut change: impl FnMut(&mut v1::Actor) -> bool) -> Resul
 
 /// Our character's name, learned after the fight was saved: given to our own ids that have none.
 /// None when nothing changed.
-pub fn name_self(snapshot: &[u8], events: &[u8], name: &str, job: Option<u32>) -> Result<Option<(Vec<u8>, Vec<u8>)>, String> {
+pub fn name_self(
+    snapshot: &[u8],
+    events: &[u8],
+    name: &str,
+    job: Option<u32>,
+) -> Result<Option<(Vec<u8>, Vec<u8>)>, String> {
     let mut f = |a: &mut v1::Actor| {
         if a.kind != ActorKind::Self_ as i32 || a.name.is_some() {
             return false;
@@ -224,7 +271,10 @@ pub fn name_self(snapshot: &[u8], events: &[u8], name: &str, job: Option<u32>) -
     if s.is_none() && e.is_none() {
         return Ok(None);
     }
-    Ok(Some((s.unwrap_or_else(|| snapshot.to_vec()), e.unwrap_or_else(|| events.to_vec()))))
+    Ok(Some((
+        s.unwrap_or_else(|| snapshot.to_vec()),
+        e.unwrap_or_else(|| events.to_vec()),
+    )))
 }
 
 /// The snapshot with only who takes part in the fight: those hitting or hit, using skills, our own, and the

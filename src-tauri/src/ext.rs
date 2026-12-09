@@ -15,14 +15,23 @@ use tauri::{AppHandle, Manager, State};
 /// Load the extensions as `config` says (none when they are off, `mmk-extra` too). Zips are unpacked into `extensions-unpacked` in the
 /// cache folder, apart from `extensions`: on Windows the cache folder is the data folder
 /// (%LOCALAPPDATA%\net.lightouch.mmk). Their pages' folders, by id, for serving them.
-pub fn load(data_dir: &Path, cache_dir: &Path, config: &crate::config::Config, app_version: &str) -> (Host, HashMap<String, PathBuf>) {
+pub fn load(
+    data_dir: &Path,
+    cache_dir: &Path,
+    config: &crate::config::Config,
+    app_version: &str,
+) -> (Host, HashMap<String, PathBuf>) {
     if !config.extensions {
         return (Host::none(), HashMap::new());
     }
     let extensions = data_dir.join("extensions");
     let _ = std::fs::create_dir_all(&extensions);
     let host = Host::load(
-        &Folders { extensions: &extensions, unpack: &cache_dir.join("extensions-unpacked"), data: &data_dir.join("extension-data") },
+        &Folders {
+            extensions: &extensions,
+            unpack: &cache_dir.join("extensions-unpacked"),
+            data: &data_dir.join("extension-data"),
+        },
         app_version,
         &config.extensions_off,
         &config.extension_order,
@@ -51,8 +60,19 @@ pub struct ExtEvent {
 pub fn emit(app: &AppHandle, published: Vec<Published>) {
     for p in published {
         match serde_json::from_str(&p.json) {
-            Ok(data) => crate::web::emit(app, "ext", ExtEvent { ext: p.ext, topic: p.topic, data }),
-            Err(e) => crate::log::warn(format_args!("extension {}: {} is not JSON: {e}", p.ext, p.topic)),
+            Ok(data) => crate::web::emit(
+                app,
+                "ext",
+                ExtEvent {
+                    ext: p.ext,
+                    topic: p.topic,
+                    data,
+                },
+            ),
+            Err(e) => crate::log::warn(format_args!(
+                "extension {}: {} is not JSON: {e}",
+                p.ext, p.topic
+            )),
         }
     }
 }
@@ -66,7 +86,9 @@ pub fn file(app: &AppHandle, path: &str) -> Option<(Vec<u8>, &'static str)> {
 
 /// ext://localhost/<id>/<file>, for the window. Another origin than the page's: modules need CORS.
 pub fn response(app: &AppHandle, path: &str) -> tauri::http::Response<Vec<u8>> {
-    let r = tauri::http::Response::builder().header("Access-Control-Allow-Origin", "*").header("Cache-Control", "no-cache");
+    let r = tauri::http::Response::builder()
+        .header("Access-Control-Allow-Origin", "*")
+        .header("Cache-Control", "no-cache");
     match file(app, path) {
         Some((body, mime)) => r.header("Content-Type", mime).body(body).unwrap(),
         None => r.status(404).body(Vec::new()).unwrap(),
@@ -80,7 +102,8 @@ fn percent_decode(s: &str) -> String {
     while i < b.len() {
         if b[i] == b'%'
             && i + 2 < b.len()
-            && let Ok(v) = u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or(""), 16)
+            && let Ok(v) =
+                u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or(""), 16)
         {
             out.push(v);
             i += 3;
@@ -100,8 +123,14 @@ pub fn extensions(st: State<App>) -> Vec<Info> {
 
 /// An extension's page asks its backend something; `args` is passed on as JSON.
 #[tauri::command]
-pub fn ext_call(st: State<App>, id: String, method: String, args: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
-    let json = serde_json::to_string(&args.unwrap_or(serde_json::Value::Null)).map_err(|e| e.to_string())?;
+pub fn ext_call(
+    st: State<App>,
+    id: String,
+    method: String,
+    args: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let json = serde_json::to_string(&args.unwrap_or(serde_json::Value::Null))
+        .map_err(|e| e.to_string())?;
     let answer = st.engine.tracker.lock().ext.call(&id, &method, &json)?;
     serde_json::from_str(&answer).map_err(|e| format!("{id}.{method}: not JSON: {e}"))
 }
@@ -109,9 +138,16 @@ pub fn ext_call(st: State<App>, id: String, method: String, args: Option<serde_j
 /// Open the extensions folder (made first if it isn't there). The app's own window only.
 #[tauri::command]
 pub fn ext_open_dir(st: State<App>) -> Result<(), String> {
-    let dir = st.config_path.parent().ok_or("no data folder")?.join("extensions");
+    let dir = st
+        .config_path
+        .parent()
+        .ok_or("no data folder")?
+        .join("extensions");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    std::process::Command::new("explorer").arg(&dir).spawn().map_err(|e| e.to_string())?;
+    std::process::Command::new("explorer")
+        .arg(&dir)
+        .spawn()
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -119,8 +155,21 @@ pub fn ext_open_dir(st: State<App>) -> Result<(), String> {
 /// Takes effect at the next start. `extra` is not installed again after this.
 #[tauri::command]
 pub fn ext_remove(st: State<App>, id: String) -> Result<(), String> {
-    let data_dir = st.config_path.parent().ok_or("no data folder")?.to_path_buf();
-    let source = st.engine.tracker.lock().ext.list().into_iter().find(|i| i.id == id).map(|i| PathBuf::from(i.source)).ok_or_else(|| format!("no extension {id}"))?;
+    let data_dir = st
+        .config_path
+        .parent()
+        .ok_or("no data folder")?
+        .to_path_buf();
+    let source = st
+        .engine
+        .tracker
+        .lock()
+        .ext
+        .list()
+        .into_iter()
+        .find(|i| i.id == id)
+        .map(|i| PathBuf::from(i.source))
+        .ok_or_else(|| format!("no extension {id}"))?;
     remove_source(&data_dir.join("extensions"), &source)?;
     if id == crate::extra_dl::ID {
         crate::extra_dl::mark(&data_dir);
@@ -131,11 +180,22 @@ pub fn ext_remove(st: State<App>, id: String) -> Result<(), String> {
 
 /// Delete `source` (a zip or a folder) if it is directly inside `extensions`.
 fn remove_source(extensions: &Path, source: &Path) -> Result<(), String> {
-    let (dir, source) = (std::fs::canonicalize(extensions).map_err(|e| e.to_string())?, std::fs::canonicalize(source).map_err(|e| e.to_string())?);
+    let (dir, source) = (
+        std::fs::canonicalize(extensions).map_err(|e| e.to_string())?,
+        std::fs::canonicalize(source).map_err(|e| e.to_string())?,
+    );
     if source.parent() != Some(dir.as_path()) {
-        return Err(format!("{} is not in the extensions folder", source.display()));
+        return Err(format!(
+            "{} is not in the extensions folder",
+            source.display()
+        ));
     }
-    if source.is_dir() { std::fs::remove_dir_all(&source) } else { std::fs::remove_file(&source) }.map_err(|e| format!("{}: {e}", source.display()))
+    if source.is_dir() {
+        std::fs::remove_dir_all(&source)
+    } else {
+        std::fs::remove_file(&source)
+    }
+    .map_err(|e| format!("{}: {e}", source.display()))
 }
 
 #[cfg(test)]
@@ -161,7 +221,11 @@ mod tests {
         assert!(remove_source(&ext, &ext.join("..").join("outside.zip")).is_err());
         remove_source(&ext, &ext.join("a.zip")).unwrap();
         remove_source(&ext, &ext.join("dir")).unwrap();
-        assert!(!ext.join("a.zip").exists() && !ext.join("dir").exists() && tmp.path().join("outside.zip").exists());
+        assert!(
+            !ext.join("a.zip").exists()
+                && !ext.join("dir").exists()
+                && tmp.path().join("outside.zip").exists()
+        );
     }
 
     #[test]

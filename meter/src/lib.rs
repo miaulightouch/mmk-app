@@ -141,7 +141,14 @@ impl Fights {
     fn passing(&self, f: &Fight) -> bool {
         let r = &self.roster;
         match self.self_known(f) {
-            true => r.self_ids.iter().filter_map(|id| f.actors.get(id)).map(|a| a.hits).sum::<u32>() <= 1,
+            true => {
+                r.self_ids
+                    .iter()
+                    .filter_map(|id| f.actors.get(id))
+                    .map(|a| a.hits)
+                    .sum::<u32>()
+                    <= 1
+            }
             false => view::shown_numbers(self, f).hits == 1,
         }
     }
@@ -179,7 +186,12 @@ impl Fights {
             }
             self.unjudged.push(closed.id);
         }
-        if self.roster.self_ids.iter().any(|id| !self.roster.names.contains_key(id)) {
+        if self
+            .roster
+            .self_ids
+            .iter()
+            .any(|id| !self.roster.names.contains_key(id))
+        {
             if self.unnamed.len() >= MAX_UNNAMED {
                 self.unnamed.remove(0);
             }
@@ -228,13 +240,17 @@ impl Fights {
                 c.closed = self.split();
                 self.current.zone = self.zone;
                 let grades = std::mem::take(&mut Arc::make_mut(&mut self.roster).grades);
-                self.roster = Arc::new(Roster { grades, ..Default::default() });
+                self.roster = Arc::new(Roster {
+                    grades,
+                    ..Default::default()
+                });
                 self.lead.clear();
                 self.effects.clear();
             }
             Some(Kind::Actor(a)) => {
                 Arc::make_mut(&mut self.roster).learn(a);
-                c.updated = self.current.actors.contains_key(&a.id) || self.roster.self_ids.contains(&a.id);
+                c.updated =
+                    self.current.actors.contains_key(&a.id) || self.roster.self_ids.contains(&a.id);
             }
             Some(Kind::IdChanged(x)) => {
                 if x.old != x.new {
@@ -243,7 +259,12 @@ impl Fights {
                     if self.field_bosses_hit.remove(&x.old) {
                         self.field_bosses_hit.insert(x.new);
                     }
-                    let moved: Vec<(u64, u64)> = self.effects.keys().filter(|k| k.0 == x.old).copied().collect();
+                    let moved: Vec<(u64, u64)> = self
+                        .effects
+                        .keys()
+                        .filter(|k| k.0 == x.old)
+                        .copied()
+                        .collect();
                     for k in moved {
                         let mut v = self.effects.remove(&k).unwrap();
                         v.entity = x.new;
@@ -258,7 +279,9 @@ impl Fights {
                 }
             }
             Some(Kind::SkillGrades(g)) => {
-                Arc::make_mut(&mut self.roster).grades.extend(g.grades.iter().map(|(k, v)| (*k, *v)));
+                Arc::make_mut(&mut self.roster)
+                    .grades
+                    .extend(g.grades.iter().map(|(k, v)| (*k, *v)));
             }
             Some(Kind::SelfNamed(n)) => {
                 c.closed = self.rejudge(&n.name);
@@ -282,13 +305,21 @@ impl Fights {
                 c.closed = self.close_if_idle(h.t);
                 // Our side's hits: not a monster's (those on our side are told as companions or pets).
                 let r = &self.roster;
-                let ours = !r.npc_kinds.contains_key(&h.src) || r.companions.contains_key(&h.src) || r.pets.contains_key(&h.src);
+                let ours = !r.npc_kinds.contains_key(&h.src)
+                    || r.companions.contains_key(&h.src)
+                    || r.pets.contains_key(&h.src);
                 if ours {
-                    let kind = r.npc_kinds.get(&h.dst).copied().filter(|k| self.bosses.contains(k));
+                    let kind = r
+                        .npc_kinds
+                        .get(&h.dst)
+                        .copied()
+                        .filter(|k| self.bosses.contains(k));
                     let boss = kind.is_some();
-                    let waited = !self.boss_hit && self.ours_last.is_some_and(|t| h.t - t >= BOSS_WAIT);
+                    let waited =
+                        !self.boss_hit && self.ours_last.is_some_and(|t| h.t - t >= BOSS_WAIT);
                     // Another one of the kind: the one killed may be hit on in the same instant, after the killing hit.
-                    let again = kind.is_some_and(|k| self.bosses_killed.contains(&k)) && !self.field_bosses_hit.contains(&h.dst);
+                    let again = kind.is_some_and(|k| self.bosses_killed.contains(&k))
+                        && !self.field_bosses_hit.contains(&h.dst);
                     if boss && (waited || again) {
                         c.closed |= self.split();
                     }
@@ -344,7 +375,8 @@ impl Fights {
     /// the times of its events, which give the same fights.
     pub fn close_idle(&mut self, now: f64) -> bool {
         let f = &self.current;
-        if f.is_empty() || now - IDLE_GRACE - f.last <= self.idle || self.judged_idle == Some(f.id) {
+        if f.is_empty() || now - IDLE_GRACE - f.last <= self.idle || self.judged_idle == Some(f.id)
+        {
             return false;
         }
         if self.passing(f) {
@@ -357,7 +389,15 @@ impl Fights {
     /// Our character's name is known now: the fights kept before, while it was not, that none of our side's
     /// players was in (all of them named, none by this name) are dropped, their records too. True if any was.
     fn rejudge(&mut self, name: &str) -> bool {
-        let gone: Vec<u32> = std::mem::take(&mut self.unjudged).into_iter().filter(|id| self.done.iter().find(|f| f.id == *id).is_some_and(|f| self.not_ours(f, name))).collect();
+        let gone: Vec<u32> = std::mem::take(&mut self.unjudged)
+            .into_iter()
+            .filter(|id| {
+                self.done
+                    .iter()
+                    .find(|f| f.id == *id)
+                    .is_some_and(|f| self.not_ours(f, name))
+            })
+            .collect();
         if gone.is_empty() {
             return false;
         }
@@ -400,8 +440,18 @@ impl Fights {
     /// Our character's name, learned now, for the fights just before whose own character had none.
     fn name_earlier(&mut self, name: &str, job: Option<u32>) {
         for fight in std::mem::take(&mut self.unnamed).into_iter().rev() {
-            if let Some(r) = self.done.iter_mut().find(|f| f.id == fight).and_then(|f| f.roster.as_mut()) {
-                let nameless: Vec<u64> = r.self_ids.iter().filter(|id| !r.names.contains_key(id)).copied().collect();
+            if let Some(r) = self
+                .done
+                .iter_mut()
+                .find(|f| f.id == fight)
+                .and_then(|f| f.roster.as_mut())
+            {
+                let nameless: Vec<u64> = r
+                    .self_ids
+                    .iter()
+                    .filter(|id| !r.names.contains_key(id))
+                    .copied()
+                    .collect();
                 let r = Arc::make_mut(r);
                 for id in nameless {
                     r.names.insert(id, name.to_string());
@@ -440,7 +490,9 @@ impl Fights {
 
     /// All fights with hits, oldest first, current last.
     pub fn all(&self) -> impl Iterator<Item = &Fight> {
-        self.done.iter().chain((!self.current.is_empty()).then_some(&self.current))
+        self.done
+            .iter()
+            .chain((!self.current.is_empty()).then_some(&self.current))
     }
 }
 

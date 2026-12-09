@@ -88,7 +88,10 @@ pub struct Load {
 
 impl From<&v1::Load> for Load {
     fn from(l: &v1::Load) -> Self {
-        Self { weight: l.weight, capacity: l.capacity }
+        Self {
+            weight: l.weight,
+            capacity: l.capacity,
+        }
     }
 }
 
@@ -145,14 +148,25 @@ pub fn dye_name(dye: &[u32]) -> String {
     if dye.iter().all(|&c| c == 0) {
         return String::new();
     }
-    std::iter::once("dye".to_string()).chain(dye.iter().map(|c| format!("{c:08x}"))).collect()
+    std::iter::once("dye".to_string())
+        .chain(dye.iter().map(|c| format!("{c:08x}")))
+        .collect()
 }
 
 /// The dye a name made by [`dye_name`] tells.
 pub fn dye_of(name: &str) -> Option<Vec<u32>> {
     let hex = name.strip_prefix("dye")?;
     (hex.len() % 8 == 0 && hex.len() <= 6 * 8 && !hex.is_empty())
-        .then(|| hex.as_bytes().chunks(8).map(|c| std::str::from_utf8(c).ok().and_then(|c| u32::from_str_radix(c, 16).ok())).collect())
+        .then(|| {
+            hex.as_bytes()
+                .chunks(8)
+                .map(|c| {
+                    std::str::from_utf8(c)
+                        .ok()
+                        .and_then(|c| u32::from_str_radix(c, 16).ok())
+                })
+                .collect()
+        })
         .flatten()
 }
 
@@ -256,17 +270,37 @@ mod tests {
     }
 
     fn me(name: &str, job: u32) -> v1::Event {
-        ev(Kind::Actor(v1::Actor { id: 5, kind: ActorKind::Self_ as i32, name: Some(name.into()), job: Some(job), ..Default::default() }))
+        ev(Kind::Actor(v1::Actor {
+            id: 5,
+            kind: ActorKind::Self_ as i32,
+            name: Some(name.into()),
+            job: Some(job),
+            ..Default::default()
+        }))
     }
 
     fn state(activity: v1::CharacterActivity, level: Option<u32>) -> v1::Event {
         ev(Kind::Character(v1::CharacterState {
             t: 1.0,
             activity: activity as i32,
-            bag: Some(v1::Load { weight: Some(10.5), capacity: Some(1230.0) }),
+            bag: Some(v1::Load {
+                weight: Some(10.5),
+                capacity: Some(1230.0),
+            }),
             equipment: vec![
-                v1::EquippedItem { slot: v1::EquipSlot::Shoes as i32, key: 2, enhance: 3, ..Default::default() },
-                v1::EquippedItem { slot: v1::EquipSlot::Weapon as i32, key: 1, enhance: 9, rune: true, ..Default::default() },
+                v1::EquippedItem {
+                    slot: v1::EquipSlot::Shoes as i32,
+                    key: 2,
+                    enhance: 3,
+                    ..Default::default()
+                },
+                v1::EquippedItem {
+                    slot: v1::EquipSlot::Weapon as i32,
+                    key: 1,
+                    enhance: 9,
+                    rune: true,
+                    ..Default::default()
+                },
             ],
             equipment_known: true,
             level,
@@ -282,10 +316,25 @@ mod tests {
         assert!(b.event(&me("甲", 3)));
         assert!(b.event(&state(v1::CharacterActivity::Combat, Some(85))));
         let c = &b.now;
-        assert_eq!((c.name.as_deref(), c.job, c.zone, c.level, c.combat_score), (Some("甲"), Some(3), Some(7), Some(85), Some(42367)));
+        assert_eq!(
+            (c.name.as_deref(), c.job, c.zone, c.level, c.combat_score),
+            (Some("甲"), Some(3), Some(7), Some(85), Some(42367))
+        );
         assert_eq!(c.activity, Activity::Combat);
-        assert_eq!(c.bag, Some(Load { weight: Some(10.5), capacity: Some(1230.0) }));
-        assert_eq!(c.equipment.iter().map(|g| (g.slot, g.enhance)).collect::<Vec<_>>(), [(EquipSlot::Weapon, 9), (EquipSlot::Shoes, 3)]);
+        assert_eq!(
+            c.bag,
+            Some(Load {
+                weight: Some(10.5),
+                capacity: Some(1230.0)
+            })
+        );
+        assert_eq!(
+            c.equipment
+                .iter()
+                .map(|g| (g.slot, g.enhance))
+                .collect::<Vec<_>>(),
+            [(EquipSlot::Weapon, 9), (EquipSlot::Shoes, 3)]
+        );
         // Told again unchanged: nothing to show.
         assert!(!b.event(&state(v1::CharacterActivity::Combat, Some(85))));
         // Level not told this time: the one known stays.
@@ -304,6 +353,9 @@ mod tests {
         b.event(&state(v1::CharacterActivity::Combat, Some(85)));
         assert!(b.event(&me("乙", 4)));
         let c = &b.now;
-        assert_eq!((c.name.as_deref(), c.job, c.zone, c.level, c.combat_score), (Some("乙"), Some(4), Some(7), None, None));
+        assert_eq!(
+            (c.name.as_deref(), c.job, c.zone, c.level, c.combat_score),
+            (Some("乙"), Some(4), Some(7), None, None)
+        );
     }
 }

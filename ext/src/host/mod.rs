@@ -10,7 +10,9 @@
 //! got and returns what they publish.
 
 use crate::abi::{self, Buf};
-use crate::proto::{Call, CallReply, HookKind, Init, Input, Item, Output, RawMessage, Registration, item};
+use crate::proto::{
+    Call, CallReply, HookKind, Init, Input, Item, Output, RawMessage, Registration, item,
+};
 use mmk_proto::v1::{self, event::Kind};
 use prost::Message;
 use serde::{Deserialize, Serialize};
@@ -111,7 +113,11 @@ pub fn kind_name(k: &Kind) -> &'static str {
 }
 
 fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 impl Manifest {
@@ -123,20 +129,34 @@ impl Manifest {
 
     fn check(&self) -> Result<(), String> {
         if !valid_id(&self.id) {
-            return Err(format!("id {:?}: only lower-case letters, digits and -", self.id));
+            return Err(format!(
+                "id {:?}: only lower-case letters, digits and -",
+                self.id
+            ));
         }
         if self.contract != mmk_proto::CONTRACT_MAJOR {
-            return Err(format!("written for core contract {}, MMK has {}", self.contract, mmk_proto::CONTRACT_MAJOR));
+            return Err(format!(
+                "written for core contract {}, MMK has {}",
+                self.contract,
+                mmk_proto::CONTRACT_MAJOR
+            ));
         }
         if self.backend.is_some() && self.abi != abi::VERSION {
-            return Err(format!("backend built for ABI {}, MMK has {}", self.abi, abi::VERSION));
+            return Err(format!(
+                "backend built for ABI {}, MMK has {}",
+                self.abi,
+                abi::VERSION
+            ));
         }
         if let Some(ui) = &self.ui {
             if safe_path(&ui.entry).is_none() {
                 return Err(format!("ui.entry {:?}", ui.entry));
             }
             if let Some(p) = ui.pages.iter().find(|p| !valid_id(&p.id)) {
-                return Err(format!("page id {:?}: only lower-case letters, digits and -", p.id));
+                return Err(format!(
+                    "page id {:?}: only lower-case letters, digits and -",
+                    p.id
+                ));
             }
         }
         if self.backend.is_none() && self.ui.is_none() {
@@ -149,7 +169,9 @@ impl Manifest {
 /// `rel` as a path inside a folder: no `..`, no root, no drive.
 fn safe_path(rel: &str) -> Option<PathBuf> {
     let p = Path::new(rel);
-    let ok = !rel.is_empty() && p.components().all(|c| matches!(c, std::path::Component::Normal(_)));
+    let ok = !rel.is_empty()
+        && p.components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)));
     ok.then(|| p.to_path_buf())
 }
 
@@ -231,18 +253,31 @@ impl Backend {
     /// The backend started, and what it registered.
     unsafe fn load(path: &Path, init: &Init) -> Result<(Backend, Registration), String> {
         unsafe {
-            let lib = libloading::Library::new(path).map_err(|e| format!("loading {}: {e}", path.display()))?;
+            let lib = libloading::Library::new(path)
+                .map_err(|e| format!("loading {}: {e}", path.display()))?;
             let sym = |name: &[u8]| String::from_utf8_lossy(&name[..name.len() - 1]).into_owned();
-            let version: abi::AbiFn = *lib.get::<abi::AbiFn>(abi::SYM_ABI).map_err(|_| format!("no {}", sym(abi::SYM_ABI)))?;
+            let version: abi::AbiFn = *lib
+                .get::<abi::AbiFn>(abi::SYM_ABI)
+                .map_err(|_| format!("no {}", sym(abi::SYM_ABI)))?;
             let v = version();
             if v != abi::VERSION {
                 return Err(format!("backend has ABI {v}, MMK has {}", abi::VERSION));
             }
-            let new: abi::NewFn = *lib.get(abi::SYM_NEW).map_err(|_| format!("no {}", sym(abi::SYM_NEW)))?;
-            let feed: abi::FeedFn = *lib.get(abi::SYM_FEED).map_err(|_| format!("no {}", sym(abi::SYM_FEED)))?;
-            let call: abi::CallFn = *lib.get(abi::SYM_CALL).map_err(|_| format!("no {}", sym(abi::SYM_CALL)))?;
-            let free: abi::FreeFn = *lib.get(abi::SYM_FREE).map_err(|_| format!("no {}", sym(abi::SYM_FREE)))?;
-            let drop: abi::DropFn = *lib.get(abi::SYM_DROP).map_err(|_| format!("no {}", sym(abi::SYM_DROP)))?;
+            let new: abi::NewFn = *lib
+                .get(abi::SYM_NEW)
+                .map_err(|_| format!("no {}", sym(abi::SYM_NEW)))?;
+            let feed: abi::FeedFn = *lib
+                .get(abi::SYM_FEED)
+                .map_err(|_| format!("no {}", sym(abi::SYM_FEED)))?;
+            let call: abi::CallFn = *lib
+                .get(abi::SYM_CALL)
+                .map_err(|_| format!("no {}", sym(abi::SYM_CALL)))?;
+            let free: abi::FreeFn = *lib
+                .get(abi::SYM_FREE)
+                .map_err(|_| format!("no {}", sym(abi::SYM_FREE)))?;
+            let drop: abi::DropFn = *lib
+                .get(abi::SYM_DROP)
+                .map_err(|_| format!("no {}", sym(abi::SYM_DROP)))?;
             let bytes = init.encode_to_vec();
             let mut out = Buf::EMPTY;
             let ext = new(bytes.as_ptr(), bytes.len(), &mut out);
@@ -250,10 +285,22 @@ impl Backend {
             free(out);
             if ext.is_null() {
                 let text = String::from_utf8_lossy(&bytes).into_owned();
-                return Err(if text.is_empty() { "the backend did not start".into() } else { text });
+                return Err(if text.is_empty() {
+                    "the backend did not start".into()
+                } else {
+                    text
+                });
             }
-            let b = Backend { _lib: lib, ext, feed, call, free, drop };
-            let reg = Registration::decode(&bytes[..]).map_err(|e| format!("bad Registration: {e}"))?;
+            let b = Backend {
+                _lib: lib,
+                ext,
+                feed,
+                call,
+                free,
+                drop,
+            };
+            let reg =
+                Registration::decode(&bytes[..]).map_err(|e| format!("bad Registration: {e}"))?;
             Ok((b, reg))
         }
     }
@@ -266,7 +313,10 @@ impl Backend {
         unsafe { (self.free)(out) };
         match code {
             abi::OK => Ok(bytes),
-            c => Err((String::from_utf8_lossy(&bytes).into_owned(), c == abi::PANICKED)),
+            c => Err((
+                String::from_utf8_lossy(&bytes).into_owned(),
+                c == abi::PANICKED,
+            )),
         }
     }
 }
@@ -286,7 +336,17 @@ impl Loaded {
 
     fn broken(file_name: String, source: String, e: String) -> Loaded {
         Loaded {
-            info: Info { id: file_name.clone(), name: file_name, version: String::new(), description: String::new(), source, ui: None, enabled: true, hooks: vec![], error: Some(e) },
+            info: Info {
+                id: file_name.clone(),
+                name: file_name,
+                version: String::new(),
+                description: String::new(),
+                source,
+                ui: None,
+                enabled: true,
+                hooks: vec![],
+                error: Some(e),
+            },
             dir: PathBuf::new(),
             backend: None,
         }
@@ -311,7 +371,9 @@ struct HookRef {
 
 impl HookRef {
     fn wants(&self, e: &v1::Event) -> bool {
-        e.kind.as_ref().is_some_and(|k| self.events.contains(kind_name(k)))
+        e.kind
+            .as_ref()
+            .is_some_and(|k| self.events.contains(kind_name(k)))
     }
 }
 
@@ -350,16 +412,43 @@ fn registered(r: &Registration) -> Result<Vec<(HookRef, HookInfo)>, String> {
         if h.id.is_empty() || !ids.insert(h.id.as_str()) {
             return Err(format!("hook {:?}: an id of its own needed", h.id));
         }
-        let kind = HookKind::try_from(h.kind).map_err(|_| format!("hook {:?}: no kind {}", h.id, h.kind))?;
+        let kind = HookKind::try_from(h.kind)
+            .map_err(|_| format!("hook {:?}: no kind {}", h.id, h.kind))?;
         let mut events = HashSet::new();
         for k in &h.events {
-            events.insert(*EVENT_KINDS.iter().find(|n| **n == k).ok_or_else(|| format!("hook {:?}: no fact kind {k:?}", h.id))?);
+            events.insert(
+                *EVENT_KINDS
+                    .iter()
+                    .find(|n| **n == k)
+                    .ok_or_else(|| format!("hook {:?}: no fact kind {k:?}", h.id))?,
+            );
         }
         if kind == HookKind::Preprocessor && !events.is_empty() {
-            return Err(format!("hook {:?}: a preprocessor gets game messages only", h.id));
+            return Err(format!(
+                "hook {:?}: a preprocessor gets game messages only",
+                h.id
+            ));
         }
-        let info = HookInfo { key: String::new(), kind: kind_label(kind).into(), name: if h.name.is_empty() { h.id.clone() } else { h.name.clone() }, description: h.description.clone() };
-        let r = HookRef { ext: 0, id: h.id.clone(), key: String::new(), loaded: 0, kind, events, opcodes: h.raw_opcodes.iter().copied().collect(), pending: vec![] };
+        let info = HookInfo {
+            key: String::new(),
+            kind: kind_label(kind).into(),
+            name: if h.name.is_empty() {
+                h.id.clone()
+            } else {
+                h.name.clone()
+            },
+            description: h.description.clone(),
+        };
+        let r = HookRef {
+            ext: 0,
+            id: h.id.clone(),
+            key: String::new(),
+            loaded: 0,
+            kind,
+            events,
+            opcodes: h.raw_opcodes.iter().copied().collect(),
+            pending: vec![],
+        };
         out.push((r, info));
     }
     Ok(out)
@@ -383,22 +472,33 @@ impl Host {
     /// not loaded), preprocessors and middleware in `order`.
     pub fn load(f: &Folders, app_version: &str, off: &[String], order: &Order) -> Host {
         let mut host = Host::default();
-        let Ok(rd) = std::fs::read_dir(f.extensions) else { return host };
+        let Ok(rd) = std::fs::read_dir(f.extensions) else {
+            return host;
+        };
         let mut paths: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
         paths.sort();
         let mut ids = HashSet::new();
         // Compared as the system has them, in case of links or `..`.
         let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-        let unpack_inside = real(f.unpack).starts_with(real(f.extensions)) || f.unpack.starts_with(f.extensions);
+        let unpack_inside =
+            real(f.unpack).starts_with(real(f.extensions)) || f.unpack.starts_with(f.extensions);
         for path in paths {
-            let is_zip = path.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip"));
+            let is_zip = path
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("zip"));
             if !is_zip && !path.join(MANIFEST).is_file() {
                 continue;
             }
-            let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let file_name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
             let source = path.display().to_string();
             let read = if is_zip && unpack_inside {
-                Err(format!("not unpacked: the unpack folder {} is inside the extensions folder", f.unpack.display()))
+                Err(format!(
+                    "not unpacked: the unpack folder {} is inside the extensions folder",
+                    f.unpack.display()
+                ))
             } else if is_zip {
                 unpack(&path, f.unpack)
             } else {
@@ -412,7 +512,11 @@ impl Host {
                 }
             };
             if !ids.insert(manifest.id.clone()) {
-                host.exts.push(Loaded::broken(file_name, source, format!("another extension already has id {}", manifest.id)));
+                host.exts.push(Loaded::broken(
+                    file_name,
+                    source,
+                    format!("another extension already has id {}", manifest.id),
+                ));
                 continue;
             }
             let mut l = Loaded {
@@ -447,7 +551,10 @@ impl Host {
                 };
                 let started = match safe_path(name).filter(|p| p.components().count() == 1) {
                     None => Err(format!("backend {name:?}: a file name only")),
-                    Some(_) => unsafe { Backend::load(&dir.join(libloading::library_filename(name)), &init) }.and_then(|(b, reg)| registered(&reg).map(|h| (b, h))),
+                    Some(_) => unsafe {
+                        Backend::load(&dir.join(libloading::library_filename(name)), &init)
+                    }
+                    .and_then(|(b, reg)| registered(&reg).map(|h| (b, h))),
                 };
                 match started {
                     Ok((b, hooks)) => {
@@ -455,7 +562,9 @@ impl Host {
                         for (mut h, mut info) in hooks {
                             h.ext = i;
                             h.key = format!("{}/{}", manifest.id, h.id);
-                            h.loaded = host.listen.len() + host.preprocessors.len() + host.middleware.len();
+                            h.loaded = host.listen.len()
+                                + host.preprocessors.len()
+                                + host.middleware.len();
                             info.key = h.key.clone();
                             l.info.hooks.push(info);
                             match h.kind {
@@ -496,7 +605,10 @@ impl Host {
     /// The preprocessors and middleware, by key, in the order they run.
     pub fn order(&self) -> Order {
         let keys = |hooks: &[HookRef]| hooks.iter().map(|h| h.key.clone()).collect();
-        Order { preprocessor: keys(&self.preprocessors), middleware: keys(&self.middleware) }
+        Order {
+            preprocessor: keys(&self.preprocessors),
+            middleware: keys(&self.middleware),
+        }
     }
 
     /// The extensions found, loaded or not.
@@ -512,8 +624,20 @@ impl Host {
     /// A game message of a kind [`Host::rewrites`], through the preprocessors that get its kind, in order (each
     /// message one passes on goes on to the next): the messages the core is to read in place of it, as
     /// (opcode, body). One that fails passes on what it was given.
-    pub fn rewrite_message(&mut self, t: f64, flow: v1::Flow, opcode: u32, body: Option<&[u8]>) -> Vec<(u32, Vec<u8>)> {
-        let mut msgs = vec![RawMessage { t, flow: Some(flow), opcode, body: body.map(<[u8]>::to_vec).unwrap_or_default(), unreadable: body.is_none() }];
+    pub fn rewrite_message(
+        &mut self,
+        t: f64,
+        flow: v1::Flow,
+        opcode: u32,
+        body: Option<&[u8]>,
+    ) -> Vec<(u32, Vec<u8>)> {
+        let mut msgs = vec![RawMessage {
+            t,
+            flow: Some(flow),
+            opcode,
+            body: body.map(<[u8]>::to_vec).unwrap_or_default(),
+            unreadable: body.is_none(),
+        }];
         for h in &self.preprocessors {
             let l = &mut self.exts[h.ext];
             if l.backend.is_none() || !msgs.iter().any(|m| h.opcodes.contains(&m.opcode)) {
@@ -525,7 +649,13 @@ impl Host {
                     out.push(m);
                     continue;
                 }
-                let input = Input { items: vec![Item { kind: Some(item::Kind::Raw(m.clone())) }], kind: HookKind::Preprocessor as i32, hook: h.id.clone() };
+                let input = Input {
+                    items: vec![Item {
+                        kind: Some(item::Kind::Raw(m.clone())),
+                    }],
+                    kind: HookKind::Preprocessor as i32,
+                    hook: h.id.clone(),
+                };
                 match call_backend(l, &input.encode_to_vec(), &mut self.published) {
                     Some(o) => out.extend(o.messages.into_iter().map(|mut n| {
                         n.unreadable = false;
@@ -537,7 +667,10 @@ impl Host {
             msgs = out;
         }
         // One the core could not decompress and no preprocessor replaced stays unreadable: nothing to read.
-        msgs.into_iter().filter(|m| !m.unreadable).map(|m| (m.opcode, m.body)).collect()
+        msgs.into_iter()
+            .filter(|m| !m.unreadable)
+            .map(|m| (m.opcode, m.body))
+            .collect()
     }
 
     /// The kinds of game message some preprocessor rewrites (for the core's `SetOptions.rewrite`), in order.
@@ -568,14 +701,26 @@ impl Host {
     /// the end if none); the other facts stay where they are; the next hook gets the result. One that fails
     /// leaves them as they were. Listen hooks get the message at the next flush, and the facts after MMK counted
     /// them ([`Host::event`]).
-    pub fn process(&mut self, raw: Option<(f64, v1::Flow, u32, Option<&[u8]>)>, evs: &mut Vec<v1::Event>) {
+    pub fn process(
+        &mut self,
+        raw: Option<(f64, v1::Flow, u32, Option<&[u8]>)>,
+        evs: &mut Vec<v1::Event>,
+    ) {
         let raw = raw.and_then(|(t, flow, opcode, body)| {
-            self.wants_raw(opcode).then(|| RawMessage { t, flow: Some(flow), opcode, body: body.map(<[u8]>::to_vec).unwrap_or_default(), unreadable: body.is_none() })
+            self.wants_raw(opcode).then(|| RawMessage {
+                t,
+                flow: Some(flow),
+                opcode,
+                body: body.map(<[u8]>::to_vec).unwrap_or_default(),
+                unreadable: body.is_none(),
+            })
         });
         if let Some(m) = &raw {
             for h in &mut self.listen {
                 if h.opcodes.contains(&m.opcode) && self.exts[h.ext].backend.is_some() {
-                    h.pending.push(Item { kind: Some(item::Kind::Raw(m.clone())) });
+                    h.pending.push(Item {
+                        kind: Some(item::Kind::Raw(m.clone())),
+                    });
                 }
             }
         }
@@ -594,12 +739,23 @@ impl Host {
             }
             let mut items = vec![];
             if let Some(m) = gets_raw {
-                items.push(Item { kind: Some(item::Kind::Raw(m.clone())) });
+                items.push(Item {
+                    kind: Some(item::Kind::Raw(m.clone())),
+                });
             }
-            let (taken, kept): (Vec<v1::Event>, Vec<v1::Event>) = std::mem::take(evs).into_iter().partition(|e| h.wants(e));
-            items.extend(taken.iter().map(|e| Item { kind: Some(item::Kind::Event(e.clone())) }));
-            let input = Input { items, kind: HookKind::Middleware as i32, hook: h.id.clone() };
-            let passed = call_backend(l, &input.encode_to_vec(), &mut self.published).map(|o| o.events).unwrap_or(taken);
+            let (taken, kept): (Vec<v1::Event>, Vec<v1::Event>) =
+                std::mem::take(evs).into_iter().partition(|e| h.wants(e));
+            items.extend(taken.iter().map(|e| Item {
+                kind: Some(item::Kind::Event(e.clone())),
+            }));
+            let input = Input {
+                items,
+                kind: HookKind::Middleware as i32,
+                hook: h.id.clone(),
+            };
+            let passed = call_backend(l, &input.encode_to_vec(), &mut self.published)
+                .map(|o| o.events)
+                .unwrap_or(taken);
             let at = at.unwrap_or(kept.len());
             let mut out = kept;
             let tail = out.split_off(at.min(out.len()));
@@ -613,7 +769,9 @@ impl Host {
     pub fn event(&mut self, e: &v1::Event) {
         for h in &mut self.listen {
             if h.wants(e) && self.exts[h.ext].backend.is_some() {
-                h.pending.push(Item { kind: Some(item::Kind::Event(e.clone())) });
+                h.pending.push(Item {
+                    kind: Some(item::Kind::Event(e.clone())),
+                });
             }
         }
     }
@@ -630,19 +788,36 @@ impl Host {
             if l.backend.is_none() {
                 continue;
             }
-            let input = Input { items, kind: HookKind::Listen as i32, hook: h.id.clone() };
+            let input = Input {
+                items,
+                kind: HookKind::Listen as i32,
+                hook: h.id.clone(),
+            };
             call_backend(l, &input.encode_to_vec(), &mut self.published);
         }
         std::mem::take(&mut self.published)
     }
 
     pub fn call(&mut self, id: &str, method: &str, json: &str) -> Result<String, String> {
-        let l = self.exts.iter_mut().find(|l| l.info.id == id).ok_or_else(|| format!("no extension {id}"))?;
-        let b = l.backend.as_mut().ok_or_else(|| format!("{id} has no backend running"))?;
-        let msg = Call { method: method.into(), json: json.into() }.encode_to_vec();
+        let l = self
+            .exts
+            .iter_mut()
+            .find(|l| l.info.id == id)
+            .ok_or_else(|| format!("no extension {id}"))?;
+        let b = l
+            .backend
+            .as_mut()
+            .ok_or_else(|| format!("{id} has no backend running"))?;
+        let msg = Call {
+            method: method.into(),
+            json: json.into(),
+        }
+        .encode_to_vec();
         let f = b.call;
         match b.invoke(f, &msg) {
-            Ok(bytes) => CallReply::decode(&bytes[..]).map(|r| r.json).map_err(|e| format!("bad CallReply: {e}")),
+            Ok(bytes) => CallReply::decode(&bytes[..])
+                .map(|r| r.json)
+                .map_err(|e| format!("bad CallReply: {e}")),
             Err((e, true)) => {
                 l.fail(format!("panicked: {e}"));
                 Err(e)
@@ -653,12 +828,19 @@ impl Host {
 
     /// Where extension `id`'s files are, for serving its page; None if it has no page.
     pub fn ui_dir(&self, id: &str) -> Option<PathBuf> {
-        self.exts.iter().find(|l| l.info.id == id && l.info.ui.is_some() && l.info.enabled).map(|l| l.dir.clone())
+        self.exts
+            .iter()
+            .find(|l| l.info.id == id && l.info.ui.is_some() && l.info.enabled)
+            .map(|l| l.dir.clone())
     }
 
     /// The folders of the extensions with a page, by id (for serving them without the host).
     pub fn ui_dirs(&self) -> HashMap<String, PathBuf> {
-        self.exts.iter().filter(|l| l.info.ui.is_some() && l.info.enabled && l.info.error.is_none()).map(|l| (l.info.id.clone(), l.dir.clone())).collect()
+        self.exts
+            .iter()
+            .filter(|l| l.info.ui.is_some() && l.info.enabled && l.info.error.is_none())
+            .map(|l| (l.info.id.clone(), l.dir.clone()))
+            .collect()
     }
 }
 
@@ -668,16 +850,24 @@ fn call_backend(l: &mut Loaded, input: &[u8], published: &mut Vec<Published>) ->
     let b = l.backend.as_mut()?;
     let f = b.feed;
     match b.invoke(f, input) {
-        Ok(bytes) => match Output::decode(&bytes[..]) {
-            Ok(mut o) => {
-                published.extend(std::mem::take(&mut o.publish).into_iter().map(|p| Published { ext: l.info.id.clone(), topic: p.topic, json: p.json }));
-                Some(o)
+        Ok(bytes) => {
+            match Output::decode(&bytes[..]) {
+                Ok(mut o) => {
+                    published.extend(std::mem::take(&mut o.publish).into_iter().map(|p| {
+                        Published {
+                            ext: l.info.id.clone(),
+                            topic: p.topic,
+                            json: p.json,
+                        }
+                    }));
+                    Some(o)
+                }
+                Err(e) => {
+                    l.info.error = Some(format!("bad Output: {e}"));
+                    None
+                }
             }
-            Err(e) => {
-                l.info.error = Some(format!("bad Output: {e}"));
-                None
-            }
-        },
+        }
         Err((e, true)) => {
             l.fail(format!("panicked: {e}"));
             None
@@ -697,7 +887,12 @@ pub fn ui_file(dir: &Path, rel: &str) -> Option<(Vec<u8>, &'static str)> {
 }
 
 fn mime(path: &str) -> &'static str {
-    match path.rsplit('.').next().map(|x| x.to_ascii_lowercase()).as_deref() {
+    match path
+        .rsplit('.')
+        .next()
+        .map(|x| x.to_ascii_lowercase())
+        .as_deref()
+    {
         Some("js" | "mjs") => "text/javascript",
         Some("css") => "text/css",
         Some("json") => "application/json",
@@ -719,7 +914,9 @@ fn read_dir_manifest(dir: &Path) -> Result<(Manifest, PathBuf), String> {
 /// The manifest at the top of a zip, read without unpacking it.
 pub fn zip_manifest(zip: impl Read + std::io::Seek) -> Result<Manifest, String> {
     let mut zip = zip::ZipArchive::new(zip).map_err(|e| format!("not a zip: {e}"))?;
-    let mut m = zip.by_name(MANIFEST).map_err(|_| format!("no {MANIFEST} at the top of the zip"))?;
+    let mut m = zip
+        .by_name(MANIFEST)
+        .map_err(|_| format!("no {MANIFEST} at the top of the zip"))?;
     let mut b = vec![];
     m.read_to_end(&mut b).map_err(|e| e.to_string())?;
     Manifest::parse(&b)
@@ -730,7 +927,9 @@ fn unpack(path: &Path, root: &Path) -> Result<(Manifest, PathBuf), String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mut zip = zip::ZipArchive::new(file).map_err(|e| format!("not a zip: {e}"))?;
     let manifest = {
-        let mut m = zip.by_name(MANIFEST).map_err(|_| format!("no {MANIFEST} at the top of the zip"))?;
+        let mut m = zip
+            .by_name(MANIFEST)
+            .map_err(|_| format!("no {MANIFEST} at the top of the zip"))?;
         let mut b = vec![];
         m.read_to_end(&mut b).map_err(|e| e.to_string())?;
         Manifest::parse(&b)?
@@ -742,7 +941,9 @@ fn unpack(path: &Path, root: &Path) -> Result<(Manifest, PathBuf), String> {
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
-        let Some(rel) = entry.enclosed_name() else { return Err(format!("{} points outside the zip's folder", entry.name())) };
+        let Some(rel) = entry.enclosed_name() else {
+            return Err(format!("{} points outside the zip's folder", entry.name()));
+        };
         let to = dir.join(rel);
         if entry.is_dir() {
             std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
@@ -762,19 +963,28 @@ pub fn pack(dir: &Path, to: &Path) -> Result<Manifest, String> {
     let (manifest, _) = read_dir_manifest(dir)?;
     let file = std::fs::File::create(to).map_err(|e| format!("{}: {e}", to.display()))?;
     let mut zip = zip::ZipWriter::new(file);
-    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
     let mut stack = vec![dir.to_path_buf()];
     let mut files = vec![];
     while let Some(d) = stack.pop() {
         for e in std::fs::read_dir(&d).map_err(|e| e.to_string())?.flatten() {
             let p = e.path();
-            if p.is_dir() { stack.push(p) } else { files.push(p) }
+            if p.is_dir() {
+                stack.push(p)
+            } else {
+                files.push(p)
+            }
         }
     }
     files.sort();
     for p in files {
         let rel = p.strip_prefix(dir).map_err(|e| e.to_string())?;
-        let name = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+        let name = rel
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
         zip.start_file(name, opts).map_err(|e| e.to_string())?;
         let mut f = std::fs::File::open(&p).map_err(|e| e.to_string())?;
         std::io::copy(&mut f, &mut zip).map_err(|e| e.to_string())?;

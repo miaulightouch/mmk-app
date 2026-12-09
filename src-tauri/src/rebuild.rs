@@ -69,8 +69,18 @@ fn parse(rest: &[String]) -> Result<Args, String> {
             "--out" => out = Some(PathBuf::from(val("--out")?)),
             "--config" => a.config = Some(PathBuf::from(val("--config")?)),
             "--log" => a.logs.push(PathBuf::from(val("--log")?)),
-            "--region" => a.region = crate::region::known(&val("--region")?).ok_or("--region: tw or jp")?.into(),
-            "--first-id" => a.first_id = Some(val("--first-id")?.parse().map_err(|e| format!("--first-id: {e}"))?),
+            "--region" => {
+                a.region = crate::region::known(&val("--region")?)
+                    .ok_or("--region: tw or jp")?
+                    .into()
+            }
+            "--first-id" => {
+                a.first_id = Some(
+                    val("--first-id")?
+                        .parse()
+                        .map_err(|e| format!("--first-id: {e}"))?,
+                )
+            }
             "--idle" => a.idle = Some(val("--idle")?.parse().map_err(|e| format!("--idle: {e}"))?),
             "--fields" => {
                 a.fields = Some(match val("--fields")?.as_str() {
@@ -96,7 +106,9 @@ fn app_dir() -> Option<PathBuf> {
     if let Some(d) = crate::dev::dev_data_dir() {
         return Some(d);
     }
-    std::env::var_os("LOCALAPPDATA").filter(|d| !d.is_empty()).map(|d| PathBuf::from(d).join(IDENTIFIER))
+    std::env::var_os("LOCALAPPDATA")
+        .filter(|d| !d.is_empty())
+        .map(|d| PathBuf::from(d).join(IDENTIFIER))
 }
 
 /// Run `--rebuild`: the exit code.
@@ -126,7 +138,12 @@ fn captures(named: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
     let mut v = vec![];
     for p in named {
         if p.is_dir() {
-            let mut f: Vec<PathBuf> = std::fs::read_dir(p).map_err(|e| format!("{}: {e}", p.display()))?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "pcap")).collect();
+            let mut f: Vec<PathBuf> = std::fs::read_dir(p)
+                .map_err(|e| format!("{}: {e}", p.display()))?
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|x| x == "pcap"))
+                .collect();
             f.sort();
             v.extend(f);
         } else {
@@ -147,27 +164,59 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
     let data_dir = app_dir().ok_or("the app's folder is not known (LOCALAPPDATA)")?;
     let region = crate::region::known(&a.region).unwrap_or("tw");
     if own_data(&a.out, &data_dir) {
-        return Err(format!("{} is the app's own data: rebuild into another folder", a.out.display()));
+        return Err(format!(
+            "{} is the app's own data: rebuild into another folder",
+            a.out.display()
+        ));
     }
     let pcaps = captures(&a.captures)?;
-    say(&format!("MMK {} (commit {}): {} captures → {}", env!("CARGO_PKG_VERSION"), crate::COMMIT, pcaps.len(), a.out.display()));
+    say(&format!(
+        "MMK {} (commit {}): {} captures → {}",
+        env!("CARGO_PKG_VERSION"),
+        crate::COMMIT,
+        pcaps.len(),
+        a.out.display()
+    ));
 
     // The settings as live; --idle and --fields stand in for theirs.
-    let config = settings(a.config.as_deref().map_or_else(|| data_dir.join("config.json"), Path::to_path_buf), a.config.is_some(), say)?;
+    let config = settings(
+        a.config
+            .as_deref()
+            .map_or_else(|| data_dir.join("config.json"), Path::to_path_buf),
+        a.config.is_some(),
+        say,
+    )?;
     let idle = a.idle.unwrap_or(config.idle_secs);
     let record_fields = a.fields.unwrap_or(config.record_fields);
     let port = config.port;
-    say(&format!("idle {idle} s, open-world fights {}, port {port}", if record_fields { "kept" } else { "left out" }));
+    say(&format!(
+        "idle {idle} s, open-world fights {}, port {port}",
+        if record_fields { "kept" } else { "left out" }
+    ));
 
-    let dec = crate::core_dl::local(&data_dir.join("core"))?.ok_or("no core: the app has not downloaded one yet (or set MMK_CORE_DLL)")?;
-    say(&format!("core {} ({})", dec.info.core_version, dec.path.display()));
+    let dec = crate::core_dl::local(&data_dir.join("core"))?
+        .ok_or("no core: the app has not downloaded one yet (or set MMK_CORE_DLL)")?;
+    say(&format!(
+        "core {} ({})",
+        dec.info.core_version,
+        dec.path.display()
+    ));
 
     let mut store = Store::open(a.out.join(profile::DIR), region, 100_000);
     let mut tracker = Tracker::new(idle);
     if config.extensions {
         let work = a.out.join(".mmk-ext");
-        let folders = mmk_ext::host::Folders { extensions: &data_dir.join("extensions"), unpack: &work.join("unpack"), data: &work.join("data") };
-        tracker.ext = mmk_ext::host::Host::load(&folders, env!("CARGO_PKG_VERSION"), &config.extensions_off, &config.extension_order);
+        let folders = mmk_ext::host::Folders {
+            extensions: &data_dir.join("extensions"),
+            unpack: &work.join("unpack"),
+            data: &work.join("data"),
+        };
+        tracker.ext = mmk_ext::host::Host::load(
+            &folders,
+            env!("CARGO_PKG_VERSION"),
+            &config.extensions_off,
+            &config.extension_order,
+        );
         for i in tracker.ext.list() {
             match &i.error {
                 None if !i.enabled => say(&format!("extension {} turned off", i.id)),
@@ -176,7 +225,10 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
             }
         }
         let order = tracker.ext.order();
-        say(&format!("preprocessors: {:?}; middleware: {:?}", order.preprocessor, order.middleware));
+        say(&format!(
+            "preprocessors: {:?}; middleware: {:?}",
+            order.preprocessor, order.middleware
+        ));
     }
     // The game's tables, with its field zones: without them every open-world fight would be kept.
     say(&format!("service {region}"));
@@ -187,10 +239,18 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
             say(&format!("game data: {e}"));
             None
         }
-        Err(e) => return Err(format!("game data: {e}; leaving open-world fights out needs the game's field zones")),
+        Err(e) => {
+            return Err(format!(
+                "game data: {e}; leaving open-world fights out needs the game's field zones"
+            ));
+        }
     };
     match &game {
-        Some(g) if g.field_zones.is_empty() && !record_fields => return Err("game data has no field zones; leaving open-world fights out needs them".into()),
+        Some(g) if g.field_zones.is_empty() && !record_fields => {
+            return Err(
+                "game data has no field zones; leaving open-world fights out needs them".into(),
+            );
+        }
         Some(g) => {
             say(&format!("game data: {} field zones", g.field_zones.len()));
             tracker.use_game(g);
@@ -198,38 +258,63 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
         None => {}
     }
     tracker.fights.record_fields = record_fields;
-    tracker.fights.number_from(a.first_id.unwrap_or_else(|| store.first_id()));
+    tracker
+        .fights
+        .number_from(a.first_id.unwrap_or_else(|| store.first_id()));
     tracker.fights.set_recording(true);
     let tracker = Arc::new(Mutex::new(tracker));
 
     // A core as the app's at its start.
-    let ready = |dec: &Core, resume: v1::Resume| -> Result<std::sync::mpsc::Receiver<v1::Events>, String> {
-        let rx = Tracker::connect(&tracker, dec, false)?;
-        if let Some(g) = &game {
-            dec.ask(request::Kind::UseGameData(v1::UseGameData { game: Some(g.clone()) }))?;
-        }
-        dec.ask(request::Kind::Resume(resume))?;
-        Ok(rx)
-    };
+    let ready =
+        |dec: &Core, resume: v1::Resume| -> Result<std::sync::mpsc::Receiver<v1::Events>, String> {
+            let rx = Tracker::connect(&tracker, dec, false)?;
+            if let Some(g) = &game {
+                dec.ask(request::Kind::UseGameData(v1::UseGameData {
+                    game: Some(g.clone()),
+                }))?;
+            }
+            dec.ask(request::Kind::Resume(resume))?;
+            Ok(rx)
+        };
     let mut rx = ready(&dec, v1::Resume::default())?;
     let mut dec = dec;
-    let starts = app_starts(if a.logs.is_empty() { vec![data_dir.join("mmk.log"), data_dir.join("mmk.old.log")] } else { a.logs.clone() }, say);
+    let starts = app_starts(
+        if a.logs.is_empty() {
+            vec![data_dir.join("mmk.log"), data_dir.join("mmk.old.log")]
+        } else {
+            a.logs.clone()
+        },
+        say,
+    );
     let mut files = crate::pcap::Files::new(pcaps)?;
     let mut news = News::default();
     // The last packet's time, once one was read.
     let mut last: Option<f64> = None;
     while let Some((ts, data, start)) = files.next_packet()? {
         if let (true, Some(prev)) = (start, last) {
-            let (a, b) = (crate::engine::local_stamp(prev), crate::engine::local_stamp(ts));
+            let (a, b) = (
+                crate::engine::local_stamp(prev),
+                crate::engine::local_stamp(ts),
+            );
             let restarted = starts.iter().any(|s| a <= *s && *s <= b);
-            say(&format!("{a} → {b}: {}", if restarted { "the app started again" } else { "goes on" }));
+            say(&format!(
+                "{a} → {b}: {}",
+                if restarted {
+                    "the app started again"
+                } else {
+                    "goes on"
+                }
+            ));
             if restarted {
                 // As the app restarts: the fight going on is saved and closed, and a new core takes over who is
                 // who as the last one left it (world.pb) when that is recent enough. It tells the zone again once
                 // the game's connection shows it is the same one; until then, as live, the zone is not known.
                 let got = tracker.lock().apply(rx.try_iter(), &mut news);
                 keep(&mut store, &tracker, got);
-                let world = dec.resume_state().filter(|_| ts - prev < crate::engine::WORLD_MAX_AGE.as_secs_f64()).unwrap_or_default();
+                let world = dec
+                    .resume_state()
+                    .filter(|_| ts - prev < crate::engine::WORLD_MAX_AGE.as_secs_f64())
+                    .unwrap_or_default();
                 let got = tracker.lock().restart();
                 keep(&mut store, &tracker, got);
                 Tracker::disconnect(&dec);
@@ -254,13 +339,24 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
     store.finish();
     // Each profile made, by its fights (the folders' names carry the accounts' numbers: not written here).
     let mut n = 0;
-    let dirs: Vec<PathBuf> = crate::region::REGIONS.iter().flat_map(|r| profile::of_region(store.root(), r)).collect();
+    let dirs: Vec<PathBuf> = crate::region::REGIONS
+        .iter()
+        .flat_map(|r| profile::of_region(store.root(), r))
+        .collect();
     for (i, d) in dirs.iter().enumerate() {
         let h = crate::history::History::open(profile::fights(d), 100_000, region);
         let saved = h.summaries(vec![]);
         say(&format!("profile {}: {} fights", i + 1, saved.len()));
         for s in &saved {
-            say(&format!("{} {} {:.0}s {}", s.id, h.path(s.id).and_then(|p| p.file_name().map(|f| f.to_string_lossy().into_owned())).unwrap_or_default(), s.duration, s.total));
+            say(&format!(
+                "{} {} {:.0}s {}",
+                s.id,
+                h.path(s.id)
+                    .and_then(|p| p.file_name().map(|f| f.to_string_lossy().into_owned()))
+                    .unwrap_or_default(),
+                s.duration,
+                s.total
+            ));
         }
         n += saved.len();
     }
@@ -277,9 +373,15 @@ fn keep(store: &mut Store, tracker: &Mutex<Tracker>, mut got: Applied) {
 fn own_data(out: &Path, data_dir: &Path) -> bool {
     let profiles = data_dir.join(profile::DIR);
     same_place(out, data_dir)
-        || out.canonicalize().ok().zip(profiles.canonicalize().ok()).is_some_and(|(o, p)| o.starts_with(p))
+        || out
+            .canonicalize()
+            .ok()
+            .zip(profiles.canonicalize().ok())
+            .is_some_and(|(o, p)| o.starts_with(p))
         || out.starts_with(&profiles)
-        || crate::region::REGIONS.iter().any(|r| same_place(out, &data_dir.join(r)) || same_place(out, &data_dir.join(r).join("fights")))
+        || crate::region::REGIONS.iter().any(|r| {
+            same_place(out, &data_dir.join(r)) || same_place(out, &data_dir.join(r).join("fights"))
+        })
 }
 
 /// When the app started, as its logs tell, as local times YYYYMMDD-HHMMSS (`engine::local_stamp`), sorted. A log
@@ -288,7 +390,11 @@ fn app_starts(logs: Vec<PathBuf>, say: &mut dyn FnMut(&str)) -> Vec<String> {
     let mut v = vec![];
     for p in logs {
         match std::fs::read(&p) {
-            Ok(text) => v.extend(String::from_utf8_lossy(&text).lines().filter_map(start_stamp)),
+            Ok(text) => v.extend(
+                String::from_utf8_lossy(&text)
+                    .lines()
+                    .filter_map(start_stamp),
+            ),
             Err(e) => say(&format!("log {}: {e}", p.display())),
         }
     }
@@ -316,7 +422,8 @@ fn settings(path: PathBuf, named: bool, say: &mut dyn FnMut(&str)) -> Result<Con
         return Ok(Config::default());
     }
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let config: Config = serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    let config: Config =
+        serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     say(&format!("settings from {}", path.display()));
     Ok(config.clamped())
 }
@@ -327,8 +434,14 @@ mod tests {
 
     #[test]
     fn app_starts_are_read_from_the_log() {
-        assert_eq!(start_stamp("2026-12-07 11:35:31.042 INFO MMK 0.1.0 started").as_deref(), Some("20261207-113531"));
-        assert_eq!(start_stamp("2026-12-07 11:35:31.042 INFO build: commit abc, pid 1"), None);
+        assert_eq!(
+            start_stamp("2026-12-07 11:35:31.042 INFO MMK 0.1.0 started").as_deref(),
+            Some("20261207-113531")
+        );
+        assert_eq!(
+            start_stamp("2026-12-07 11:35:31.042 INFO build: commit abc, pid 1"),
+            None
+        );
         assert_eq!(start_stamp("short"), None);
     }
 
@@ -336,11 +449,58 @@ mod tests {
     fn arguments() {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         assert_eq!(args(&s(&["MMK.exe"])), None);
-        let a = args(&s(&["MMK.exe", "--rebuild", "a.pcap", "caps", "--out", "o", "--log", "x.log", "--first-id", "7", "--fields", "off"])).unwrap().unwrap();
-        assert_eq!(a.captures, vec![PathBuf::from("a.pcap"), PathBuf::from("caps")]);
-        assert_eq!((a.out, a.logs, a.first_id, a.fields, a.idle), (PathBuf::from("o"), vec![PathBuf::from("x.log")], Some(7), Some(false), None));
-        assert!(args(&s(&["MMK.exe", "--rebuild", "a.pcap"])).unwrap().is_err());
-        assert!(args(&s(&["MMK.exe", "--rebuild", "--out", "o"])).unwrap().is_err());
-        assert!(args(&s(&["MMK.exe", "--rebuild", "a.pcap", "--out", "o", "--fields", "maybe"])).unwrap().is_err());
+        let a = args(&s(&[
+            "MMK.exe",
+            "--rebuild",
+            "a.pcap",
+            "caps",
+            "--out",
+            "o",
+            "--log",
+            "x.log",
+            "--first-id",
+            "7",
+            "--fields",
+            "off",
+        ]))
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            a.captures,
+            vec![PathBuf::from("a.pcap"), PathBuf::from("caps")]
+        );
+        assert_eq!(
+            (a.out, a.logs, a.first_id, a.fields, a.idle),
+            (
+                PathBuf::from("o"),
+                vec![PathBuf::from("x.log")],
+                Some(7),
+                Some(false),
+                None
+            )
+        );
+        assert!(
+            args(&s(&["MMK.exe", "--rebuild", "a.pcap"]))
+                .unwrap()
+                .is_err()
+        );
+        assert!(
+            args(&s(&["MMK.exe", "--rebuild", "--out", "o"]))
+                .unwrap()
+                .is_err()
+        );
+        assert!(
+            args(&s(&[
+                "MMK.exe",
+                "--rebuild",
+                "a.pcap",
+                "--out",
+                "o",
+                "--fields",
+                "maybe"
+            ]))
+            .unwrap()
+            .is_err()
+        );
     }
 }
