@@ -12,6 +12,7 @@ mod fs;
 mod game;
 mod history;
 mod log;
+mod notify;
 mod pcap;
 mod progress;
 mod rebuild;
@@ -452,6 +453,66 @@ fn guild_chat_guilds(state: State<'_, App>) -> chat::ChatGuilds {
     chat::guilds_of(&data, &engine::region_of(&world), &state.engine.tracker.lock().chat, &region::REGIONS)
 }
 
+/// Every notice to come, as things stand at `now`; None until the game's names are read (they say what a mission
+/// takes, and name what is told of).
+fn notice_plan(app: &AppHandle, now: f64) -> Option<Vec<notify::Planned>> {
+    let st = app.state::<App>();
+    let game = st.game.get()?.clone();
+    let (rules, barter) = {
+        let c = st.config.lock();
+        (c.notify.clone(), c.barter.clone())
+    };
+    let progress = st.engine.tracker.lock().progress.progress.clone();
+    Some(notify::plan(&progress, &game.names, barter.as_ref(), &rules, now))
+}
+
+/// The language notices go to `device` in (one that has not said what it is: the app's).
+fn notice_language(app: &AppHandle, device: Option<&str>) -> Language {
+    let st = app.state::<App>();
+    let host = st.config.lock().language;
+    let n = app.state::<notify::Notifier>();
+    let s = n.store.lock();
+    notify::language_of(device.and_then(|d| s.devices.get(d)), host, st.region.region)
+}
+
+/// A notice (`notify::Notice` as JSON) as `device` shows it, as JSON.
+pub(crate) fn notice_for(app: &AppHandle, device: Option<&str>, notice: &str) -> String {
+    let Ok(n) = serde_json::from_str::<notify::Notice>(notice) else { return "null".into() };
+    serde_json::to_string(&n.shown(notice_language(app, device))).unwrap_or_else(|_| "null".into())
+}
+
+/// The notices sent and to come, in the language of `device` (the id it keeps; none: the app's).
+#[tauri::command]
+fn notifications(app: AppHandle, device: Option<String>) -> notify::NotifyList {
+    let lang = notice_language(&app, device.as_deref());
+    let now = notify::unix_now();
+    let plan = notice_plan(&app, now).unwrap_or_default();
+    app.state::<notify::Notifier>().store.lock().list(&plan, now, lang)
+}
+
+/// A device says what it is: its language setting, its browser's language, and what it does with notices (its own,
+/// never the host's). Any viewer may: it is about that device alone.
+#[tauri::command]
+fn notify_device(app: AppHandle, id: String, lang: Language, browser: String, prefs: notify::DevicePrefs) -> Result<(), String> {
+    let d = notify::Device { lang, browser, prefs, seen: 0.0 };
+    if app.state::<notify::Notifier>().device(&id, d, notify::unix_now()) { Ok(()) } else { Err("裝置代號不對".into()) }
+}
+
+/// Look for notices due every `notify::TICK`, from what is known then (so the plan is made again after a restart, from
+/// what was kept), and send them.
+fn watch_notices(app: AppHandle) {
+    std::thread::spawn(move || {
+        loop {
+            let now = notify::unix_now();
+            if let Some(plan) = notice_plan(&app, now) {
+                let quiet = app.state::<App>().config.lock().notify.quiet.contains(engine::local_minute(now));
+                app.state::<notify::Notifier>().tick(&plan, now, quiet);
+            }
+            std::thread::sleep(notify::TICK);
+        }
+    });
+}
+
 /// Whether skill and job icons can be loaded from icon://.
 #[tauri::command]
 fn icons_ready(state: State<'_, App>) -> bool {
@@ -531,6 +592,12 @@ commands::commands! {
     character => |app, args| commands::ok(character(app.state())),
     guild_chat => |app, args| commands::ok(guild_chat(app.state(), args.get("q")?)),
     guild_chat_guilds => |app, _args| commands::ok(guild_chat_guilds(app.state())),
+    notifications => |app, args| commands::ok(notifications(app, args.get("device")?)),
+    // This device's own: any viewer.
+    notify_device => |app, args| {
+        notify_device(app, args.get("id")?, args.get("lang")?, args.get("browser")?, args.get("prefs")?).map_err(commands::Refused::Args)?;
+        commands::ok(())
+    },
     ext::extensions => |app, args| commands::ok(ext::extensions(app.state())),
     ext::ext_call,
     // Removing an extension: the app's own window only.
@@ -817,6 +884,7 @@ pub fn run() {
             }
             let gpu = config.gpu_acceleration;
             let in_tray = config.start_in_tray;
+            app.manage(notify::Notifier::new(dirs.world().with_file_name("notify.json"), vec![Box::new(web::InApp(app.handle().clone()))]));
             let st = App { engine, region: dirs, default_captures_dir, game, icons, config: Mutex::new(config), config_path, gpu, replays: Default::default(), ext_ui };
             app.manage(st);
             // Only now: requests from pages left open (the app restarting) use the state above.
@@ -830,6 +898,7 @@ pub fn run() {
             }
             watch_game(app.handle().clone());
             update::watch(app.handle().clone());
+            watch_notices(app.handle().clone());
             Ok(())
         })
         // Also in: web.rs `call` (the read-only ones, for other devices), src/lib/backend.ts `api`, src/dev/mock.ts.

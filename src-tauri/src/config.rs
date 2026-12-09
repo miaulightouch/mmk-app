@@ -80,6 +80,8 @@ pub struct Config {
     pub prefs: Option<Prefs>,
     /// The barter shops followed; None until the UI first saves it (then a device may bring what it remembered).
     pub barter: Option<BarterTrack>,
+    /// Which notifications are made, and when (src/notify.rs).
+    pub notify: crate::notify::NotifyConfig,
 }
 
 /// The barter shop stock page's own choices, kept here so every device shows the same (any viewer may change them).
@@ -226,6 +228,7 @@ impl Default for Config {
             extension_order: Default::default(),
             prefs: None,
             barter: None,
+            notify: Default::default(),
         }
     }
 }
@@ -255,6 +258,7 @@ impl Config {
         if !Path::new(&self.capture_dir).is_absolute() {
             self.capture_dir.clear();
         }
+        self.notify = self.notify.clamped();
         self
     }
 

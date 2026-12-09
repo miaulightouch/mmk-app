@@ -17,6 +17,7 @@ use crate::progress::{
     DimensionState, InventoryState, ItemStockState, MembershipState, MissionState, MoneyStockState, Progress, QuestKind, QuestObjectiveState, QuestState, QuestStatus, RaidGroupState, RaidState,
     Records,
 };
+use crate::notify::{DevicePrefs, NoticeKind, Notification, NotifyConfig, NotifyList, NotifyRule, QuietHours};
 use crate::replay::ReplayFrame;
 use crate::sysstat::Usage;
 use crate::update::UpdateState;
@@ -71,6 +72,13 @@ fn generate() -> String {
         LimitBy,
         CloseAction,
         Language,
+        NotifyConfig,
+        NotifyRule,
+        QuietHours,
+        NoticeKind,
+        Notification,
+        NotifyList,
+        DevicePrefs,
         Access,
         AccessUrl,
         DeviceInfo,

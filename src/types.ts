@@ -557,6 +557,10 @@ export type Config = {
    * The barter shops followed; None until the UI first saves it (then a device may bring what it remembered).
    */
   barter: BarterTrack | null
+  /**
+   * Which notifications are made, and when (src/notify.rs).
+   */
+  notify: NotifyConfig
 }
 
 /**
@@ -643,6 +647,83 @@ export type CloseAction = 'tray' | 'exit'
  * The language the UI is shown in; `auto` follows the system's, `region` the game's service (台版 正體中文, 日版 日本語).
  */
 export type Language = 'auto' | 'region' | 'zh-TW' | 'ja' | 'en'
+
+/**
+ * The host's notification settings: which notices are made, and when (kept in `Config`; a viewer with the admin key
+ * may change them too). What a device does with them is its own (`DevicePrefs`).
+ */
+export type NotifyConfig = {
+  enabled: boolean
+  altering: NotifyRule
+  daily: NotifyRule
+  weekly: NotifyRule
+  barter: NotifyRule
+  quest: NotifyRule
+  quiet: QuietHours
+}
+
+/**
+ * When one kind of notice is sent: on or off, and how long before its moment.
+ */
+export type NotifyRule = {
+  on: boolean
+  /**
+   * Minutes before the moment (0: at it). Not used for barter: the stock is back at the shop's reset.
+   */
+  leadMins: number
+}
+
+/**
+ * Hours in which notices are kept in the list without popping up (local time, minutes from midnight; `from` after
+ * `to` spans midnight).
+ */
+export type QuietHours = { on: boolean; from: number; to: number }
+
+/**
+ * The kinds of notice; each can be turned off (`NotifyConfig`), on the host and on a device.
+ */
+export type NoticeKind = 'altering' | 'daily' | 'weekly' | 'barter' | 'quest'
+
+/**
+ * A notice as a device shows it, in its language.
+ */
+export type Notification = {
+  /**
+   * 0 for one to come.
+   */
+  id: number
+  kind: NoticeKind
+  /**
+   * When it was (or is to be) sent (Unix seconds).
+   */
+  at: number
+  character: string
+  title: string
+  body: string
+  /**
+   * Sent in quiet hours: in the list, with no pop-up.
+   */
+  quiet: boolean
+}
+
+/**
+ * The notices sent, newest first, and those to come, soonest first.
+ */
+export type NotifyList = { items: Array<Notification>; upcoming: Array<Notification> }
+
+/**
+ * What a device does with notices: its own, never the host's (`notify_device`).
+ */
+export type DevicePrefs = {
+  /**
+   * Pop up a notice as it comes (it is in the list either way).
+   */
+  toasts: boolean
+  /**
+   * Kinds this device does not pop up.
+   */
+  muted: Array<NoticeKind>
+}
 
 export type WebAccess = {
   running: boolean
@@ -1763,6 +1844,8 @@ export type Command =
   | 'character'
   | 'guild_chat'
   | 'guild_chat_guilds'
+  | 'notifications'
+  | 'notify_device'
   | 'extensions'
   | 'ext_call'
   | 'ext_remove'
@@ -1826,4 +1909,32 @@ export const DEFAULT_CONFIG: Config = {
   },
   prefs: null,
   barter: null,
+  notify: {
+    enabled: true,
+    altering: {
+      on: true,
+      leadMins: 0,
+    },
+    daily: {
+      on: true,
+      leadMins: 60,
+    },
+    weekly: {
+      on: true,
+      leadMins: 360,
+    },
+    barter: {
+      on: true,
+      leadMins: 0,
+    },
+    quest: {
+      on: true,
+      leadMins: 30,
+    },
+    quiet: {
+      on: false,
+      from: 1380,
+      to: 480,
+    },
+  },
 }

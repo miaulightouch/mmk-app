@@ -102,6 +102,26 @@ pub fn emit<S: Serialize + Clone>(app: &AppHandle, name: &str, payload: S) {
     let _ = app.emit_to(MAIN_WINDOW, name, payload);
 }
 
+/// The event notices go out as: each web client gets them in its own language (`events`), the window in the app's.
+const NOTICE: &str = "notify";
+
+/// Notices to the app's window and to pages opened from other devices, as UI events (`notify`): the sink every run
+/// has (notify.rs).
+pub struct InApp(pub AppHandle);
+
+impl crate::notify::Sink for InApp {
+    fn deliver(&self, n: &crate::notify::Notice, _devices: &HashMap<String, crate::notify::Device>) {
+        let Ok(json) = serde_json::to_string(n) else { return };
+        if let Some(hub) = self.0.try_state::<Hub>()
+            && hub.tx.receiver_count() > 0
+        {
+            let _ = hub.tx.send(Arc::new((NOTICE.to_string(), json.clone())));
+        }
+        let shown: serde_json::Value = serde_json::from_str(&crate::notice_for(&self.0, None, &json)).unwrap_or_default();
+        let _ = self.0.emit_to(MAIN_WINDOW, NOTICE, shown);
+    }
+}
+
 /// Send a meter view to the window now, and to web clients at their pace. Like web clients, the
 /// window mostly gets the end of the timelines only.
 pub fn emit_meter(app: &AppHandle, v: MeterView) {
@@ -701,13 +721,20 @@ async fn events(AxState(app): AxState<AppHandle>, headers: HeaderMap, Query(q): 
     let rx = hub.tx.subscribe();
     let mut gen_rx = hub.generation.subscribe();
     gen_rx.mark_unchanged();
-    let stream = futures_util::stream::unfold((rx, gen_rx, Following::new()), |(mut rx, mut gen_rx, f)| async move {
+    // The device (the id it keeps for itself, `d=`): notices go to it in its language.
+    let device = q.get("d").cloned();
+    let who = (app.clone(), device);
+    let stream = futures_util::stream::unfold((rx, gen_rx, Following::new(), who), |(mut rx, mut gen_rx, f, who)| async move {
         loop {
             tokio::select! {
                 m = rx.recv() => match m {
                     Ok(m) => {
-                        let ev = Event::default().event(&m.0).data(&m.1);
-                        return Some((Ok::<_, Infallible>(ev), (rx, gen_rx, f)));
+                        let ev = if m.0 == NOTICE {
+                            Event::default().event(NOTICE).data(crate::notice_for(&who.0, who.1.as_deref(), &m.1))
+                        } else {
+                            Event::default().event(&m.0).data(&m.1)
+                        };
+                        return Some((Ok::<_, Infallible>(ev), (rx, gen_rx, f, who)));
                     }
                     // Too slow: skip to the newest events.
                     Err(broadcast::error::RecvError::Lagged(_)) => continue,
