@@ -91,3 +91,30 @@ test('character: a gear name too long for its slot is shown whole, in more lines
     await expectLongNameWhole(page, '[data-gear-name]', `gear ${width}`)
   }
 })
+
+test('character: the wallet, and the choice of moneys shown (from here or from the settings page)', async ({
+  page,
+}, info) => {
+  await open(page)
+  await page.evaluate(() => (location.hash = '#/character'))
+  await expect(page.locator('[data-money][data-key="99"]')).toContainText((12345).toLocaleString('en-US'))
+  // The currency row opens the choice of moneys shown: hidden at once, and back.
+  await page.locator('[data-currencies]').click()
+  const choice = page.getByRole('dialog').locator('[data-money-choice="99"]')
+  await expect(choice).toContainText('代幣甲')
+  await choice.getByRole('switch').click()
+  await page.locator('[data-money-choices-close]').click()
+  await expect(page.locator('[data-money]')).toHaveCount(0)
+  // The settings page holds the same choice (the character's tab).
+  await page.evaluate(() => (location.hash = '#/settings'))
+  await page.getByRole('tab', { name: '角色' }).click()
+  const setting = page.locator('[data-money-choice="99"]').getByRole('switch')
+  await expect(setting).toHaveAttribute('aria-checked', 'false')
+  await setting.click()
+  await page.evaluate(() => (location.hash = '#/character'))
+  await expect(page.locator('[data-money][data-key="99"]')).toBeVisible()
+  await info.attach('wallet', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
+  // A money's name in the choice of moneys shown too long for its place is shown whole.
+  await page.locator('[data-currencies]').click()
+  await expectLongNameWhole(page, '[data-money-choice] span:not([role])', 'money choice')
+})

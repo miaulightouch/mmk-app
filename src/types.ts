@@ -677,6 +677,7 @@ export type Language = 'auto' | 'region' | 'zh-TW' | 'ja' | 'en'
 export type NotifyConfig = {
   enabled: boolean
   altering: NotifyRule
+  alteringAll: NotifyRule
   daily: NotifyRule
   weekly: NotifyRule
   barter: NotifyRule
@@ -709,7 +710,7 @@ export type QuietHours = { on: boolean; from: number; to: number }
 /**
  * The kinds of notice; each can be turned off (`NotifyConfig`), on the host and on a device.
  */
-export type NoticeKind = 'altering' | 'daily' | 'weekly' | 'barter' | 'quest'
+export type NoticeKind = 'altering' | 'alteringAll' | 'daily' | 'weekly' | 'barter' | 'quest'
 
 /**
  * A notice as a device shows it, in its language.
@@ -1974,6 +1975,10 @@ export const DEFAULT_CONFIG: Config = {
   notify: {
     enabled: true,
     altering: {
+      channels: ['app', 'remote'],
+      leadMins: 0,
+    },
+    alteringAll: {
       channels: ['app', 'remote'],
       leadMins: 0,
     },

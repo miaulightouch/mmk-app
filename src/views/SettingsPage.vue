@@ -51,7 +51,7 @@ const TABS = [
   { key: 'display', text: N('顯示'), title: N('顯示') },
   { key: 'combat', text: N('戰鬥'), title: N('戰鬥') },
   { key: 'progress', text: N('進度'), title: N('進度') },
-  { key: 'items', text: N('道具'), title: N('道具') },
+  { key: 'character', text: N('角色'), title: N('角色') },
   { key: 'notify', text: N('通知'), title: N('通知') },
   { key: 'web', text: N('遠端檢視'), title: N('遠端檢視') },
   { key: 'ext', text: N('擴充元件'), title: N('擴充元件') },
@@ -318,7 +318,8 @@ const LANG_OPTIONS = lang.options
 
 /** The notices made, each with how long before its moment (barter's stock is back at the shop's reset: no lead). */
 const NOTICE_ROWS = [
-  { key: 'altering', title: N('加工完成') },
+  { key: 'altering', title: N('加工單件完成') },
+  { key: 'alteringAll', title: N('加工全部完成') },
   { key: 'daily', title: N('每日任務未完成') },
   { key: 'weekly', title: N('每週任務未完成') },
   { key: 'barter', title: N('以物易物可再買') },
@@ -575,8 +576,8 @@ onMounted(async () => {
                 </SettingRow>
               </template>
 
-              <template v-else-if="tb.key === 'items'">
-                <SettingRow :title="t('道具頁的貨幣')" below>
+              <template v-else-if="tb.key === 'character'">
+                <SettingRow :title="t('角色頁的貨幣')" below>
                   <MoneyChoices grow />
                 </SettingRow>
               </template>
