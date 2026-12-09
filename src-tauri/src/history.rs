@@ -64,9 +64,7 @@ pub struct Meta {
     /// Names of other players were taken out (an exported copy).
     #[serde(default)]
     pub anonymized: bool,
-    /// The game's service it was recorded on ("tw", "jp"; `region`). Empty in records made before services were
-    /// told apart (all TW).
-    #[serde(default)]
+    /// The game's service it was recorded on ("tw", "jp"; `region`).     /// told apart (all TW).
     pub region: String,
 }
 
@@ -82,13 +80,9 @@ struct Saved {
     file: String,
     summary: FightSummary,
     /// Codec and rules versions it was made with, its number of events and size.
-    #[serde(default)]
     codec: u16,
-    #[serde(default)]
     rules: u32,
-    #[serde(default)]
     events: u32,
-    #[serde(default)]
     bytes: u64,
 }
 

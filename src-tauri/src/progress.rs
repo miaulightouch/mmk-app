@@ -55,25 +55,18 @@ pub struct Records {
     pub raids: Vec<RaidState>,
     pub dimension: Option<DimensionState>,
     /// The account's memberships (one that includes others is listed with them).
-    #[serde(default)]
     pub memberships: Vec<MembershipState>,
     /// Summoning barrier rewards the character can still take.
-    #[serde(default)]
     pub summon_circle_rewards: Option<u32>,
     /// The part-time job board, once told.
-    #[serde(default)]
     pub arbeit: Option<ArbeitBoardState>,
     /// What was bought in the barter shops, once told.
-    #[serde(default)]
     pub barter: Option<Vec<BarterPurchaseState>>,
     /// What the character holds, once told.
-    #[serde(default)]
     pub inventory: Option<InventoryState>,
     /// What the altering (processing) facilities are making, once told.
-    #[serde(default)]
     pub altering: Option<AlteringState>,
     /// The quests the game's quest log lists (not the part-time jobs), once told.
-    #[serde(default)]
     pub quests: Option<Vec<QuestState>>,
 }
 
@@ -108,7 +101,6 @@ pub struct QuestState {
     /// It can be done again.
     pub repeatable: bool,
     /// Its giver's portrait (`IconKind::Npc`; empty: none).
-    #[serde(default)]
     pub npc_icon: String,
 }
 
@@ -274,7 +266,6 @@ pub struct ArbeitJobState {
     #[serde(default)]
     pub npc: String,
     /// Its giver's portrait (`IconKind::Npc`; empty: none).
-    #[serde(default)]
     pub npc_icon: String,
 }
 
