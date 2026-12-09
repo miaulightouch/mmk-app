@@ -959,6 +959,10 @@ export type GameNames = {
    * The moneys (`MoneyStockState.money`): name and icon.
    */
   moneys: { [key in number]: ItemInfo }
+  /**
+   * The client's own words for the app's labels, by term id (`GameData.ui_terms`).
+   */
+  uiTerms: { [key in string]: string }
 }
 
 /**
