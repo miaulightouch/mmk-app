@@ -11,12 +11,15 @@ import type {
   Command,
   Config,
   DeviceInfo,
+  DevicePrefs,
   DevReplayInfo,
   FightSummary,
   ExtensionInfo,
   GameNames,
   HitLog,
+  Language,
   MeterView,
+  NotifyList,
   Prefs,
   Progress,
   RegionInfo,
@@ -109,6 +112,11 @@ export const api = {
     call<ChatPage>('guild_chat', { q: { region: null, guild: null, limit: null, before: null, search: null, fromMs: null, toMs: null, ...q } }),
   /** The guilds whose lines are kept, by game service. */
   guildChatGuilds: () => call<ChatGuilds>('guild_chat_guilds'),
+  /** The notices sent and to come, in the language of this device (`device`: the id it keeps; new ones come as `notify` events). */
+  notifications: (device: string) => call<NotifyList>('notifications', { device }),
+  /** Tell the host this device's language (its setting, and its browser's) and what it does with notices. */
+  notifyDevice: (id: string, lang: Language, browser: string, prefs: DevicePrefs) =>
+    call<void>('notify_device', { id, lang, browser, prefs }),
   /** The extensions found, loaded or not (none while they are off in the settings). */
   extensions: () => call<ExtensionInfo[]>('extensions'),
   /** Remove an extension's file or folder (the window only); takes effect at the next start. */

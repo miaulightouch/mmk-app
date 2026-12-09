@@ -12,6 +12,7 @@
 // With no ?fixture (the dev server opened as it is): a few saved fights and a live one (DEFAULT).
 import { SAMPLE_EQUIPMENT_ICONS, SAMPLE_EQUIPMENT_NAMES, sampleCharacter } from '@/dev/character'
 import { queryChat, sampleChat, sampleGuilds } from '@/dev/chat'
+import { deviceLang, sampleNotices } from '@/dev/notify'
 import { SAMPLE_BARTER_SHOPS, SAMPLE_MISSIONS, SAMPLE_RECORD_NAMES, sampleProgress } from '@/dev/progress'
 import type { Backend } from '@/lib/backend'
 import { UI_COMMIT } from '@/lib/build'
@@ -25,6 +26,8 @@ import type {
   ChatLine,
   InventoryState,
   ChatQuery,
+  Language,
+  Notification,
   Command,
   Config,
   FightSummary,
@@ -110,7 +113,12 @@ export async function createFixture(): Promise<Backend> {
   }
 
   const handlers: Record<string, ((p: unknown) => void)[]> = {}
-  const emit = (name: string, payload: unknown) => (handlers[name] || []).forEach((h) => h(payload))
+  /** Notices sent since the page opened (kept, as the app keeps them, for the list asked for after). */
+  const sent: Notification[] = []
+  const emit = (name: string, payload: unknown) => {
+    if (name === 'notify') sent.unshift(payload as Notification)
+    ;(handlers[name] || []).forEach((h) => h(payload))
+  }
   // For the UI's tests: the host says something the page did not ask for (the service followed changed).
   ;(window as unknown as { __fixtureEmit: typeof emit }).__fixtureEmit = emit
   let config: Config = {
@@ -266,7 +274,17 @@ export async function createFixture(): Promise<Backend> {
     update_state: () => ({ latest: null, checked: true, checking: false, error: null }),
     check_update: () => ({ latest: null, checked: true, checking: false, error: null }),
     install_update: () => false,
+    notifications: ({ device }) => {
+      const d = devices.get(String(device))
+      const l = sampleNotices(deviceLang(d?.lang, d?.browser ?? ''), Date.now() / 1000)
+      return { ...l, items: [...sent, ...l.items] }
+    },
+    notify_device: ({ id, lang, browser }) => {
+      devices.set(String(id), { lang: lang as Language, browser: String(browser ?? '') })
+    },
   }
+  /** What each device said (notify_device). A notice comes as the app sends it: `__fixtureEmit('notify', …)`. */
+  const devices = new Map<string, { lang: Language; browser: string }>()
 
   if (liveId !== null) setTimeout(play, 300)
   return {

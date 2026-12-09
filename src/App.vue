@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, useTemplateRef } from 'vue'
 import { useRoute } from 'vue-router'
 import HistoryDialog from '@/components/HistoryDialog.vue'
+import NotifyToasts from '@/components/NotifyToasts.vue'
 import ReplayBar from '@/components/ReplayBar.vue'
 import SideNav from '@/components/SideNav.vue'
 import TopBar from '@/components/TopBar.vue'
@@ -57,6 +58,7 @@ onMounted(async () => {
   <WebAccessDialog ref="web" />
   <ScanDialog v-model:open="scanning" @scanned="adopt" />
   <HistoryDialog ref="history" />
+  <NotifyToasts />
   <!-- Opened from another device: the screen stays on only from a tap (src/lib/awake.ts). -->
   <Modal v-model:open="askingAwake" narrow :title="t('恢復螢幕常亮')" :description="t('按「確定」保持螢幕不休眠')">
     <p text-sm text-muted>{{ t('按「確定」保持螢幕不休眠') }}</p>

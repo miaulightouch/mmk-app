@@ -49,6 +49,7 @@ const SPECS = {
     'src/views/SettingsPage.vue',
   ],
   'e2e/viewer-settings.spec.ts': ['src/views/MeterPage.vue', 'src/views/ViewerSettingsPage.vue'],
+  'e2e/notify.spec.ts': ['src/views/MeterPage.vue', 'src/views/SettingsPage.vue', 'src/views/ViewerSettingsPage.vue'],
   'e2e/zoom.spec.ts': ['src/views/MeterPage.vue'],
   'e2e/smoothing.spec.ts': ['src/views/MeterPage.vue', 'src/views/ViewerSettingsPage.vue'],
 }

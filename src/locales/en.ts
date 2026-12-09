@@ -684,6 +684,41 @@ export default {
     'Which wallet currencies the character page shows. Clicking the currency row there opens the same setting.',
   '還沒看到錢包：角色上線後就會列出。': 'No wallet seen yet: it is listed once the character is online.',
   選擇要顯示的貨幣: 'Choose the currencies to show',
+  // Notifications.
+  '通知（{n} 則未讀）': 'Notifications ({n} unread)',
+  通知: 'Notifications',
+  通知設定: 'Settings',
+  還沒有通知: 'No notifications yet',
+  '（安靜時段）': ' (quiet hours)',
+  即將通知: 'Coming up',
+  加工完成: 'Processing done',
+  每日任務未完成: 'Daily missions unfinished',
+  每週任務未完成: 'Weekly missions unfinished',
+  以物易物可再買: 'Barter back in stock',
+  任務快結束: 'Quest ending soon',
+  剛剛: 'just now',
+  '{n} 分鐘前': '{n} min ago',
+  '{n} 小時前': '{n} h ago',
+  '加工設施做完一件時。設提前幾分鐘，會在完成前通知。': 'When a processing facility finishes an item. With a lead time, you are told that long before.',
+  '每日任務重置前，今天玩過的角色還有沒做完的任務時。': 'Before daily missions reset, when a character played today has some left.',
+  '每週任務重置前，本週玩過的角色還有沒做完的任務時。': 'Before weekly missions reset, when a character played this week has some left.',
+  '商店庫存追蹤裡追蹤的商品這一輪買完了，在商店重置時。': 'At the shop’s reset, when products followed in Shop stock were bought out this cycle.',
+  '進行中的任務或打工到期前。': 'Before a quest or part-time job in progress runs out.',
+  啟用通知: 'Notifications',
+  '依角色的進度預先排好通知，在這台電腦與遠端檢視的裝置上顯示；MMK 重新開啟後依保存的進度重新排程。':
+    'Scheduled ahead from your characters’ progress and shown on this PC and on remote-view devices; after MMK restarts, they are scheduled again from the saved progress.',
+  分: 'min',
+  '{name}：提前幾分鐘': '{name}: minutes ahead',
+  安靜時段: 'Quiet hours',
+  '這段時間的通知只記在鈴鐺的清單裡，不跳出。依這台電腦的時間。': 'Notifications in these hours only go to the bell’s list, without popping up. By this PC’s clock.',
+  安靜時段開始: 'Quiet hours start',
+  安靜時段結束: 'Quiet hours end',
+  在這個視窗跳出通知: 'Pop up in this window',
+  '只影響這個視窗，馬上生效。遠端檢視的裝置在自己的設定頁選擇。': 'This window only, at once. Remote-view devices choose on their own settings page.',
+  '只決定這台裝置要不要跳出；有哪些通知、何時通知由主機的設定決定。通知會用這台裝置的語言。':
+    'Only whether this device pops them up; which notifications come, and when, is set on the host. They come in this device’s language.',
+  跳出通知: 'Pop-ups',
+  '通知來時在畫面上跳出。不論開關，通知都會記在右上角鈴鐺的清單裡。': 'Pop up notifications as they come. Either way, they are kept in the bell’s list at the top right.',
 } as Record<string, string>
 
 /** Texts the app's backend writes (errors, status); `{e}` stands for a part that varies. */
@@ -721,4 +756,5 @@ export const host: Record<string, string> = {
   'core manifest 格式錯誤': 'The core manifest is malformed',
   需要存取密鑰: 'An access key is needed',
   唯讀: 'Read-only',
+  裝置代號不對: 'Not a valid device ID',
 }

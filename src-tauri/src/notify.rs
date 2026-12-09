@@ -11,10 +11,10 @@
 //! language of the device it goes to (`Device`: its own choice and its browser's language, as it last said), one
 //! language a notice.
 
+use crate::BarterTrack;
 use crate::config::Language;
 use crate::game::GameNames;
 use crate::progress::{ArbeitStatus, CharacterProgress, Progress, QuestStatus};
-use crate::BarterTrack;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -559,14 +559,8 @@ pub fn words(s: &Subject, character: &str, at: f64, lang: Language) -> (String, 
             let daily = matches!(s, Subject::Daily { .. });
             let when = duration(*reset - at, lang);
             match lang {
-                Ja => (
-                    if daily { "デイリーミッション未完了" } else { "ウィークリーミッション未完了" }.into(),
-                    format!("{who}：残り{left}件、{when}後にリセット"),
-                ),
-                En => (
-                    if daily { "Daily missions unfinished" } else { "Weekly missions unfinished" }.into(),
-                    format!("{who}: {left} left, resets in {when}"),
-                ),
+                Ja => (if daily { "デイリーミッション未完了" } else { "ウィークリーミッション未完了" }.into(), format!("{who}：残り{left}件、{when}後にリセット")),
+                En => (if daily { "Daily missions unfinished" } else { "Weekly missions unfinished" }.into(), format!("{who}: {left} left, resets in {when}")),
                 _ => (if daily { "每日任務還沒完成" } else { "每週任務還沒完成" }.into(), format!("{who}：還有 {left} 項，{when}後重置")),
             }
         }
@@ -739,9 +733,7 @@ pub fn unix_now() -> f64 {
 mod tests {
     use super::*;
     use crate::game::{AlteringItem, BarterCycle, BarterProduct, BarterScope, BarterShop, MissionInfo};
-    use crate::progress::{
-        AlteringFacility, AlteringQueueState, AlteringState, AlteringWorkState, ArbeitBoardState, ArbeitJobState, BarterPurchaseState, MissionState, QuestState, Records,
-    };
+    use crate::progress::{AlteringFacility, AlteringQueueState, AlteringState, AlteringWorkState, ArbeitBoardState, ArbeitJobState, BarterPurchaseState, MissionState, QuestState, Records};
 
     const NOW: f64 = 1_800_000_000.0;
 

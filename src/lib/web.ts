@@ -3,6 +3,7 @@
 // opened link (?k=) and is remembered.
 import type { Backend } from '@/lib/backend'
 import { t } from '@/lib/i18n'
+import { deviceId } from '@/lib/notify'
 import { KeyRejected } from '@/lib/scanLink'
 import type { Tail } from '@/lib/tail'
 import type { Command } from '@/types'
@@ -37,7 +38,7 @@ export function createWeb(): Backend {
     s.addEventListener(name, (e) => fire(name, JSON.parse((e as MessageEvent).data || 'null')))
   const events = () => {
     if (source) return source
-    const s = (source = new EventSource(`/api/events?k=${k}`))
+    const s = (source = new EventSource(`/api/events?k=${k}&d=${encodeURIComponent(deviceId())}`))
     for (const name of names) listenTo(s, name)
     s.addEventListener('error', () => {
       lost = true
@@ -105,6 +106,8 @@ export function createWeb(): Backend {
       fire('names', null)
       if (await invoke<boolean>('icons_ready')) fire('icons', null)
       fire('progress', await invoke('progress'))
+      // Notices sent while away.
+      fire('notices', null)
       const history = await invoke<{ id: number; current: boolean }[]>('fights')
       fire('history', history)
       const cur = history.find((h) => h.current)

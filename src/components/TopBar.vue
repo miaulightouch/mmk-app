@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import Icon from '@/components/Icon.vue'
 import LabelSwitch from '@/components/LabelSwitch.vue'
 import MenuLogo from '@/components/MenuLogo.vue'
+import NotifyBell from '@/components/NotifyBell.vue'
 import { readOnly } from '@/lib/backend'
 import { dur, when } from '@/lib/format'
 import { t } from '@/lib/i18n'
@@ -71,5 +72,7 @@ const shown = computed(() => {
     <!-- A page's status or meta line, right-aligned (<PageMeta>). -->
     <div id="topbar-meta" flex items-center min-w-0 empty:hidden></div>
     <LabelSwitch v-if="route.name === 'meter'" v-model="prefs.personal" :off-text="t('全體')" :on-text="t('個人')" :label="t('摘要卡片只算自己')" :title="t('切換摘要卡片：全體／個人')" />
+    <!-- Notices: how many are new, and the list. -->
+    <NotifyBell />
   </header>
 </template>
