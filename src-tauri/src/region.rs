@@ -27,10 +27,14 @@ const APP_IDS: [(&str, &str); 2] = [("tw", "59826"), ("jp", "2943")];
 /// (`59826-obd-manifest`, `obd-manifest-2943`).
 pub fn of_folder(dir: &Path) -> Option<&'static str> {
     for d in [Some(dir), dir.parent()].into_iter().flatten() {
-        let Ok(rd) = std::fs::read_dir(d) else { continue };
+        let Ok(rd) = std::fs::read_dir(d) else {
+            continue;
+        };
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().to_lowercase();
-            if let Some((r, _)) = APP_IDS.iter().find(|(_, id)| name == format!("{id}-obd-manifest") || name == format!("obd-manifest-{id}")) {
+            if let Some((r, _)) = APP_IDS.iter().find(|(_, id)| {
+                name == format!("{id}-obd-manifest") || name == format!("obd-manifest-{id}")
+            }) {
                 return Some(r);
             }
         }
@@ -40,7 +44,10 @@ pub fn of_folder(dir: &Path) -> Option<&'static str> {
 
 /// The services whose client runs now. A client whose folder does not say counts as TW, the first supported.
 pub fn running() -> Vec<&'static str> {
-    let mut v: Vec<&'static str> = crate::sysstat::image_paths(crate::config::GAME_EXE).iter().map(|exe| exe.parent().and_then(of_folder).unwrap_or("tw")).collect();
+    let mut v: Vec<&'static str> = crate::sysstat::image_paths(crate::config::GAME_EXE)
+        .iter()
+        .map(|exe| exe.parent().and_then(of_folder).unwrap_or("tw"))
+        .collect();
     v.sort_unstable();
     v.dedup();
     v
@@ -72,7 +79,11 @@ pub struct Dirs {
 
 impl Dirs {
     pub fn new(region: &'static str, data_dir: &Path, cache_dir: &Path) -> Self {
-        Self { region, data: data_dir.to_path_buf(), cache: cache_dir.join(region) }
+        Self {
+            region,
+            data: data_dir.to_path_buf(),
+            cache: cache_dir.join(region),
+        }
     }
     /// The accounts' profiles (profile.rs).
     pub fn profiles(&self) -> PathBuf {
@@ -118,6 +129,13 @@ mod tests {
     #[test]
     fn each_service_keeps_its_own_folders() {
         let d = Dirs::new("jp", Path::new("D"), Path::new("C"));
-        assert_eq!((d.profiles(), d.captures(), d.game()), (Path::new("D/profiles").into(), Path::new("D/captures").into(), Path::new("C/jp/game").into()));
+        assert_eq!(
+            (d.profiles(), d.captures(), d.game()),
+            (
+                Path::new("D/profiles").into(),
+                Path::new("D/captures").into(),
+                Path::new("C/jp/game").into()
+            )
+        );
     }
 }

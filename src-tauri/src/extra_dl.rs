@@ -55,9 +55,17 @@ fn wanted(have: Option<&str>, zip_exists: bool, marked: bool, latest: &str) -> b
 
 /// The newest on offer for this contract major version.
 fn offered() -> Result<String, String> {
-    let body = update::get(&format!("{}/extra-latest/extra-latest.json", core_dl::base()), &|_, _| {})?;
-    let v: serde_json::Value = serde_json::from_slice(&body).map_err(|_| "extra-latest.json 格式錯誤")?;
-    Ok(v.get("version").and_then(|v| v.as_str()).ok_or("extra-latest.json 格式錯誤")?.trim_start_matches('v').to_string())
+    let body = update::get(
+        &format!("{}/extra-latest/extra-latest.json", core_dl::base()),
+        &|_, _| {},
+    )?;
+    let v: serde_json::Value =
+        serde_json::from_slice(&body).map_err(|_| "extra-latest.json 格式錯誤")?;
+    Ok(v.get("version")
+        .and_then(|v| v.as_str())
+        .ok_or("extra-latest.json 格式錯誤")?
+        .trim_start_matches('v')
+        .to_string())
 }
 
 /// Download version `version`, check its signature and manifest (its id, version and contract), and put it at `to`.
@@ -68,8 +76,14 @@ fn download(to: &Path, version: &str, key: &str) -> Result<(), String> {
     let zip = update::get(&format!("{at}/{file}"), &|_, _| {})?;
     update::verify(&zip, &sig, key, version)?;
     let m = mmk_ext::host::zip_manifest(std::io::Cursor::new(&zip))?;
-    if m.id != ID || update::version_key(&m.version) != update::version_key(version) || m.contract != CONTRACT_MAJOR {
-        return Err(format!("extra {version}: manifest says {} {} (contract {})", m.id, m.version, m.contract));
+    if m.id != ID
+        || update::version_key(&m.version) != update::version_key(version)
+        || m.contract != CONTRACT_MAJOR
+    {
+        return Err(format!(
+            "extra {version}: manifest says {} {} (contract {})",
+            m.id, m.version, m.contract
+        ));
     }
     if let Some(dir) = to.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -111,7 +125,9 @@ pub fn start(data_dir: PathBuf, installed: impl Fn() + Send + 'static) {
         loop {
             match check(&data_dir, key) {
                 Ok(Some((v, first))) => {
-                    crate::log::info(format_args!("extra: {v} in place, used from the next start"));
+                    crate::log::info(format_args!(
+                        "extra: {v} in place, used from the next start"
+                    ));
                     if first {
                         installed();
                     }
@@ -157,7 +173,10 @@ mod tests {
             mmk_ext::host::pack(&dir, &zip).unwrap();
             zip
         };
-        assert_eq!(installed(&make("mmk-extra", "1.2.3")).as_deref(), Some("1.2.3"));
+        assert_eq!(
+            installed(&make("mmk-extra", "1.2.3")).as_deref(),
+            Some("1.2.3")
+        );
         assert_eq!(installed(&make("other", "1.0.0")), None);
         assert_eq!(installed(&tmp.path().join("missing.zip")), None);
     }

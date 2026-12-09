@@ -20,7 +20,9 @@ static REPLAY: Mutex<Option<(PathBuf, f64)>> = Mutex::new(None);
 /// (replays above all) leaves the real ones alone. Replays need it.
 #[cfg(feature = "dev")]
 pub(crate) fn dev_data_dir() -> Option<PathBuf> {
-    std::env::var_os("MMK_DATA_DIR").filter(|d| !d.is_empty()).map(PathBuf::from)
+    std::env::var_os("MMK_DATA_DIR")
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
 }
 
 /// Where settings and data (fights, recordings, log) are kept: one folder, on this PC only
@@ -41,7 +43,9 @@ pub(crate) fn cache_dir(app: &AppHandle, data_dir: &std::path::Path) -> PathBuf 
     if dev_data_dir().is_some() {
         return data_dir.join("cache");
     }
-    app.path().app_cache_dir().unwrap_or_else(|_| data_dir.to_path_buf())
+    app.path()
+        .app_cache_dir()
+        .unwrap_or_else(|_| data_dir.to_path_buf())
 }
 
 pub(crate) fn replay() -> Option<(PathBuf, f64)> {
@@ -54,11 +58,19 @@ pub(crate) fn replay() -> Option<(PathBuf, f64)> {
 /// Play `path` at `speed` times its pace in place of capturing, or capture again (no `path`).
 #[cfg(feature = "dev")]
 #[tauri::command]
-pub(crate) async fn dev_replay(app: AppHandle, path: Option<String>, speed: Option<f64>) -> Result<(), String> {
+pub(crate) async fn dev_replay(
+    app: AppHandle,
+    path: Option<String>,
+    speed: Option<f64>,
+) -> Result<(), String> {
     if dev_data_dir().is_none() && path.as_deref().is_some_and(|p| !p.is_empty()) {
-        return Err("重播只能在以 MMK_DATA_DIR 指定獨立資料夾啟動時使用，以免寫進真正的戰鬥紀錄".into());
+        return Err(
+            "重播只能在以 MMK_DATA_DIR 指定獨立資料夾啟動時使用，以免寫進真正的戰鬥紀錄".into(),
+        );
     }
-    *REPLAY.lock() = path.filter(|p| !p.is_empty()).map(|p| (PathBuf::from(p), speed.unwrap_or(1.0)));
+    *REPLAY.lock() = path
+        .filter(|p| !p.is_empty())
+        .map(|p| (PathBuf::from(p), speed.unwrap_or(1.0)));
     let a = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         a.state::<App>().engine.stop();
@@ -109,15 +121,32 @@ pub(crate) fn dev_recordings(app: AppHandle, state: State<'_, App>) -> DevReplay
         .iter()
         .filter_map(|d| std::fs::read_dir(d).ok())
         .flat_map(|dir| dir.flatten())
-        .filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("pcap")))
+        .filter(|e| {
+            e.path()
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("pcap"))
+        })
         .filter_map(|e| {
             let m = e.metadata().ok()?;
-            let modified = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs_f64();
-            Some(DevRecording { name: e.file_name().to_string_lossy().into_owned(), path: e.path().display().to_string(), bytes: m.len(), modified })
+            let modified = m
+                .modified()
+                .ok()?
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?
+                .as_secs_f64();
+            Some(DevRecording {
+                name: e.file_name().to_string_lossy().into_owned(),
+                path: e.path().display().to_string(),
+                bytes: m.len(),
+                modified,
+            })
         })
         .collect();
     recordings.sort_by(|a, b| b.modified.total_cmp(&a.modified));
-    DevReplayInfo { data_dir: dev_data_dir().map(|d| d.display().to_string()), recordings }
+    DevReplayInfo {
+        data_dir: dev_data_dir().map(|d| d.display().to_string()),
+        recordings,
+    }
 }
 
 /// `MMK_REPLAY=<file.pcap>[,<speed>]` when starting: play it in place of capturing.
@@ -131,7 +160,9 @@ pub(crate) fn replay_from_env() {
             };
             *REPLAY.lock() = Some((PathBuf::from(path), speed));
         } else {
-            log::warn(format_args!("replay: MMK_REPLAY ignored without MMK_DATA_DIR"));
+            log::warn(format_args!(
+                "replay: MMK_REPLAY ignored without MMK_DATA_DIR"
+            ));
         }
     }
 }

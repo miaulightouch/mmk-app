@@ -25,6 +25,9 @@ mod tests {
     /// This crate's version is the contract's (CONTRIBUTING.md): bump them together.
     #[test]
     fn crate_version_is_the_contract_version() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), format!("{}.{}.0", super::CONTRACT_MAJOR, super::CONTRACT_MINOR));
+        assert_eq!(
+            env!("CARGO_PKG_VERSION"),
+            format!("{}.{}.0", super::CONTRACT_MAJOR, super::CONTRACT_MINOR)
+        );
     }
 }
