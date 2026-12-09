@@ -1,7 +1,7 @@
 // The character's part-time job board: the jobs on it, where each is, and when it is renewed. The board is as last
 // told: past its renewal it is of the time before (the game gives other jobs then).
 import { N } from '@/lib/i18n'
-import type { ArbeitDifficulty, ArbeitKind, ArbeitStatus, GameNames, Records } from '@/types'
+import type { ArbeitDifficulty, ArbeitKind, ArbeitStatus, GameNames, PlaceSpot, Records } from '@/types'
 
 export type ArbeitRow = {
   quest: number
@@ -10,6 +10,8 @@ export type ArbeitRow = {
   /** Its giver's portrait (`IconKind::Npc`; empty: none). */
   npcIcon: string
   place: string
+  /** Where its giver (or the moon gate it sends you to) stands, if known. */
+  spot: PlaceSpot | null
   /** What it is about, as the game shows it (empty for some). */
   reward: string
   kind: ArbeitKind
@@ -61,11 +63,16 @@ function npcName(npcs: Record<string, string>, internal: string): string | undef
   return v && npcs[v]
 }
 
+/** The moon gate a job's title names (`$moongate, <name>$`): where a scouting job sends you; none for the others. */
+export function titleGate(title: string): string | undefined {
+  return /\$\s*moongate\s*,\s*([^$,\s]+)\s*\$/i.exec(title)?.[1]
+}
+
 const ORDER: Record<ArbeitStatus, number> = { accepted: 0, open: 1, done: 2 }
 
 export function arbeitBoard(
   r: Records,
-  names: Pick<GameNames, 'arbeits' | 'arbeitRenewMinutes' | 'npcs'>,
+  names: Pick<GameNames, 'arbeits' | 'arbeitRenewMinutes' | 'npcs'> & Partial<Pick<GameNames, 'placeSpots'>>,
   now: number,
 ): ArbeitBoard | null {
   const b = r.arbeit
@@ -73,12 +80,14 @@ export function arbeitBoard(
   const rows = b.jobs
     .map((j) => {
       const info = names.arbeits[j.quest]
+      const gate = titleGate(info?.title || j.title)
       return {
         quest: j.quest,
         title: shownTitle(info?.title || j.title, names.npcs),
         npc: names.npcs[j.npc] || info?.npc || '',
         npcIcon: j.npcIcon,
         place: info?.place ?? '',
+        spot: names.placeSpots?.[gate ?? j.npc] ?? null,
         reward: info?.reward ?? '',
         kind: info?.kind ?? 'unknown',
         difficulty: info?.difficulty ?? 'unknown',

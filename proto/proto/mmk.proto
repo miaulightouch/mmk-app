@@ -329,6 +329,18 @@ message GameData {
   map<uint32, RecipeList> recipes = 53;
   // The kinds of map objects the client has (chests, quest orbs), by the key a MapObject carries. Since contract 1.21.
   repeated MapObjectType map_objects = 54;
+  // Where the NPCs who give part-time jobs and the moon gates they send you to stand, by the internal name a job
+  // names them with (ArbeitJob.npc, or `$moongate, <name>$` in its title). Since contract 1.21.
+  map<string, PlaceSpot> place_spots = 55;
+}
+
+// A fixed place in a field zone. Since contract 1.21.
+message PlaceSpot {
+  // The zone it is in (Zone.zone, the field's own key).
+  uint32 zone = 1;
+  // Metres on the zone's plane, as Positions tells ours.
+  float x = 2;
+  float y = 3;
 }
 
 // What a map object's key stands for. Since contract 1.21.

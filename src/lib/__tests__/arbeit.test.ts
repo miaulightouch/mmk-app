@@ -54,3 +54,11 @@ describe('arbeitBoard', () => {
     expect(shownTitle('$npc,Dog$的一餐', {})).toBe('…的一餐')
   })
 })
+
+describe('titleGate', () => {
+  it('reads the moon gate a scouting job names', async () => {
+    const { titleGate } = await import('@/lib/arbeit')
+    expect(titleGate('偵察$moongate, Gairech_MoonGate_SW$月之門')).toBe('Gairech_MoonGate_SW')
+    expect(titleGate('偵察$npc,Duncan$')).toBeUndefined()
+  })
+})

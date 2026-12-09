@@ -33,6 +33,7 @@ const EMPTY: GameNames = {
   arbeits: {},
   arbeitRenewMinutes: 0,
   npcs: {},
+  placeSpots: {},
   barterShops: [],
   equipment: {},
   equipmentIcons: {},

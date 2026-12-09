@@ -147,6 +147,9 @@ pub fn dye_of(name: &str) -> Option<Vec<u32>> {
         .flatten()
 }
 
+/// The grid our position is told on (metres).
+const GRID: f32 = 2.0;
+
 /// Our character now (`character` command, `character` web event).
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -159,6 +162,10 @@ pub struct Character {
     pub combat_score: Option<u32>,
     /// Zone key (`GameNames.zones`; 0: in a zone not known).
     pub zone: Option<u32>,
+    /// Where it stands in that zone, in metres on the zone's plane, on a 2 m grid (so a walk tells little: what it
+    /// is for, a part-time job's distance, needs no more); none until the zone tells it.
+    pub x: Option<f32>,
+    pub y: Option<f32>,
     pub bag: Option<Load>,
     pub account_storage: Option<Load>,
     pub character_storage: Option<Load>,
@@ -178,7 +185,19 @@ impl Book {
         let before = self.now.clone();
         let c = &mut self.now;
         match e.kind.as_ref() {
-            Some(Kind::Zone(z)) => c.zone = Some(z.zone),
+            Some(Kind::Zone(z)) => {
+                c.zone = Some(z.zone);
+                // The plane starts over with the zone.
+                c.x = None;
+                c.y = None;
+            }
+            Some(Kind::Positions(p)) => {
+                let Some(me) = p.positions.iter().rev().find(|e| e.is_self) else {
+                    return false;
+                };
+                c.x = Some((me.x / GRID).round() * GRID);
+                c.y = Some((me.y / GRID).round() * GRID);
+            }
             Some(Kind::Actor(a)) if a.kind == ActorKind::Self_ as i32 => {
                 if let Some(n) = &a.name {
                     self.rename(n);
@@ -281,6 +300,30 @@ mod tests {
             combat_score: level.map(|_| 42367),
             ..Default::default()
         }))
+    }
+
+    #[test]
+    fn position_is_ours_on_a_grid_and_starts_over_with_a_zone() {
+        let at = |x, y, is_self| {
+            ev(Kind::Positions(v1::Positions {
+                t: 0.0,
+                positions: vec![v1::EntityPosition {
+                    id: 1,
+                    is_self,
+                    x,
+                    y,
+                    heading: None,
+                }],
+            }))
+        };
+        let mut b = Book::default();
+        assert!(!b.event(&at(12.0, 9.0, false)));
+        assert!(b.event(&at(12.4, -9.0, true)));
+        assert_eq!((b.now.x, b.now.y), (Some(12.0), Some(-10.0)));
+        // A step within the grid tells nothing new.
+        assert!(!b.event(&at(12.8, -9.5, true)));
+        assert!(b.event(&ev(Kind::Zone(v1::Zone { t: 0.0, zone: 7 }))));
+        assert_eq!((b.now.x, b.now.y), (None, None));
     }
 
     #[test]
