@@ -1,10 +1,12 @@
 <script setup lang="ts">
 // Our character as it is now: its gear in two columns around who it is (name, level, job, combat score), what it is
 // doing (and the quest it is on) and where; beside it, what it carries: the bag's and the storages' items and the
-// wallet, as last told. Dyeable gear has no icon yet (its picture is made of layers the game colors). What is not
+// wallet, as last told. Dyed gear shows as dyed (colored by the app as the game does, as near as known). What is not
 // known is left out, not guessed.
 import { computed, onMounted, ref } from 'vue'
 import Icon from '@/components/Icon.vue'
+import MoneyChoices from '@/components/MoneyChoices.vue'
+import Modal from '@/components/ui/Modal.vue'
 import { iconUrl } from '@/lib/backend'
 import {
   ACTIVITIES,
@@ -26,12 +28,14 @@ import { N, t } from '@/lib/i18n'
 import { questText } from '@/lib/quests'
 import { useCharacterStore } from '@/stores/character'
 import { useNamesStore } from '@/stores/names'
+import { usePrefsStore } from '@/stores/prefs'
 import { useProgressStore } from '@/stores/progress'
 import type { Gear, Load } from '@/types'
 
 const store = useCharacterStore()
 const names = useNamesStore()
 const progress = useProgressStore()
+const prefs = usePrefsStore()
 onMounted(() => progress.load())
 const c = computed(() => store.now)
 /** What was last told of this character's records (by its name; the newest character's while it is not known). */
@@ -65,7 +69,8 @@ const quest = computed(() => {
 const broken = ref(new Set<string>())
 const gearIcon = (g: Gear) => {
   const n = names.iconsReady ? names.names.equipmentIcons?.[g.key] : undefined
-  const url = n ? iconUrl('item', n) : undefined
+  // A dyed piece's as dyed (made by the app when first asked for).
+  const url = n ? iconUrl('item', g.dye ? `${n}.${g.dye}` : n) : undefined
   return url && !broken.value.has(url) ? url : undefined
 }
 const failed = (url: string | undefined) => {
@@ -85,7 +90,10 @@ const items = computed(() => heldItems(records.value?.inventory, place.value, na
 const shown = (x: string) => questText(x, names.names.npcs, names.names.questWords ?? {})
 const itemName = (x: { key: number; name: string }) => shown(x.name) || t('道具 {key}', { key: x.key })
 const moneyName = (m: { money: number; name: string }) => shown(m.name) || t('貨幣 {key}', { key: m.money })
-const money = computed(() => wallet(records.value?.inventory, names.names.moneys ?? {}))
+const money = computed(() =>
+  wallet(records.value?.inventory, names.names.moneys ?? {}).filter((m) => !prefs.hiddenMoneys.includes(m.money)),
+)
+const moneyChoices = ref(false)
 
 const gearName = (g: Gear) => names.names.equipment[g.key] || t('裝備 {key}', { key: g.key })
 /** Everything known of a piece, for its tooltip. */
@@ -121,7 +129,7 @@ const barTone = (s: number | null) =>
       {{ t('還沒有角色資料：進遊戲後換一次區域（或傳送）就會出現。') }}
     </p>
 
-    <div v-else class="grid gap-3 items-start lg:grid-cols-[minmax(0,1fr)_20rem]">
+    <div v-else class="grid gap-3 items-start lg:(grid-cols-[minmax(0,1fr)_22rem] h-full)">
       <!-- Who, and what it wears. -->
       <section
         class="card p-3 grid gap-3 grid-cols-2 md:grid-cols-[minmax(9rem,14rem)_1fr_minmax(9rem,14rem)]"
@@ -252,7 +260,7 @@ const barTone = (s: number | null) =>
       </section>
 
       <!-- What it carries: the weights, what is in each place and the wallet. -->
-      <section class="card" flex flex-col min-w-0 data-items>
+      <section class="card lg:(self-stretch min-h-0)" flex flex-col min-w-0 data-items>
         <div class="card-head">
           <h2 class="card-title">{{ t('道具') }}</h2>
         </div>
@@ -289,44 +297,63 @@ const barTone = (s: number | null) =>
             {{ t(p.text) }}
           </button>
         </div>
-        <ul v-if="items.length" mx-3 mb-2 grid grid-cols-6 gap-1.5 max-h-80 overflow-auto data-item-grid>
-          <li
-            v-for="x in items"
-            :key="x.key"
-            relative
-            aspect-square
-            rounded-md
-            border
-            border-line
-            bg-bg
-            grid
-            place-items-center
-            overflow-hidden
-            :title="`${itemName(x)} ×${x.count.toLocaleString()}`"
-            data-item
-            :data-key="x.key"
-          >
-            <img v-if="itemIcon(x)" :src="itemIcon(x)" alt="" w-full h-full object-contain />
-            <span v-else text-xs text-muted truncate px-0.5>{{ itemName(x).slice(0, 2) }}</span>
-            <b
-              absolute
-              right-0.5
-              bottom-0
-              text-xs
-              tabular-nums
-              class="drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]"
-              data-count
+        <!-- As the game's bag: the icon with its count on it, the name under it. Scrolls on its own; the rest stays. -->
+        <div v-if="items.length" flex-1 min-h-0 overflow-auto px-3 pb-2 data-item-scroll>
+          <ul grid gap-x-1.5 gap-y-2 class="grid-cols-[repeat(auto-fill,minmax(4.25rem,1fr))]" data-item-grid>
+            <li
+              v-for="x in items"
+              :key="x.key"
+              grid
+              gap-0.5
+              min-w-0
+              :title="`${itemName(x)} ×${x.count.toLocaleString()}`"
+              data-item
+              :data-key="x.key"
             >
-              {{ x.count.toLocaleString() }}
-            </b>
-          </li>
-        </ul>
-        <p v-else class="hint" px-3 pb-2 data-items-empty>
+              <span relative aspect-square rounded-md border border-line bg-bg grid place-items-center overflow-hidden>
+                <img v-if="itemIcon(x)" :src="itemIcon(x)" alt="" w-full h-full object-contain />
+                <span v-else text-xs text-muted truncate px-0.5>{{ itemName(x).slice(0, 2) }}</span>
+                <b
+                  absolute
+                  right-0.5
+                  bottom-0
+                  text-xs
+                  tabular-nums
+                  class="drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]"
+                  data-count
+                >
+                  {{ x.count.toLocaleString() }}
+                </b>
+              </span>
+              <span block truncate text-center text-xs text-muted data-item-name>{{ itemName(x) }}</span>
+            </li>
+          </ul>
+        </div>
+        <p v-else class="hint" flex-1 px-3 pb-2 data-items-empty>
           {{ records?.inventory ? t('這裡沒有道具。') : t('道具在角色下次上線後顯示。') }}
         </p>
-        <ul mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 border-t border-line text-sm data-currencies>
-          <li class="hint">{{ t('貨幣') }}</li>
-          <li
+        <!-- The wallet: which moneys show is chosen here (or on the settings page). -->
+        <button
+          type="button"
+          flex
+          flex-wrap
+          items-center
+          gap-x-3
+          gap-y-1
+          px-3
+          py-2
+          border-t
+          border-line
+          text-sm
+          text-left
+          cursor-pointer
+          hover:bg-raised
+          :title="t('選擇要顯示的貨幣')"
+          data-currencies
+          @click="moneyChoices = true"
+        >
+          <span class="hint">{{ t('貨幣') }}</span>
+          <span
             v-for="m in money"
             :key="m.money"
             inline-flex
@@ -339,9 +366,18 @@ const barTone = (s: number | null) =>
             <img v-if="itemIcon(m)" :src="itemIcon(m)" alt="" w-5 h-5 object-contain />
             <span v-else class="hint">{{ moneyName(m) }}</span>
             <span tabular-nums>{{ m.amount.toLocaleString() }}</span>
-          </li>
-          <li v-if="!money.length" class="hint">—</li>
-        </ul>
+          </span>
+          <span v-if="!money.length" class="hint">—</span>
+          <Icon name="settings" :size="14" ml-auto text-muted />
+        </button>
+        <Modal v-model:open="moneyChoices" :title="t('角色資訊的貨幣')" narrow>
+          <MoneyChoices />
+          <template #actions>
+            <button type="button" class="btn" data-money-choices-close @click="moneyChoices = false">
+              {{ t('關閉') }}
+            </button>
+          </template>
+        </Modal>
       </section>
     </div>
   </main>

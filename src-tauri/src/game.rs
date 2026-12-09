@@ -119,7 +119,7 @@ pub fn extract_icons(dec: &Decoder, game: &v1::GameData, dir: &Path) -> Result<u
         if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.') || name.contains("..") {
             continue;
         }
-        if let Ok(response::Kind::Png(p)) = dec.call(request::Kind::GetIcon(v1::GetIcon { kind: kind as i32, name: name.into() })) {
+        if let Ok(response::Kind::Png(p)) = dec.call(request::Kind::GetIcon(v1::GetIcon { kind: kind as i32, name: name.into(), ..Default::default() })) {
             std::fs::create_dir_all(dir.join(sub)).map_err(|e| e.to_string())?;
             std::fs::write(dir.join(sub).join(format!("{name}.png")), p.data).map_err(|e| e.to_string())?;
             n += 1;
@@ -630,7 +630,23 @@ pub(crate) static GAME_DIR: OnceLock<PathBuf> = OnceLock::new();
 pub(crate) fn icon_bytes(path: &str) -> Option<Vec<u8>> {
     let path = path.trim_start_matches('/');
     let ok = path.split('/').count() == 2 && path.bytes().all(|c| c.is_ascii_alphanumeric() || b"_/.".contains(&c)) && !path.contains("..");
-    ok.then(|| std::fs::read(icon_dir(GAME_DIR.get()?).join(path)).ok()).flatten()
+    if !ok {
+        return None;
+    }
+    let file = icon_dir(GAME_DIR.get()?).join(path);
+    std::fs::read(&file).ok().or_else(|| dyed_icon(path, &file))
+}
+
+/// An item's icon as dyed (`item/<icon>.<dye>.png`, see [`crate::character::dye_name`]): made by the decoder when first
+/// asked for, then kept with the others.
+fn dyed_icon(path: &str, file: &Path) -> Option<Vec<u8>> {
+    let stem = path.strip_prefix("item/")?.strip_suffix(".png")?;
+    let (name, dye) = stem.rsplit_once('.')?;
+    let dye = crate::character::dye_of(dye)?;
+    let dec = crate::decoder::get()?;
+    let response::Kind::Png(p) = dec.call(request::Kind::GetIcon(v1::GetIcon { kind: v1::IconKind::Item as i32, name: name.into(), dye })).ok()? else { return None };
+    let _ = std::fs::create_dir_all(file.parent()?).and_then(|_| std::fs::write(file, &p.data));
+    Some(p.data)
 }
 
 /// icon://localhost/<skill|job|abyss|raid|field|item|npc|buff|rune>/<name>.png, from the icon cache.

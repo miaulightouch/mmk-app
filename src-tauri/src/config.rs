@@ -121,11 +121,13 @@ pub struct Prefs {
     pub hide_small: bool,
     /// Daily and weekly missions: those needing a membership the account lacks are left out.
     pub hide_membership_missions: bool,
+    /// The character page: moneys of the wallet not shown (`MoneyStockState.money`); one not listed is shown.
+    pub hidden_moneys: Vec<u32>,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { show_pets: true, smooth_secs: 1.0, units: "cjk".into(), self_names: vec![], fold_pets: true, hide_small: true, hide_membership_missions: false }
+        Self { show_pets: true, smooth_secs: 1.0, units: "cjk".into(), self_names: vec![], fold_pets: true, hide_small: true, hide_membership_missions: false, hidden_moneys: vec![] }
     }
 }
 

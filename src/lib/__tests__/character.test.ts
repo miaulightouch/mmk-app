@@ -10,6 +10,7 @@ import {
   loadShare,
   loadText,
   movedQuest,
+  seenMoneys,
   others,
   questCounts,
   questLine,
@@ -104,6 +105,15 @@ describe('what it carries', () => {
     ])
     expect(heldItems(inv, 'characterStorage', items).map((x) => x.key)).toEqual([1])
     expect(heldItems(null, 'bag', items)).toEqual([])
+  })
+  it('lists the moneys any wallet was seen to hold', () => {
+    expect(
+      seenMoneys([
+        { records: { inventory: inv } },
+        { records: null },
+        { records: { inventory: { items: [], wallet: [{ money: 3, amount: 1 }] } } },
+      ]),
+    ).toEqual([3, 16])
   })
   it('names the wallet', () => {
     expect(wallet(inv, { 16: { name: '代幣', icon: 'coin', rune: false } })).toEqual([

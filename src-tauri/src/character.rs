@@ -116,6 +116,8 @@ pub struct Gear {
     #[cfg_attr(test, ts(type = "number"))]
     pub slot_bonus: i64,
     pub enchanted: bool,
+    /// Its dye, as the end of its icon's name (`<icon>.<dye>`: the icon as dyed so); '': not dyed, or not told.
+    pub dye: String,
 }
 
 impl From<&v1::EquippedItem> for Gear {
@@ -133,8 +135,25 @@ impl From<&v1::EquippedItem> for Gear {
             amplify: i.amplify,
             slot_bonus: i.slot_bonus,
             enchanted: i.enchanted,
+            dye: dye_name(&i.dye),
         }
     }
+}
+
+/// A dye as a name: `dye` and each channel's colour in hex; '' when none is dyed.
+pub fn dye_name(dye: &[u32]) -> String {
+    if dye.iter().all(|&c| c == 0) {
+        return String::new();
+    }
+    std::iter::once("dye".to_string()).chain(dye.iter().map(|c| format!("{c:08x}"))).collect()
+}
+
+/// The dye a name made by [`dye_name`] tells.
+pub fn dye_of(name: &str) -> Option<Vec<u32>> {
+    let hex = name.strip_prefix("dye")?;
+    (hex.len() % 8 == 0 && hex.len() <= 6 * 8 && !hex.is_empty())
+        .then(|| hex.as_bytes().chunks(8).map(|c| std::str::from_utf8(c).ok().and_then(|c| u32::from_str_radix(c, 16).ok())).collect())
+        .flatten()
 }
 
 /// Our character now (`character` command, `character` web event).
@@ -220,6 +239,17 @@ impl Book {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dye_is_named_and_read_back() {
+        assert_eq!(dye_name(&[]), "");
+        assert_eq!(dye_name(&[0; 6]), "");
+        let n = dye_name(&[0xff37_2128, 0, 0, 0, 0, 0]);
+        assert_eq!(n, format!("dyeff372128{}", "0".repeat(40)));
+        assert_eq!(dye_of(&n), Some(vec![0xff37_2128, 0, 0, 0, 0, 0]));
+        assert_eq!(dye_of("dyexyz"), None);
+        assert_eq!(dye_of("coloredicon"), None);
+    }
 
     fn ev(k: Kind) -> v1::Event {
         v1::Event { kind: Some(k) }

@@ -148,6 +148,9 @@ message GetResume {}
 message GetIcon {
   IconKind kind = 1;
   string name = 2;
+  // An item's dye (EquippedItem.dye): its icon as dyed so, for a dyeable item (another is as it is). Since contract
+  // 1.20.
+  repeated uint32 dye = 3;
 }
 
 enum IconKind {
@@ -750,6 +753,8 @@ message EquippedItem {
   int64 slot_bonus = 10;
   // An enchantment scroll was used on it.
   bool enchanted = 11;
+  // Its dye, channel by channel (empty: not told; a 0: that channel not dyed), for GetIcon.dye. Since contract 1.20.
+  repeated uint32 dye = 13;
 }
 
 // A line said in the guild channel, as the server told it. Lines already said when the app started listening are not

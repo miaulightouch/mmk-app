@@ -681,6 +681,11 @@ export default {
   '這裡沒有道具。': 'Nothing here.',
   '道具在角色下次上線後顯示。': 'Items show once the character is next online.',
   '貨幣 {key}': 'Currency {key}',
+  角色資訊的貨幣: 'Currencies on the character page',
+  '角色資訊頁要顯示錢包裡的哪些貨幣。角色資訊頁點貨幣列是同一個設定。':
+    'Which wallet currencies the character page shows. Clicking the currency row there opens the same setting.',
+  '還沒看到錢包：角色上線後就會列出。': 'No wallet seen yet: it is listed once the character is online.',
+  選擇要顯示的貨幣: 'Choose the currencies to show',
 } as Record<string, string>
 
 /** Texts the app's backend writes (errors, status); `{e}` stands for a part that varies. */

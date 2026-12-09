@@ -10,6 +10,7 @@ import { useTabSwipe } from '@/lib/tabSwipe'
 import { useAppStore } from '@/stores/app'
 import BuildRows from '@/components/BuildRows.vue'
 import ScanDialog from '@/components/ScanDialog.vue'
+import MoneyChoices from '@/components/MoneyChoices.vue'
 import SettingRow from '@/components/SettingRow.vue'
 import Select from '@/components/ui/Select.vue'
 import Toggle from '@/components/ui/Toggle.vue'
@@ -155,6 +156,13 @@ const scanning = ref(false)
                 toggle
               >
                 <Toggle v-model="hideMembershipMissions" :label="t('隱藏會員任務')" />
+              </SettingRow>
+              <SettingRow
+                :title="t('角色資訊的貨幣')"
+                :hint="t('角色資訊頁要顯示錢包裡的哪些貨幣。角色資訊頁點貨幣列是同一個設定。')"
+                below
+              >
+                <MoneyChoices grow />
               </SettingRow>
               <SettingRow
                 :title="t('曲線平滑')"

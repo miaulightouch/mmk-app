@@ -603,6 +603,10 @@ export type Prefs = {
    * Daily and weekly missions: those needing a membership the account lacks are left out.
    */
   hideMembershipMissions: boolean
+  /**
+   * The character page: moneys of the wallet not shown (`MoneyStockState.money`); one not listed is shown.
+   */
+  hiddenMoneys: Array<number>
 }
 
 /**
@@ -1528,6 +1532,10 @@ export type Gear = {
   amplify: number
   slotBonus: number
   enchanted: boolean
+  /**
+   * Its dye, as the end of its icon's name (`<icon>.<dye>`: the icon as dyed so); '': not dyed, or not told.
+   */
+  dye: string
 }
 
 /**

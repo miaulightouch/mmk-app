@@ -20,6 +20,9 @@ export const SAMPLE_EQUIPMENT_NAMES: Record<number, string> = Object.fromEntries
   SLOTS.map((s, i) => [900001 + i, `樣本裝備 ${String(i + 1).padStart(2, '0')}`]),
 )
 
+/** Icons of the sample's gear (GameNames.equipmentIcons): the weapon's and the dyeable head piece's. */
+export const SAMPLE_EQUIPMENT_ICONS: Record<number, string> = { 900001: 'sample_weapon', 900002: 'sample_helmet' }
+
 export function sampleCharacter(): Character {
   const equipment = SLOTS.map((slot, i): Gear => ({
     slot,
@@ -34,6 +37,8 @@ export function sampleCharacter(): Character {
     amplify: i % 3,
     slotBonus: i * 10,
     enchanted: i % 2 === 0,
+    // The head piece dyed red in its first channel.
+    dye: slot === 'head' ? 'dyeff0000ff' + '0'.repeat(40) : '',
   }))
   return {
     // The first sample character's (src/dev/progress.ts), so that its quests and items show.
