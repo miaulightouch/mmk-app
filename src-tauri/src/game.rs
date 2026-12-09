@@ -568,10 +568,7 @@ impl From<&v1::GameData> for GameNames {
 
 /// A map by 1::AlteringFacility number as one by AlteringFacility, those not known left out.
 fn by_facility(m: &HashMap<u32, String>) -> HashMap<AlteringFacility, String> {
-    m.iter()
-        .filter_map(|(k, v)| Some((AlteringFacility::from_proto(v1::AlteringFacility::try_from(*k as i32).ok()?), v.clone())))
-        .filter(|(f, _)| *f != AlteringFacility::Unknown)
-        .collect()
+    m.iter().filter_map(|(k, v)| Some((AlteringFacility::from_proto(v1::AlteringFacility::try_from(*k as i32).ok()?), v.clone()))).filter(|(f, _)| *f != AlteringFacility::Unknown).collect()
 }
 
 impl From<&v1::ArbeitInfo> for ArbeitInfo {
