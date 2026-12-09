@@ -36,7 +36,10 @@ const arranging = ref(false)
 const adding = ref(false)
 
 /** The shops followed, with their stock, and the materials still to buy (shared with the items page). */
-const { stocks, inventory, lacking, unknown, reorder } = useBarterNeeds(char, chars)
+const { stocks, inventory, lacking, unknown, reorder, expanding, made, nextRecipe, canExpand } = useBarterNeeds(
+  char,
+  chars,
+)
 
 const groups = computed(() =>
   byArea.value
@@ -134,7 +137,13 @@ function step(shown: number[], i: number, by: -1 | 1) {
         <!-- The page's controls sit in the header (<TopBar>'s #topbar-meta, at the right). -->
         <Teleport defer to="#topbar-meta">
           <div flex items-center gap-2 data-tools>
-            <LabelSwitch v-model="byArea" :off-text="t('自由')" :on-text="t('地區')" :label="t('排列方式')" :title="t('排列方式：地區／自由')" />
+            <LabelSwitch
+              v-model="byArea"
+              :off-text="t('自由')"
+              :on-text="t('地區')"
+              :label="t('排列方式')"
+              :title="t('排列方式：地區／自由')"
+            />
             <button
               type="button"
               class="btn"
@@ -324,9 +333,14 @@ function step(shown: number[], i: number, by: -1 | 1) {
           </div>
           <NeedsList
             v-show="wide || tab === 'needs'"
+            :bare="!wide"
             :lacking="lacking"
             :has-inventory="!!inventory"
             :unknown="unknown"
+            v-model:expanding="expanding"
+            :made="made"
+            :can-expand="canExpand"
+            @next-recipe="nextRecipe"
             :arranging="arranging"
             :class="wide ? 'w-72 shrink-0 overflow-auto' : 'shrink-0'"
             @reorder="reorder"

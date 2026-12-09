@@ -12,7 +12,7 @@ use crate::game::{
     AbyssDifficulty, AbyssGroupInfo, AbyssSchedule, AbyssStageInfo, AlteringItem, ArbeitDifficulty,
     ArbeitInfo, ArbeitKind, BarterCycle, BarterProduct, BarterScope, BarterShop,
     DimensionHoleLimits, GameNames, GearEffect, GearEffectKind, ItemInfo, MissionInfo,
-    RaidGroupInfo, RaidInfo, RaidSchedule, Rarity, Socketable,
+    RaidGroupInfo, RaidInfo, RaidSchedule, Rarity, Recipe, RecipeIngredient, Socketable,
 };
 use crate::notify::{
     Channel, DevicePrefs, NoticeKind, Notification, NotifyConfig, NotifyList, NotifyRule,
@@ -125,6 +125,8 @@ fn generate() -> String {
         BarterProduct,
         AlteringItem,
         ItemInfo,
+        Recipe,
+        RecipeIngredient,
         Rarity,
         Progress,
         CharacterProgress,

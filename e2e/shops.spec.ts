@@ -74,3 +74,39 @@ test('shop stock: pick what to follow, then see what is left', async ({ page }) 
   })
   expect(wide, 'wider than the page').toBe(0)
 })
+
+test('shop stock: the materials still to buy, taken apart into base ones', async ({ page }, info) => {
+  await page.addInitScript(() =>
+    localStorage.setItem('barter.tracked', JSON.stringify([1001, 1002, 1003, 1004, 2001, 2002])),
+  )
+  await open(page)
+  await page.evaluate(() => (location.hash = '#/shops'))
+  // The page keeps the two tabs only below 768px (BarterPage `wide`); wider, the materials are a column.
+  if ((page.viewportSize()?.width ?? 0) < 768) {
+    // The label gains its count once the stock has loaded; clicking before that is lost when the page settles.
+    const needs = page.getByRole('tab', { name: /缺少的材料 \d+/ })
+    await expect(needs).toBeVisible()
+    await needs.click()
+    await expect(needs).toHaveAttribute('aria-selected', 'true')
+  }
+  const lack = page.locator('[data-lack]')
+  await expect(lack.first()).toBeVisible()
+  const before = await lack.count()
+  await info.attach('needs-before', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
+  await expect(page.locator('[data-needs-made]')).toHaveCount(0)
+
+  // Taken apart: only base materials are left, and what is to be made is listed (the held ones are not made again).
+  await page.getByRole('switch', { name: '拆成基礎材料' }).click()
+  await expect(page.locator('[data-needs-made]')).toBeVisible()
+  await expect(page.locator('[data-lack][data-lack="item:13"]')).toContainText('鐵礦石')
+  await expect(page.locator('[data-lack][data-lack="item:1"]')).toHaveCount(0)
+  // Item 4 is made two ways: the one with fewer base materials first, the other a click away.
+  const made = page.locator('[data-needs-made] li', { hasText: '米' })
+  await expect(made.locator('button')).toContainText('1/2')
+  await made.locator('button').click()
+  await expect(made.locator('button')).toContainText('2/2')
+  await info.attach('needs-after', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
+  // Off again: back to what the products cost.
+  await page.getByRole('switch', { name: '拆成基礎材料' }).click()
+  await expect(lack).toHaveCount(before)
+})

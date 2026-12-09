@@ -295,8 +295,33 @@ pub struct GameNames {
     pub moneys: HashMap<u32, ItemInfo>,
     /// The client's own words for the app's labels, by term id (`GameData.ui_terms`).
     pub ui_terms: HashMap<String, String>,
+    /// How each item is made (`GameData.recipes`), by the item's key: the ways to make it (missing: not made).
+    pub recipes: HashMap<u32, Vec<Recipe>>,
     /// Gems and runes (`Gear.socketKeys`, `Gear.runeKey`, `SocketableStock.key`) by key.
     pub socketables: HashMap<u32, Socketable>,
+}
+
+/// One way to make an item: what it takes, and how many it gives.
+#[derive(Default, Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct Recipe {
+    /// What it takes: item key and amount.
+    pub ingredients: Vec<RecipeIngredient>,
+    /// How many one making gives.
+    pub amount: u32,
+    /// The altering facility (`AlteringFacility` number) it is made at; 0: crafting.
+    pub facility: u32,
+    /// Seconds since 1970 it can be made from (0: always).
+    pub start: f64,
+}
+
+#[derive(Default, Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct RecipeIngredient {
+    pub key: u32,
+    pub amount: u32,
 }
 
 /// An item's or a money's name and icon.
@@ -894,6 +919,30 @@ impl From<&v1::GameData> for GameNames {
             quest_words: g.quest_words.clone(),
             quest_categories: g.quest_categories.clone(),
             ui_terms: g.ui_terms.clone(),
+            recipes: g
+                .recipes
+                .iter()
+                .map(|(k, l)| {
+                    let list = l
+                        .recipes
+                        .iter()
+                        .map(|r| Recipe {
+                            ingredients: r
+                                .ingredients
+                                .iter()
+                                .map(|i| RecipeIngredient {
+                                    key: i.key,
+                                    amount: i.amount,
+                                })
+                                .collect(),
+                            amount: r.r#yield,
+                            facility: r.facility,
+                            start: r.start,
+                        })
+                        .collect();
+                    (*k, list)
+                })
+                .collect(),
         }
     }
 }
