@@ -81,7 +81,14 @@ test('shop stock: the materials still to buy, taken apart into base ones', async
   )
   await open(page)
   await page.evaluate(() => (location.hash = '#/shops'))
-  // The page keeps the two tabs only below 768px (BarterPage wide); wider, the materials are a column.\n  if ((page.viewportSize()?.width ?? 0) < 768) await page.getByRole('tab', { name: /缺少的材料/ }).click()
+  // The page keeps the two tabs only below 768px (BarterPage `wide`); wider, the materials are a column.
+  if ((page.viewportSize()?.width ?? 0) < 768) {
+    // The label gains its count once the stock has loaded; clicking before that is lost when the page settles.
+    const needs = page.getByRole('tab', { name: /缺少的材料 \d+/ })
+    await expect(needs).toBeVisible()
+    await needs.click()
+    await expect(needs).toHaveAttribute('aria-selected', 'true')
+  }
   const lack = page.locator('[data-lack]')
   await expect(lack.first()).toBeVisible()
   const before = await lack.count()
