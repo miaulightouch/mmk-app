@@ -212,6 +212,8 @@ pub struct GameNames {
     pub items: HashMap<u32, ItemInfo>,
     /// The moneys (`MoneyStockState.money`): name and icon.
     pub moneys: HashMap<u32, ItemInfo>,
+    /// The client's own words for the app's labels, by term id (`GameData.ui_terms`).
+    pub ui_terms: HashMap<String, String>,
 }
 
 /// An item's or a money's name and icon.
@@ -562,6 +564,7 @@ impl From<&v1::GameData> for GameNames {
             altering_facility_icons: by_facility(&g.altering_facility_icons),
             quest_words: g.quest_words.clone(),
             quest_categories: g.quest_categories.clone(),
+            ui_terms: g.ui_terms.clone(),
         }
     }
 }

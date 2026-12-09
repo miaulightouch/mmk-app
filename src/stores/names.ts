@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
 import { api, iconUrl, useIconsVersion } from '@/lib/backend'
 import { effectIcon as iconOfEffect } from '@/lib/effectIcon'
+import { setGameTerms } from '@/lib/gameTerms'
 import { t } from '@/lib/i18n'
 import { EXTRA_SKILL, type ActorView, type GameNames } from '@/types'
 
@@ -46,6 +47,7 @@ const EMPTY: GameNames = {
   alteringFacilityIcons: {},
   questWords: {},
   questCategories: {},
+  uiTerms: {},
 }
 
 export const useNamesStore = defineStore('names', () => {
@@ -57,6 +59,7 @@ export const useNamesStore = defineStore('names', () => {
     const n = await api.gameNames()
     useIconsVersion(n?.iconsVersion ?? '')
     names.value = { ...EMPTY, ...n }
+    setGameTerms(names.value.uiTerms)
   }
 
   const monsterName = (key: number | null | undefined) =>

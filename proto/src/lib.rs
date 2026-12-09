@@ -13,7 +13,7 @@ pub use prost::Message;
 
 /// Contract version. A core is loaded only when its major version is this one; a minor version only adds.
 pub const CONTRACT_MAJOR: u32 = 1;
-pub const CONTRACT_MINOR: u32 = 20;
+pub const CONTRACT_MINOR: u32 = 21;
 
 /// `Hit.skill` (and `HitCorrected.skill`) of extra damage that belongs to no skill or status effect.
 pub const EXTRA_SKILL: u32 = 1;
