@@ -335,58 +335,73 @@ fn missions(p: &Progress, names: &GameNames, kind: NoticeKind, period: f64, lead
     }
 }
 
-/// The followed products sold out in the cycle now running, by character: on sale again at the shop's reset. A
-/// product limited per account is the first character's (the one told of last).
+/// The followed products sold out in the cycle now running: on sale again at the shop's reset. A product limited per
+/// character is told for that character; one limited per account is told once for the account using MMK (every
+/// character kept here is of it), for no character in particular: `character` is empty.
 fn restock(p: &Progress, names: &GameNames, tracked: &[u32], now: f64, out: &mut Vec<Planned>) {
-    use crate::game::{BarterCycle, BarterScope};
+    use crate::game::BarterScope;
     let tracked: HashSet<u32> = tracked.iter().copied().collect();
+    fn bought(c: &CharacterProgress) -> Option<&Vec<crate::progress::BarterPurchaseState>> {
+        c.records.as_ref().and_then(|r| r.barter.as_ref())
+    }
     // Per account: the latest purchase among the characters (each is told them all, but only at its login).
     let mut latest: HashMap<u32, (f64, u32)> = HashMap::new();
+    for b in p.characters.iter().filter_map(bought).flatten() {
+        let e = latest.entry(b.product).or_insert((b.last_buy, b.count));
+        if b.last_buy > e.0 || (b.last_buy == e.0 && b.count > e.1) {
+            *e = (b.last_buy, b.count);
+        }
+    }
     for c in &p.characters {
-        for b in c.records.as_ref().and_then(|r| r.barter.as_ref()).into_iter().flatten() {
-            let e = latest.entry(b.product).or_insert((b.last_buy, b.count));
-            if b.last_buy > e.0 || (b.last_buy == e.0 && b.count > e.1) {
-                *e = (b.last_buy, b.count);
+        let Some(own) = bought(c) else { continue };
+        let own: HashMap<u32, (f64, u32)> = own.iter().map(|b| (b.product, (b.last_buy, b.count))).collect();
+        let by_reset = sold_out(names, &tracked, c, now, |pr| (pr.scope != BarterScope::Account).then(|| own.get(&pr.key).copied()));
+        push_restock(by_reset, &c.name, out);
+    }
+    // The resets are the game's, the same for every character: those of the one told of last.
+    if let Some(c) = p.characters.iter().filter(|c| bought(c).is_some()).max_by(|a, b| a.updated.total_cmp(&b.updated)) {
+        let by_reset = sold_out(names, &tracked, c, now, |pr| (pr.scope == BarterScope::Account).then(|| latest.get(&pr.key).copied()));
+        push_restock(by_reset, "", out);
+    }
+}
+
+/// The followed products `used` answers for (None: not this pass's; Some(None): never bought) sold out in the cycle
+/// now running, by the reset (as `c` knows it) that brings them back.
+fn sold_out(names: &GameNames, tracked: &HashSet<u32>, c: &CharacterProgress, now: f64, used: impl Fn(&crate::game::BarterProduct) -> Option<Option<(f64, u32)>>) -> HashMap<i64, Vec<String>> {
+    use crate::game::BarterCycle;
+    let mut by_reset: HashMap<i64, Vec<String>> = HashMap::new();
+    for shop in &names.barter_shops {
+        let (told, period) = match shop.cycle {
+            BarterCycle::Daily => (c.daily_reset, DAY),
+            BarterCycle::Weekly => (c.weekly_reset, WEEK),
+            BarterCycle::Unknown => continue,
+        };
+        let reset = next_reset(told, period, now);
+        if reset <= 0.0 {
+            continue;
+        }
+        for pr in shop.products.iter().filter(|x| tracked.contains(&x.key) && x.limit > 0) {
+            // On sale when the stock comes back.
+            if (pr.start > 0.0 && pr.start > reset) || (pr.end > 0.0 && pr.end <= reset) {
+                continue;
+            }
+            let Some(last) = used(pr) else { continue };
+            let n = last.filter(|(at, _)| *at >= reset - period).map_or(0, |(_, n)| n);
+            if n >= pr.limit {
+                let item = if pr.item.is_empty() { format!("#{}", pr.key) } else { pr.item.clone() };
+                by_reset.entry(reset as i64).or_default().push(if pr.amount > 1 { format!("{item} ×{}", pr.amount) } else { item });
             }
         }
     }
-    for (i, c) in p.characters.iter().enumerate() {
-        let Some(bought) = c.records.as_ref().and_then(|r| r.barter.as_ref()) else { continue };
-        let own: HashMap<u32, (f64, u32)> = bought.iter().map(|b| (b.product, (b.last_buy, b.count))).collect();
-        let mut by_reset: HashMap<i64, Vec<String>> = HashMap::new();
-        for shop in &names.barter_shops {
-            let (told, period) = match shop.cycle {
-                BarterCycle::Daily => (c.daily_reset, DAY),
-                BarterCycle::Weekly => (c.weekly_reset, WEEK),
-                BarterCycle::Unknown => continue,
-            };
-            let reset = next_reset(told, period, now);
-            if reset <= 0.0 {
-                continue;
-            }
-            for pr in shop.products.iter().filter(|x| tracked.contains(&x.key) && x.limit > 0) {
-                // On sale when the stock comes back.
-                if (pr.start > 0.0 && pr.start > reset) || (pr.end > 0.0 && pr.end <= reset) {
-                    continue;
-                }
-                let used = match pr.scope {
-                    BarterScope::Account if i > 0 => continue,
-                    BarterScope::Account => latest.get(&pr.key),
-                    _ => own.get(&pr.key),
-                }
-                .filter(|(last, _)| *last >= reset - period)
-                .map_or(0, |(_, n)| *n);
-                if used >= pr.limit {
-                    let item = if pr.item.is_empty() { format!("#{}", pr.key) } else { pr.item.clone() };
-                    by_reset.entry(reset as i64).or_default().push(if pr.amount > 1 { format!("{item} ×{}", pr.amount) } else { item });
-                }
-            }
-        }
-        for (reset, mut items) in by_reset {
-            items.dedup();
-            let at = reset as f64;
-            out.push(Planned { key: format!("barter:{}:{reset}", c.name), at, until: at + LATE, character: c.name.clone(), subject: Subject::Barter { items } });
-        }
+    by_reset
+}
+
+/// One notice per reset; `who` is the character, or empty for the account (no character is named so: its key is its own).
+fn push_restock(by_reset: HashMap<i64, Vec<String>>, who: &str, out: &mut Vec<Planned>) {
+    for (reset, mut items) in by_reset {
+        items.dedup();
+        let at = reset as f64;
+        out.push(Planned { key: format!("barter:{who}:{reset}"), at, until: at + LATE, character: who.to_string(), subject: Subject::Barter { items } });
     }
 }
 
@@ -566,6 +581,13 @@ pub fn words(s: &Subject, character: &str, at: f64, lang: Language) -> (String, 
         }
         Subject::Barter { items } => {
             let list = some_of(items, lang);
+            // Limited per account: for whichever character is played.
+            let who = match (who.is_empty(), lang) {
+                (false, _) => who,
+                (true, Ja) => "アカウント共有",
+                (true, En) => "Account-wide",
+                (true, _) => "帳號共用",
+            };
             match lang {
                 Ja => ("物々交換：再び購入できます".into(), format!("{who}：{list}")),
                 En => ("Barter: back in stock".into(), format!("{who}: {list}")),
@@ -823,12 +845,30 @@ mod tests {
         let p = Progress { characters: vec![a, b] };
         let track = BarterTrack { tracked: vec![10, 11], ..Default::default() };
         let plan = plan(&p, &names(), Some(&track), &NotifyConfig::default(), NOW);
-        let barter: Vec<&Planned> = plan.iter().filter(|x| x.subject.kind() == NoticeKind::Barter).collect();
-        assert_eq!(barter.len(), 1, "{barter:?}");
+        let mut barter: Vec<&Planned> = plan.iter().filter(|x| x.subject.kind() == NoticeKind::Barter).collect();
+        barter.sort_by_key(|x| x.character.is_empty());
+        assert_eq!(barter.iter().map(|x| x.key.as_str()).collect::<Vec<_>>(), ["barter:甲:1800003600", "barter::1800003600"], "{barter:?}");
         assert_eq!(barter[0].character, "甲");
         assert_eq!(barter[0].at, NOW + 3600.0);
-        assert_eq!(barter[0].subject, Subject::Barter { items: vec!["藥水".into(), "礦石 ×5".into()] });
-        assert_eq!(words(&barter[0].subject, "甲", barter[0].at, Language::En).1, "甲: 藥水, 礦石 ×5");
+        assert_eq!(barter[0].subject, Subject::Barter { items: vec!["藥水".into()] });
+        assert_eq!(words(&barter[0].subject, "甲", barter[0].at, Language::En).1, "甲: 藥水");
+        // Limited per account: told once, for the account rather than a character.
+        assert_eq!(barter[1].character, "");
+        assert_eq!(barter[1].at, NOW + 3600.0);
+        assert_eq!(barter[1].subject, Subject::Barter { items: vec!["礦石 ×5".into()] });
+        assert_eq!(words(&barter[1].subject, "", barter[1].at, Language::ZhTw).1, "帳號共用：礦石 ×5");
+        assert_eq!(words(&barter[1].subject, "", barter[1].at, Language::Ja).1, "アカウント共有：礦石 ×5");
+        assert_eq!(words(&barter[1].subject, "", barter[1].at, Language::En).1, "Account-wide: 礦石 ×5");
+        // Whichever character is played, or listed first, it is the same notice: not told again.
+        for (first, later) in [(100.0, 10.0), (10.0, 100.0)] {
+            let mut p = p.clone();
+            p.characters.reverse();
+            p.characters[0].updated = NOW - first;
+            p.characters[1].updated = NOW - later;
+            let again: Vec<Planned> = super::plan(&p, &names(), Some(&track), &NotifyConfig::default(), NOW).into_iter().filter(|x| x.character.is_empty()).collect();
+            assert_eq!(keys(&again), ["barter::1800003600"]);
+            assert_eq!(again[0].subject, barter[1].subject);
+        }
         assert!(super::plan(&p, &names(), None, &NotifyConfig::default(), NOW).iter().all(|x| x.subject.kind() != NoticeKind::Barter), "nothing followed");
     }
 

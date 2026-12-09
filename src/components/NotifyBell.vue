@@ -86,7 +86,7 @@ function settings() {
             <ul pb-1>
               <li v-for="(n, i) in notify.upcoming" :key="i" flex items-baseline gap-2 px-3 py-1 text-xs>
                 <time w-20 shrink-0 font-mono text-muted>{{ upcomingAt(n.at, now) }}</time>
-                <span min-w-0 flex-1 truncate :title="`${n.title}・${n.body}`">{{ n.title }}<span text-muted>・{{ n.character }}</span></span>
+                <span min-w-0 flex-1 truncate :title="`${n.title}・${n.body}`">{{ n.title }}<span text-muted>・{{ n.character || t('帳號共用') }}</span></span>
               </li>
             </ul>
           </template>

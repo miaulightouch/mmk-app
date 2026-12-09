@@ -33,6 +33,9 @@ test('the bell counts what is new, and opening it lists what was sent and what i
   await expect(list.getByText('加工完成：精鐵錠')).toBeVisible()
   await expect(list.getByText('即將通知')).toBeVisible()
   await expect(list.getByText('每週任務還沒完成')).toBeVisible()
+  // Limited per account: told for the account, not a character, sent and to come.
+  await expect(list.getByText('帳號共用：高級治療藥水、精鐵礦 ×5')).toBeVisible()
+  await expect(list.locator('li', { hasText: '以物易物：可以再買了・帳號共用' })).toBeVisible()
   // Sent in quiet hours: listed, and marked.
   await expect(list.getByText(/（安靜時段）/)).toBeVisible()
   await page.keyboard.press('Escape')
