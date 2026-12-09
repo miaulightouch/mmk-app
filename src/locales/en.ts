@@ -578,7 +578,6 @@ export default {
   '無法開啟擴充元件資料夾：{e}': 'Couldn’t open the extension components folder: {e}',
   '擴充元件能讀到擷取的資料，只放信任的。重新啟動後生效。': 'Extension components can read the captured data: only add ones you trust. Takes effect after MMK restarts.',
   '掃描 QR code 或複製網址，在手機上開啟。': 'Scan the QR code or copy the address to open it on your phone.',
-  角色資訊: 'Character',
   '區域 {key}': 'Zone {key}',
   未知區域: 'Unknown zone',
   '裝備 {key}': 'Equipment {key}',
@@ -622,7 +621,6 @@ export default {
   '這裡沒有道具。': 'Nothing here.',
   '道具在角色下次上線後顯示。': 'Items show once the character is next online.',
   '貨幣 {key}': 'Currency {key}',
-  角色資訊的貨幣: 'Currencies on the character page',
   '還沒看到錢包：角色上線後就會列出。': 'No wallet seen yet: it is listed once the character is online.',
   選擇要顯示的貨幣: 'Choose the currencies to show',
   // Notifications.
@@ -685,6 +683,9 @@ export default {
   已發出: 'Sent',
   試發: 'Send test',
   '通知來時在畫面上跳出。': 'Pop up notifications as they come.',
+  道具頁的貨幣: 'Currencies on the items page',
+  裝備規劃: 'Equipment planning',
+  尚未實作: 'Not made yet',
 } as Record<string, string>
 
 /** Texts the app's backend writes (errors, status); `{e}` stands for a part that varies. */
