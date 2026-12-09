@@ -86,8 +86,8 @@ const iconColumn = computed(() => props.calc.steps.some((s) => s.sources.some((x
         <span w-24 shrink-0 font-sans text-text>{{ t('目標係數') }}</span>
         <b text-strong>{{ times(calc.target) }}</b>
         <span font-sans text-xs rounded px-1 bg-raised text-muted>{{ t('推論') }}</span>
-        <span v-if="calc.defence !== null" font-sans text-xs text-muted>{{ t('同場各擊共用：防禦之外還沒解出的部分') }}</span>
-        <span v-else font-sans text-xs text-muted>{{ t('同場打{target}的其他擊推出（防禦等，表格未解）', { target }) }}</span>
+        <span v-if="calc.defence !== null" font-sans text-xs text-muted>{{ t('同場各擊共用（防禦以外）') }}</span>
+        <span v-else font-sans text-xs text-muted>{{ t('同場打{target}的其他擊推算（防禦等）', { target }) }}</span>
       </li>
       <li flex flex-wrap items-baseline gap-x-2>
         <span w-24 shrink-0 font-sans text-text>{{ t('隨機與誤差') }}</span>
