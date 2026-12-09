@@ -338,7 +338,7 @@ pub struct ItemInfo {
     pub rarity: Rarity,
 }
 
-/// An item's rarity: `common` up to `legendary` rank in this order; where `mythic` and `unique` rank is not known.
+/// An item's rarity, lowest first (the game's own order).
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
