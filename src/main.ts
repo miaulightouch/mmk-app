@@ -10,8 +10,10 @@ import { applyStoredZoom } from './lib/zoom'
 import router from './router'
 import { inTauri, useBackend } from './lib/backend'
 
+// A floating window over the game (src/overlay/): its own page, its size set by the window (src-tauri/src/overlay.rs).
+const overlay = location.hash.startsWith('#/overlay/')
 // The page's size, before the first paint (the backend below may take a moment).
-applyStoredZoom()
+if (!overlay) applyStoredZoom()
 
 // Outside the app: opened from another device, or (vite dev server) saved fights standing in for the backend.
 if (!inTauri) {
@@ -33,9 +35,14 @@ if (!inTauri && (matchMedia('(display-mode: standalone), (display-mode: fullscre
   useEventListener(window, ['orientationchange', 'resize'], top)
 }
 
-const app = createApp(App)
+if (overlay) {
+  document.documentElement.classList.add('overlay')
+  createApp((await import('./overlay/OverlayApp.vue')).default).mount('#app')
+} else {
+  const app = createApp(App)
 
-app.use(createPinia())
-app.use(router)
+  app.use(createPinia())
+  app.use(router)
 
-app.mount('#app')
+  app.mount('#app')
+}

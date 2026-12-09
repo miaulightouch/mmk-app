@@ -569,6 +569,10 @@ export type Config = {
    * Which notifications are made, and when (src/notify.rs).
    */
   notify: NotifyConfig
+  /**
+   * The floating windows over the game (src/overlay.rs).
+   */
+  overlay: OverlayConfig
 }
 
 /**
@@ -686,6 +690,36 @@ export type NotifyConfig = {
 }
 
 /**
+ * Where a floating window is and how it is held.
+ */
+export type OverlayFrame = {
+  /**
+   * The handle is hidden and the mouse goes through the window.
+   */
+  pinned: boolean
+  /**
+   * Its top left corner on the desktop (pixels); none: not placed yet.
+   */
+  x: number | null
+  y: number | null
+  /**
+   * Size, percent.
+   */
+  scale: number
+}
+
+/**
+ * The floating windows' settings.
+ */
+export type OverlayConfig = {
+  notice: OverlayFrame
+  /**
+   * Seconds a notice stays (0: until closed).
+   */
+  noticeSecs: number
+}
+
+/**
  * When one kind of notice is sent: where (none: not at all), and how long before its moment.
  */
 export type NotifyRule = {
@@ -699,7 +733,7 @@ export type NotifyRule = {
 /**
  * Where a notice goes. Every notice sent is kept in the bell's list, wherever it goes; these say where it pops up.
  */
-export type Channel = 'app' | 'remote' | 'native' | 'push'
+export type Channel = 'app' | 'remote' | 'native' | 'push' | 'overlay'
 
 /**
  * Hours in which notices are kept in the list without popping up (local time, minutes from midnight; `from` after
@@ -1983,6 +2017,11 @@ export type Command =
   | 'push_unsubscribe'
   | 'push_status'
   | 'push_test'
+  | 'overlay_take'
+  | 'overlay_edit'
+  | 'overlay_pin'
+  | 'overlay_fit'
+  | 'overlay_idle'
   | 'notify_try'
   | 'extensions'
   | 'ext_call'
@@ -2079,5 +2118,14 @@ export const DEFAULT_CONFIG: Config = {
       from: 1380,
       to: 480,
     },
+  },
+  overlay: {
+    notice: {
+      pinned: false,
+      x: null,
+      y: null,
+      scale: 100,
+    },
+    noticeSecs: 8,
   },
 }

@@ -82,6 +82,8 @@ pub struct Config {
     pub barter: Option<BarterTrack>,
     /// Which notifications are made, and when (src/notify.rs).
     pub notify: crate::notify::NotifyConfig,
+    /// The floating windows over the game (src/overlay.rs).
+    pub overlay: crate::overlay::OverlayConfig,
 }
 
 /// The barter shop stock page's own choices, kept here so every device shows the same (any viewer may change them).
@@ -243,6 +245,7 @@ impl Default for Config {
             prefs: None,
             barter: None,
             notify: Default::default(),
+            overlay: Default::default(),
         }
     }
 }
@@ -285,6 +288,7 @@ impl Config {
             self.capture_dir.clear();
         }
         self.notify = self.notify.clamped();
+        self.overlay = self.overlay.clamped();
         self
     }
 
@@ -327,6 +331,8 @@ impl Config {
         );
         (self.extensions, self.extensions_off, self.extension_order) =
             (c.extensions, c.extensions_off, c.extension_order);
+        // Windows on the host's own screen.
+        self.overlay = c.overlay;
         self
     }
 

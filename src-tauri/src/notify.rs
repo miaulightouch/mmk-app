@@ -69,15 +69,18 @@ pub enum Channel {
     Native,
     /// Web Push to a phone, also with its page closed (src/push.rs).
     Push,
+    /// A floating window over the game (src/overlay.rs).
+    Overlay,
 }
 
 impl Channel {
     /// Those that can be chosen in this version.
-    pub const PROVIDED: [Channel; 4] = [
+    pub const PROVIDED: [Channel; 5] = [
         Channel::App,
         Channel::Remote,
         Channel::Native,
         Channel::Push,
+        Channel::Overlay,
     ];
 }
 
