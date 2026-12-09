@@ -35,7 +35,7 @@ const LOOK: Record<QuestPhase, string> = {
     :data-phase="row.phase"
     data-quest
   >
-    <GameIcon kind="npc" :name="row.icon" :size="48">
+    <GameIcon kind="npc" :name="row.icon" :size="48" bare>
       <!-- No portrait (a giver the client has none for): the kind of thing it is, not an empty box. -->
       <span size-full flex items-center justify-center text-muted data-fallback>
         <Icon :name="row.job ? 'hammer' : 'tasks'" :size="26" />
