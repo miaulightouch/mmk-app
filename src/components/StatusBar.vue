@@ -53,7 +53,7 @@ const rows = computed(() => {
     flex items-center gap-2 px-3 py-1 bg-warn text-on-warn text-xs font-bold
   >
     <span shrink-0 aria-hidden="true">⚠</span>
-    <span min-w-0>{{ t('認不出是哪個遊戲帳號：資料先暫存，認出後歸到該帳號（換地圖或重新登入角色就認得出）') }}</span>
+    <span min-w-0>{{ t('警告：無法取得角色資料，請重新進出地區或重新登入角色。') }}</span>
   </footer>
   <PopoverRoot v-else>
     <PopoverTrigger as-child>
