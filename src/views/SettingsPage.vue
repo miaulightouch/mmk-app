@@ -318,7 +318,8 @@ const LANG_OPTIONS = lang.options
 
 /** The notices made, each with how long before its moment (barter's stock is back at the shop's reset: no lead). */
 const NOTICE_ROWS = [
-  { key: 'altering', title: N('加工完成') },
+  { key: 'altering', title: N('加工單件完成') },
+  { key: 'alteringAll', title: N('加工全部完成') },
   { key: 'daily', title: N('每日任務未完成') },
   { key: 'weekly', title: N('每週任務未完成') },
   { key: 'barter', title: N('以物易物可再買') },
