@@ -320,6 +320,42 @@ message GameData {
   // language, by the app's term id (`crit`, `cancel`, `cat_weapon`, …; the ids are the core's `UI_TERMS`). A term
   // the client does not give is absent. Since contract 1.21.
   map<string, string> ui_terms = 51;
+  // How each item is made, by the item's key (the key an ItemStock has): every recipe that makes it. Each ingredient
+  // is an item key too, so a recipe can be followed down to what has no recipe. Since contract 1.21. (51 is ui_terms,
+  // 52 socketables.)
+  map<uint32, RecipeList> recipes = 53;
+}
+
+// Every way to make one item. Since contract 1.21.
+message RecipeList {
+  repeated Recipe recipes = 1;
+}
+
+// One way to make an item: what it takes and how much one run makes. Since contract 1.21.
+message Recipe {
+  // What one run takes.
+  repeated RecipeIngredient ingredients = 1;
+  // How many of the item one run makes.
+  uint32 yield = 2;
+  RecipeSource source = 3;
+  // For RECIPE_SOURCE_ALTERING: the facility, numbered as AlteringFacility (from 1); 0 otherwise.
+  uint32 facility = 4;
+  // When the recipe opens (Unix seconds; 0: always).
+  double start = 5;
+}
+
+message RecipeIngredient {
+  // The item's key.
+  uint32 key = 1;
+  uint32 amount = 2;
+}
+
+enum RecipeSource {
+  RECIPE_SOURCE_UNSPECIFIED = 0;
+  // Made by hand from the crafting menu.
+  RECIPE_SOURCE_CRAFTING = 1;
+  // Made in an altering facility.
+  RECIPE_SOURCE_ALTERING = 2;
 }
 
 // An item's or a money's name and icon. Since contract 1.20.
