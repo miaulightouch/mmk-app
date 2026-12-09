@@ -94,6 +94,8 @@ pub struct Gear {
     pub rune_effects: Vec<GearEffect>,
     /// What its enchantment and amplification give.
     pub enchant_effects: Vec<GearEffect>,
+    /// What each socket gives (one list for each of `socket_keys`): the gem's own effects and its own rolls.
+    pub socket_effects: Vec<Vec<GearEffect>>,
 }
 
 impl From<&v1::EquippedItem> for Gear {
@@ -116,6 +118,11 @@ impl From<&v1::EquippedItem> for Gear {
             rune_key: i.rune_key,
             rune_effects: i.rune_effects.iter().map(GearEffect::from).collect(),
             enchant_effects: i.enchant_effects.iter().map(GearEffect::from).collect(),
+            socket_effects: i
+                .socket_effects
+                .iter()
+                .map(|s| s.effects.iter().map(GearEffect::from).collect())
+                .collect(),
         }
     }
 }

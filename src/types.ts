@@ -1513,7 +1513,14 @@ export type ItemStockState = {
 /**
  * How many of a gem or a rune (`GameNames.socketables` key) are held.
  */
-export type SocketableStockState = { key: number; count: number }
+export type SocketableStockState = {
+  key: number
+  count: number
+  /**
+   * What this one gives, its own rolls counted (gems of one key with other rolls are other stocks).
+   */
+  effects: Array<GearEffect>
+}
 
 /**
  * One effect, as the game words it, and what it does to damage where known.
@@ -1791,6 +1798,10 @@ export type Gear = {
    * What its enchantment and amplification give.
    */
   enchantEffects: Array<GearEffect>
+  /**
+   * What each socket gives (one list for each of `socket_keys`): the gem's own effects and its own rolls.
+   */
+  socketEffects: Array<Array<GearEffect>>
 }
 
 /**
