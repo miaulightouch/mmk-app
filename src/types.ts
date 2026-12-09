@@ -941,6 +941,10 @@ export type GameNames = {
    */
   npcs: { [key in string]: string }
   /**
+   * Where the NPCs who give part-time jobs and the moon gates they name stand, by internal name.
+   */
+  placeSpots: { [key in string]: PlaceSpot }
+  /**
    * Barter shops and what they sell.
    */
   barterShops: Array<BarterShop>
@@ -1140,6 +1144,18 @@ export type ArbeitInfo = {
 export type ArbeitKind = 'unknown' | 'basic' | 'dayOfWeek' | 'special'
 
 export type ArbeitDifficulty = 'unknown' | 'easy' | 'normal' | 'hard'
+
+/**
+ * A fixed place in a field zone (metres on the zone's plane, as `Character.x` and `y` are).
+ */
+export type PlaceSpot = {
+  /**
+   * Zone key (`Character.zone`).
+   */
+  zone: number
+  x: number
+  y: number
+}
 
 /**
  * One NPC's barter shop.
@@ -1847,6 +1863,12 @@ export type Character = {
    * Zone key (`GameNames.zones`; 0: in a zone not known).
    */
   zone: number | null
+  /**
+   * Where it stands in that zone, in metres on the zone's plane, on a 2 m grid (so a walk tells little: what it
+   * is for, a part-time job's distance, needs no more); none until the zone tells it.
+   */
+  x: number | null
+  y: number | null
   bag: Load | null
   accountStorage: Load | null
   characterStorage: Load | null
@@ -2044,6 +2066,7 @@ export type Command =
   | 'replay_detail'
   | 'fight_hits'
   | 'game_names'
+  | 'place_spots'
   | 'icons_ready'
   | 'progress'
   | 'character'

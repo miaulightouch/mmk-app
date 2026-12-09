@@ -188,7 +188,7 @@ export function questProgress(q: QuestRow): number {
  * (`accepted`, with the time it must be done by) or done; what it is about is its one objective, which the game
  * tells no progress of.
  */
-export function arbeitLog(b: ArbeitBoard, now: number, here = ''): QuestGroup[] {
+export function arbeitLog(b: ArbeitBoard, now: number, here = '', at: Standing | null = null): QuestGroup[] {
   const row = (j: ArbeitRow): QuestRow => ({
     quest: j.quest,
     instance: 0,
@@ -196,7 +196,7 @@ export function arbeitLog(b: ArbeitBoard, now: number, here = ''): QuestGroup[] 
     job: true,
     title: j.title,
     description: '',
-    sub: [j.npc, j.place].filter(Boolean).join('・'),
+    sub: [j.npc, j.place, metres(j, at)].filter(Boolean).join('・'),
     status: j.status === 'accepted' ? 'accepted' : j.status === 'done' ? 'done' : 'open',
     phase: j.status,
     icon: j.npcIcon,
@@ -208,9 +208,12 @@ export function arbeitLog(b: ArbeitBoard, now: number, here = ''): QuestGroup[] 
     rewarded: j.rewarded,
     filter: null,
   })
-  // The jobs in the town the character is in come first (stable: the rest keep the board's order).
-  const rank = (j: ArbeitRow) => (inTown(j.place, here) ? 0 : 1)
-  const rows = [...b.rows].sort((a, c) => rank(a) - rank(c)).map(row)
+  // Those whose place is known in the zone the character is in come first, the nearest first; then those in the same
+  // town by name; the rest keep the board's order (the sort is stable).
+  const rank = (j: ArbeitRow) => (distance(j, at) != null ? 0 : inTown(j.place, here) ? 1 : 2)
+  const rows = [...b.rows]
+    .sort((a, c) => rank(a) - rank(c) || (distance(a, at) ?? 0) - (distance(c, at) ?? 0))
+    .map(row)
   return ORDER.map((key) => ({ key, title: GROUP[key], rows: rows.filter((x) => x.status === key) })).filter(
     (g) => g.rows.length,
   )
@@ -226,4 +229,19 @@ export function inTown(place: string, zone: string): boolean {
   let n = 0
   while (n < place.length && n < zone.length && place[n] === zone[n]) n++
   return n >= 2
+}
+
+/** Where our character stands (`Character`): the zone's key and the metres on its plane. */
+export type Standing = { zone: number; x: number; y: number }
+
+/** Metres from where the character stands to a job's place, when both are in the same zone; else `null`. */
+export function distance(j: ArbeitRow, at: Standing | null): number | null {
+  if (!at || !j.spot || j.spot.zone !== at.zone) return null
+  return Math.hypot(j.spot.x - at.x, j.spot.y - at.y)
+}
+
+/** The distance as shown: down to 5 m, as the game's own board shows it (INFERRED from one job: 54.7 m shown as 50). */
+function metres(j: ArbeitRow, at: Standing | null): string {
+  const d = distance(j, at)
+  return d == null ? '' : `${Math.floor(d / 5) * 5}m`
 }

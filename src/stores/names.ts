@@ -33,6 +33,7 @@ const EMPTY: GameNames = {
   arbeits: {},
   arbeitRenewMinutes: 0,
   npcs: {},
+  placeSpots: {},
   barterShops: [],
   equipment: {},
   equipmentIcons: {},
@@ -62,6 +63,12 @@ export const useNamesStore = defineStore('names', () => {
     useIconsVersion(n?.iconsVersion ?? '')
     names.value = { ...EMPTY, ...n }
     setGameTerms(names.value.uiTerms)
+  }
+
+  /** The places the core ships with and those the app has seen since (asked for again as more are seen). */
+  async function loadSpots() {
+    const spots = await api.placeSpots()
+    if (spots) names.value = { ...names.value, placeSpots: spots }
   }
 
   const monsterName = (key: number | null | undefined) =>
@@ -95,6 +102,7 @@ export const useNamesStore = defineStore('names', () => {
     names,
     iconsReady,
     load,
+    loadSpots,
     monsterName,
     actorName,
     zoneName,

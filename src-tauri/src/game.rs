@@ -263,6 +263,8 @@ pub struct GameNames {
     pub arbeit_renew_minutes: u32,
     /// NPC names as the game shows them, by internal name (`ArbeitJobState.npc`).
     pub npcs: HashMap<String, String>,
+    /// Where the NPCs who give part-time jobs and the moon gates they name stand, by internal name.
+    pub place_spots: HashMap<String, PlaceSpot>,
     /// Barter shops and what they sell.
     pub barter_shops: Vec<BarterShop>,
     /// The client's icons as they were read (`GameData.icons_version`): another client (the other service, or this
@@ -581,6 +583,17 @@ pub struct ArbeitInfo {
     pub reward: String,
 }
 
+/// A fixed place in a field zone (metres on the zone's plane, as `Character.x` and `y` are).
+#[derive(Default, Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct PlaceSpot {
+    /// Zone key (`Character.zone`).
+    pub zone: u32,
+    pub x: f32,
+    pub y: f32,
+}
+
 /// A part-time job's kind (`dayOfWeek`: offered on given days of the week).
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -840,6 +853,20 @@ impl From<&v1::GameData> for GameNames {
                 .collect(),
             arbeit_renew_minutes: g.arbeit_renew_minutes,
             npcs: g.npcs.clone(),
+            place_spots: g
+                .place_spots
+                .iter()
+                .map(|(k, p)| {
+                    (
+                        k.clone(),
+                        PlaceSpot {
+                            zone: p.zone,
+                            x: p.x,
+                            y: p.y,
+                        },
+                    )
+                })
+                .collect(),
             buff_icons: m(&g.buff_icons),
             rune_icons: m(&g.rune_icons),
             equipment: m(&g.equipment),
@@ -1024,7 +1051,14 @@ pub(crate) fn load_game(
                 g.region
             ));
         }
-        tracker.lock().use_game(&g);
+        {
+            let mut t = tracker.lock();
+            t.use_game(&g);
+            // What was seen of the places is kept per service, beside the game data.
+            t.character
+                .places
+                .attach(dir.join(format!("places-{region}.json")));
+        }
         let game = Arc::new(Game::from(g));
         let _ = slot.set(game.clone());
         web::emit(&app, "names", ());

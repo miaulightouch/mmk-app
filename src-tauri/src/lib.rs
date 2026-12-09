@@ -16,6 +16,7 @@ mod notify;
 mod notify_native;
 mod overlay;
 mod pcap;
+mod places;
 mod profile;
 mod progress;
 mod push;
@@ -809,6 +810,24 @@ fn tailscale_installed() -> bool {
     tailscale::installed()
 }
 
+/// Where the NPCs who give part-time jobs and the moon gates they name stand: those the core ships with and those the
+/// app has seen (places.rs). Asked for again as more are seen.
+#[tauri::command]
+fn place_spots(state: State<'_, App>) -> std::collections::HashMap<String, game::PlaceSpot> {
+    let shipped = state
+        .game
+        .get()
+        .map(|g| g.names.place_spots.clone())
+        .unwrap_or_default();
+    state
+        .engine
+        .tracker
+        .lock()
+        .character
+        .places
+        .merged(&shipped)
+}
+
 /// Display names by table key, empty until read from the game client.
 #[tauri::command]
 fn game_names(state: State<'_, App>) -> Option<game::GameNames> {
@@ -855,6 +874,7 @@ commands::commands! {
     replay_detail => |app, args| commands::found(replay_detail(app.state(), args.get("id")?, args.get("at")?)),
     fight_hits => |app, args| commands::found(fight_hits(app.state(), args.get("id")?, args.get("who")?).await),
     game_names => |app, args| commands::ok(game_names(app.state())),
+    place_spots => |app, args| commands::ok(place_spots(app.state())),
     icons_ready => |app, args| commands::ok(icons_ready(app.state())),
     progress => |app, args| commands::ok(progress(app.state())),
     character => |app, args| commands::ok(character(app.state())),

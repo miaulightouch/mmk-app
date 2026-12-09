@@ -20,10 +20,17 @@ import { useProgressStore } from '@/stores/progress'
 const store = useProgressStore()
 const names = useNamesStore()
 const live = useCharacterStore()
-onMounted(() => void store.load())
+onMounted(() => {
+  void store.load()
+  void names.loadSpots()
+})
 
 const now = ref(Date.now() / 1000)
-useIntervalFn(() => (now.value = Date.now() / 1000), 30_000)
+useIntervalFn(() => {
+  now.value = Date.now() / 1000
+  // Places the app has seen since (an NPC walked past).
+  void names.loadSpots()
+}, 30_000)
 
 const pick = ref<string | null>(null)
 const chars = computed(() => store.progress.characters)
@@ -76,7 +83,14 @@ const here = computed(() => {
   const l = live.now
   return l && l.name === char.value?.name ? (names.zoneName(l.zone) ?? '') : ''
 })
-const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, now.value, here.value) : null))
+/** Where it stands in that zone (told once it moved; none for another character's). */
+const at = computed(() => {
+  const l = live.now
+  return l && l.name === char.value?.name && l.zone != null && l.x != null && l.y != null
+    ? { zone: l.zone, x: l.x, y: l.y }
+    : null
+})
+const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, now.value, here.value, at.value) : null))
 </script>
 
 <template>

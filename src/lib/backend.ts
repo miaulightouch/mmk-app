@@ -31,6 +31,7 @@ import type {
   TimelineDetail,
   UpdateState,
   WebAccess,
+  PlaceSpot,
 } from '@/types'
 
 export interface Backend {
@@ -105,6 +106,7 @@ export const api = {
   /** The recordings folder holds files. */
   hasCaptures: () => call<boolean>('has_captures'),
   gameNames: () => call<GameNames | null>('game_names'),
+  placeSpots: () => call<{ [key in string]: PlaceSpot }>('place_spots'),
   iconsReady: () => call<boolean>('icons_ready'),
   /** Our characters' daily and weekly missions as last heard (changes: `progress` events). */
   progress: () => call<Progress>('progress'),

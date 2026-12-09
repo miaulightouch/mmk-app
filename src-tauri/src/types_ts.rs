@@ -11,7 +11,7 @@ use crate::ext::ExtEvent;
 use crate::game::{
     AbyssDifficulty, AbyssGroupInfo, AbyssSchedule, AbyssStageInfo, AlteringItem, ArbeitDifficulty,
     ArbeitInfo, ArbeitKind, BarterCycle, BarterProduct, BarterScope, BarterShop,
-    DimensionHoleLimits, GameNames, GearEffect, GearEffectKind, ItemInfo, MissionInfo,
+    DimensionHoleLimits, GameNames, GearEffect, GearEffectKind, ItemInfo, MissionInfo, PlaceSpot,
     RaidGroupInfo, RaidInfo, RaidSchedule, Rarity, Recipe, RecipeIngredient, Socketable,
 };
 use crate::notify::{
@@ -119,6 +119,7 @@ fn generate() -> String {
         ArbeitInfo,
         ArbeitKind,
         ArbeitDifficulty,
+        PlaceSpot,
         BarterShop,
         BarterCycle,
         BarterScope,

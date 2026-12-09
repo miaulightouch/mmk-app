@@ -48,6 +48,8 @@ test('items: how full a place is, what is held', async ({ page }, info) => {
       job: 100005,
       level: 86,
       combatScore: 43000,
+      x: null,
+      y: null,
       zone: 100001,
       bag: null,
       accountStorage: null,

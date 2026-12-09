@@ -243,6 +243,7 @@ export async function createFixture(): Promise<Backend> {
     ext_open_dir: () => {},
     open_captures_dir: () => {},
     has_captures: () => params.has('captures'),
+    place_spots: () => ({}),
     game_names: () => ({
       ...names,
       missions: SAMPLE_MISSIONS,
