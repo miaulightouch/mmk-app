@@ -668,6 +668,14 @@ export default {
   '同場打{target}的其他擊推算（防禦等）': 'Worked out from the other hits on {target} (defence and the like)',
   '沒有擴充元件。': 'No extension components.',
   '接收到解碼完成 (Avg/Max)': 'Received to decoded (Avg/Max)',
+  懸浮窗通知: 'Overlay',
+  懸浮窗位置: 'Overlay position',
+  調整位置: 'Adjust',
+  懸浮窗通知停留: 'Overlay notice duration',
+  懸浮窗大小: 'Overlay size',
+  拖曳移動: 'Drag to move',
+  固定: 'Pin',
+  '通知會顯示在這裡。': 'Notices show here.',
 } as Record<string, string>
 
 /** Texts the app's backend writes (errors, status); `{e}` stands for a part that varies. */

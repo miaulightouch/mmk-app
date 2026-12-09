@@ -340,6 +340,7 @@ const CHANNELS = computed(() => [
   { value: 'remote' as Channel, text: t('遠端檢視通知'), icon: 'globe' as const },
   { value: 'native' as Channel, text: t('Windows 通知'), icon: 'desktop' as const },
   { value: 'push' as Channel, text: t('手機推播'), icon: 'phone' as const, note: pushDevices.value ? undefined : t('尚無手機啟用') },
+  { value: 'overlay' as Channel, text: t('懸浮窗通知'), icon: 'pin' as const },
 ])
 /** Where the rules send notices now (as set here, saved or not): where a try goes. */
 const chosenChannels = computed(() => {
@@ -616,6 +617,17 @@ onMounted(async () => {
                   />
                 </SettingRow>
                 <SettingRow :title="t('手機推播')" :hint="t('在手機的遠端檢視設定裡啟用。已啟用 {n} 支。', { n: pushDevices })" />
+                <template v-if="!remote">
+                  <SettingRow :title="t('懸浮窗位置')">
+                    <button type="button" class="btn" @click="api.overlayEdit()">{{ t('調整位置') }}</button>
+                  </SettingRow>
+                  <SettingRow :title="t('懸浮窗通知停留')" :off="!form.notify.enabled">
+                    <NumberField v-model="form.overlay.noticeSecs" :unit="t('秒')" :min="0" :max="300" :label="t('懸浮窗通知停留')" />
+                  </SettingRow>
+                  <SettingRow :title="t('懸浮窗大小')">
+                    <NumberField v-model="form.overlay.notice.scale" unit="%" :min="50" :max="300" :label="t('懸浮窗大小')" />
+                  </SettingRow>
+                </template>
                 <SettingRow
                   :title="t('安靜時段')"
                   :hint="t('這段時間只記在鈴鐺清單，不跳出、不推播。')"

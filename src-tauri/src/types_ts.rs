@@ -17,6 +17,7 @@ use crate::notify::{
     Channel, DevicePrefs, NoticeKind, Notification, NotifyConfig, NotifyList, NotifyRule,
     QuietHours,
 };
+use crate::overlay::{OverlayConfig, OverlayFrame};
 use crate::profile::ProfileInfo;
 use crate::progress::{
     AbyssSeasonState, AbyssStageState, AlteringFacility, AlteringQueueState, AlteringState,
@@ -89,6 +90,8 @@ fn generate() -> String {
         CloseAction,
         Language,
         NotifyConfig,
+        OverlayFrame,
+        OverlayConfig,
         NotifyRule,
         Channel,
         QuietHours,

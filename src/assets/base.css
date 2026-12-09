@@ -6,6 +6,10 @@ html, body { height: 100%; }
 body {
   @apply bg-bg text-text text-sm font-sans select-none overflow-hidden;
 }
+/* A floating window over the game (src/overlay/): the game shows through what is not a card. */
+html.overlay, html.overlay body, html.overlay #app { background: transparent; height: auto; }
+html.overlay #app { display: block; }
+
 /* Top bar, the side menu and the page, replay bar, status bar. */
 #app { height: 100%; display: grid; grid-template-rows: auto 1fr auto auto; grid-template-columns: minmax(0, 1fr); }
 #app > .body { display: flex; min-height: 0; min-width: 0; }
