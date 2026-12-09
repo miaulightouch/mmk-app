@@ -102,12 +102,12 @@ export default defineConfig({
   variants: [
     // The window's width as the page sees it: what the window has, over the page zoom (src/lib/zoom.ts sets
     // data-bp on <html>: the breakpoints reached; and data-short). A media query would not follow the zoom.
-    // Ahead of the preset's own sm: lg: xl: max-sm:, which would take these names.
+    // Ahead of the preset's own sm: md: lg: xl: max-sm:, which would take these names.
     {
       name: 'zoomed-breakpoints',
       order: -1,
       match: (matcher) => {
-        const m = /^(max-)?(sm|lg|xl):/.exec(matcher)
+        const m = /^(max-)?(sm|md|lg|xl):/.exec(matcher)
         if (!m) return matcher
         const reached = `[data-bp~='${m[2]}']`
         return { matcher: matcher.slice(m[0].length), selector: (s) => `:root${m[1] ? `:not(${reached})` : reached} ${s}` }
