@@ -1,7 +1,7 @@
 // What the character page shows of our character (views/CharacterPage.vue): its gear in two columns as the game lays
 // it out around the character, what it is doing, and how much it carries.
 import { N } from '@/lib/i18n'
-import { KIND, questText } from '@/lib/quests'
+import { questText } from '@/lib/quests'
 import type {
   Activity,
   Character,
@@ -135,16 +135,20 @@ export function movedQuest(before: QuestCounts | null, now: QuestCounts): number
   return null
 }
 
+/** Which kinds of quest one is likelier on, first. */
+const ON: Record<QuestState['kind'], number> = { main: 0, side: 1, event: 2, lowMain: 3, unknown: 4 }
+
 /**
  * The quest the character is on, as best told: the game says nothing of which one is tracked, so it is the one whose
- * objectives moved last (`recent`), or else the first accepted one still to be done, the main story first.
+ * objectives moved last (`recent`), or else the first accepted one still to be done: the main story, then side quests,
+ * events, and the weekly goals last (always there, seldom what one is on).
  */
 export function activeQuest(quests: QuestState[] | null | undefined, recent: number | null): QuestState | null {
   const accepted = (quests ?? []).filter((q) => q.status === 'accepted')
   const open = (q: QuestState) => q.objectives.some((o) => o.goal > 0 && o.count < o.goal)
   return (
     accepted.find((q) => q.instance === recent && open(q)) ??
-    accepted.filter(open).sort((a, b) => KIND[a.kind] - KIND[b.kind])[0] ??
+    accepted.filter(open).sort((a, b) => ON[a.kind] - ON[b.kind])[0] ??
     null
   )
 }

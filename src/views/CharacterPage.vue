@@ -23,6 +23,7 @@ import {
   wallet,
 } from '@/lib/character'
 import { N, t } from '@/lib/i18n'
+import { questText } from '@/lib/quests'
 import { useCharacterStore } from '@/stores/character'
 import { useNamesStore } from '@/stores/names'
 import { useProgressStore } from '@/stores/progress'
@@ -60,9 +61,15 @@ const quest = computed(() => {
   return q ? questLine(q, names.names) : null
 })
 
+/** Icons the app could not give (a dyeable piece's: not made yet): the slot's letter stands in. */
+const broken = ref(new Set<string>())
 const gearIcon = (g: Gear) => {
   const n = names.iconsReady ? names.names.equipmentIcons?.[g.key] : undefined
-  return n ? iconUrl('item', n) : undefined
+  const url = n ? iconUrl('item', n) : undefined
+  return url && !broken.value.has(url) ? url : undefined
+}
+const failed = (url: string | undefined) => {
+  if (url) broken.value = new Set(broken.value).add(url)
 }
 const itemIcon = (x: { icon: string; rune: boolean }) =>
   names.iconsReady && x.icon ? iconUrl(x.rune ? 'rune' : 'item', x.icon) : undefined
@@ -74,7 +81,10 @@ const PLACES: { key: Place; text: string }[] = [
   { key: 'characterStorage', text: N('角色倉庫') },
 ]
 const items = computed(() => heldItems(records.value?.inventory, place.value, names.names.items ?? {}))
-const itemName = (x: { key: number; name: string }) => x.name || t('道具 {key}', { key: x.key })
+/** As the game shows it: a name can hold the game's markers (a rune's tier). */
+const shown = (x: string) => questText(x, names.names.npcs, names.names.questWords ?? {})
+const itemName = (x: { key: number; name: string }) => shown(x.name) || t('道具 {key}', { key: x.key })
+const moneyName = (m: { money: number; name: string }) => shown(m.name) || t('貨幣 {key}', { key: m.money })
 const money = computed(() => wallet(records.value?.inventory, names.names.moneys ?? {}))
 
 const gearName = (g: Gear) => names.names.equipment[g.key] || t('裝備 {key}', { key: g.key })
@@ -146,6 +156,7 @@ const barTone = (s: number | null) =>
                 v-if="s.gear && gearIcon(s.gear)"
                 :src="gearIcon(s.gear)"
                 alt=""
+                @error="failed(gearIcon(s.gear!))"
                 shrink-0
                 w-10
                 h-10
@@ -321,12 +332,12 @@ const barTone = (s: number | null) =>
             inline-flex
             items-center
             gap-1
-            :title="m.name || t('貨幣 {key}', { key: m.money })"
+            :title="moneyName(m)"
             data-money
             :data-key="m.money"
           >
             <img v-if="itemIcon(m)" :src="itemIcon(m)" alt="" w-5 h-5 object-contain />
-            <span v-else class="hint">{{ m.name || t('貨幣 {key}', { key: m.money }) }}</span>
+            <span v-else class="hint">{{ moneyName(m) }}</span>
             <span tabular-nums>{{ m.amount.toLocaleString() }}</span>
           </li>
           <li v-if="!money.length" class="hint">—</li>
