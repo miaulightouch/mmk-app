@@ -8,7 +8,10 @@ test('altering: each work with how far it is and the time it has left', async ({
   await page.evaluate(() => (location.hash = '#/altering'))
 
   const facilities = page.locator('[data-facility]')
-  await expect(facilities).toHaveCount(3)
+  // All six facilities, in the game's order; those making nothing as an empty card (no count, no time left).
+  await expect(facilities).toHaveCount(6)
+  const busy = page.locator('[data-facility]:not([data-idle])')
+  await expect(busy).toHaveCount(3)
   const metal = facilities.first()
   await expect(metal.locator('[data-work]')).toHaveCount(3)
   // One done (its result to take), one half made, one not started.
@@ -17,10 +20,13 @@ test('altering: each work with how far it is and the time it has left', async ({
   await expect(metal.locator('[data-percent]')).toHaveText(['100%', '50%', '0%'])
   await expect(metal.locator('[data-total]')).toContainText(/全部完成 2:59:\d\d/)
   // Leather as a recording told it: three done, the fourth at 45%, two waiting.
-  const leather = facilities.nth(2)
+  const leather = facilities.nth(3)
   await expect(leather.locator('[data-percent]')).toHaveText(['100%', '100%', '100%', '45%', '0%', '0%'])
   await expect(leather.locator('[data-total]')).toContainText(/全部完成 10:53:\d\d/)
-  await expect(page.locator('[data-idle]')).toContainText('閒置：布料加工設備、藥品加工設備、食材加工設備')
+  const idle = page.locator('[data-facility][data-idle]')
+  await expect(idle.locator('header b')).toHaveText(['布料加工設備', '藥品加工設備', '食材加工設備'])
+  await expect(idle).toContainText(['目前沒有加工中的項目。', '目前沒有加工中的項目。', '目前沒有加工中的項目。'])
+  await expect(idle.locator('[data-count], [data-total], [data-work]')).toHaveCount(0)
 
   // Only the work being made counts down; the one waiting its turn shows its own length (2 h, not counting the hour
   // left of the one before it) and stays put; the facility's time left in all counts down too.
@@ -110,6 +116,32 @@ test('altering: each work with how far it is and the time it has left', async ({
     return m.scrollWidth - m.clientWidth
   })
   expect(wide, 'wider than the page').toBe(0)
+
+  // Each facility's header: its name on the left; on the right the time left in all, then a gap, then the works done
+  // of all at the far right; all on one line, none of it cut off or wider than the card.
+  await expect(busy.locator('[data-count]')).toHaveText(['1/3', '0/7', '3/6'])
+  const heads = await busy.locator('header').evaluateAll((hs) =>
+    hs.map((h) => {
+      const box = (s: string) => h.querySelector(s)!.getBoundingClientRect()
+      const [name, total, count] = [box('b'), box('[data-total]'), box('[data-count]')]
+      const inner = h.getBoundingClientRect().right - parseFloat(getComputedStyle(h).paddingRight)
+      const mid = (r: DOMRect) => r.top + r.height / 2
+      return {
+        last: h.lastElementChild!.hasAttribute('data-count'),
+        atRight: Math.abs(count.right - inner) < 1,
+        gap: count.left - total.right,
+        afterName: total.left >= name.right,
+        oneLine: Math.max(mid(name), mid(total), mid(count)) - Math.min(mid(name), mid(total), mid(count)) < 2,
+        wide: h.scrollWidth > h.clientWidth,
+        cut: [...h.querySelectorAll('[data-total], [data-count]')].some((e) => e.scrollWidth > e.clientWidth),
+      }
+    }),
+  )
+  for (const h of heads) {
+    expect(h, 'header laid out').toMatchObject({ last: true, atRight: true, afterName: true, oneLine: true })
+    expect(h, 'header whole').toMatchObject({ wide: false, cut: false })
+    expect(h.gap, 'gap before the count').toBeGreaterThanOrEqual(12)
+  }
 
   // A character with none told yet.
   await page.getByRole('button', { name: '小號' }).click()
