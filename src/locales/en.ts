@@ -707,6 +707,12 @@ export default {
   標示隊友: 'Mark party',
   標示寶箱: 'Mark chests',
   標示小珠子: 'Mark quest orbs',
+  傷害排行: 'Damage ranking',
+  '戰鬥中的傷害排行，固定在遊戲上。': 'Damage ranking of the fight going on, pinned over the game.',
+  傷害排行位置: 'Damage ranking position',
+  傷害排行大小: 'Damage ranking size',
+  傷害排行列數: 'Damage ranking rows',
+  傷害排行透明度: 'Damage ranking opacity',
 } as Record<string, string>
 
 /** Texts the app's backend writes (errors, status); `{e}` stands for a part that varies. */

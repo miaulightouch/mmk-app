@@ -695,6 +695,21 @@ onMounted(async () => {
                 <SettingRow :title="t('通知懸浮窗大小')">
                   <NumberField v-model="form.overlay.notice.scale" unit="%" :min="50" :max="300" :label="t('通知懸浮窗大小')" />
                 </SettingRow>
+                <SettingRow :title="t('傷害排行')" :hint="t('戰鬥中的傷害排行，固定在遊戲上。')" toggle>
+                  <Toggle v-model="form.overlay.meter.on" :label="t('傷害排行')" />
+                </SettingRow>
+                <SettingRow :title="t('傷害排行位置')" :off="!form.overlay.meter.on">
+                  <button type="button" class="btn" :disabled="!form.overlay.meter.on" @click="api.overlayEdit('meter')">{{ t('調整位置') }}</button>
+                </SettingRow>
+                <SettingRow :title="t('傷害排行大小')" :off="!form.overlay.meter.on">
+                  <NumberField v-model="form.overlay.meter.frame.scale" unit="%" :min="50" :max="300" :label="t('傷害排行大小')" :disabled="!form.overlay.meter.on" />
+                </SettingRow>
+                <SettingRow :title="t('傷害排行列數')" :off="!form.overlay.meter.on">
+                  <NumberField v-model="form.overlay.meter.rows" unit="" :min="1" :max="10" :label="t('傷害排行列數')" :disabled="!form.overlay.meter.on" />
+                </SettingRow>
+                <SettingRow :title="t('傷害排行透明度')" :off="!form.overlay.meter.on">
+                  <NumberField v-model="form.overlay.meter.opacity" unit="%" :min="30" :max="100" :label="t('傷害排行透明度')" :disabled="!form.overlay.meter.on" />
+                </SettingRow>
                 <SettingRow :title="t('小地圖')" :hint="t('疊在遊戲的小地圖上：拖到同一位置、調成同樣大小後按「固定」。')" toggle>
                   <Toggle v-model="form.overlay.minimap.on" :label="t('小地圖')" />
                 </SettingRow>
