@@ -62,8 +62,8 @@ export const RANK_TD = 'px-1 py-0.5 border-b border-line/60 whitespace-nowrap'
     <i ref="fill" absolute inset-y-0 left-0 rounded class="bg-white/10" :style="covered ? { width, background: color, opacity: 0.5 } : { width }"></i>
     <span ref="who" relative flex items-center gap-0.5 min-w-0 pl-1 whitespace-nowrap text-sm text-strong text-shadow-sm :class="{ 'font-semibold': self }">
       <img v-if="jobIcon" shrink-0 size-5 min-w-5 :src="jobIcon" :alt="job" :title="job" @error="hideBroken" />
-      <Icon v-else-if="side === 'pet'" shrink-0 p-px text-chip name="pet" :size="18" :label="t('寵物')" />
-      <Icon v-else-if="side === 'companion'" shrink-0 p-px text-chip name="companion" :size="18" :label="t('NPC')" />
+      <Icon v-else-if="side === 'pet'" shrink-0 p-px text-chip name="pet" :size="18" :label="t('common.pet')" />
+      <Icon v-else-if="side === 'companion'" shrink-0 p-px text-chip name="companion" :size="18" :label="t('common.npc')" />
       <i v-else-if="names.iconsReady" shrink-0 size-5 min-w-5></i>
       <button
         v-if="starName"
@@ -72,8 +72,8 @@ export const RANK_TD = 'px-1 py-0.5 border-b border-line/60 whitespace-nowrap'
         :class="self ? 'text-self' : 'text-faint hover:text-self'"
         class="disabled:cursor-default after:(content-empty absolute -inset-x-1 -inset-y-1.5)"
         :disabled="auto"
-        :title="auto ? t('自動偵測為自己') : t('標記為自己')"
-        :aria-label="auto ? t('自動偵測為自己') : t('標記為自己')"
+        :title="auto ? t('meter.autoSelf') : t('meter.markSelf')"
+        :aria-label="auto ? t('meter.autoSelf') : t('meter.markSelf')"
         @click.stop="prefs.toggleSelf(starName)"
       >
         <!-- Looks as small as it is; a finger may hit anywhere in the row's height and a little to each side. -->

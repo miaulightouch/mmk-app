@@ -85,10 +85,10 @@ onUnmounted(() => {
       shadow-xl
     >
       <Icon name="grip" :size="14" text-muted pointer-events-none />
-      <span flex-1 text-xs text-muted pointer-events-none>{{ t('拖曳移動') }}</span>
+      <span flex-1 text-xs text-muted pointer-events-none>{{ t('common.dragMove') }}</span>
       <button type="button" class="btn" h-6 px-2 text-xs data-overlay-pin @click="pin(true)">
         <Icon name="pin" :size="12" />
-        {{ t('固定') }}
+        {{ t('common.pin') }}
       </button>
     </div>
     <div v-if="view" class="bg-bg/90" rounded-lg border border-line px-2 py-1.5 grid gap-1 shadow-xl>

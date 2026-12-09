@@ -540,7 +540,9 @@ impl Ctx {
         let name = match &source {
             Source::Live { description, .. } => description.clone(),
             #[cfg(feature = "dev")]
-            Source::Replay { path, .. } => format!("重播 {}", path.display()),
+            Source::Replay { path, .. } => {
+                crate::msg::with("status.replaying", &[("path", &path.display())])
+            }
         };
         let Some(dec) = mmk_core::get() else {
             return self.set_error(mmk_core::MISSING.into());

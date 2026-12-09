@@ -1,6 +1,6 @@
 // The character's part-time job board: the jobs on it, where each is, and when it is renewed. The board is as last
 // told: past its renewal it is of the time before (the game gives other jobs then).
-import { N } from '@/lib/i18n'
+import { N, type Key } from '@/lib/i18n'
 import type { ArbeitDifficulty, ArbeitKind, ArbeitStatus, GameNames, PlaceSpot, Records } from '@/types'
 
 export type ArbeitRow = {
@@ -31,16 +31,15 @@ export type ArbeitBoard = {
   stale: boolean
 }
 
-export const DIFFICULTY: Record<ArbeitDifficulty, string> = {
-  unknown: '',
-  easy: N('簡單'),
-  normal: N('普通'),
-  hard: N('困難'),
+export const DIFFICULTY: Record<Exclude<ArbeitDifficulty, 'unknown'>, Key> = {
+  easy: N('quests.easy'),
+  normal: N('quests.normal'),
+  hard: N('quests.hard'),
 }
-export const STATUS: Record<ArbeitStatus, string> = {
-  open: N('可接'),
-  accepted: N('進行中'),
-  done: N('完成'),
+export const STATUS: Record<ArbeitStatus, Key> = {
+  open: N('quests.open'),
+  accepted: N('quests.progress'),
+  done: N('common.done'),
 }
 
 /**

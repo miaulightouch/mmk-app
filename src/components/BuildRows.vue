@@ -15,16 +15,16 @@ onMounted(() => void update.loadBuild())
 </script>
 
 <template>
-  <SettingRow :title="t('版本')" :hint="build?.dev ? t('開發版') : ''">
+  <SettingRow :title="t('build.version')" :hint="build?.dev ? t('build.dev') : ''">
     <code font-mono text-xs select-all>{{ build ? `v${build.version}` : '—' }}</code>
   </SettingRow>
-  <SettingRow :title="t('建置')">
+  <SettingRow :title="t('build.build')">
     <code font-mono text-xs select-all>{{ build?.commit ?? '—' }}</code>
   </SettingRow>
-  <SettingRow :title="t('核心')" :hint="build?.core ? '' : t('尚未載入。')">
+  <SettingRow :title="t('build.core')" :hint="build?.core ? '' : t('build.notLoaded')">
     <code font-mono text-xs select-all>{{ build?.core ? `v${build.core.version}` : '—' }}</code>
   </SettingRow>
-  <SettingRow v-if="staleUi" :title="t('這個頁面的建置')" :hint="t('比主機舊，重新整理即可更新。')">
+  <SettingRow v-if="staleUi" :title="t('build.pageBuild')" :hint="t('build.olderThanHost')">
     <code font-mono text-xs select-all>{{ UI_COMMIT }}</code>
   </SettingRow>
 </template>

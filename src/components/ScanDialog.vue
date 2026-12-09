@@ -38,7 +38,7 @@ async function start() {
   const mine = ++seq
   error.value = ''
   if (!navigator.mediaDevices?.getUserMedia) {
-    error.value = t('相機需要 https，請改貼上連結。')
+    error.value = t('scan.needsHttps')
     return
   }
   try {
@@ -49,7 +49,7 @@ async function start() {
     if (mine !== seq) return s.getTracks().forEach((tr) => tr.stop())
     stream = s
   } catch {
-    if (mine === seq) error.value = t('無法開啟相機，請允許相機權限或改貼上連結。')
+    if (mine === seq) error.value = t('scan.cameraDenied')
     return
   }
   // The dialog's content mounts a tick after it opens.
@@ -71,7 +71,7 @@ async function start() {
       const img = ctx.getImageData(0, 0, canvas.width, canvas.height)
       const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' })
       if (code && take(code.data)) return
-      if (code) error.value = t('這不是 MMK 的連結。')
+      if (code) error.value = t('scan.notMmkLink')
     }
     timer = window.setTimeout(tick, 150)
   }
@@ -87,14 +87,14 @@ watch(open, (o) => {
 onBeforeUnmount(stop)
 
 function usePasted() {
-  if (!take(pasted.value)) error.value = t('這不是 MMK 的連結。')
+  if (!take(pasted.value)) error.value = t('scan.notMmkLink')
 }
 </script>
 
 <template>
-  <Modal v-model:open="open" :title="t('重新掃描 QR code')">
+  <Modal v-model:open="open" :title="t('common.scanQrCodeAgain')">
     <p text-xs text-muted>
-      {{ t('掃描主機「用手機開啟」的 QR code。') }}
+      {{ t('scan.instruction') }}
     </p>
     <video ref="video" playsinline muted class="aspect-square w-full rounded-lg bg-black object-cover"></video>
     <p v-if="error" role="alert" text-sm class="text-red-500">{{ error }}</p>
@@ -102,16 +102,16 @@ function usePasted() {
       <input
         v-model="pasted"
         type="url"
-        :aria-label="t('貼上連結')"
-        :placeholder="t('貼上連結')"
+        :aria-label="t('scan.pasteLink')"
+        :placeholder="t('scan.pasteLink')"
         class="field"
         min-w-0
         flex-1
       />
-      <button type="submit" class="btn" :disabled="!pasted">{{ t('使用') }}</button>
+      <button type="submit" class="btn" :disabled="!pasted">{{ t('common.use') }}</button>
     </form>
     <template #actions>
-      <button type="button" class="btn" @click="open = false">{{ t('取消') }}</button>
+      <button type="button" class="btn" @click="open = false">{{ t('common.cancel') }}</button>
     </template>
   </Modal>
 </template>

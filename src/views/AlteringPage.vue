@@ -49,7 +49,7 @@ const updated = computed(() => {
 <template>
   <main class="page" min-h-0 overflow-auto p-2 flex flex-col gap-2>
     <p v-if="!char" class="empty" h-full grid place-items-center text-center>
-      {{ t('還沒有角色資料，換區域或傳送後出現。') }}
+      {{ t('common.noCharacterData') }}
     </p>
     <template v-else>
       <div flex flex-wrap items-center gap-1.5>
@@ -63,7 +63,7 @@ const updated = computed(() => {
         >
           {{ c.name }}
         </button>
-        <PageMeta v-if="board && updated" data-updated>{{ t('{time} 的資料', { time: updated }) }}</PageMeta>
+        <PageMeta v-if="board && updated" data-updated>{{ t('altering.asOf', { time: updated }) }}</PageMeta>
       </div>
 
       <div v-if="!board" flex-1 grid place-items-center data-empty>
@@ -71,9 +71,9 @@ const updated = computed(() => {
           <span size-16 grid place-items-center rounded-full bg-raised border border-line text-accent
             ><Icon name="hammer" :size="32"
           /></span>
-          <h2 text-base font-semibold>{{ t('加工追蹤') }}</h2>
+          <h2 text-base font-semibold>{{ t('common.processing') }}</h2>
           <p class="hint" text-sm>
-            {{ t('還沒有加工資料，換區域或傳送後出現。') }}
+            {{ t('altering.noData') }}
           </p>
         </div>
       </div>
@@ -110,15 +110,15 @@ const updated = computed(() => {
                 font-semibold
                 tabular-nums
                 :class="f.left ? 'text-accent' : 'text-good'"
-                :title="t('全部完成還要多久')"
+                :title="t('altering.timeToAllDone')"
                 data-total
-                >{{ f.left ? t('全部完成 {time}', { time: clock(f.left) }) : t('全部完成') }}</span
+                >{{ f.left ? t('altering.allDoneIn', { time: clock(f.left) }) : t('altering.allDone') }}</span
               >
               <span v-if="f.works.length" class="hint" shrink-0 ml-2 tabular-nums data-count
                 >{{ f.done }}/{{ f.works.length }}</span
               >
             </header>
-            <p v-if="!f.works.length" class="hint" px-3 pt-1 pb-3 text-sm>{{ t('目前沒有加工中的項目。') }}</p>
+            <p v-if="!f.works.length" class="hint" px-3 pt-1 pb-3 text-sm>{{ t('altering.empty') }}</p>
             <ul v-else grid gap-x-0.5 gap-y-2.5 pt-1 pb-3 class="grid-cols-6 px-1 sm:grid-cols-7 sm:gap-x-1 sm:px-2">
               <AlteringSlot v-for="(w, i) in f.works" :key="i" :work="w" />
             </ul>

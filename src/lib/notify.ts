@@ -1,17 +1,17 @@
 // Notifications as a device shows them: the host makes them and puts them in this device's language (src-tauri/src/
 // notify.rs); here is what this device does with them, by its own choices (`DevicePrefs`, kept on the device and told
 // to the host, which never changes them), and the device's id the host knows it by.
-import { N, t } from '@/lib/i18n'
+import { N, t, type Key } from '@/lib/i18n'
 import type { DevicePrefs, NoticeKind, Notification } from '@/types'
 
 /** The kinds, in the order the settings list them, with what each is called. */
-export const KINDS: { kind: NoticeKind; text: string }[] = [
-  { kind: 'altering', text: N('加工單件完成') },
-  { kind: 'alteringAll', text: N('加工全部完成') },
-  { kind: 'daily', text: N('每日任務未完成') },
-  { kind: 'weekly', text: N('每週任務未完成') },
-  { kind: 'barter', text: N('以物易物可再買') },
-  { kind: 'quest', text: N('任務快結束') },
+export const KINDS: { kind: NoticeKind; text: Key }[] = [
+  { kind: 'altering', text: N('common.processingEach') },
+  { kind: 'alteringAll', text: N('common.processingAll') },
+  { kind: 'daily', text: N('common.dailyMissionsUnfinished') },
+  { kind: 'weekly', text: N('common.weeklyMissionsUnfinished') },
+  { kind: 'barter', text: N('common.barterRestock') },
+  { kind: 'quest', text: N('common.questEndingSoon') },
 ]
 
 export const DEFAULT_PREFS: DevicePrefs = { toasts: true, muted: [] }
@@ -40,9 +40,9 @@ const pad = (n: number) => String(n).padStart(2, '0')
 /** When a notice was sent, near `now`: 剛剛, minutes or hours ago, else the date and time. */
 export function ago(at: number, now: number): string {
   const s = now - at
-  if (s < 60) return t('剛剛')
-  if (s < 3600) return t('{n} 分鐘前', { n: Math.floor(s / 60) })
-  if (s < 86400) return t('{n} 小時前', { n: Math.floor(s / 3600) })
+  if (s < 60) return t('notify.justNow')
+  if (s < 3600) return t('notify.minutesAgo', { n: Math.floor(s / 60) })
+  if (s < 86400) return t('notify.hoursAgo', { n: Math.floor(s / 3600) })
   const d = new Date(at * 1000)
   return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }

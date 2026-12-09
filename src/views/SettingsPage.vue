@@ -47,17 +47,17 @@ const root = ref<HTMLElement | null>(null)
 const remote = readOnly()
 
 const TABS = [
-  { key: 'capture', text: N('擷取'), title: N('網路擷取') },
-  { key: 'display', text: N('顯示'), title: N('顯示') },
-  { key: 'combat', text: N('戰鬥'), title: N('戰鬥') },
-  { key: 'progress', text: N('進度'), title: N('進度') },
-  { key: 'character', text: N('角色'), title: N('角色') },
-  { key: 'notify', text: N('通知'), title: N('通知') },
-  { key: 'overlay', text: N('懸浮窗'), title: N('懸浮窗') },
-  { key: 'web', text: N('遠端檢視'), title: N('遠端檢視') },
-  { key: 'ext', text: N('擴充元件'), title: N('擴充元件') },
-  { key: 'dev', text: N('開發'), title: N('開發用') },
-  { key: 'about', text: N('關於'), title: N('關於 MMK') },
+  { key: 'capture', text: N('settings.tab.capture'), title: N('settings.capture.title') },
+  { key: 'display', text: N('common.display'), title: N('common.display') },
+  { key: 'combat', text: N('common.combat'), title: N('common.combat') },
+  { key: 'progress', text: N('common.progress'), title: N('common.progress') },
+  { key: 'character', text: N('common.character'), title: N('common.character') },
+  { key: 'notify', text: N('common.notifications'), title: N('common.notifications') },
+  { key: 'overlay', text: N('settings.overlay.title'), title: N('settings.overlay.title') },
+  { key: 'web', text: N('settings.tab.remote'), title: N('settings.tab.remote') },
+  { key: 'ext', text: N('common.extensionComponents'), title: N('common.extensionComponents') },
+  { key: 'dev', text: N('settings.general.dev'), title: N('settings.general.devOnly') },
+  { key: 'about', text: N('common.about'), title: N('common.aboutMmk') },
 ] as const
 /** Tabs a viewer sees but cannot change: the app refuses it too (`Config::for_remote`). */
 const HOST_ONLY: string[] = ['web', 'ext', 'dev', 'about']
@@ -83,8 +83,8 @@ watch(tab, (now) => {
 })
 /** Under the Tailscale button. */
 const tailscaleHint = computed(() => {
-  if (!tailscale.value && !form.value?.webTailscale) return t('這台電腦沒有安裝 Tailscale。')
-  return t('手機推播與螢幕常亮需要 HTTPS；先在 Tailscale 管理後台開啟 HTTPS 憑證。')
+  if (!tailscale.value && !form.value?.webTailscale) return t('settings.remote.tailscaleMissing')
+  return t('settings.remote.httpsNeeded')
 })
 
 // The app looks for updates at start and every few hours; again here if no look has got through yet.
@@ -94,37 +94,37 @@ watch(tab, (now) => {
 })
 /** Where the update stands, under 更新. */
 const updateText = computed(() => {
-  if (update.reopen) return t('已更新到 v{v}，請關閉後重新開啟 MMK。', { v: update.latest ?? '' })
+  if (update.reopen) return t('settings.update.done', { v: update.latest ?? '' })
   if (update.installing)
-    return update.progress === null ? t('下載中…') : t('下載中 {n}%', { n: Math.round(update.progress * 100) })
+    return update.progress === null ? t('settings.update.downloading') : t('settings.update.progress', { n: Math.round(update.progress * 100) })
   if (update.error) return host(update.error)
-  if (update.checking) return t('檢查中…')
-  if (update.latest) return t('有新版本 v{v}。', { v: update.latest })
-  return update.checked ? t('已是最新版本。') : ''
+  if (update.checking) return t('settings.update.checking')
+  if (update.latest) return t('settings.update.available', { v: update.latest })
+  return update.checked ? t('settings.update.upToDate') : ''
 })
 
 /** The game's services: which one MMK follows this run, and which clients run. */
 const region = ref<RegionInfo | null>(null)
-const regionName = (x: string) => (x === 'tw' ? t('台版') : x === 'jp' ? t('日版') : x)
+const regionName = (x: string) => (x === 'tw' ? t('common.regionTw') : x === 'jp' ? t('common.regionJp') : x)
 const REGIONS = computed(() => [
-  { value: 'auto', text: t('自動') },
-  { value: 'tw', text: t('台版') },
-  { value: 'jp', text: t('日版') },
+  { value: 'auto', text: t('settings.general.auto') },
+  { value: 'tw', text: t('common.regionTw') },
+  { value: 'jp', text: t('common.regionJp') },
 ])
 /** Under 遊戲版本. */
 const regionHint = computed(() => {
   const r = region.value
-  if (!r) return t('自動：跟隨執行中的遊戲。')
-  const running = r.running.length ? t('（執行中：{names}）', { names: r.running.map(regionName).join(t('、')) }) : ''
-  const change = form.value && form.value.region !== r.setting ? t('儲存後會重新啟動。') : t('切換會重新啟動。')
-  return t('目前跟隨{name}{running}。{change}', {
+  if (!r) return t('settings.general.regionAutoHint')
+  const running = r.running.length ? t('settings.general.regionRunning', { names: r.running.map(regionName).join(t('common.listSeparator')) }) : ''
+  const change = form.value && form.value.region !== r.setting ? t('settings.general.regionRestartAfterSave') : t('settings.general.regionRestartOnSwitch')
+  return t('settings.general.regionFollowing', {
     name: regionName(r.active),
     running,
     change,
   })
 })
 
-const HINT = N('自動偵測有遊戲流量的網路卡。')
+const HINT = N('settings.capture.nicDetectHint')
 const devices = ref<DeviceInfo[]>([])
 /** Under the network adapter: a text kept as what it says is, so a change of language reaches it. */
 const msg = ref<() => string>(() => t(HINT))
@@ -180,11 +180,11 @@ function pick(name: string) {
 }
 
 async function detect() {
-  msg.value = () => t('偵測中…')
+  msg.value = () => t('settings.capture.detecting')
   try {
     const found = await api.detectDevices()
     const names = found.map((d) => d.description).join('、')
-    msg.value = found.length ? () => t('有遊戲流量：{names}', { names }) : () => t('沒有遊戲流量，請先進入遊戲世界。')
+    msg.value = found.length ? () => t('settings.capture.traffic', { names }) : () => t('settings.capture.noTraffic')
   } catch (e) {
     msg.value = () => host(String(e))
   }
@@ -224,7 +224,7 @@ async function save() {
     })
     if (restep) await meter.refresh()
   } catch (e) {
-    error.value = t('儲存失敗：{e}', { e: host(String(e)) })
+    error.value = t('settings.general.saveFailed', { e: host(String(e)) })
     return
   }
   // What was kept (numbers put back in range, the key made), and the page stays where it is.
@@ -266,7 +266,7 @@ async function openCaptures() {
   try {
     await api.openCapturesDir()
   } catch (e) {
-    error.value = t('無法開啟封包記錄檔資料夾：{e}', { e: host(String(e)) })
+    error.value = t('settings.packets.openFailed', { e: host(String(e)) })
   }
 }
 
@@ -275,7 +275,7 @@ async function openExtensions() {
   try {
     await api.extOpenDir()
   } catch (e) {
-    error.value = t('無法開啟擴充元件資料夾：{e}', { e: host(String(e)) })
+    error.value = t('settings.extensions.openFailed', { e: host(String(e)) })
   }
 }
 
@@ -287,22 +287,22 @@ const deviceName = computed(
 /** The adapter list's dialog. */
 const picking = ref(false)
 const deviceOptions = computed(() => [
-  { value: '', text: t('自動偵測') },
+  { value: '', text: t('settings.capture.nicAuto') },
   ...devices.value.map((d) => ({ value: d.name, text: d.description || d.name })),
 ])
-const STEPS = computed(() => [1, 0.5, 0.25, 0.2, 0.1].map((s) => ({ value: s, text: t('每 {n} 秒一點', { n: s }) })))
-const SMOOTH = computed(() => [...[0.25, 0.5, 1, 3, 5].map((n) => ({ value: n, text: t('{n} 秒', { n }) }))])
+const STEPS = computed(() => [1, 0.5, 0.25, 0.2, 0.1].map((s) => ({ value: s, text: t('settings.fights.stepOption', { n: s }) })))
+const SMOOTH = computed(() => [...[0.25, 0.5, 1, 3, 5].map((n) => ({ value: n, text: t('common.secondsN', { n }) }))])
 const UNITS = computed<{ value: Units; text: string }[]>(() => [
-  { value: 'cjk', text: t('萬、億') },
+  { value: 'cjk', text: t('common.cjkUnits') },
   { value: 'en', text: 'K、M、B' },
 ])
 const CLOSE_ACTIONS = computed(() => [
-  { value: 'tray' as const, text: t('收進系統匣') },
-  { value: 'exit' as const, text: t('結束程式') },
+  { value: 'tray' as const, text: t('settings.general.closeToTray') },
+  { value: 'exit' as const, text: t('settings.general.closeQuit') },
 ])
 const LIMIT_BY = computed(() => [
-  { value: 'days' as const, text: t('最近幾天') },
-  { value: 'count' as const, text: t('最近幾份') },
+  { value: 'days' as const, text: t('settings.packets.keepDays') },
+  { value: 'count' as const, text: t('settings.packets.keepFiles') },
 ])
 /** The app's language (the tray menu follows it): the one the side menu offers, kept at once. The host's own, also
  * when this page is a viewer's with the admin key. */
@@ -319,12 +319,12 @@ const LANG_OPTIONS = lang.options
 
 /** The notices made, each with how long before its moment (barter's stock is back at the shop's reset: no lead). */
 const NOTICE_ROWS = [
-  { key: 'altering', title: N('加工單件完成') },
-  { key: 'alteringAll', title: N('加工全部完成') },
-  { key: 'daily', title: N('每日任務未完成') },
-  { key: 'weekly', title: N('每週任務未完成') },
-  { key: 'barter', title: N('以物易物可再買') },
-  { key: 'quest', title: N('任務快結束') },
+  { key: 'altering', title: N('common.processingEach') },
+  { key: 'alteringAll', title: N('common.processingAll') },
+  { key: 'daily', title: N('common.dailyMissionsUnfinished') },
+  { key: 'weekly', title: N('common.weeklyMissionsUnfinished') },
+  { key: 'barter', title: N('common.barterRestock') },
+  { key: 'quest', title: N('common.questEndingSoon') },
 ] as const
 /** Quiet hours, as the time fields show them. */
 const quietFrom = computed({
@@ -337,11 +337,11 @@ const quietTo = computed({
 })
 /** Where a notice can go; Web Push (to a phone, also with its page closed) is offered but not provided yet. */
 const CHANNELS = computed(() => [
-  { value: 'app' as Channel, text: t('APP 通知'), icon: 'window' as const },
-  { value: 'remote' as Channel, text: t('遠端檢視通知'), icon: 'globe' as const },
-  { value: 'native' as Channel, text: t('Windows 通知'), icon: 'desktop' as const },
-  { value: 'push' as Channel, text: t('手機推播'), icon: 'phone' as const, note: pushDevices.value ? undefined : t('尚無手機啟用') },
-  { value: 'overlay' as Channel, text: t('懸浮窗通知'), icon: 'pin' as const },
+  { value: 'app' as Channel, text: t('settings.notify.channelApp'), icon: 'window' as const },
+  { value: 'remote' as Channel, text: t('settings.notify.channelRemote'), icon: 'globe' as const },
+  { value: 'native' as Channel, text: t('settings.notify.channelNative'), icon: 'desktop' as const },
+  { value: 'push' as Channel, text: t('settings.notify.channelPush'), icon: 'phone' as const, note: pushDevices.value ? undefined : t('settings.notify.noPhone') },
+  { value: 'overlay' as Channel, text: t('settings.notify.overlay'), icon: 'pin' as const },
 ])
 /** Where the rules send notices now (as set here, saved or not): where a try goes. */
 const chosenChannels = computed(() => {
@@ -383,10 +383,10 @@ const recordingOptions = computed(() => {
   const twice = new Set(list.filter((r, i) => list.findIndex((o) => o.name === r.name) !== i).map((r) => r.name))
   const dir = dev.value?.dataDir
   return list.map((r) => {
-    const where = twice.has(r.name) ? (dir && r.path.startsWith(dir) ? t('・本次資料夾') : t('・平常的資料夾')) : ''
+    const where = twice.has(r.name) ? (dir && r.path.startsWith(dir) ? t('settings.packets.thisRunFolder') : t('settings.packets.usualFolder')) : ''
     return {
       value: r.path,
-      text: t('{name}（{mb} MB{where}）', { name: r.name, mb: (r.bytes / 1048576).toFixed(1), where }),
+      text: t('settings.packets.fileOption', { name: r.name, mb: (r.bytes / 1048576).toFixed(1), where }),
     }
   })
 })
@@ -397,7 +397,7 @@ async function replay(path: string | null) {
   replayFailed.value = false
   try {
     await api.devReplay(path, speed.value)
-    replayMsg.value = path ? t('開始重播。') : t('已回到擷取。')
+    replayMsg.value = path ? t('settings.packets.replayStarted') : t('settings.packets.backCapturing')
   } catch (e) {
     replayMsg.value = host(String(e))
     replayFailed.value = true
@@ -441,7 +441,7 @@ onMounted(async () => {
     overflow-hidden
   >
     <TabsList
-      :aria-label="t('設定分類')"
+      :aria-label="t('settings.general.sections')"
       flex
       flex-col
       gap-0.5
@@ -475,26 +475,26 @@ onMounted(async () => {
     <form flex-1 flex flex-col min-w-0 min-h-0 @submit.prevent="save">
       <div ref="pane" flex-1 min-h-0 overflow-auto px-6 py-4 max-sm:p-3>
         <p v-if="remote && app.config && !app.admin" class="empty">
-          {{ t('要用管理模式的連結開啟，才能修改主機設定。') }}
+          {{ t('settings.general.adminOnly') }}
         </p>
-        <p v-else-if="!form" class="empty">{{ t('讀取設定中…') }}</p>
+        <p v-else-if="!form" class="empty">{{ t('settings.general.loading') }}</p>
         <template v-else>
           <TabsContent v-for="tb in tabs" :key="tb.key" :value="tb.key" max-w-2xl outline-none>
             <h3 mb-3 text-base font-semibold>{{ t(tb.title) }}</h3>
             <p v-if="remote && HOST_ONLY.includes(tb.key)" mb-2 text-xs text-muted>
-              {{ t('這一頁只能在主機上修改。') }}
+              {{ t('settings.general.hostOnly') }}
             </p>
             <div class="card" rounded-xl divide-y divide-line>
               <template v-if="tb.key === 'capture'">
-                <SettingRow :title="t('遊戲版本')" :hint="regionHint">
-                  <Select v-model="form.region" :options="REGIONS" :label="t('遊戲版本')" w-40 />
+                <SettingRow :title="t('settings.general.region')" :hint="regionHint">
+                  <Select v-model="form.region" :options="REGIONS" :label="t('settings.general.region')" w-40 />
                 </SettingRow>
-                <SettingRow :title="t('網路卡')" :hint="remote ? '' : deviceName" one-line>
+                <SettingRow :title="t('settings.capture.nic')" :hint="remote ? '' : deviceName" one-line>
                   <button type="button" class="btn" :disabled="remote" @click="picking = true">
-                    {{ t('選擇網路卡') }}
+                    {{ t('settings.capture.nicChoose') }}
                   </button>
                 </SettingRow>
-                <SettingRow :title="t('伺服器連接埠')">
+                <SettingRow :title="t('settings.general.serverPort')">
                   <input
                     v-model.number="form.port"
                     class="field"
@@ -504,91 +504,91 @@ onMounted(async () => {
                     type="number"
                     min="1"
                     max="65535"
-                    :aria-label="t('伺服器連接埠')"
+                    :aria-label="t('settings.general.serverPort')"
                   />
                 </SettingRow>
               </template>
 
               <template v-else-if="tb.key === 'display'">
-                <SettingRow :title="t('語言')" :hint="t('「自動（遊戲版本）」：台版用正體中文、日版用日本語。')">
-                  <Select v-model="language" :options="LANG_OPTIONS" :label="t('語言')" min-w-40 w-max max-w-full />
+                <SettingRow :title="t('settings.general.language')" :hint="t('settings.general.languageHint')">
+                  <Select v-model="language" :options="LANG_OPTIONS" :label="t('settings.general.language')" min-w-40 w-max max-w-full />
                 </SettingRow>
-                <SettingRow :title="t('數字單位')">
-                  <Select v-model="form.units" :options="UNITS" :label="t('數字單位')" w-40 />
+                <SettingRow :title="t('settings.general.units')">
+                  <Select v-model="form.units" :options="UNITS" :label="t('settings.general.units')" w-40 />
                 </SettingRow>
-                <SettingRow :title="t('限制更新頻率')" :hint="t('每秒最多更新 10 次。')" toggle>
+                <SettingRow :title="t('settings.general.limitRate')" :hint="t('settings.general.limitRateHint')" toggle>
                   <Toggle v-model="form.throttleUi" />
                 </SettingRow>
-                <SettingRow :title="t('GPU 加速')" :hint="t('重新啟動 MMK 後生效。')" toggle>
+                <SettingRow :title="t('settings.general.gpu')" :hint="t('settings.general.restartHint')" toggle>
                   <Toggle v-model="form.gpuAcceleration" />
                 </SettingRow>
-                <SettingRow :title="t('關閉視窗時')" :hint="t('收進系統匣後仍會擷取與記錄。')">
-                  <Select v-model="form.closeAction" :options="CLOSE_ACTIONS" :label="t('關閉視窗時')" w-40 />
+                <SettingRow :title="t('settings.general.onClose')" :hint="t('settings.general.onCloseHint')">
+                  <Select v-model="form.closeAction" :options="CLOSE_ACTIONS" :label="t('settings.general.onClose')" w-40 />
                 </SettingRow>
-                <SettingRow :title="t('啟動時收進系統匣')" toggle>
+                <SettingRow :title="t('settings.general.startInTray')" toggle>
                   <Toggle v-model="form.startInTray" />
                 </SettingRow>
               </template>
 
               <template v-else-if="tb.key === 'combat'">
-                <SettingRow :title="t('分成新戰鬥')" :hint="t('經過多久沒有戰鬥就計到下一場。')">
-                  <NumberField v-model="form.idleSecs" :unit="t('秒')" :min="1" :max="600" :label="t('分成新戰鬥')" />
+                <SettingRow :title="t('settings.fights.split')" :hint="t('settings.fights.splitHint')">
+                  <NumberField v-model="form.idleSecs" :unit="t('settings.fights.unitSeconds')" :min="1" :max="600" :label="t('settings.fights.split')" />
                 </SettingRow>
-                <SettingRow :title="t('戰鬥紀錄保留')">
+                <SettingRow :title="t('settings.fights.keep')">
                   <NumberField
                     v-model="form.historyDays"
-                    :unit="t('天')"
+                    :unit="t('settings.fights.unitDays')"
                     :min="1"
                     :max="3650"
-                    :label="t('戰鬥紀錄保留')"
+                    :label="t('settings.fights.keep')"
                   />
                 </SettingRow>
-                <SettingRow :title="t('記錄野外戰鬥')" :hint="t('關閉時只記錄副本、深淵與團隊副本。')" toggle>
+                <SettingRow :title="t('settings.fights.recordField')" :hint="t('settings.fights.recordFieldHint')" toggle>
                   <Toggle v-model="form.recordFields" />
                 </SettingRow>
-                <SettingRow :title="t('列出寵物')" toggle>
+                <SettingRow :title="t('settings.fights.showPets')" toggle>
                   <Toggle v-model="form.showPets" />
                 </SettingRow>
-                <SettingRow :title="t('召喚物併入主人')" toggle>
+                <SettingRow :title="t('settings.fights.mergeSummons')" toggle>
                   <Toggle v-model="form.foldPets" />
                 </SettingRow>
-                <SettingRow :title="t('隱藏 <1%')" :hint="t('名單超過 12 列時，先隱藏占比不到 1% 的。')" toggle>
+                <SettingRow :title="t('common.hideUnder1')" :hint="t('common.rosterHideNote')" toggle>
                   <Toggle v-model="form.hideSmall" />
                 </SettingRow>
-                <SettingRow :title="t('DPS 圖畫幾名')" :hint="t('只畫前幾名，自己一定會畫。')">
+                <SettingRow :title="t('settings.fights.chartActors')" :hint="t('settings.fights.chartActorsHint')">
                   <NumberField
                     v-model="form.chartActors"
-                    :unit="t('名')"
+                    :unit="t('settings.fights.unitPlayers')"
                     :min="1"
                     :max="32"
-                    :label="t('DPS 圖畫幾名')"
+                    :label="t('settings.fights.chartActors')"
                   />
                 </SettingRow>
-                <SettingRow :title="t('DPS 圖精細度')" :hint="t('越細越耗資源。')">
-                  <Select v-model="form.chartStep" :options="STEPS" :label="t('DPS 圖精細度')" w-40 />
+                <SettingRow :title="t('settings.fights.chartStep')" :hint="t('settings.fights.chartStepHint')">
+                  <Select v-model="form.chartStep" :options="STEPS" :label="t('settings.fights.chartStep')" w-40 />
                 </SettingRow>
-                <SettingRow :title="t('曲線平滑')" :hint="t('不會比「DPS 圖精細度」更細。')">
-                  <Select v-model="form.smoothSecs" :options="SMOOTH" :label="t('曲線平滑')" w-40 />
+                <SettingRow :title="t('settings.fights.smoothing')" :hint="t('common.notFinerThanDps')">
+                  <Select v-model="form.smoothSecs" :options="SMOOTH" :label="t('settings.fights.smoothing')" w-40 />
                 </SettingRow>
               </template>
 
               <template v-else-if="tb.key === 'progress'">
-                <SettingRow :title="t('隱藏會員任務')" toggle>
+                <SettingRow :title="t('settings.progress.hideMembership')" toggle>
                   <Toggle v-model="form.hideMembershipMissions" />
                 </SettingRow>
               </template>
 
               <template v-else-if="tb.key === 'character'">
-                <SettingRow :title="t('角色頁的貨幣')" below>
+                <SettingRow :title="t('common.walletOnCharacterPage')" below>
                   <MoneyChoices grow />
                 </SettingRow>
               </template>
 
               <template v-else-if="tb.key === 'notify'">
-                <SettingRow :title="t('啟用通知')" toggle>
-                  <Toggle v-model="form.notify.enabled" :label="t('啟用通知')" />
+                <SettingRow :title="t('settings.notify.enable')" toggle>
+                  <Toggle v-model="form.notify.enabled" :label="t('settings.notify.enable')" />
                 </SettingRow>
-                <SettingRow v-if="!wide" :title="t('通知送到哪裡')" :off="!form.notify.enabled" below>
+                <SettingRow v-if="!wide" :title="t('settings.notify.where')" :off="!form.notify.enabled" below>
                   <span v-for="c in CHANNELS" :key="c.value" flex items-center gap-1.5 text-sm text-muted><Icon :name="c.icon" :size="16" />{{ c.text }}</span>
                 </SettingRow>
                 <SettingRow
@@ -602,25 +602,25 @@ onMounted(async () => {
                   <NumberField
                     v-if="r.key !== 'barter'"
                     v-model="form.notify[r.key].leadMins"
-                    :unit="t('分')"
+                    :unit="t('settings.notify.unitMinutes')"
                     :min="0"
                     :max="10080"
-                    :label="t('{name}：提前幾分鐘', { name: t(r.title) })"
+                    :label="t('settings.notify.minutesAhead', { name: t(r.title) })"
                     :disabled="!form.notify[r.key].channels.length"
                   />
                   <ChannelButtons
                     v-model="form.notify[r.key].channels"
                     :options="CHANNELS"
-                    :label="t('{name}：通知到哪裡', { name: t(r.title) })"
+                    :label="t('settings.notify.whereFor', { name: t(r.title) })"
                     :text="wide"
                     :disabled="!form.notify.enabled"
                     :class="wide ? '' : 'ml-auto'"
                   />
                 </SettingRow>
-                <SettingRow :title="t('手機推播')" :hint="t('在手機的遠端檢視設定裡啟用。已啟用 {n} 支。', { n: pushDevices })" />
+                <SettingRow :title="t('settings.notify.channelPush')" :hint="t('settings.notify.pushHint', { n: pushDevices })" />
                 <SettingRow
-                  :title="t('安靜時段')"
-                  :hint="t('這段時間只記在鈴鐺清單，不跳出、不推播。')"
+                  :title="t('settings.notify.quiet')"
+                  :hint="t('settings.notify.quietHint')"
                   :off="!form.notify.enabled"
                   wrap
                 >
@@ -630,7 +630,7 @@ onMounted(async () => {
                     w-34
                     font-mono
                     type="time"
-                    :aria-label="t('安靜時段開始')"
+                    :aria-label="t('settings.notify.quietStart')"
                     :disabled="!form.notify.quiet.on"
                   />
                   <span text-muted>–</span>
@@ -640,24 +640,24 @@ onMounted(async () => {
                     w-34
                     font-mono
                     type="time"
-                    :aria-label="t('安靜時段結束')"
+                    :aria-label="t('settings.notify.quietEnd')"
                     :disabled="!form.notify.quiet.on"
                   />
-                  <Toggle v-model="form.notify.quiet.on" :label="t('安靜時段')" />
+                  <Toggle v-model="form.notify.quiet.on" :label="t('settings.notify.quiet')" />
                 </SettingRow>
                 <SettingRow
-                  :title="t('試發一則通知')"
+                  :title="t('settings.notify.testTitle')"
                   :off="!form.notify.enabled || !chosenChannels.length"
                   wrap
                 >
-                  <span v-if="tried" text-xs text-muted role="status">{{ t('已發出') }}</span>
+                  <span v-if="tried" text-xs text-muted role="status">{{ t('settings.notify.sent') }}</span>
                   <button
                     type="button"
                     class="btn"
                     :disabled="!form.notify.enabled || !chosenChannels.length"
                     @click="tryNotice"
                   >
-                    {{ t('試發') }}
+                    {{ t('settings.notify.test') }}
                   </button>
                 </SettingRow>
               </template>
@@ -665,14 +665,14 @@ onMounted(async () => {
               <template v-else-if="tb.key === 'ext'">
                 <fieldset class="contents" :disabled="remote">
                   <SettingRow
-                    :title="t('載入擴充元件')"
-                    :hint="t('擴充元件能讀到擷取的資料，只放信任的。重新啟動後生效。')"
+                    :title="t('settings.extensions.load')"
+                    :hint="t('settings.extensions.loadHint')"
                     toggle
                   >
                     <Toggle v-model="form.extensions" />
                   </SettingRow>
-                  <SettingRow v-if="!remote" :title="t('擴充元件資料夾')">
-                    <button type="button" class="btn" @click="openExtensions">{{ t('開啟') }}</button>
+                  <SettingRow v-if="!remote" :title="t('settings.extensions.folder')">
+                    <button type="button" class="btn" @click="openExtensions">{{ t('settings.general.open') }}</button>
                   </SettingRow>
                   <ExtensionSettings
                     v-if="extensions.length"
@@ -681,64 +681,64 @@ onMounted(async () => {
                     :list="extensions"
                     @removed="(id) => (extensions = extensions.filter((e) => e.id !== id))"
                   />
-                  <p v-else-if="app.config?.extensions" class="empty">{{ t('沒有擴充元件。') }}</p>
+                  <p v-else-if="app.config?.extensions" class="empty">{{ t('settings.extensions.empty') }}</p>
                 </fieldset>
               </template>
 
               <template v-else-if="tb.key === 'overlay'">
-                <SettingRow :title="t('通知懸浮窗位置')">
-                  <button type="button" class="btn" @click="api.overlayEdit('notice')">{{ t('調整位置') }}</button>
+                <SettingRow :title="t('settings.overlay.noticePosition')">
+                  <button type="button" class="btn" @click="api.overlayEdit('notice')">{{ t('settings.notify.overlayAdjust') }}</button>
                 </SettingRow>
-                <SettingRow :title="t('通知停留')">
-                  <NumberField v-model="form.overlay.noticeSecs" :unit="t('秒')" :min="0" :max="300" :label="t('通知停留')" />
+                <SettingRow :title="t('settings.overlay.noticeDuration')">
+                  <NumberField v-model="form.overlay.noticeSecs" :unit="t('settings.fights.unitSeconds')" :min="0" :max="300" :label="t('settings.overlay.noticeDuration')" />
                 </SettingRow>
-                <SettingRow :title="t('通知懸浮窗大小')">
-                  <NumberField v-model="form.overlay.notice.scale" unit="%" :min="50" :max="300" :label="t('通知懸浮窗大小')" />
+                <SettingRow :title="t('settings.overlay.noticeSize')">
+                  <NumberField v-model="form.overlay.notice.scale" unit="%" :min="50" :max="300" :label="t('settings.overlay.noticeSize')" />
                 </SettingRow>
-                <SettingRow :title="t('傷害排行')" :hint="t('戰鬥中的傷害排行，固定在遊戲上。')" toggle>
-                  <Toggle v-model="form.overlay.meter.on" :label="t('傷害排行')" />
+                <SettingRow :title="t('settings.overlay.meter')" :hint="t('settings.overlay.meterHint')" toggle>
+                  <Toggle v-model="form.overlay.meter.on" :label="t('settings.overlay.meter')" />
                 </SettingRow>
-                <SettingRow :title="t('傷害排行位置')" :off="!form.overlay.meter.on">
-                  <button type="button" class="btn" :disabled="!form.overlay.meter.on" @click="api.overlayEdit('meter')">{{ t('調整位置') }}</button>
+                <SettingRow :title="t('settings.overlay.meterPosition')" :off="!form.overlay.meter.on">
+                  <button type="button" class="btn" :disabled="!form.overlay.meter.on" @click="api.overlayEdit('meter')">{{ t('settings.notify.overlayAdjust') }}</button>
                 </SettingRow>
-                <SettingRow :title="t('傷害排行大小')" :off="!form.overlay.meter.on">
-                  <NumberField v-model="form.overlay.meter.frame.scale" unit="%" :min="50" :max="300" :label="t('傷害排行大小')" :disabled="!form.overlay.meter.on" />
+                <SettingRow :title="t('settings.overlay.meterSize')" :off="!form.overlay.meter.on">
+                  <NumberField v-model="form.overlay.meter.frame.scale" unit="%" :min="50" :max="300" :label="t('settings.overlay.meterSize')" :disabled="!form.overlay.meter.on" />
                 </SettingRow>
-                <SettingRow :title="t('傷害排行列數')" :off="!form.overlay.meter.on">
-                  <NumberField v-model="form.overlay.meter.rows" unit="" :min="1" :max="10" :label="t('傷害排行列數')" :disabled="!form.overlay.meter.on" />
+                <SettingRow :title="t('settings.overlay.meterRows')" :off="!form.overlay.meter.on">
+                  <NumberField v-model="form.overlay.meter.rows" unit="" :min="1" :max="10" :label="t('settings.overlay.meterRows')" :disabled="!form.overlay.meter.on" />
                 </SettingRow>
-                <SettingRow :title="t('傷害排行透明度')" :off="!form.overlay.meter.on">
-                  <NumberField v-model="form.overlay.meter.opacity" unit="%" :min="30" :max="100" :label="t('傷害排行透明度')" :disabled="!form.overlay.meter.on" />
+                <SettingRow :title="t('settings.overlay.meterOpacity')" :off="!form.overlay.meter.on">
+                  <NumberField v-model="form.overlay.meter.opacity" unit="%" :min="30" :max="100" :label="t('settings.overlay.meterOpacity')" :disabled="!form.overlay.meter.on" />
                 </SettingRow>
-                <SettingRow :title="t('小地圖')" :hint="t('疊在遊戲的小地圖上：拖到同一位置、調成同樣大小後按「固定」。')" toggle>
-                  <Toggle v-model="form.overlay.minimap.on" :label="t('小地圖')" />
+                <SettingRow :title="t('settings.overlay.minimap')" :hint="t('settings.overlay.minimapHint')" toggle>
+                  <Toggle v-model="form.overlay.minimap.on" :label="t('settings.overlay.minimap')" />
                 </SettingRow>
-                <SettingRow :title="t('小地圖位置')" :off="!form.overlay.minimap.on">
-                  <button type="button" class="btn" :disabled="!form.overlay.minimap.on" @click="api.overlayEdit('minimap')">{{ t('調整位置') }}</button>
+                <SettingRow :title="t('settings.overlay.minimapPosition')" :off="!form.overlay.minimap.on">
+                  <button type="button" class="btn" :disabled="!form.overlay.minimap.on" @click="api.overlayEdit('minimap')">{{ t('settings.notify.overlayAdjust') }}</button>
                 </SettingRow>
-                <SettingRow :title="t('小地圖大小')" :off="!form.overlay.minimap.on">
-                  <NumberField v-model="form.overlay.minimap.frame.scale" unit="%" :min="50" :max="300" :label="t('小地圖大小')" :disabled="!form.overlay.minimap.on" />
+                <SettingRow :title="t('settings.overlay.minimapSize')" :off="!form.overlay.minimap.on">
+                  <NumberField v-model="form.overlay.minimap.frame.scale" unit="%" :min="50" :max="300" :label="t('settings.overlay.minimapSize')" :disabled="!form.overlay.minimap.on" />
                 </SettingRow>
-                <SettingRow :title="t('小地圖範圍')" :off="!form.overlay.minimap.on">
-                  <NumberField v-model="form.overlay.minimap.radius" unit="m" :min="10" :max="100" :label="t('小地圖範圍')" :disabled="!form.overlay.minimap.on" />
+                <SettingRow :title="t('settings.overlay.minimapRange')" :off="!form.overlay.minimap.on">
+                  <NumberField v-model="form.overlay.minimap.radius" unit="m" :min="10" :max="100" :label="t('settings.overlay.minimapRange')" :disabled="!form.overlay.minimap.on" />
                 </SettingRow>
-                <SettingRow :title="t('標示隊友')" :off="!form.overlay.minimap.on" toggle>
-                  <Toggle v-model="form.overlay.minimap.party" :label="t('標示隊友')" :disabled="!form.overlay.minimap.on" />
+                <SettingRow :title="t('settings.overlay.markParty')" :off="!form.overlay.minimap.on" toggle>
+                  <Toggle v-model="form.overlay.minimap.party" :label="t('settings.overlay.markParty')" :disabled="!form.overlay.minimap.on" />
                 </SettingRow>
-                <SettingRow :title="t('標示寶箱')" :off="!form.overlay.minimap.on" toggle>
-                  <Toggle v-model="form.overlay.minimap.chests" :label="t('標示寶箱')" :disabled="!form.overlay.minimap.on" />
+                <SettingRow :title="t('settings.overlay.markChests')" :off="!form.overlay.minimap.on" toggle>
+                  <Toggle v-model="form.overlay.minimap.chests" :label="t('settings.overlay.markChests')" :disabled="!form.overlay.minimap.on" />
                 </SettingRow>
-                <SettingRow :title="t('標示小珠子')" :off="!form.overlay.minimap.on" toggle>
-                  <Toggle v-model="form.overlay.minimap.orbs" :label="t('標示小珠子')" :disabled="!form.overlay.minimap.on" />
+                <SettingRow :title="t('settings.overlay.markQuestOrbs')" :off="!form.overlay.minimap.on" toggle>
+                  <Toggle v-model="form.overlay.minimap.orbs" :label="t('settings.overlay.markQuestOrbs')" :disabled="!form.overlay.minimap.on" />
                 </SettingRow>
               </template>
 
               <template v-else-if="tb.key === 'web'">
                 <fieldset class="contents" :disabled="remote">
-                  <SettingRow :title="t('啟用遠端檢視')" :hint="t('按側邊選單的「用手機開啟」取得連結。')" toggle>
+                  <SettingRow :title="t('settings.remote.enable')" :hint="t('settings.remote.enableHint')" toggle>
                     <Toggle v-model="form.webEnabled" />
                   </SettingRow>
-                  <SettingRow :title="t('連接埠')" :hint="t('Windows 防火牆詢問時請允許。')" :off="!form.webEnabled">
+                  <SettingRow :title="t('settings.remote.port')" :hint="t('settings.remote.firewallHint')" :off="!form.webEnabled">
                     <input
                       v-model.number="form.webPort"
                       class="field"
@@ -749,24 +749,24 @@ onMounted(async () => {
                       min="1024"
                       max="65535"
                       :disabled="!form.webEnabled"
-                      :aria-label="t('連接埠')"
+                      :aria-label="t('settings.remote.port')"
                     />
                   </SettingRow>
                   <SettingRow
-                    :title="t('管理模式')"
-                    :hint="t('連結也能改設定，但遠端檢視、網路卡、封包記錄檔、擴充元件除外。')"
+                    :title="t('settings.remote.admin')"
+                    :hint="t('settings.remote.adminHint')"
                     :off="!form.webEnabled"
                     toggle
                   >
                     <Toggle v-model="form.webAdmin" :disabled="!form.webEnabled" />
                   </SettingRow>
-                  <SettingRow :title="t('檢視模式')" :hint="t('重新產生後，舊連結就會失效。')" :off="!form.webEnabled">
+                  <SettingRow :title="t('settings.remote.view')" :hint="t('settings.remote.viewHint')" :off="!form.webEnabled">
                     <code font-mono text-xs select-all>{{ form.webKey || '—' }}</code>
                     <button type="button" class="btn" :disabled="!form.webEnabled" @click="newKey('webKey')">
-                      {{ t('重新產生') }}
+                      {{ t('settings.remote.regenerate') }}
                     </button>
                   </SettingRow>
-                  <SettingRow :title="t('管理模式')" :off="!form.webEnabled || !form.webAdmin">
+                  <SettingRow :title="t('settings.remote.admin')" :off="!form.webEnabled || !form.webAdmin">
                     <code font-mono text-xs select-all>{{ form.webAdmin ? form.webAdminKey || '—' : '—' }}</code>
                     <button
                       type="button"
@@ -774,17 +774,17 @@ onMounted(async () => {
                       :disabled="!form.webEnabled || !form.webAdmin"
                       @click="newKey('webAdminKey')"
                     >
-                      {{ t('重新產生') }}
+                      {{ t('settings.remote.regenerate') }}
                     </button>
                   </SettingRow>
-                  <SettingRow :title="t('Tailscale 安全連線')" :hint="tailscaleHint" :off="!form.webEnabled">
+                  <SettingRow :title="t('settings.remote.tailscale')" :hint="tailscaleHint" :off="!form.webEnabled">
                     <button
                       type="button"
                       class="btn"
                       :disabled="!form.webEnabled || (!tailscale && !form.webTailscale)"
                       @click="form.webTailscale = !form.webTailscale"
                     >
-                      {{ form.webTailscale ? t('停用') : t('啟用') }}
+                      {{ form.webTailscale ? t('settings.remote.disable') : t('settings.remote.enableTailscale') }}
                     </button>
                   </SettingRow>
                 </fieldset>
@@ -794,39 +794,39 @@ onMounted(async () => {
                 <fieldset class="contents" :disabled="remote">
                   <!-- Raw packets are kept by dev builds only. -->
                   <template v-if="dev">
-                    <SettingRow :title="t('保存封包記錄檔')" :hint="t('封包記錄檔含帳號資料，請勿外流。')" toggle>
+                    <SettingRow :title="t('settings.packets.save')" :hint="t('settings.packets.saveHint')" toggle>
                       <Toggle v-model="form.saveCaptures" />
                     </SettingRow>
-                    <SettingRow :title="t('封包記錄檔保留')" :off="!form.saveCaptures">
+                    <SettingRow :title="t('settings.packets.keep')" :off="!form.saveCaptures">
                       <Select
                         v-model="form.captureLimitBy"
                         :options="LIMIT_BY"
-                        :label="t('封包記錄檔保留方式')"
+                        :label="t('settings.packets.keepMode')"
                         :disabled="!form.saveCaptures"
                         w-32
                       />
                       <NumberField
                         v-if="form.captureLimitBy === 'days'"
                         v-model="form.captureDays"
-                        :unit="t('天')"
+                        :unit="t('settings.fights.unitDays')"
                         :min="1"
                         :max="365"
-                        :label="t('保留天數')"
+                        :label="t('settings.packets.days')"
                         :disabled="!form.saveCaptures"
                       />
                       <NumberField
                         v-else
                         v-model="form.captureCount"
-                        :unit="t('份')"
+                        :unit="t('settings.packets.unitFiles')"
                         :min="1"
                         :max="10000"
-                        :label="t('保留份數')"
+                        :label="t('settings.packets.files')"
                         :disabled="!form.saveCaptures"
                       />
                     </SettingRow>
                     <SettingRow
-                      :title="t('封包記錄檔存放位置')"
-                      :hint="t('留空用預設資料夾。超出保留的 .pcap 會被刪除，請用專用資料夾。')"
+                      :title="t('settings.packets.location')"
+                      :hint="t('settings.packets.locationHint')"
                       :off="!form.saveCaptures"
                       below
                     >
@@ -838,24 +838,24 @@ onMounted(async () => {
                         font-mono
                         type="text"
                         spellcheck="false"
-                        :placeholder="t('（預設）')"
+                        :placeholder="t('settings.packets.defaultPlaceholder')"
                         :disabled="!form.saveCaptures"
-                        :aria-label="t('封包記錄檔存放位置')"
+                        :aria-label="t('settings.packets.location')"
                       />
                     </SettingRow>
                   </template>
-                  <SettingRow v-if="dev || hasCaptures" :title="t('封包記錄檔資料夾')">
-                    <button type="button" class="btn" @click="openCaptures">{{ t('開啟') }}</button>
+                  <SettingRow v-if="dev || hasCaptures" :title="t('settings.packets.folder')">
+                    <button type="button" class="btn" @click="openCaptures">{{ t('settings.general.open') }}</button>
                   </SettingRow>
                   <!-- Dev builds only. -->
                   <SettingRow
                     v-if="dev"
-                    :title="t('重播封包記錄檔')"
+                    :title="t('settings.packets.replay')"
                     :hint="
                       replayMsg ||
                       (dev.dataDir
-                        ? t('資料存在 {dir}。', { dir: dev.dataDir })
-                        : t('需以 MMK_DATA_DIR 指定獨立資料夾才能重播。'))
+                        ? t('settings.packets.dataDir', { dir: dev.dataDir })
+                        : t('settings.packets.replayNeedsDir'))
                     "
                     :error="replayFailed"
                     below
@@ -863,17 +863,17 @@ onMounted(async () => {
                     <Select
                       v-model="recording"
                       :options="recordingOptions"
-                      :label="t('封包記錄檔')"
+                      :label="t('settings.packets.log')"
                       :disabled="!recordingOptions.length"
                       w-56
                       max-sm:basis-full
                     />
-                    <Select v-model="speed" :options="SPEEDS" :label="t('速度')" w-20 />
+                    <Select v-model="speed" :options="SPEEDS" :label="t('settings.packets.speed')" w-20 />
                     <button type="button" class="btn" :disabled="!recording" @click="replay(recording)">
-                      <Icon name="play" :size="12" />{{ t('重播') }}
+                      <Icon name="play" :size="12" />{{ t('settings.packets.replayStart') }}
                     </button>
                     <button type="button" class="btn" @click="replay(null)">
-                      <Icon name="stop" :size="12" />{{ t('停止') }}
+                      <Icon name="stop" :size="12" />{{ t('settings.packets.replayStop') }}
                     </button>
                   </SettingRow>
                 </fieldset>
@@ -882,7 +882,7 @@ onMounted(async () => {
               <template v-else-if="tb.key === 'about'">
                 <BuildRows />
                 <fieldset class="contents" :disabled="remote">
-                  <SettingRow :title="t('更新')" :hint="updateText" live :error="!!update.error && !update.installing">
+                  <SettingRow :title="t('settings.update.title')" :hint="updateText" live :error="!!update.error && !update.installing">
                     <button
                       v-if="update.latest"
                       type="button"
@@ -890,10 +890,10 @@ onMounted(async () => {
                       :disabled="update.installing || update.reopen"
                       @click="update.install()"
                     >
-                      {{ t('更新並重新啟動') }}
+                      {{ t('settings.update.install') }}
                     </button>
                     <button v-else type="button" class="btn" :disabled="update.checking" @click="update.check()">
-                      {{ t('檢查更新') }}
+                      {{ t('settings.update.check') }}
                     </button>
                   </SettingRow>
                 </fieldset>
@@ -907,14 +907,14 @@ onMounted(async () => {
         <!-- With the admin key: back to this device's own settings. -->
         <ModeSwitch v-if="remote && app.admin" />
         <p v-if="error" role="alert" flex-1 min-w-0 text-xs text-bad wrap-anywhere>{{ error }}</p>
-        <p v-else role="status" flex-1 min-w-0 text-xs text-good text-right>{{ saved ? t('已儲存') : '' }}</p>
-        <button type="button" class="btn" min-w-20 @click="back">{{ t('關閉') }}</button>
+        <p v-else role="status" flex-1 min-w-0 text-xs text-good text-right>{{ saved ? t('settings.general.saved') : '' }}</p>
+        <button type="button" class="btn" min-w-20 @click="back">{{ t('common.close') }}</button>
         <button type="submit" class="btn-primary" min-w-20 :disabled="!form || (remote && !app.admin)">
-          {{ t('儲存') }}
+          {{ t('settings.general.save') }}
         </button>
       </footer>
     </form>
-    <Modal v-model:open="picking" :title="t('選擇網路卡')" :description="t('選擇擷取封包用的網路卡。')">
+    <Modal v-model:open="picking" :title="t('settings.capture.nicChoose')" :description="t('settings.capture.nicChooseHint')">
       <p text-xs text-muted wrap-anywhere>{{ msg() }}</p>
       <ul grid max-h-80 overflow-auto rounded-lg border border-line divide-y divide-line>
         <li v-for="o in deviceOptions" :key="o.value">
@@ -939,8 +939,8 @@ onMounted(async () => {
         </li>
       </ul>
       <template #actions>
-        <button type="button" class="btn" @click="detect">{{ t('測試') }}</button>
-        <button type="button" class="btn" @click="picking = false">{{ t('關閉') }}</button>
+        <button type="button" class="btn" @click="detect">{{ t('settings.capture.nicTest') }}</button>
+        <button type="button" class="btn" @click="picking = false">{{ t('common.close') }}</button>
       </template>
     </Modal>
   </TabsRoot>

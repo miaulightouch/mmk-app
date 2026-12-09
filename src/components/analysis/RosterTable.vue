@@ -13,7 +13,7 @@ import { TEAM_LINES, total, type Fight, type Span, type Who } from '@/lib/analys
 import { compact, fmt, pct } from '@/lib/format'
 import { useNamesStore } from '@/stores/names'
 import { usePrefsStore } from '@/stores/prefs'
-import { lang, N, t } from '@/lib/i18n'
+import { lang, N, t, type Key } from '@/lib/i18n'
 
 const props = defineProps<{
   fight: Fight
@@ -42,10 +42,10 @@ const exact = ref(false)
 const query = ref('')
 type Kind = 'all' | 'players' | 'others'
 const kind = ref<Kind>('all')
-const KINDS: [Kind, string][] = [
-  ['all', N('全部')],
-  ['players', N('玩家')],
-  ['others', N('召喚物・NPC')],
+const KINDS: [Kind, Key][] = [
+  ['all', N('common.all')],
+  ['players', N('analysis.players')],
+  ['others', N('analysis.summonsNpcs')],
 ]
 const job = ref('')
 /** Below this share a row is left out unless asked for. */
@@ -92,7 +92,7 @@ const counts = computed(() => {
 })
 const jobs = computed(() => {
   const s = [...new Set(players.value.filter((w) => w.job).map((w) => w.job))].sort()
-  return [{ value: '', text: t('職業：全部') }, ...s.map((j) => ({ value: j, text: j }))]
+  return [{ value: '', text: t('analysis.jobAll') }, ...s.map((j) => ({ value: j, text: j }))]
 })
 
 const top = computed(() => Math.max(1, ...pool(kind.value).map((w) => total(w.dmg, props.span))))
@@ -154,9 +154,9 @@ const { widths } = useColumnWidths(
   table,
   () => [shown.value, teamDps.value, exact.value, lang.value],
   () => ({
-    share: [t('占比'), ...shown.value.map((r) => pct(r.share))],
+    share: [t('common.share'), ...shown.value.map((r) => pct(r.share))],
     dps: ['DPS', dpsText(teamDps.value), ...shown.value.map((r) => dpsText(r.dps))],
-    crit: [t('暴擊'), ...shown.value.map(critText)],
+    crit: [t('common.crit'), ...shown.value.map(critText)],
   }),
 )
 // As the meter's ranking's cells: rows 25 px (a 20 px bar and its line), 1 unit of padding a side.
@@ -177,11 +177,11 @@ const BOX = 'shrink-0 size-4 grid place-items-center rounded-sm border-2 border-
     <!-- Sideways on a phone, the search and the filters share a line to leave room for rows. -->
     <div flex flex-col gap-1.5 px-2 pb-1.5 text-xs class="short:(flex-row flex-wrap items-center pt-1.5)">
       <div flex items-center gap-1.5 class="short:(flex-1 min-w-48)">
-        <input v-model="query" type="search" class="field" flex-1 min-w-0 py-0.5 :placeholder="t('搜尋名字、職業或召喚物')" :aria-label="t('搜尋名字、職業或召喚物')" />
-        <Select v-if="jobs.length > 2" v-model="job" :options="jobs" :label="t('職業')" shrink-0 py-0.5 text-xs />
+        <input v-model="query" type="search" class="field" flex-1 min-w-0 py-0.5 :placeholder="t('analysis.searchPlaceholder')" :aria-label="t('analysis.searchPlaceholder')" />
+        <Select v-if="jobs.length > 2" v-model="job" :options="jobs" :label="t('analysis.job')" shrink-0 py-0.5 text-xs />
       </div>
       <div flex flex-wrap items-center gap-x-3 gap-y-1.5>
-        <div role="group" :aria-label="t('類型')" flex gap-0.5 p-0.5 rounded-lg border border-line bg-bg>
+        <div role="group" :aria-label="t('analysis.type')" flex gap-0.5 p-0.5 rounded-lg border border-line bg-bg>
           <button v-for="[k, label] in KINDS" :key="k" type="button" :class="SEG" :aria-pressed="kind === k" @click="kind = k">
             {{ t(label) }}<span ml-1 opacity-60 font-mono>{{ counts[k] }}</span>
           </button>
@@ -191,11 +191,11 @@ const BOX = 'shrink-0 size-4 grid place-items-center rounded-sm border-2 border-
     <table ref="table" w-full table-fixed text-xs class="border-separate border-spacing-0">
       <thead>
         <tr text-muted>
-          <th :class="[TH, COL.box]"><span sr-only>{{ t('比較') }}</span></th>
-          <th :class="TH">{{ t('角色 / 傷害') }}</th>
-          <th :class="[TH, NUM, COL.num]" :style="widths.share" data-col="share">{{ t('占比') }}</th>
+          <th :class="[TH, COL.box]"><span sr-only>{{ t('analysis.compare') }}</span></th>
+          <th :class="TH">{{ t('common.characterDamage') }}</th>
+          <th :class="[TH, NUM, COL.num]" :style="widths.share" data-col="share">{{ t('common.share') }}</th>
           <th :class="[TH, NUM, COL.num]" :style="widths.dps" data-col="dps">DPS</th>
-          <th :class="[TH, NUM, COL.crit]" :style="widths.crit" data-col="crit">{{ t('暴擊') }}</th>
+          <th :class="[TH, NUM, COL.crit]" :style="widths.crit" data-col="crit">{{ t('common.crit') }}</th>
         </tr>
       </thead>
       <tbody>
@@ -203,7 +203,7 @@ const BOX = 'shrink-0 size-4 grid place-items-center rounded-sm border-2 border-
           <td :class="[TD, COL.box]"></td>
           <td :class="TD">
             <div flex items-center justify-between gap-1.5 h-5 px-1 rounded bg-raised text-shadow-sm>
-              <span flex items-center gap-1.5 min-w-0><b shrink-0 text-sm font-semibold text-strong>{{ t('全隊') }}</b><span truncate text-muted>{{ side }}</span></span>
+              <span flex items-center gap-1.5 min-w-0><b shrink-0 text-sm font-semibold text-strong>{{ t('analysis.team') }}</b><span truncate text-muted>{{ side }}</span></span>
               <span shrink-0 font-mono text-strong cursor-pointer @click.stop="exact = !exact">{{ exact ? fmt(teamDmg) : compact(teamDmg) }}</span>
             </div>
           </td>
@@ -218,7 +218,7 @@ const BOX = 'shrink-0 size-4 grid place-items-center rounded-sm border-2 border-
                 type="button"
                 role="checkbox"
                 :aria-checked="compare.includes(r.w.id)"
-                :aria-label="t('{name} 畫進走勢圖', { name: r.w.name })"
+                :aria-label="t('analysis.addToTrend', { name: r.w.name })"
                 :class="BOX"
                 :style="compare.includes(r.w.id) ? { background: r.w.color, borderColor: r.w.color } : undefined"
                 @click="tick(r.w.id)"
@@ -228,12 +228,12 @@ const BOX = 'shrink-0 size-4 grid place-items-center rounded-sm border-2 border-
             </td>
             <td :class="TD">
               <ActorBar v-bind="barOf(r.w, r)" @amount="exact = !exact">
-                <span v-if="ownerName(r.w)" flex min-w-0 shrink-2 font-normal text-xs text-muted :title="t('{name} 的召喚物', { name: ownerName(r.w) })"><span truncate>{{ ownerName(r.w) }}</span>{{ t(' 的') }}</span>
+                <span v-if="ownerName(r.w)" flex min-w-0 shrink-2 font-normal text-xs text-muted :title="t('analysis.ownerSummon', { name: ownerName(r.w) })"><span truncate>{{ ownerName(r.w) }}</span>{{ t('analysis.possessive') }}</span>
                 <button
                   v-if="r.w.parts"
                   type="button"
                   shrink-0 px-0.5 font-normal text-xs text-accent whitespace-nowrap cursor-pointer
-                  :title="t('{n} 隻召喚物', { n: r.w.parts.length - 1 })"
+                  :title="t('analysis.summonsN', { n: r.w.parts.length - 1 })"
                   :aria-expanded="open.has(r.w.id)"
                   @click.stop="toggleOpen(r.w.id)"
                   @keydown.enter.stop
@@ -257,7 +257,7 @@ const BOX = 'shrink-0 size-4 grid place-items-center rounded-sm border-2 border-
             >
               <td :class="TD"></td>
               <td :class="TD" pl-6>
-                <ActorBar v-bind="{ ...barOf(p.w, p, i ? p.w.name : t('本人')), starName: null }" @amount="exact = !exact" />
+                <ActorBar v-bind="{ ...barOf(p.w, p, i ? p.w.name : t('analysis.self')), starName: null }" @amount="exact = !exact" />
               </td>
               <td :class="[TD, NUM, COL.num]" data-col="share">{{ pct(p.share) }}</td>
               <td :class="[TD, NUM, COL.num]" data-col="dps">{{ dpsText(p.dps) }}</td>
@@ -266,10 +266,10 @@ const BOX = 'shrink-0 size-4 grid place-items-center rounded-sm border-2 border-
           </template>
         </template>
         <tr v-if="!rows.length">
-          <td :class="TD" colspan="5" text-muted text-center py-2>{{ t('沒有符合的人') }}</td>
+          <td :class="TD" colspan="5" text-muted text-center py-2>{{ t('analysis.noMatches') }}</td>
         </tr>
       </tbody>
     </table>
-    <button v-if="small.length" type="button" class="btn-ghost" self-center py-1.5 text-xs @click="hideSmall = false">{{ t('還有 {n} 列不到 1%，顯示', { n: small.length }) }}</button>
+    <button v-if="small.length" type="button" class="btn-ghost" self-center py-1.5 text-xs @click="hideSmall = false">{{ t('analysis.moreUnder1', { n: small.length }) }}</button>
   </div>
 </template>

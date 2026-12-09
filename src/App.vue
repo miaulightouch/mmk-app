@@ -60,10 +60,10 @@ onMounted(async () => {
   <HistoryDialog ref="history" />
   <NotifyToasts />
   <!-- Opened from another device: the screen stays on only from a tap (src/lib/awake.ts). -->
-  <Modal v-model:open="askingAwake" narrow :title="t('恢復螢幕常亮')" :description="t('按「確認」保持螢幕不休眠')">
-    <p text-sm text-muted>{{ t('按「確認」保持螢幕不休眠') }}</p>
+  <Modal v-model:open="askingAwake" narrow :title="t('app.resumeKeepAwake')" :description="t('app.tapOkKeepScreen')">
+    <p text-sm text-muted>{{ t('app.tapOkKeepScreen') }}</p>
     <template #actions>
-      <button type="button" class="btn" border-accent @click="wake()">{{ t('確認') }}</button>
+      <button type="button" class="btn" border-accent @click="wake()">{{ t('common.ok') }}</button>
     </template>
   </Modal>
 </template>

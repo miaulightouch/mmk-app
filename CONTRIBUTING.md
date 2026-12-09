@@ -25,6 +25,12 @@ npm run types      # regenerate src/types.ts from the Rust types (CI checks it i
 
 Each source file starts with a comment that says what it is for.
 
+## Texts
+
+Every text the UI shows is a key of `src/locales/zh-TW.ts` (正體中文), `ja.ts` and `en.ts`, which must hold exactly the same keys (`tsc` and `src/lib/__tests__/i18n.test.ts` check it). A key says where a text is, not what it says: `page.thing`, or `page.section.thing` where a page has many (`settings.capture.nic`); a text used by several pages is `common.…`. Show it with `t('settings.capture.nic')`; `{name}` in a text is a value given as `t(key, { name })`, and `{n|one|other}` picks by count. A key that is not in `zh-TW.ts`, or a value not given, does not compile. Mark a key kept in a constant (a table of labels) with `N('page.thing')`, typed `Key`.
+
+What the backend says (an error, a status) is a key under `err.` or `status.`: the Rust side sends the key (`crate::msg::with` adds the values of its `{name}`s) and the UI puts it in its language (`host()`). Add the text to all three files.
+
 ## Before you push
 
 Everything pushed here is public, and a pushed ref stays reachable on GitHub even after the branch is deleted. A pre-push hook scans what a push would send (added lines, new paths, commit messages, branch names) and stops it on a hit. Enable it once per clone:

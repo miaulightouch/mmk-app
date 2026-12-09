@@ -59,7 +59,7 @@ const ring = () => (props.color ? '' : props.rewarded ? 'stroke-muted' : done() 
     :data-locked="locked || undefined"
     :data-rewarded="rewarded || undefined"
     data-compact
-    :title="locked ? t('沒有{name}：做了也領不到獎勵', { name: membership ?? '' }) : hint || undefined"
+    :title="locked ? t('progress.noMembership', { name: membership ?? '' }) : hint || undefined"
   >
     <span
       v-if="membership"
@@ -75,7 +75,7 @@ const ring = () => (props.color ? '' : props.rewarded ? 'stroke-muted' : done() 
       font-bold
       leading-none
       :class="locked ? 'opacity-40' : ''"
-      :title="t('需要{name}', { name: membership })"
+      :title="t('progress.needsItem', { name: membership })"
       >M</span
     >
     <div flex-1 min-w-0 flex items-center gap-1.5 :class="locked || rewarded ? 'opacity-40' : ''">
@@ -133,7 +133,7 @@ const ring = () => (props.color ? '' : props.rewarded ? 'stroke-muted' : done() 
     :class="warn ? 'border-accent/50 bg-accent/8' : 'border-line'"
     :data-locked="locked || undefined"
     :data-rewarded="rewarded || undefined"
-    :title="locked ? t('沒有{name}：做了也領不到獎勵', { name: membership ?? '' }) : hint || undefined"
+    :title="locked ? t('progress.noMembership', { name: membership ?? '' }) : hint || undefined"
   >
     <span
       v-if="membership"
@@ -149,7 +149,7 @@ const ring = () => (props.color ? '' : props.rewarded ? 'stroke-muted' : done() 
       font-bold
       leading-none
       :class="locked ? 'opacity-40' : ''"
-      :title="t('需要{name}', { name: membership })"
+      :title="t('progress.needsItem', { name: membership })"
       >M</span
     >
     <div w-full flex flex-col items-center gap-1 :class="locked || rewarded ? 'opacity-40' : ''">

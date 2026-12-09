@@ -88,11 +88,11 @@ export function abyssWeek(r: Records, names: Names, now: number, stale = false):
     const tier = (n: number | null) => {
       if (n == null) return null
       const d = names.abyssDifficulties[n]
-      return d ? { name: d.name, color: d.color } : { name: t('{best} 階', { best: n }), color: '' }
+      return d ? { name: d.name, color: d.color } : { name: t('progress.tierN', { best: n }), color: '' }
     }
     return {
       key: g,
-      name: names.abyssGroups[g]?.name ?? t('深淵 {g}', { g }),
+      name: names.abyssGroups[g]?.name ?? t('progress.abyssGroup', { g }),
       clearedThisWeek: week != null,
       bestTier: best,
       best: tier(best),
@@ -102,7 +102,7 @@ export function abyssWeek(r: Records, names: Names, now: number, stale = false):
   })
   return {
     season: s.season,
-    name: names.abyssSeasons[s.season] ?? t('深淵'),
+    name: names.abyssSeasons[s.season] ?? t('progress.abyss'),
     taken: stale ? 0 : (season?.rewardsTaken ?? 0),
     max: s.maxWeeklyRewards,
     groups,

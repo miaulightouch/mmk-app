@@ -468,7 +468,10 @@ pub fn apply(
             Ok(l) => l,
             Err(err) => {
                 crate::log::warn(format_args!("web: port {port} not available: {err}"));
-                *e.lock() = Some(format!("無法使用連接埠 {port}：{err}"));
+                *e.lock() = Some(crate::msg::with(
+                    "err.web.portUnavailable",
+                    &[("port", &port), ("err", &err)],
+                ));
                 return;
             }
         };
@@ -477,8 +480,8 @@ pub fn apply(
         serve(listener, router(a.clone()), a).await;
     });
     let ticker = tauri::async_runtime::spawn(tick(app.clone()));
-    *hub.https.lock() = (!tailscale)
-        .then(|| crate::tailscale::Https::Off("Tailscale 整合沒有啟用（設定 > 遠端檢視）".into()));
+    *hub.https.lock() =
+        (!tailscale).then(|| crate::tailscale::Https::Off("err.tailscale.disabled".into()));
     let https = tauri::async_runtime::spawn(follow_https(app.clone(), tailscale));
     *running = Some(Running {
         port,
@@ -894,7 +897,7 @@ async fn health(
 }
 
 fn denied() -> Response {
-    (StatusCode::UNAUTHORIZED, "需要存取密鑰").into_response()
+    (StatusCode::UNAUTHORIZED, "err.web.keyNeeded").into_response()
 }
 
 async fn events(
@@ -957,7 +960,7 @@ async fn call(
         return StatusCode::NOT_FOUND.into_response();
     };
     let Some(web) = command.web else {
-        return (StatusCode::FORBIDDEN, "唯讀").into_response();
+        return (StatusCode::FORBIDDEN, "err.web.readOnly").into_response();
     };
     let answer = match Args::parse(&body) {
         Ok(args) => web(app, args.with_admin(who == Role::Admin)).await,

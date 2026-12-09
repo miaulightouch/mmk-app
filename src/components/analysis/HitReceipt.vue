@@ -28,7 +28,7 @@ const rest = computed(() => props.calc.rest)
 /** Within the game's own roll: the receipt adds up. */
 const fits = computed(() => rest.value >= 0.94 && rest.value <= 1.06)
 /** An effect's name; one the game gives none (a skill's season module) by what it is. */
-const sourceName = (kind: string, key: number) => (!key ? '—' : names.names.buffs[key] || (kind === 'skillBonus' ? t('技能模組') : names.buffName(key)))
+const sourceName = (kind: string, key: number) => (!key ? '—' : names.names.buffs[key] || (kind === 'skillBonus' ? t('analysis.skillModule') : names.buffName(key)))
 /** The skill behind a source, unless it bears the effect's own name (no need to say it twice). */
 const triggerOf = (kind: string, x: CalcSource) => triggerName(sourceName(kind, x.key), x.skill !== null ? names.skillName(x.skill) : null)
 /** Lower defence helps; anything else helps when it adds. */
@@ -44,26 +44,26 @@ const iconColumn = computed(() => props.calc.steps.some((s) => s.sources.some((x
 <template>
   <section rounded-lg border border-line px-2 py-1.5 flex flex-col gap-1 font-mono>
     <h3 flex items-baseline gap-2 font-sans>
-      <b text-strong>{{ t('傷害明細') }}</b>
-      <span text-muted>{{ t('基礎 × 各項加成 = 實際') }}</span>
+      <b text-strong>{{ t('analysis.damageBreakdown') }}</b>
+      <span text-muted>{{ t('analysis.baseTimesBonuses') }}</span>
       <span flex-1></span>
-      <button type="button" class="btn-ghost" text-xs @click="open = !open">{{ open ? t('收起來源') : t('看來源') }}</button>
+      <button type="button" class="btn-ghost" text-xs @click="open = !open">{{ open ? t('analysis.hideSources') : t('analysis.showSources') }}</button>
     </h3>
     <ol flex flex-col gap-0.5>
       <li flex flex-wrap items-baseline gap-x-2>
         <span w-24 shrink-0 font-sans text-text>
-          <img v-if="skillIcon" data-icon="skill" inline-block size-4 mr-1 align-text-bottom rounded-full :src="skillIcon" alt="" @error="hideBroken" />{{ t('基礎傷害') }}
+          <img v-if="skillIcon" data-icon="skill" inline-block size-4 mr-1 align-text-bottom rounded-full :src="skillIcon" alt="" @error="hideBroken" />{{ t('analysis.baseDamage') }}
         </span>
         <b text-strong>{{ num(calc.base) }}</b>
-        <span text-muted text-xs>= {{ t('攻擊') }} {{ fmt(Math.round(calc.attack)) }} × {{ t('係數') }} {{ +calc.coef.toFixed(3) }}<template v-if="calc.enhance !== 1"> × {{ t('強化') }} {{ +calc.enhance.toFixed(3) }}</template></span>
+        <span text-muted text-xs>= {{ t('analysis.attack') }} {{ fmt(Math.round(calc.attack)) }} × {{ t('analysis.coef') }} {{ +calc.coef.toFixed(3) }}<template v-if="calc.enhance !== 1"> × {{ t('analysis.enhance') }} {{ +calc.enhance.toFixed(3) }}</template></span>
       </li>
       <li v-for="(s, i) in calc.steps" :key="i" flex flex-col>
         <p flex flex-wrap items-baseline gap-x-2>
           <span w-24 shrink-0 font-sans text-text>{{ STEP_NAME[s.kind] ? t(STEP_NAME[s.kind]) : s.kind }}</span>
           <b text-strong>{{ times(s.factor) }}</b>
-          <span v-if="s.inferred" font-sans text-xs rounded px-1 bg-raised text-muted>{{ t('推論') }}</span>
+          <span v-if="s.inferred" font-sans text-xs rounded px-1 bg-raised text-muted>{{ t('analysis.inferred') }}</span>
           <span v-if="STEP_NOTE[s.kind] && s.sources.length > 1" font-sans text-xs text-muted>{{ t(STEP_NOTE[s.kind]!) }}</span>
-          <span v-if="s.kind === 'defence' && calc.defence !== null" font-sans text-xs text-muted>{{ t('目標防禦力 {n}', { n: fmt(calc.defence) }) }}</span>
+          <span v-if="s.kind === 'defence' && calc.defence !== null" font-sans text-xs text-muted>{{ t('analysis.targetDefenceValue', { n: fmt(calc.defence) }) }}</span>
         </p>
         <ul v-if="open && s.sources.length" flex flex-col pl-26 class="max-sm:pl-4" text-xs>
           <li v-for="(x, j) in s.sources" :key="j" flex items-baseline gap-1.5 min-w-0>
@@ -72,36 +72,36 @@ const iconColumn = computed(() => props.calc.steps.some((s) => s.sources.some((x
             <i v-else-if="iconColumn" data-icon="none" shrink-0 size-4 min-w-4 self-center></i>
             <span shrink-0 :class="helps(s.kind, x.value) ? 'text-good' : 'text-bad'">{{ multiplies(s.kind) ? times(1 + x.value) : pct(x.value) }}</span>
             <span font-sans min-w-0 truncate text-text>{{ sourceName(s.kind, x.key) }}</span>
-            <span v-if="x.stacks > 1" shrink-0 text-muted>{{ t('{n} 層', { n: x.stacks }) }}</span>
+            <span v-if="x.stacks > 1" shrink-0 text-muted>{{ t('analysis.stacksN', { n: x.stacks }) }}</span>
             <span v-if="triggerOf(s.kind, x)" font-sans shrink-0 text-muted truncate>← {{ triggerOf(s.kind, x) }}</span>
-            <span v-if="x.onTarget" font-sans shrink-0 text-muted>{{ t('（目標身上）') }}</span>
+            <span v-if="x.onTarget" font-sans shrink-0 text-muted>{{ t('analysis.onTargetParen') }}</span>
           </li>
         </ul>
       </li>
       <li flex items-baseline gap-x-2 border-t border-line pt-0.5>
-        <span w-24 shrink-0 font-sans text-muted>{{ t('算出來') }}</span>
+        <span w-24 shrink-0 font-sans text-muted>{{ t('analysis.calculated') }}</span>
         <b text-text>{{ num(calc.predicted) }}</b>
       </li>
       <li v-if="calc.target !== null" flex flex-wrap items-baseline gap-x-2>
-        <span w-24 shrink-0 font-sans text-text>{{ t('目標係數') }}</span>
+        <span w-24 shrink-0 font-sans text-text>{{ t('analysis.targetFactor') }}</span>
         <b text-strong>{{ times(calc.target) }}</b>
-        <span font-sans text-xs rounded px-1 bg-raised text-muted>{{ t('推論') }}</span>
-        <span v-if="calc.defence !== null" font-sans text-xs text-muted>{{ t('同場各擊共用（防禦以外）') }}</span>
-        <span v-else font-sans text-xs text-muted>{{ t('同場打{target}的其他擊推算（防禦等）', { target }) }}</span>
+        <span font-sans text-xs rounded px-1 bg-raised text-muted>{{ t('analysis.inferred') }}</span>
+        <span v-if="calc.defence !== null" font-sans text-xs text-muted>{{ t('analysis.sharedByHits') }}</span>
+        <span v-else font-sans text-xs text-muted>{{ t('analysis.derivedFromOthers', { target }) }}</span>
       </li>
       <li flex flex-wrap items-baseline gap-x-2>
-        <span w-24 shrink-0 font-sans text-text>{{ t('隨機與誤差') }}</span>
+        <span w-24 shrink-0 font-sans text-text>{{ t('analysis.randomRollError') }}</span>
         <b :class="fits ? 'text-strong' : 'text-accent'">{{ times(rest) }}</b>
-        <span font-sans text-xs text-muted>{{ fits ? t('遊戲每擊隨機 ±5%') : t('超出 ±5%：還有沒算到的加成') }}</span>
+        <span font-sans text-xs text-muted>{{ fits ? t('analysis.rollNote') : t('analysis.beyondRoll') }}</span>
       </li>
       <li flex flex-wrap items-baseline gap-x-2 border-t border-line pt-0.5>
-        <span w-24 shrink-0 font-sans text-strong>{{ t('實際') }}</span>
+        <span w-24 shrink-0 font-sans text-strong>{{ t('analysis.actual') }}</span>
         <b text-strong text-sm>{{ fmt(amount + absorbed) }}</b>
-        <span v-if="absorbed" font-sans text-xs text-muted>{{ t('其中護盾吸收 {a}，打到血量 {b}', { a: fmt(absorbed), b: fmt(amount) }) }}</span>
+        <span v-if="absorbed" font-sans text-xs text-muted>{{ t('analysis.shieldSplit', { a: fmt(absorbed), b: fmt(amount) }) }}</span>
       </li>
     </ol>
     <ul v-if="calc.missing.length" font-sans text-xs text-muted flex flex-col>
-      <li v-for="(m, i) in calc.missing" :key="i">{{ t('未解：{m}', { m }) }}</li>
+      <li v-for="(m, i) in calc.missing" :key="i">{{ t('analysis.unresolved', { m }) }}</li>
     </ul>
   </section>
 </template>

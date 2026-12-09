@@ -51,7 +51,7 @@ export function makeHost(extension: string, page: string): { host: ExtensionHost
     page,
     readOnly: readOnly(),
     call: (method, args) =>
-      readOnly() ? Promise.reject(t('唯讀：只有 MMK 本機視窗能呼叫擴充元件')) : api.extCall(extension, method, args),
+      readOnly() ? Promise.reject(t('extension.readOnly')) : api.extCall(extension, method, args),
     on(topic, cb) {
       let s = subs.get(topic)
       if (!s) subs.set(topic, (s = new Set()))
@@ -65,6 +65,6 @@ export function makeHost(extension: string, page: string): { host: ExtensionHost
 /** Import an extension's page module. */
 export async function loadPage(info: ExtensionInfo): Promise<ExtensionModule> {
   const m = (await import(/* @vite-ignore */ extUrl(info.id, info.ui!.entry))) as Partial<ExtensionModule>
-  if (typeof m.mount !== 'function') throw t('{entry} 沒有匯出 mount(element, host)', { entry: info.ui!.entry })
+  if (typeof m.mount !== 'function') throw t('extension.noMount', { entry: info.ui!.entry })
   return m as ExtensionModule
 }

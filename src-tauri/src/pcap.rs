@@ -101,7 +101,7 @@ impl Files {
 
     /// Open the first of `rest` (taking it out).
     fn open(rest: &mut VecDeque<PathBuf>) -> Result<Reader<BufReader<File>>, String> {
-        let path = rest.pop_front().ok_or("沒有錄製檔")?;
+        let path = rest.pop_front().ok_or("err.replay.noFile")?;
         let r = File::open(&path)
             .map(BufReader::new)
             .and_then(Reader::new)

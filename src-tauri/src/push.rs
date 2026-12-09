@@ -455,14 +455,14 @@ fn deliver_to(app: &AppHandle, subs: Vec<(String, Subscription)>, n: &Notice) {
 
 /// A test message to one device (its own page asks for it), in its language.
 pub fn try_device(app: &AppHandle, id: &str) -> Result<(), String> {
-    let push = app.try_state::<Push>().ok_or("推播尚未就緒")?;
+    let push = app.try_state::<Push>().ok_or("err.push.notReady")?;
     let (_, (sub, _)) = push
         .file
         .lock()
         .subs
         .get_key_value(id)
         .map(|(k, v)| (k.clone(), v.clone()))
-        .ok_or("這個裝置還沒有啟用推播")?;
+        .ok_or("err.push.notEnabled")?;
     let n = Notice {
         id: 0,
         at: crate::notify::unix_now(),
@@ -485,12 +485,12 @@ pub fn try_device(app: &AppHandle, id: &str) -> Result<(), String> {
         Sent::Done => Ok(()),
         Sent::Gone => {
             push.unsubscribe(id);
-            Err("手機的推播已失效，請重新啟用".into())
+            Err("err.push.expired".into())
         }
         Sent::Failed(e) => {
             crate::log::warn(format_args!("push: test to {}: {e}", sub.service()));
             let _ = e;
-            Err("推播服務沒有收下這則通知".into())
+            Err("err.push.rejected".into())
         }
     }
 }

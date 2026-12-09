@@ -110,7 +110,7 @@ export async function createFixture(): Promise<Backend> {
   const fights = new Map(all.map((id, i) => [id, loaded[i]!]))
   const fight = (id: number) => {
     const f = fights.get(id)
-    if (!f) throw '找不到這場戰鬥的紀錄'
+    if (!f) throw 'err.fight.notFound'
     return f
   }
 

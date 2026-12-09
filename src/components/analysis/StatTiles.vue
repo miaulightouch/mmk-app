@@ -12,26 +12,26 @@ const props = defineProps<{ stats: Stats; /** One player (not our whole side). *
 const cards = computed<StatCard[]>(() => {
   const s = props.stats
   return [
-    { label: 'DPS', text: compact(s.dps), full: fmt(s.dps), sub: props.one ? t('第 {rank}／{of} 名', { rank: s.rank, of: s.of }) : t('{team}合計', { team: props.team ?? t('{n} 人', { n: s.of }) }), accent: true, color: props.one ? props.color : undefined },
-    { label: t('總傷害'), text: compact(s.dmg), full: fmt(s.dmg), sub: props.one ? t('佔全隊 {pct}', { pct: pct(s.share) }) : fmt(s.dmg) },
+    { label: 'DPS', text: compact(s.dps), full: fmt(s.dps), sub: props.one ? t('analysis.rankOf', { rank: s.rank, of: s.of }) : t('analysis.teamCombined', { team: props.team ?? t('common.peopleN', { n: s.of }) }), accent: true, color: props.one ? props.color : undefined },
+    { label: t('common.totalDamage'), text: compact(s.dmg), full: fmt(s.dmg), sub: props.one ? t('analysis.shareOfTeam', { pct: pct(s.share) }) : fmt(s.dmg) },
     // Strike (強擊) and combo (連擊) shares are known for the whole fight only: with a range picked, the hit count.
     {
-      label: t('暴擊率'),
+      label: t('common.critRate'),
       text: s.hits ? pct(s.crit) : '—',
-      sub: s.powerful !== null && s.rapid !== null ? t('強擊 {a}・連擊 {b}', { a: pct(s.powerful), b: pct(s.rapid) }) : t('命中 {n}', { n: fmt(s.hits) }),
-      note: t('命中 {n}。強擊／連擊占本人命中（不含召喚物與NPC）', { n: fmt(s.hits) }),
+      sub: s.powerful !== null && s.rapid !== null ? t('analysis.strongRapid', { a: pct(s.powerful), b: pct(s.rapid) }) : t('analysis.hitCount', { n: fmt(s.hits) }),
+      note: t('analysis.hitRatesNote', { n: fmt(s.hits) }),
     },
     s.maxHit === null
-      ? { label: t('最高一擊'), text: '—', sub: t('只算整場') }
-      : { label: t('最高一擊'), text: compact(s.maxHit), full: fmt(s.maxHit), sub: s.maxSkill || '—', note: s.maxWho || undefined },
+      ? { label: t('common.topHit'), text: '—', sub: t('analysis.wholeFightOnly') }
+      : { label: t('common.topHit'), text: compact(s.maxHit), full: fmt(s.maxHit), sub: s.maxSkill || '—', note: s.maxWho || undefined },
     s.best
-      ? { label: t('最強{n}秒', { n: BEST_SECS }), text: compact(s.best.dps), full: `${fmt(s.best.dps)}/s`, sub: t('{time} 起・每秒', { time: dur(s.best.from) }) }
-      : { label: t('最強{n}秒', { n: BEST_SECS }), text: '—', sub: t('沒有傷害') },
+      ? { label: t('analysis.bestWindow', { n: BEST_SECS }), text: compact(s.best.dps), full: `${fmt(s.best.dps)}/s`, sub: t('analysis.perSecond', { time: dur(s.best.from) }) }
+      : { label: t('analysis.bestWindow', { n: BEST_SECS }), text: '—', sub: t('analysis.noDamage') },
     {
-      label: t('沒打到'),
+      label: t('analysis.idle'),
       text: dur(s.gapSecs),
-      sub: s.gaps.length ? t('{n} 段・{pct}', { n: s.gaps.length, pct: pct(s.gapShare) }) : t('沒有空檔'),
-      note: t('連續 {n} 秒以上沒有造成傷害的時間', { n: GAP_SECS }),
+      sub: s.gaps.length ? t('analysis.gapsShare', { n: s.gaps.length, pct: pct(s.gapShare) }) : t('analysis.noGaps'),
+      note: t('analysis.idleExplain', { n: GAP_SECS }),
       bad: s.gapShare >= 0.2,
     },
   ]

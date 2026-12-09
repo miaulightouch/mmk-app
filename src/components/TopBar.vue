@@ -40,9 +40,9 @@ const label = (e: FightSummary) => {
 
 /** The fight on screen, as the field names it (cut short with … where it does not fit). The field opens the fights' dialog. */
 const shown = computed(() => {
-  if (!meter.history.length) return t('還沒有戰鬥')
+  if (!meter.history.length) return t('common.noFights')
   const e = meter.history.find((x) => (meter.viewingId === null ? x.current : x.id === meter.viewingId))
-  return e ? label(e) : `🔴 ${t('等待戰鬥')}`
+  return e ? label(e) : `🔴 ${t('common.waitingFight')}`
 })
 </script>
 
@@ -60,7 +60,7 @@ const shown = computed(() => {
       type="button"
       class="field"
       flex items-center justify-between gap-2 flex-initial w-96 min-w-0 bg-raised font-mono text-xs text-left cursor-pointer
-      :title="t('戰鬥紀錄')" :aria-label="t('戰鬥紀錄')" aria-haspopup="dialog"
+      :title="t('common.fightHistory')" :aria-label="t('common.fightHistory')" aria-haspopup="dialog"
       @click="$emit('history')"
     >
       <span truncate>{{ shown }}</span>
@@ -71,7 +71,7 @@ const shown = computed(() => {
     <span flex-1></span>
     <!-- A page's status or meta line, right-aligned (<PageMeta>). -->
     <div id="topbar-meta" flex items-center min-w-0 empty:hidden></div>
-    <LabelSwitch v-if="route.name === 'meter'" v-model="prefs.personal" :off-text="t('全體')" :on-text="t('個人')" :label="t('摘要卡片只算自己')" :title="t('切換摘要卡片：全體／個人')" />
+    <LabelSwitch v-if="route.name === 'meter'" v-model="prefs.personal" :off-text="t('topBar.team')" :on-text="t('topBar.solo')" :label="t('common.summaryCardsCountOnly')" :title="t('topBar.summaryToggle')" />
     <!-- Notices: how many are new, and the list. -->
     <NotifyBell />
   </header>

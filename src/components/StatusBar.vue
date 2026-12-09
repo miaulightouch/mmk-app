@@ -4,7 +4,7 @@
 import { computed } from 'vue'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import { fmt } from '@/lib/format'
-import { host, N, t } from '@/lib/i18n'
+import { host, N, t, type Key } from '@/lib/i18n'
 import { useAppStore } from '@/stores/app'
 import type { EngineState } from '@/types'
 
@@ -16,7 +16,7 @@ const latency = computed(() =>
 )
 const u = computed(() => s.value.usage)
 
-const STATE_TEXT: Record<EngineState, string> = { idle: N('未啟動'), waiting: N('等待遊戲'), live: N('擷取中'), error: N('錯誤') }
+const STATE_TEXT: Record<EngineState, Key> = { idle: N('status.notStarted'), waiting: N('status.waitingGame'), live: N('status.capturing'), error: N('status.error') }
 const stateText = computed(() =>
   s.value.state === 'waiting' && s.value.source ? host(s.value.source) : t(STATE_TEXT[s.value.state]),
 )
@@ -24,18 +24,18 @@ const detail = computed(() => host((s.value.state === 'error' ? s.value.error : 
 const stateTitle = computed(() => stateText.value + (detail.value ? `：${detail.value}` : ''))
 const DOT: Record<EngineState, string> = { idle: 'bg-muted', waiting: 'bg-warn', live: 'bg-good ring-3 ring-good/20', error: 'bg-bad' }
 
-const LOSS_TEXT = computed(() => t('擷取驅動丟掉的封包 / 因漏包而跳過的資料段'))
-const LATENCY_TEXT = computed(() => t('接收到解碼完成 (Avg/Max)'))
-const cpuText = computed(() => u.value && t('主程式 {app}% + 介面 {ui}%', { app: u.value.appCpu.toFixed(1), ui: u.value.webviewCpu.toFixed(1) }))
-const ramText = computed(() => u.value && t('主程式 {app} MB + 介面 {ui} MB', { app: u.value.appMb.toFixed(0), ui: u.value.webviewMb.toFixed(0) }))
+const LOSS_TEXT = computed(() => t('status.lossTip'))
+const LATENCY_TEXT = computed(() => t('status.latencyTip'))
+const cpuText = computed(() => u.value && t('status.cpu', { app: u.value.appCpu.toFixed(1), ui: u.value.webviewCpu.toFixed(1) }))
+const ramText = computed(() => u.value && t('status.memory', { app: u.value.appMb.toFixed(0), ui: u.value.webviewMb.toFixed(0) }))
 /** What the details list: each number and what it means. */
 /** The character whose account's data is shown and kept (each account has its own: fights, progress, guild chat…). */
 const profileName = computed(() => (s.value.profile?.known && s.value.profile.name) || '')
 const rows = computed(() => {
-  const out: [string, string][] = [[t('狀態'), stateTitle.value]]
-  if (profileName.value) out.push([t('帳號'), profileName.value])
-  if (loss.value) out.push([t('漏包'), LOSS_TEXT.value])
-  out.push([t('擷取延遲'), `${LATENCY_TEXT.value}：${latency.value}`])
+  const out: [string, string][] = [[t('status.status'), stateTitle.value]]
+  if (profileName.value) out.push([t('status.account'), profileName.value])
+  if (loss.value) out.push([t('status.packetLoss'), LOSS_TEXT.value])
+  out.push([t('status.captureLatency'), `${LATENCY_TEXT.value}：${latency.value}`])
   if (u.value) out.push(['CPU', cpuText.value!], ['RAM', ramText.value!])
   return out
 })
@@ -52,7 +52,7 @@ const rows = computed(() => {
     flex items-center gap-2 px-3 py-1 bg-warn text-on-warn text-xs font-bold
   >
     <span shrink-0 aria-hidden="true">⚠</span>
-    <span min-w-0>{{ t('警告：無法取得角色資料，請重新進出地區或重新登入角色。') }}</span>
+    <span min-w-0>{{ t('status.noCharacterWarning') }}</span>
   </footer>
   <PopoverRoot v-else>
     <PopoverTrigger as-child>
@@ -60,7 +60,7 @@ const rows = computed(() => {
         class="statusbar @container max-sm:(gap-3 px-2) short:py-0.5"
         role="button"
         tabindex="0"
-        :aria-label="t('狀態列，點一下看說明')"
+        :aria-label="t('status.barTitle')"
         flex items-center gap-4 px-3 py-1 bg-panel border-t border-line text-xs text-muted whitespace-nowrap cursor-pointer
         @keydown.enter.space.prevent="($event.currentTarget as HTMLElement).click()"
       >
@@ -68,10 +68,10 @@ const rows = computed(() => {
         <span v-if="profileName" min-w-0 truncate text-text data-account>{{ profileName }}</span>
         <span v-if="s.state === 'error' && s.error" min-w-0 truncate text-bad>{{ host(s.error) }}</span>
         <span v-if="loss" :title="LOSS_TEXT">
-          {{ t('漏包') }} <b font-mono font-medium text-text>{{ fmt(s.dropped || 0) }} / {{ fmt(s.gaps || 0) }}</b>
+          {{ t('status.packetLoss') }} <b font-mono font-medium text-text>{{ fmt(s.dropped || 0) }} / {{ fmt(s.gaps || 0) }}</b>
         </span>
         <!-- Never a second line: a long latency is cut short, and the narrowest bars leave it out. -->
-        <span min-w-0 truncate class="@max-sm:hidden" :title="LATENCY_TEXT">{{ t('擷取延遲') }} <b font-mono font-medium text-text>{{ latency }}</b></span>
+        <span min-w-0 truncate class="@max-sm:hidden" :title="LATENCY_TEXT">{{ t('status.captureLatency') }} <b font-mono font-medium text-text>{{ latency }}</b></span>
         <!-- CPU and RAM stay at the right end. -->
         <span flex gap-4 max-sm:gap-3 ml-auto shrink-0>
           <span :title="cpuText">CPU <b font-mono font-medium text-text>{{ u ? `${(u.appCpu + u.webviewCpu).toFixed(1)}%` : '—' }}</b></span>

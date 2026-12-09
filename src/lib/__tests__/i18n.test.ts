@@ -4,47 +4,51 @@ import { fileURLToPath } from 'node:url'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { host, pickLang, setLangPref, t, table } from '@/lib/i18n'
 
-/** Every text the UI looks up: `t('…')` and `N('…')` with a literal in the source. */
-function keys(): Set<string> {
+const SRC = fileURLToPath(new URL('../..', import.meta.url))
+const TAURI = fileURLToPath(new URL('../../../src-tauri/src', import.meta.url))
+
+/** The files under `dir` with an extension in `exts`, tests and the locales left out. */
+function sources(dir: string, exts: RegExp): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const p = join(dir, name)
+    if (statSync(p).isDirectory()) return name === '__tests__' || name === 'locales' ? [] : sources(p, exts)
+    return exts.test(name) ? [p] : []
+  })
+}
+
+/** Every string literal of the sources shaped like a key (`page.thing`): what the UI and the backend refer to. */
+function mentioned(): Set<string> {
   const out = new Set<string>()
-  const walk = (dir: string) => {
-    for (const name of readdirSync(dir)) {
-      const p = join(dir, name)
-      if (statSync(p).isDirectory()) {
-        if (name !== '__tests__' && name !== 'locales' && name !== 'dev') walk(p)
-      } else if (/\.(vue|ts)$/.test(name) && name !== 'types.ts') {
-        for (const m of readFileSync(p, 'utf8').matchAll(/\b(?:t|N|text)\(\s*'((?:[^'\\]|\\.)*)'/g)) {
-          const k = m[1]!.replace(/\\(.)/g, '$1')
-          if (/[、一-鿿]|NPC/.test(k)) out.add(k)
-        }
-      }
-    }
-  }
-  walk(fileURLToPath(new URL('../..', import.meta.url)))
+  for (const p of [...sources(SRC, /\.(vue|ts)$/), ...sources(TAURI, /\.rs$/)])
+    for (const m of readFileSync(p, 'utf8').matchAll(/["']([a-z][A-Za-z]*(?:\.[A-Za-z0-9]+)+)["']/g)) out.add(m[1]!)
   return out
 }
 
 describe('i18n', () => {
   beforeEach(() => setLangPref('zh-TW'))
 
-  it('has every text in every language, and none that is not used', () => {
-    const used = keys()
-    for (const lang of ['ja', 'en'] as const) {
-      expect(
-        [...used].filter((k) => !table(lang)[k]),
-        `missing in ${lang}`,
-      ).toEqual([])
-      expect(
-        Object.keys(table(lang)).filter((k) => !used.has(k)),
-        `unused in ${lang}`,
-      ).toEqual([])
-    }
+  it('has the same keys in every language, and none that nothing refers to', () => {
+    const keys = Object.keys(table('zh-TW')).sort()
+    for (const lang of ['ja', 'en'] as const) expect(Object.keys(table(lang)).sort(), lang).toEqual(keys)
+    const used = mentioned()
+    expect(
+      keys.filter((k) => !used.has(k)),
+      'not referred to',
+    ).toEqual([])
   })
 
-  it('keeps the placeholders of the source text', () => {
+  it('has every key the backend sends', () => {
+    const zh = table('zh-TW') as Record<string, string>
+    const sent = new Set<string>()
+    for (const p of sources(TAURI, /\.rs$/))
+      for (const m of readFileSync(p, 'utf8').matchAll(/"((?:err|status)(?:\.[A-Za-z0-9]+)+)[" ]/g)) sent.add(m[1]!)
+    expect([...sent].filter((k) => !(k in zh))).toEqual([])
+  })
+
+  it('keeps the placeholders of the zh-TW text', () => {
     const names = (s: string) => [...new Set([...s.matchAll(/\{(\w+)[|}]/g)].map((m) => m[1]))].sort()
     for (const lang of ['ja', 'en'] as const)
-      for (const [k, v] of Object.entries(table(lang))) expect(names(v), `${lang}: ${k}`).toEqual(names(k))
+      for (const [k, v] of Object.entries(table(lang))) expect(names(v), `${lang}: ${k}`).toEqual(names(table('zh-TW')[k as never]))
   })
 
   it('picks the language of the first tag we have', () => {
@@ -57,29 +61,25 @@ describe('i18n', () => {
 
   it('fills in values and English plurals', () => {
     setLangPref('en')
-    expect(t('{n} 人', { n: 1 })).toBe('1 player')
-    expect(t('{n} 人', { n: 3 })).toBe('3 players')
+    expect(t('common.peopleN', { n: 1 })).toBe('1 player')
+    expect(t('common.peopleN', { n: 3 })).toBe('3 players')
     setLangPref('ja')
-    expect(t('{n} 人', { n: 3 })).toBe('3 人')
+    expect(t('common.peopleN', { n: 3 })).toBe('3 人')
     setLangPref('zh-TW')
-    expect(t('{n} 人', { n: 3 })).toBe('3 人')
-  })
-
-  it('shows a text with no translation as written', () => {
-    setLangPref('en')
-    expect(t('沒有這一條')).toBe('沒有這一條')
+    expect(t('common.peopleN', { n: 3 })).toBe('3 人')
   })
 
   it('translates the backend’s texts, also those with a varying part', () => {
     setLangPref('en')
-    expect(host('尚未選擇網路卡')).toBe('No network adapter selected')
-    expect(host('Tailscale 沒有回應：boom')).toBe('Tailscale did not respond: boom')
-    expect(host('簽章驗證失敗：檔案是 v1.2.0，不是 v1.3.0')).toBe(
+    expect(host('err.capture.noNic')).toBe('No network adapter selected')
+    expect(host('err.tailscale.noResponse {"e":"boom"}')).toBe('Tailscale did not respond: boom')
+    expect(host('err.update.signatureVersion {"a":"1.2.0","b":"1.3.0"}')).toBe(
       'Signature check failed: the file is v1.2.0, not v1.3.0',
     )
     expect(host('unknown message')).toBe('unknown message')
+    expect(host('err.no.such.key')).toBe('err.no.such.key')
     setLangPref('zh-TW')
-    expect(host('尚未選擇網路卡')).toBe('尚未選擇網路卡')
+    expect(host('err.capture.noNic')).toBe('尚未選擇網路卡')
   })
 })
 

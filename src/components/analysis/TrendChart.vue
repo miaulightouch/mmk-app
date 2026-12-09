@@ -58,7 +58,7 @@ const lines = computed<Line[]>(() => {
   const own = [...(props.who ? [props.who] : []), ...props.compare.filter((w) => w.id !== props.who?.id)]
   if (own.length) {
     const avg = perSecond(f.team, f.n, f.S, k).map((x) => x / f.count)
-    return f.count > 1 ? [...own.map(line), { name: t('隊伍平均'), color: theme().muted, pts: avg, dashed: true }] : own.map(line)
+    return f.count > 1 ? [...own.map(line), { name: t('analysis.teamAverage'), color: theme().muted, pts: avg, dashed: true }] : own.map(line)
   }
   // Everyone: the top few only; thirty lines tell nothing apart.
   return f.actors.slice(0, TEAM_LINES).map(line)
@@ -137,7 +137,7 @@ const { schedule } = useCanvas(canvas, ({ w, h, begin }) => {
     ctx.fillStyle = t.accent
     ctx.textBaseline = 'bottom'
     ctx.textAlign = x0 > w - 90 ? 'right' : 'left'
-    ctx.fillText(text('最強 {n} 秒', { n: BEST_SECS }), x0 > w - 90 ? x1 : x0, PAD.t - 2)
+    ctx.fillText(text('analysis.bestWindowChart', { n: BEST_SECS }), x0 > w - 90 ? x1 : x0, PAD.t - 2)
   }
   ctx.restore()
 
@@ -221,7 +221,7 @@ const { schedule } = useCanvas(canvas, ({ w, h, begin }) => {
     time: at(i * f.S, f.S),
     rows: shown.map((l) => ({ color: l.color, name: l.name, value: compact(l.pts[i]!) })),
     casts: [],
-    breaks: f.breaks.filter(([s]) => s >= i * f.S && s < (i + 1) * f.S).map(([, k]) => names.monsterName(k) || text('目標')),
+    breaks: f.breaks.filter(([s]) => s >= i * f.S && s < (i + 1) * f.S).map(([, k]) => names.monsterName(k) || text('common.target')),
   }
 })
 

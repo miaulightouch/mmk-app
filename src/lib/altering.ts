@@ -1,21 +1,21 @@
 // The altering (加工) facilities' queues at a moment: how far each work is and how long it has left, and how long each
 // facility has left in all. Works are made one after another, each starting when the one before it ends; one done stays
 // in the queue (to be taken) until the game is told otherwise.
-import { N } from '@/lib/i18n'
+import { N, type Key } from '@/lib/i18n'
 import type { AlteringFacility, AlteringState, GameNames } from '@/types'
 
 /** The facilities in the order the game lists them. */
 export const FACILITIES: AlteringFacility[] = ['metal', 'wood', 'cloth', 'leather', 'medicine', 'food']
 
 /** A facility's name when the game data has none. */
-export const FACILITY_NAME: Record<AlteringFacility, string> = {
-  unknown: N('加工設備'),
-  metal: N('金屬加工'),
-  wood: N('木材加工'),
-  cloth: N('布料加工'),
-  leather: N('皮革加工'),
-  medicine: N('藥品加工'),
-  food: N('食材加工'),
+export const FACILITY_NAME: Record<AlteringFacility, Key> = {
+  unknown: N('altering.processingFacility'),
+  metal: N('altering.metalProcessing'),
+  wood: N('altering.woodProcessing'),
+  cloth: N('altering.clothProcessing'),
+  leather: N('altering.leatherProcessing'),
+  medicine: N('altering.medicineProcessing'),
+  food: N('altering.ingredientProcessing'),
 }
 
 export type WorkRow = {

@@ -60,10 +60,10 @@ fn offered() -> Result<String, String> {
         &|_, _| {},
     )?;
     let v: serde_json::Value =
-        serde_json::from_slice(&body).map_err(|_| "extra-latest.json 格式錯誤")?;
+        serde_json::from_slice(&body).map_err(|_| "err.extra.manifestInvalid")?;
     Ok(v.get("version")
         .and_then(|v| v.as_str())
-        .ok_or("extra-latest.json 格式錯誤")?
+        .ok_or("err.extra.manifestInvalid")?
         .trim_start_matches('v')
         .to_string())
 }
