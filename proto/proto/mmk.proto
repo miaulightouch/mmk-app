@@ -307,6 +307,22 @@ message GameData {
   map<uint32, string> npc_icons = 45;
   // Equipment names by table key (EquippedItem.key). Since contract 1.20.
   map<uint32, string> equipment = 46;
+  // Equipment icons (`IconKind::Item` names; a dyeable piece's is its undyed picture) by table key; absent: none
+  // read. Since contract 1.20.
+  map<uint32, string> equipment_icons = 47;
+  // Every consumable (what ItemStock.key names), by its key: its name and icon. Since contract 1.20.
+  map<uint32, ItemInfo> items = 48;
+  // The moneys (what MoneyStock.money names), by that number: name and icon. Since contract 1.20.
+  map<uint32, ItemInfo> moneys = 49;
+}
+
+// An item's or a money's name and icon. Since contract 1.20.
+message ItemInfo {
+  // As the game shows it (empty: not known).
+  string name = 1;
+  // Its icon (empty: none), for GetIcon with `icon_kind` (unspecified: ICON_KIND_ITEM).
+  string icon = 2;
+  IconKind icon_kind = 3;
 }
 
 // What an altering facility makes. Since contract 1.18.

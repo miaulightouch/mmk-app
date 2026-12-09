@@ -1,19 +1,43 @@
 <script setup lang="ts">
 // Our character as it is now: its gear in two columns around who it is (name, level, job, combat score), what it is
-// doing and where; beside it, what it carries. Gear icons are placeholders, and the item panel and the currencies
-// are shells for now (filled once the bag's contents are read). What is not known is left out, not guessed.
-import { computed } from 'vue'
+// doing (and the quest it is on) and where; beside it, what it carries: the bag's and the storages' items and the
+// wallet, as last told. Dyeable gear has no icon yet (its picture is made of layers the game colors). What is not
+// known is left out, not guessed.
+import { computed, onMounted, ref } from 'vue'
 import Icon from '@/components/Icon.vue'
 import { iconUrl } from '@/lib/backend'
-import { ACTIVITIES, LEFT, RIGHT, SLOT_NAMES, column, known, loadShare, loadText, others } from '@/lib/character'
-import { t } from '@/lib/i18n'
+import {
+  ACTIVITIES,
+  LEFT,
+  type Place,
+  RIGHT,
+  SLOT_NAMES,
+  activeQuest,
+  column,
+  heldItems,
+  known,
+  loadShare,
+  loadText,
+  others,
+  questLine,
+  wallet,
+} from '@/lib/character'
+import { N, t } from '@/lib/i18n'
 import { useCharacterStore } from '@/stores/character'
 import { useNamesStore } from '@/stores/names'
+import { useProgressStore } from '@/stores/progress'
 import type { Gear, Load } from '@/types'
 
 const store = useCharacterStore()
 const names = useNamesStore()
+const progress = useProgressStore()
+onMounted(() => progress.load())
 const c = computed(() => store.now)
+/** What was last told of this character's records (by its name; the newest character's while it is not known). */
+const records = computed(() => {
+  const all = progress.progress.characters
+  return (c.value?.name != null ? all.find((x) => x.name === c.value!.name) : all[0])?.records ?? null
+})
 
 const left = computed(() => column(c.value, LEFT))
 const right = computed(() => column(c.value, RIGHT))
@@ -30,6 +54,28 @@ const zoneName = computed(() => {
   return names.zoneName(z) ?? (z ? t('區域 {key}', { key: z }) : t('未知區域'))
 })
 const activity = computed(() => ACTIVITIES[c.value?.activity ?? 'unknown'])
+const quest = computed(() => {
+  const name = c.value?.name ?? progress.progress.characters[0]?.name
+  const q = activeQuest(records.value?.quests, (name ? progress.recentQuest[name] : undefined) ?? null)
+  return q ? questLine(q, names.names) : null
+})
+
+const gearIcon = (g: Gear) => {
+  const n = names.iconsReady ? names.names.equipmentIcons?.[g.key] : undefined
+  return n ? iconUrl('item', n) : undefined
+}
+const itemIcon = (x: { icon: string; rune: boolean }) =>
+  names.iconsReady && x.icon ? iconUrl(x.rune ? 'rune' : 'item', x.icon) : undefined
+
+const place = ref<Place>('bag')
+const PLACES: { key: Place; text: string }[] = [
+  { key: 'bag', text: N('背包') },
+  { key: 'accountStorage', text: N('帳號倉庫') },
+  { key: 'characterStorage', text: N('角色倉庫') },
+]
+const items = computed(() => heldItems(records.value?.inventory, place.value, names.names.items ?? {}))
+const itemName = (x: { key: number; name: string }) => x.name || t('道具 {key}', { key: x.key })
+const money = computed(() => wallet(records.value?.inventory, names.names.moneys ?? {}))
 
 const gearName = (g: Gear) => names.names.equipment[g.key] || t('裝備 {key}', { key: g.key })
 /** Everything known of a piece, for its tooltip. */
@@ -55,7 +101,8 @@ const loads = computed(() =>
   ].filter((x): x is { key: string; text: string; load: Load } => loadText(x.load) != null),
 )
 const share = (l: Load) => loadShare(l)
-const barTone = (s: number | null) => (s == null ? 'bg-muted' : s >= 0.9 ? 'bg-bad' : s >= 0.7 ? 'bg-warn' : 'bg-accent')
+const barTone = (s: number | null) =>
+  s == null ? 'bg-muted' : s >= 0.9 ? 'bg-bad' : s >= 0.7 ? 'bg-warn' : 'bg-accent'
 </script>
 
 <template>
@@ -66,25 +113,63 @@ const barTone = (s: number | null) => (s == null ? 'bg-muted' : s >= 0.9 ? 'bg-b
 
     <div v-else class="grid gap-3 items-start lg:grid-cols-[minmax(0,1fr)_20rem]">
       <!-- Who, and what it wears. -->
-      <section class="card p-3 grid gap-3 grid-cols-2 md:grid-cols-[minmax(9rem,14rem)_1fr_minmax(9rem,14rem)]" data-gear>
+      <section
+        class="card p-3 grid gap-3 grid-cols-2 md:grid-cols-[minmax(9rem,14rem)_1fr_minmax(9rem,14rem)]"
+        data-gear
+      >
         <template v-for="(col, side) in [left, right]" :key="side">
           <ul
-            grid gap-2 content-start
+            grid
+            gap-2
+            content-start
             :class="side === 0 ? 'md:order-1 order-2' : 'md:order-3 order-3'"
             :data-column="side === 0 ? 'left' : 'right'"
           >
             <li
               v-for="s in col"
               :key="s.slot"
-              flex items-center gap-2 rounded-lg border border-line bg-raised p-1.5 min-w-0
+              flex
+              items-center
+              gap-2
+              rounded-lg
+              border
+              border-line
+              bg-raised
+              p-1.5
+              min-w-0
               :title="s.gear ? gearTip(s.gear) : undefined"
               data-slot
               :data-name="s.slot"
               :data-empty="!s.gear || undefined"
             >
-              <!-- Placeholder: the game's icon is not drawn yet. -->
+              <img
+                v-if="s.gear && gearIcon(s.gear)"
+                :src="gearIcon(s.gear)"
+                alt=""
+                shrink-0
+                w-10
+                h-10
+                rounded-md
+                border
+                border-line
+                bg-bg
+                object-contain
+                data-gear-icon
+              />
+              <!-- No icon: the slot's first letter. -->
               <span
-                grid place-items-center shrink-0 w-10 h-10 rounded-md border border-line bg-bg text-muted text-xs
+                v-else
+                grid
+                place-items-center
+                shrink-0
+                w-10
+                h-10
+                rounded-md
+                border
+                border-line
+                bg-bg
+                text-muted
+                text-xs
                 aria-hidden="true"
               >
                 {{ t(SLOT_NAMES[s.slot]).slice(0, 1) }}
@@ -95,7 +180,9 @@ const barTone = (s: number | null) => (s == null ? 'bg-muted' : s >= 0.9 ? 'bg-b
                   <span block truncate text-sm data-gear-name>{{ gearName(s.gear) }}</span>
                   <span flex items-center gap-1.5 text-xs>
                     <b v-if="s.gear.enhance" text-accent tabular-nums data-enhance>+{{ s.gear.enhance }}</b>
-                    <span v-if="s.gear.sockets" class="hint" tabular-nums data-sockets>◆ {{ s.gear.socketed }}/{{ s.gear.sockets }}</span>
+                    <span v-if="s.gear.sockets" class="hint" tabular-nums data-sockets
+                      >◆ {{ s.gear.socketed }}/{{ s.gear.sockets }}</span
+                    >
                     <span v-if="s.gear.rune" class="hint" data-rune>{{ t('符文') }}</span>
                   </span>
                 </template>
@@ -106,7 +193,19 @@ const barTone = (s: number | null) => (s == null ? 'bg-muted' : s >= 0.9 ? 'bg-b
         </template>
 
         <!-- Who it is. -->
-        <div order-1 md:order-2 col-span-2 md:col-span-1 grid content-start justify-items-center gap-2 text-center py-2 data-profile>
+        <div
+          order-1
+          md:order-2
+          col-span-2
+          md:col-span-1
+          grid
+          content-start
+          justify-items-center
+          gap-2
+          text-center
+          py-2
+          data-profile
+        >
           <span grid place-items-center w-24 h-24 rounded-full border border-line bg-bg overflow-hidden>
             <img v-if="jobIcon" :src="jobIcon" alt="" w-16 h-16 object-contain />
             <Icon v-else name="person" :size="40" />
@@ -122,19 +221,26 @@ const barTone = (s: number | null) => (s == null ? 'bg-muted' : s >= 0.9 ? 'bg-b
             <span text-2xl font-semibold tabular-nums>{{ c.combatScore.toLocaleString() }}</span>
           </p>
           <p flex flex-wrap justify-center items-center gap-x-3 gap-y-1 text-sm>
-            <span :class="activity.tone" font-semibold data-activity :data-value="c?.activity">● {{ t(activity.text) }}</span>
+            <span :class="activity.tone" font-semibold data-activity :data-value="c?.activity"
+              >● {{ t(activity.text) }}</span
+            >
             <span v-if="zoneName" inline-flex items-center gap-1 text-muted data-zone>
               <Icon name="pin" :size="14" />{{ zoneName }}
             </span>
           </p>
+          <p v-if="quest" max-w-full text-sm data-quest :title="t('遊戲沒說追蹤哪一個任務：取最近有進度的')">
+            <span class="hint">{{ t('任務') }}</span> {{ quest }}
+          </p>
           <p v-if="c && !c.equipmentKnown" class="hint" data-gear-unknown>{{ t('裝備在換一次區域後顯示。') }}</p>
           <ul v-if="extra.length" class="hint" data-other-gear>
-            <li v-for="g in extra" :key="g.key">{{ gearName(g) }}<template v-if="g.enhance"> +{{ g.enhance }}</template></li>
+            <li v-for="g in extra" :key="g.key">
+              {{ gearName(g) }}<template v-if="g.enhance"> +{{ g.enhance }}</template>
+            </li>
           </ul>
         </div>
       </section>
 
-      <!-- What it carries: the weights now; the items and currencies once the bag's contents are read. -->
+      <!-- What it carries: the weights, what is in each place and the wallet. -->
       <section class="card" flex flex-col min-w-0 data-items>
         <div class="card-head">
           <h2 class="card-title">{{ t('道具') }}</h2>
@@ -146,18 +252,85 @@ const barTone = (s: number | null) => (s == null ? 'bg-muted' : s >= 0.9 ? 'bg-b
               <span tabular-nums>{{ loadText(l.load) }}</span>
             </div>
             <div h-1.5 rounded-full bg-bg overflow-hidden mt-1>
-              <div h-full rounded-full :class="barTone(share(l.load))" :style="{ width: `${(share(l.load) ?? 0) * 100}%` }" />
+              <div
+                h-full
+                rounded-full
+                :class="barTone(share(l.load))"
+                :style="{ width: `${(share(l.load) ?? 0) * 100}%` }"
+              />
             </div>
           </li>
         </ul>
-        <div mx-3 mb-2 grid grid-cols-6 gap-1.5 data-item-grid>
-          <span v-for="i in 24" :key="i" aspect-square rounded-md border border-dashed border-line />
+        <div v-if="records?.inventory" flex gap-1 px-3 pb-2 role="tablist" data-places>
+          <button
+            v-for="p in PLACES"
+            :key="p.key"
+            type="button"
+            role="tab"
+            class="btn"
+            flex-1
+            text-xs
+            :aria-selected="place === p.key"
+            :class="place === p.key ? 'border-accent text-accent' : ''"
+            :data-place="p.key"
+            @click="place = p.key"
+          >
+            {{ t(p.text) }}
+          </button>
         </div>
-        <p class="hint" px-3 pb-2 data-items-later>{{ t('道具清單之後會接上。') }}</p>
-        <div mt-auto flex items-center gap-3 px-3 py-2 border-t border-line class="hint" data-currencies>
-          <span>{{ t('貨幣') }}</span>
-          <span>—</span>
-        </div>
+        <ul v-if="items.length" mx-3 mb-2 grid grid-cols-6 gap-1.5 max-h-80 overflow-auto data-item-grid>
+          <li
+            v-for="x in items"
+            :key="x.key"
+            relative
+            aspect-square
+            rounded-md
+            border
+            border-line
+            bg-bg
+            grid
+            place-items-center
+            overflow-hidden
+            :title="`${itemName(x)} ×${x.count.toLocaleString()}`"
+            data-item
+            :data-key="x.key"
+          >
+            <img v-if="itemIcon(x)" :src="itemIcon(x)" alt="" w-full h-full object-contain />
+            <span v-else text-xs text-muted truncate px-0.5>{{ itemName(x).slice(0, 2) }}</span>
+            <b
+              absolute
+              right-0.5
+              bottom-0
+              text-xs
+              tabular-nums
+              class="drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]"
+              data-count
+            >
+              {{ x.count.toLocaleString() }}
+            </b>
+          </li>
+        </ul>
+        <p v-else class="hint" px-3 pb-2 data-items-empty>
+          {{ records?.inventory ? t('這裡沒有道具。') : t('道具在角色下次上線後顯示。') }}
+        </p>
+        <ul mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 border-t border-line text-sm data-currencies>
+          <li class="hint">{{ t('貨幣') }}</li>
+          <li
+            v-for="m in money"
+            :key="m.money"
+            inline-flex
+            items-center
+            gap-1
+            :title="m.name || t('貨幣 {key}', { key: m.money })"
+            data-money
+            :data-key="m.money"
+          >
+            <img v-if="itemIcon(m)" :src="itemIcon(m)" alt="" w-5 h-5 object-contain />
+            <span v-else class="hint">{{ m.name || t('貨幣 {key}', { key: m.money }) }}</span>
+            <span tabular-nums>{{ m.amount.toLocaleString() }}</span>
+          </li>
+          <li v-if="!money.length" class="hint">—</li>
+        </ul>
       </section>
     </div>
   </main>

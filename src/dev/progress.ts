@@ -221,7 +221,7 @@ export function sampleProgress(now = Date.now() / 1000): Progress {
               { key: 1, bag: 1, accountStorage: 1, characterStorage: 0 },
               { key: 2, bag: 3, accountStorage: 0, characterStorage: 0 },
             ],
-            wallet: [],
+            wallet: [{ money: 99, amount: 12345 }],
           },
           // Product 1002 was bought once this week (twice: its limit), 2001 once today; 3001 was last week.
           barter: [
@@ -294,6 +294,9 @@ export const SAMPLE_RECORD_NAMES = {
     3: { name: '皮革甲', icon: '' },
     4: { name: '木板甲', icon: '' },
   },
+  // The character page's items and wallet (no icons: the fixture has none).
+  items: { 1: { name: '錠塊甲', icon: '', rune: false }, 2: { name: '錠塊乙', icon: '', rune: false } },
+  moneys: { 99: { name: '代幣甲', icon: '', rune: false } },
 }
 
 /** Made-up barter shops: two with weekly stock, one daily; one product of each kind of limit. */
@@ -416,5 +419,11 @@ export const SAMPLE_BARTER_SHOPS: BarterShop[] = SAMPLE_RAW.map((x, i) => ({
   region: i < 2 ? '地區甲' : '',
   regionKey: i < 2 ? 'a' : '',
   npcIcon: '',
-  products: x.products.map((p) => ({ ...p, itemIcon: '', priceIcon: '', priceKey: PAID[p.priceItem] ?? 0, priceMoney: 0 })),
+  products: x.products.map((p) => ({
+    ...p,
+    itemIcon: '',
+    priceIcon: '',
+    priceKey: PAID[p.priceItem] ?? 0,
+    priceMoney: 0,
+  })),
 }))

@@ -70,7 +70,7 @@ export type QuestGroup = { key: QuestStatus; title: string; rows: QuestRow[] }
 const GROUP: Record<QuestStatus, string> = { accepted: N('進行中'), open: N('接取前'), done: N('完成') }
 const ORDER: QuestStatus[] = ['accepted', 'open', 'done']
 /** The game's own order of the kinds: the main story first. */
-const KIND: Record<QuestKind, number> = { main: 0, lowMain: 1, side: 2, event: 3, unknown: 4 }
+export const KIND: Record<QuestKind, number> = { main: 0, lowMain: 1, side: 2, event: 3, unknown: 4 }
 
 /**
  * A text as shown: the game's markers filled in or taken out. An NPC's (`%npc,<internal name>%`, or `$npc,…$`)
