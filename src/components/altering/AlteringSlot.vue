@@ -59,7 +59,7 @@ const name = () => props.work.name || t('（名稱未知）')
         >{{ percent(work) }}%</span
       >
     </div>
-    <span block w-full mt-1 truncate text-xs>{{ name() }}</span>
+    <span class="work-name" block w-full mt-1 text-xs leading-4 data-name>{{ name() }}</span>
     <span
       block
       w-full
@@ -73,3 +73,18 @@ const name = () => props.work.name || t('（名稱未知）')
     >
   </li>
 </template>
+
+<style scoped>
+/* The name takes up to two lines, the characters shared evenly between them (a short one stays on one), and always two
+   lines of height, so the ring, percent and time of the works in a row sit alike; more than two lines ends in an
+   ellipsis. */
+.work-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  min-height: 2rem;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+</style>
