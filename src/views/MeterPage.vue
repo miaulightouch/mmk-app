@@ -63,7 +63,7 @@ function reset() {
     </section>
     <div
       class="group -my-1.5"
-      :title="t('拖曳調整高度，雙擊還原')"
+      :title="t('meter.resizeHint')"
       grid place-items-center h-3 z-2 cursor-row-resize touch-none max-sm:hidden short:hidden
       @pointerdown.prevent="drag"
       @dblclick="reset"

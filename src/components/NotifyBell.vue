@@ -30,7 +30,7 @@ watch(
   () => open.value && notify.markRead(),
 )
 const badge = computed(() => (notify.unread > 99 ? '99+' : String(notify.unread)))
-const label = computed(() => (notify.unread ? t('通知（{n} 則未讀）', { n: notify.unread }) : t('通知')))
+const label = computed(() => (notify.unread ? t('notify.unreadTitle', { n: notify.unread }) : t('common.notifications')))
 
 function settings() {
   open.value = false
@@ -63,12 +63,12 @@ function settings() {
         data-notify-list
       >
         <div flex items-center gap-2 px-3 py-2 border-b border-line>
-          <b font-semibold>{{ t('通知') }}</b>
+          <b font-semibold>{{ t('common.notifications') }}</b>
           <span flex-1></span>
-          <button type="button" class="btn-ghost" px-1 text-xs @click="settings">{{ t('通知設定') }}</button>
+          <button type="button" class="btn-ghost" px-1 text-xs @click="settings">{{ t('notify.settings') }}</button>
         </div>
         <div min-h-0 overflow-auto>
-          <p v-if="!notify.items.length && !notify.upcoming.length" class="empty" py-6 text-center>{{ t('還沒有通知') }}</p>
+          <p v-if="!notify.items.length && !notify.upcoming.length" class="empty" py-6 text-center>{{ t('notify.empty') }}</p>
           <ul v-if="notify.items.length" divide-y divide-line>
             <li v-for="n in notify.items" :key="n.id" flex gap-2 px-3 py-2 :class="{ 'bg-raised/40': n.id > seenWhenOpened }">
               <span mt-1.5 size-1.5 shrink-0 rounded-full :class="n.id > seenWhenOpened ? 'bg-accent' : 'bg-transparent'" aria-hidden="true"></span>
@@ -77,16 +77,16 @@ function settings() {
                   <b min-w-0 flex-1 font-medium text-text wrap-anywhere>{{ n.title }}</b>
                   <time shrink-0 text-xs text-muted>{{ ago(n.at, now) }}</time>
                 </div>
-                <span text-xs text-muted wrap-anywhere>{{ n.body }}<template v-if="n.quiet">{{ t('（安靜時段）') }}</template></span>
+                <span text-xs text-muted wrap-anywhere>{{ n.body }}<template v-if="n.quiet">{{ t('notify.quietSuffix') }}</template></span>
               </div>
             </li>
           </ul>
           <template v-if="notify.upcoming.length">
-            <h4 px-3 pt-3 pb-1 text-xs font-semibold text-muted tracking-wide>{{ t('未來通知') }}</h4>
+            <h4 px-3 pt-3 pb-1 text-xs font-semibold text-muted tracking-wide>{{ t('notify.upcomingNotifications') }}</h4>
             <ul pb-1>
               <li v-for="(n, i) in notify.upcoming" :key="i" flex items-baseline gap-2 px-3 py-1 text-xs>
                 <time w-20 shrink-0 font-mono text-muted>{{ upcomingAt(n.at, now) }}</time>
-                <span min-w-0 flex-1 truncate :title="`${n.title}・${n.body}`">{{ n.title }}<span text-muted>・{{ n.character || t('帳號共用') }}</span></span>
+                <span min-w-0 flex-1 truncate :title="`${n.title}・${n.body}`">{{ n.title }}<span text-muted>・{{ n.character || t('common.accountWide') }}</span></span>
               </li>
             </ul>
           </template>

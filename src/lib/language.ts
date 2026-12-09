@@ -9,8 +9,8 @@ import { useAppStore } from '@/stores/app'
 export function useLanguage() {
   const app = useAppStore()
   const options = computed<{ value: LangPref; text: string }[]>(() => [
-    { value: 'auto', text: readOnly() ? t('自動（依瀏覽器）') : t('自動（依系統）') },
-    { value: 'region', text: t('自動（遊戲版本）') },
+    { value: 'auto', text: readOnly() ? t('settings.general.languageBrowser') : t('settings.general.languageSystem') },
+    { value: 'region', text: t('settings.general.languageRegion') },
     ...LANGS,
   ])
   const model = computed<LangPref>({

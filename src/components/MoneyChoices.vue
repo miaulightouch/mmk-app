@@ -23,7 +23,7 @@ const moneys = computed(() =>
       money,
       name:
         (info && questText(info.name, names.names.npcs, names.names.questWords ?? {})) ||
-        t('貨幣 {key}', { key: money }),
+        t('common.currencyLabel', { key: money }),
       icon: names.iconsReady && info?.icon ? iconUrl(info.rune ? 'rune' : 'item', info.icon) : undefined,
     }
   }),
@@ -45,5 +45,5 @@ function show(money: number, on: boolean | undefined) {
       <Toggle :model-value="shown(m.money)" :label="m.name" @update:model-value="show(m.money, $event)" />
     </li>
   </ul>
-  <p v-else class="hint" data-money-choices-empty>{{ t('還沒看到錢包：角色上線後就會列出。') }}</p>
+  <p v-else class="hint" data-money-choices-empty>{{ t('items.noWallet') }}</p>
 </template>

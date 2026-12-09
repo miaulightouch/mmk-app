@@ -77,13 +77,13 @@ export function missionList(
       const rewarded = !stale && m.rewarded
       return {
         key: m.key,
-        title: n?.title || text('任務 {n}', { n: m.key }),
+        title: n?.title || text('progress.missionN', { n: m.key }),
         description: n?.description ?? '',
         count,
         goal,
         done: count >= goal,
         rewarded,
-        membership: n?.membership ? n.membershipName || text('會員') : '',
+        membership: n?.membership ? n.membershipName || text('progress.member') : '',
         locked: !!n?.membership && !has(n.membership),
       }
     })
@@ -103,7 +103,7 @@ export function until(at: number, now: number): string {
   const d = Math.floor(s / DAY)
   const h = Math.floor((s % DAY) / 3600)
   const m = Math.floor((s % 3600) / 60)
-  if (d) return text('{d} 天 {h} 小時', { d, h })
-  if (h) return text('{h} 小時 {m} 分', { h, m })
-  return text('{m} 分', { m })
+  if (d) return text('progress.daysHours', { d, h })
+  if (h) return text('progress.hoursMinutes', { h, m })
+  return text('progress.minutes', { m })
 }

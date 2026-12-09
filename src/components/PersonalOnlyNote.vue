@@ -6,6 +6,6 @@ import { t } from '@/lib/i18n'
 
 <template>
   <p role="status" data-testid="personal-only" class="bg-warn/10" flex items-start gap-1 px-1.5 py-1 rounded-md text-warn text-xs>
-    <span aria-hidden="true" shrink-0>⚠</span><span>{{ t('偵測到無法解析的資料，僅提供個人戰鬥數據') }}</span>
+    <span aria-hidden="true" shrink-0>⚠</span><span>{{ t('meter.partialData') }}</span>
   </p>
 </template>

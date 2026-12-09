@@ -1,13 +1,16 @@
-// The UI's language. Texts are written in the source language (正體中文) and looked up by that text, as in gettext:
-// `t('設定')` is '設定' in zh-TW and what locales/<lang>.ts holds under that key in the others. A text with no entry
-// is shown as written, so a missing translation is never blank (lib/__tests__/i18n.test.ts finds them).
+// The UI's language. Texts are looked up by key: `t('settings.capture.nic')` is that text of locales/zh-TW.ts in
+// zh-TW and the one of locales/<lang>.ts in the others. The key says where a text is, not what it says, so a text can
+// be reworded without touching its translations. `Key` is the keys of zh-TW.ts: a key that is not there, or a
+// `{name}` that is not given, is a type error, and ja.ts and en.ts must hold exactly the same keys.
 //
 // Game text (skills, monsters, quests: stores/names.ts) comes from the selected game client's data and is not run
 // through here.
 import { computed, ref, shallowRef, watchEffect } from 'vue'
-import en, { host as enHost } from '@/locales/en'
-import ja, { host as jaHost } from '@/locales/ja'
+import en from '@/locales/en'
+import ja from '@/locales/ja'
+import zhTW, { type Key } from '@/locales/zh-TW'
 
+export type { Key }
 export type Lang = 'zh-TW' | 'ja' | 'en'
 /** `auto`: the browser's (the system's, in the app's window). `region`: the game's service MMK follows (台版 in
  * 正體中文, 日版 in 日本語). */
@@ -99,7 +102,20 @@ export function setLangPref(p: LangPref) {
   }
 }
 
-const TABLES: Record<Lang, Record<string, string>> = { 'zh-TW': {}, ja, en }
+const TABLES: Record<Lang, Record<Key, string>> = { 'zh-TW': zhTW, ja, en }
+
+/** The names of the `{name}` and `{n|one|other}` in a text. */
+type Names<S extends string> = S extends `${string}{${infer P}}${infer R}`
+  ? (P extends `${infer N}|${string}` ? N : P) | Names<R>
+  : never
+type IsUnion<T, U = T> = T extends unknown ? ([U] extends [T] ? false : true) : never
+/** What `t` takes after the key: the values of its `{name}`s. Where the key is not one literal (a choice of keys),
+ * the values are optional, as the keys differ in what they need. */
+type Args<K extends Key> = [Names<(typeof zhTW)[K]>] extends [never]
+  ? []
+  : [IsUnion<K>] extends [true]
+    ? [params?: Params]
+    : [params: Record<Names<(typeof zhTW)[K]>, string | number>]
 export type Params = Record<string, string | number>
 
 /** `{name}` is the value of `name`; `{n|one|other}` is `one` when n is 1, else `other` (English plurals). */
@@ -112,46 +128,34 @@ function fill(s: string, p?: Params): string {
   })
 }
 
-/** The client's own words for labels (lib/gameTerms.ts), by the label's source text. */
-const gameWords = shallowRef<Record<string, string>>({})
-export const setGameWords = (w: Record<string, string>) => (gameWords.value = w)
+/** The client's own words for labels (lib/gameTerms.ts), by the label's key. */
+const gameWords = shallowRef<Partial<Record<Key, string>>>({})
+export const setGameWords = (w: Partial<Record<Key, string>>) => (gameWords.value = w)
 
-/** `text` in the UI's language. Reads the language, so what calls it while rendering follows a change. Where the UI
- * is in the language of the game client the data comes from, a label the client has its own word for is shown as
- * the client says it (not our translation: that stays for the other languages, and for a client not read). */
-export function t(text: string, p?: Params): string {
-  const own = gameRegion.value && langOfRegion(gameRegion.value) === lang.value ? gameWords.value[text] : undefined
-  return fill(own ?? TABLES[lang.value][text] ?? text, p)
+/** The text of `key` in the UI's language. Reads the language, so what calls it while rendering follows a change.
+ * Where the UI is in the language of the game client the data comes from, a label the client has its own word for is
+ * shown as the client says it (not our translation: that stays for the other languages, and for a client not read). */
+export function t<K extends Key>(key: K, ...params: Args<K>): string {
+  const own = gameRegion.value && langOfRegion(gameRegion.value) === lang.value ? gameWords.value[key] : undefined
+  return fill(own ?? TABLES[lang.value][key], params[0])
 }
 
-/** Marks a text to be translated later, where it is kept (a constant) and shown with `t()` (a render). */
-export const N = <T extends string>(text: T): T => text
+/** Marks a key to be shown later, where it is kept (a constant) and shown with `t()` (a render). */
+export const N = <K extends Key>(key: K): K => key
 
-/** Texts the app's backend writes (errors, status), which are in 正體中文; `{e}` stands for a part that varies. */
+/** What the backend (src-tauri) sends for a text of its own (an error, a status): a key of `err.…` or `status.…`,
+ * and when the text has a `{name}` to fill, a space and the values as JSON (`err.update.badSignature {"e":"…"}`).
+ * Any other text (an error of the system, a device name) is shown as it is. */
+const WIRE = /^((?:err|status)(?:\.[A-Za-z0-9]+)+)(?: (\{.*\}))?$/s
 export function host(text: string): string {
-  if (!text || lang.value === 'zh-TW') return text
-  const h = HOST[lang.value]
-  const known = h.exact[text]
-  if (known) return known
-  const own = TABLES[lang.value][text]
-  if (own) return own
-  for (const [re, to] of h.patterns) {
-    const m = re.exec(text)
-    if (m) return fill(to, m.groups as Params)
+  const m = WIRE.exec(text)
+  if (!m || !(m[1]! in zhTW)) return text
+  try {
+    return fill(TABLES[lang.value][m[1] as Key], m[2] ? (JSON.parse(m[2]) as Params) : undefined)
+  } catch {
+    return text
   }
-  return text
 }
-const compile = (table: Record<string, string>) => ({
-  exact: Object.fromEntries(Object.entries(table).filter(([k]) => !/\{\w+\}/.test(k))),
-  patterns: Object.entries(table)
-    .filter(([k]) => /\{\w+\}/.test(k))
-    .sort(([a], [b]) => b.length - a.length)
-    .map(([k, v]): [RegExp, string] => [
-      new RegExp('^' + k.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{(\w+)\}/g, '(?<$1>.*)') + '$', 's'),
-      v,
-    ]),
-})
-const HOST = { ja: compile(jaHost), en: compile(enHost) }
 
 /** For tests and tools: the table of one language. */
-export const table = (l: Lang) => TABLES[l]
+export const table = (l: Lang): Record<Key, string> => TABLES[l]

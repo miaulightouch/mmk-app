@@ -29,7 +29,7 @@ import { useMeterStore } from '@/stores/meter'
 import { useNamesStore } from '@/stores/names'
 import { usePrefsStore } from '@/stores/prefs'
 import type { HitLog, TimelineDetail } from '@/types'
-import { host, N, t } from '@/lib/i18n'
+import { host, N, t, type Key } from '@/lib/i18n'
 
 const meter = useMeterStore()
 const names = useNamesStore()
@@ -152,7 +152,7 @@ const whoNote = computed(() => {
   const w = who.value
   if (!w) return ''
   const owner = w.owner !== null ? fight.value?.actors.find((o) => o.id === w.owner)?.name : undefined
-  return [w.job, owner ? t('{name} 的召喚物', { name: owner }) : '', w.parts ? t('含 {n} 召喚物', { n: w.parts.length - 1 }) : ''].filter(Boolean).join('・')
+  return [w.job, owner ? t('analysis.ownerSummon', { name: owner }) : '', w.parts ? t('analysis.inclSummons', { n: w.parts.length - 1 }) : ''].filter(Boolean).join('・')
 })
 const side = computed(() => (fight.value ? sideText(fight.value) : ''))
 const skills = computed(() => (fight.value && who.value ? skillRows(fight.value, who.value, span.value, whole.value) : []))
@@ -172,12 +172,12 @@ watch(
     hitLog.value = null
     hitNote.value = ''
     if (!v || !w) return
-    hitNote.value = N('讀取中…')
+    hitNote.value = N('common.loading')
     try {
       const log = await api.fightHits(v.id, (w.parts ?? [w]).map((p) => p.id))
       if (hitsFor !== key) return
       hitLog.value = log
-      hitNote.value = log.hits.length ? '' : N('這場紀錄沒有這個人的逐擊資料')
+      hitNote.value = log.hits.length ? '' : N('analysis.noHitData')
     } catch (e) {
       // The backend's own words (a web page's call throws an Error with them; the app's, the string).
       if (hitsFor === key) hitNote.value = e instanceof Error ? e.message : String(e)
@@ -212,7 +212,7 @@ type Tab = 'roster' | 'trend' | 'skills' | 'hits' | 'rotation'
 const tab = ref<Tab>('roster')
 watch(wide, (w) => w && tab.value === 'roster' && (tab.value = 'trend'), { immediate: true })
 const TABS = computed(() =>
-  ([['roster', N('名單')], ['trend', N('走勢')], ['skills', N('技能')], ['hits', N('單擊')], ['rotation', N('時間軸')]] as [Tab, string][]).filter(([key]) => !(wide.value && key === 'roster')),
+  ([['roster', N('analysis.roster')], ['trend', N('analysis.trend')], ['skills', N('common.skill')], ['hits', N('analysis.hitsTab')], ['rotation', N('analysis.timeline')]] as [Tab, Key][]).filter(([key]) => !(wide.value && key === 'roster')),
 )
 // On a phone: swipe sideways over the page to the next tab.
 const pane = ref<HTMLElement | null>(null)
@@ -239,7 +239,7 @@ function pickSkill(r: { name: string; ids: number[] }) {
 
 const smoothSecs = computed(() => Math.max(3, prefs.smoothSecs))
 const rangeText = computed(() => range.value && `${dur(range.value[0])}–${dur(range.value[1])}`)
-const empty = computed(() => (!meter.view?.hits ? t('還沒有戰鬥') : detail.value && !fight.value ? t('這場紀錄沒有逐技能資料') : t('讀取中…')))
+const empty = computed(() => (!meter.view?.hits ? t('common.noFights') : detail.value && !fight.value ? t('analysis.noSkillData') : t('common.loading')))
 </script>
 
 <template>
@@ -250,8 +250,8 @@ const empty = computed(() => (!meter.view?.hits ? t('還沒有戰鬥') : detail.
     <div v-else flex flex-col gap-1.5 class="@4xl:(grid grid-cols-5 h-full)">
       <section v-if="wide" class="card" col-span-2 min-h-0 overflow-auto flex flex-col>
         <div class="card-head">
-          <h2 class="card-title">{{ t('誰打多少') }}</h2>
-          <span class="hint" truncate>{{ t('點名字看他・勾選畫進走勢圖') }}</span>
+          <h2 class="card-title">{{ t('analysis.whoDidHowMuch') }}</h2>
+          <span class="hint" truncate>{{ t('analysis.rosterHint') }}</span>
         </div>
         <RosterTable v-model:focus="whoId" v-model:compare="compareIds" :fight="fight" :list="list" :side="side" :span="span" :secs="spanSecs(fight, span)" />
       </section>
@@ -262,17 +262,17 @@ const empty = computed(() => (!meter.view?.hits ? t('還沒有戰鬥') : detail.
           <h2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-1 min-w-0 text-sm>
             <i v-if="who" shrink-0 size-2.5 rounded-full :style="{ background: who.color }"></i>
             <!-- On a phone the name opens the list, and a name picked there brings you back. -->
-            <button v-if="!wide" type="button" flex items-center gap-0.5 min-w-0 cursor-pointer :title="t('換人')" @click="openRoster">
-              <b font-semibold text-strong truncate>{{ who ? who.name : t('全隊') }}</b><span shrink-0 text-muted text-xs>▾</span>
+            <button v-if="!wide" type="button" flex items-center gap-0.5 min-w-0 cursor-pointer :title="t('analysis.changePlayer')" @click="openRoster">
+              <b font-semibold text-strong truncate>{{ who ? who.name : t('analysis.team') }}</b><span shrink-0 text-muted text-xs>▾</span>
             </button>
-            <b v-else font-semibold text-strong truncate :title="who?.name">{{ who ? who.name : t('全隊') }}</b>
+            <b v-else font-semibold text-strong truncate :title="who?.name">{{ who ? who.name : t('analysis.team') }}</b>
             <!-- The note after the name, or on a line of its own where it doesn't fit beside it; cut only where a line can't hold it. -->
             <span class="hint" grow max-w-full truncate>{{ who ? whoNote : side }}</span>
-            <span class="hint" whitespace-nowrap>{{ rangeText ?? t('整場') }}</span>
-            <button v-if="who" type="button" class="btn" shrink-0 py-0.5 text-xs whitespace-nowrap @click="whoId = null">{{ t('✕ 全隊') }}</button>
+            <span class="hint" whitespace-nowrap>{{ rangeText ?? t('analysis.wholeFight') }}</span>
+            <button v-if="who" type="button" class="btn" shrink-0 py-0.5 text-xs whitespace-nowrap @click="whoId = null">{{ t('analysis.clearTeam') }}</button>
           </h2>
           <PersonalOnlyNote v-if="meter.view?.personalOnly" />
-          <TabsList :aria-label="t('分析')" class="tab-bar -mx-1.5 -mb-1.5 mt-0.5 border-b-0 border-t rounded-b-xl">
+          <TabsList :aria-label="t('analysis.analysis')" class="tab-bar -mx-1.5 -mb-1.5 mt-0.5 border-b-0 border-t rounded-b-xl">
             <TabsTrigger
               v-for="[key, label] in TABS"
               :key="key"
@@ -288,8 +288,8 @@ const empty = computed(() => (!meter.view?.hits ? t('還沒有戰鬥') : detail.
           <TabsContent v-if="!wide" value="roster" class="card" flex flex-col>
             <!-- A phone held sideways has room for few rows: the tab names the list already. -->
             <div class="card-head" short:hidden>
-              <h2 class="card-title">{{ t('誰打多少') }}</h2>
-              <span class="hint" truncate>{{ t('點名字看他・勾選畫進走勢圖') }}</span>
+              <h2 class="card-title">{{ t('analysis.whoDidHowMuch') }}</h2>
+              <span class="hint" truncate>{{ t('analysis.rosterHint') }}</span>
             </div>
             <RosterTable v-model:focus="whoId" v-model:compare="compareIds" :fight="fight" :list="list" :side="side" :span="span" :secs="spanSecs(fight, span)" @pick="onPick" />
           </TabsContent>
@@ -298,18 +298,18 @@ const empty = computed(() => (!meter.view?.hits ? t('還沒有戰鬥') : detail.
             <StatTiles v-if="numbers" :stats="numbers" :one="!!who" :color="who?.color ?? ''" :team="side" />
             <section class="card" flex flex-col>
               <div class="card-head" justify-start>
-                <h2 class="card-title">{{ t('DPS 走勢') }}</h2>
-                <span class="hint max-sm:hidden">{{ t('{n} 秒平均', { n: smoothSecs }) }}</span>
+                <h2 class="card-title">{{ t('analysis.dpsTrend') }}</h2>
+                <span class="hint max-sm:hidden">{{ t('analysis.secondsAverage', { n: smoothSecs }) }}</span>
                 <!-- The legend gives way to the span's button on a phone, so the row stays one line. -->
-                <span flex items-center gap-1 whitespace-nowrap class="hint" :class="{ 'max-sm:hidden': range }"><i size-2.5 rounded-xs bg-bad opacity-40></i>{{ who ? t('沒打到') : t('全隊沒打到') }}</span>
-                <span v-if="compare.length" class="hint" whitespace-nowrap :class="{ 'max-sm:hidden': range }">{{ t('比較 {n} 人', { n: compare.length }) }}</span>
-                <span v-else-if="!who && fight.actors.length > TEAM_LINES" class="hint max-sm:hidden" whitespace-nowrap>{{ t('前 {n} 名', { n: TEAM_LINES }) }}</span>
-                <span v-if="(who || compare.length) && fight.count > 1" flex items-center gap-1 whitespace-nowrap class="hint max-sm:hidden"><i w-3 border-t-2 border-dashed border-muted></i>{{ t('隊伍平均') }}</span>
+                <span flex items-center gap-1 whitespace-nowrap class="hint" :class="{ 'max-sm:hidden': range }"><i size-2.5 rounded-xs bg-bad opacity-40></i>{{ who ? t('analysis.idle') : t('analysis.teamIdle') }}</span>
+                <span v-if="compare.length" class="hint" whitespace-nowrap :class="{ 'max-sm:hidden': range }">{{ t('analysis.comparing', { n: compare.length }) }}</span>
+                <span v-else-if="!who && fight.actors.length > TEAM_LINES" class="hint max-sm:hidden" whitespace-nowrap>{{ t('analysis.top', { n: TEAM_LINES }) }}</span>
+                <span v-if="(who || compare.length) && fight.count > 1" flex items-center gap-1 whitespace-nowrap class="hint max-sm:hidden"><i w-3 border-t-2 border-dashed border-muted></i>{{ t('analysis.teamAverage') }}</span>
                 <span flex-1></span>
-                <button v-if="compare.length" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="compareIds = []">{{ t('取消比較') }}</button>
-                <button v-if="view || trendY" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="unzoom">{{ t('還原縮放') }}</button>
-                <button v-if="range" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="range = null">{{ rangeText }}　{{ t('清除範圍') }}</button>
-                <span v-else-if="!compare.length && !view && !trendY" class="hint max-sm:hidden">{{ t('拖曳選範圍・滾輪縮放・數值軸上滾輪縮放高度') }}</span>
+                <button v-if="compare.length" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="compareIds = []">{{ t('analysis.clearComparison') }}</button>
+                <button v-if="view || trendY" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="unzoom">{{ t('analysis.resetZoom') }}</button>
+                <button v-if="range" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="range = null">{{ rangeText }}　{{ t('analysis.clearRange') }}</button>
+                <span v-else-if="!compare.length && !view && !trendY" class="hint max-sm:hidden">{{ t('analysis.chartHint') }}</span>
               </div>
               <TrendChart
                 h-64
@@ -331,13 +331,13 @@ const empty = computed(() => (!meter.view?.hits ? t('還沒有戰鬥') : detail.
 
           <!-- Of one player: with our whole side shown, a word on picking one. -->
           <TabsContent v-for="key in who ? [] : ONE" :key="key" :value="key" class="card">
-            <p class="empty">{{ wide ? t('先在左邊點一個人的名字') : t('先在「名單」點一個人的名字') }}</p>
+            <p class="empty">{{ wide ? t('analysis.pickPlayer') : t('analysis.pickPlayerRoster') }}</p>
           </TabsContent>
 
           <TabsContent v-if="who" value="skills" class="card" flex flex-col>
             <div class="card-head">
-              <h2 class="card-title">{{ t('技能貢獻') }}</h2>
-              <span class="hint" truncate>{{ rangeText ?? t('整場') }}・{{ t('點技能看每一擊') }}</span>
+              <h2 class="card-title">{{ t('analysis.skillContribution') }}</h2>
+              <span class="hint" truncate>{{ rangeText ?? t('analysis.wholeFight') }}・{{ t('analysis.tapSkillSeeEach') }}</span>
             </div>
             <!-- With pets: whose each skill is, on its color mark. -->
             <SkillBars :rows="skills" :owners="!!who.parts" :whole="whole" @pick="pickSkill" />
@@ -345,10 +345,10 @@ const empty = computed(() => (!meter.view?.hits ? t('還沒有戰鬥') : detail.
 
           <TabsContent v-if="who" value="hits" class="card" flex flex-col>
             <div class="card-head" justify-start>
-              <h2 class="card-title">{{ t('單擊分析') }}</h2>
-              <span class="hint max-sm:hidden" truncate>{{ t('每個點是一擊，點一下看那一擊前後') }}</span>
+              <h2 class="card-title">{{ t('analysis.hitAnalysis') }}</h2>
+              <span class="hint max-sm:hidden" truncate>{{ t('analysis.hitDotsHint') }}</span>
               <span flex-1></span>
-              <button v-if="view || hitsY" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="unzoom">{{ t('還原縮放') }}</button>
+              <button v-if="view || hitsY" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="unzoom">{{ t('analysis.resetZoom') }}</button>
             </div>
             <HitCauses
               v-if="hitLog && hitLog.hits.length"
@@ -369,13 +369,13 @@ const empty = computed(() => (!meter.view?.hits ? t('還沒有戰鬥') : detail.
 
           <TabsContent v-if="who" value="rotation" class="card" flex flex-col>
             <div class="card-head" justify-start>
-              <h2 class="card-title">{{ t('技能時間軸') }}</h2>
-              <span class="hint max-sm:hidden" truncate>{{ t('每條線是一次施放・點一下看時間') }}</span>
+              <h2 class="card-title">{{ t('analysis.skillTimeline') }}</h2>
+              <span class="hint max-sm:hidden" truncate>{{ t('analysis.castLinesHint') }}</span>
               <span flex-1></span>
-              <button v-if="view" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="unzoom">{{ t('還原縮放') }}</button>
+              <button v-if="view" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="unzoom">{{ t('analysis.resetZoom') }}</button>
             </div>
             <Rotation v-if="lanes.length" :fight="fight" :lanes="lanes" :color="who.color" :gaps="numbers?.gaps ?? []" :range="range" :view="view" @view="(v) => (view = v)" />
-            <p v-else class="empty">{{ t('{name} 沒有施放紀錄（只記即時圖表前幾名）', { name: who.name }) }}</p>
+            <p v-else class="empty">{{ t('analysis.noCastRecordTop', { name: who.name }) }}</p>
           </TabsContent>
         </div>
       </TabsRoot>

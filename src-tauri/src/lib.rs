@@ -13,6 +13,7 @@ mod history;
 mod log;
 mod map;
 mod mmk_core;
+mod msg;
 mod notify;
 mod notify_native;
 mod overlay;
@@ -275,7 +276,9 @@ fn admin_only(args: &commands::Args) -> Result<(), commands::Refused> {
     if args.admin() {
         return Ok(());
     }
-    Err(commands::Refused::Forbidden("需要管理模式的密鑰".into()))
+    Err(commands::Refused::Forbidden(
+        "err.web.adminKeyNeeded".into(),
+    ))
 }
 
 /// `set_config` for a viewer.
@@ -312,7 +315,7 @@ fn set_barter(app: AppHandle, state: State<'_, App>, barter: BarterTrack) -> Res
         let s = state.engine.store().lock();
         s.known().then(|| s.dir().to_path_buf())
     };
-    let dir = dir.ok_or("還不知道是哪個遊戲帳號，等辨識出帳號後再設定")?;
+    let dir = dir.ok_or("err.config.accountUnknown")?;
     let b = serde_json::to_vec_pretty(&barter).map_err(|e| e.to_string())?;
     fs::write_atomic(&profile::barter(&dir), &b).map_err(|e| e.to_string())?;
     state.config.lock().barter = Some(barter.clone());
@@ -382,19 +385,16 @@ fn begin(app: &AppHandle) -> Result<bool, String> {
     let running = region::running();
     if !running.contains(&st.region.region) {
         let msg = match running.first() {
-            None => "等待遊戲啟動".to_string(),
-            Some(other) => format!(
-                "執行中的是{}遊戲，MMK 目前跟隨{}",
-                region_name(other),
-                region_name(st.region.region)
-            ),
+            None => "status.waitingForGameStart".to_string(),
+            Some(&"jp") => "status.regionJpRunning".to_string(),
+            Some(_) => "status.regionTwRunning".to_string(),
         };
         st.engine.wait_for_game(app, &msg);
         return Ok(false);
     }
     let mut c = st.config.lock().clone();
     if !(c.device_manual && c.device.is_some()) {
-        st.engine.wait_for_game(app, "偵測網路卡中");
+        st.engine.wait_for_game(app, "status.detectingNic");
         let Some(d) = find_devices(c.port)?.into_iter().next() else {
             return Ok(false);
         };
@@ -405,7 +405,7 @@ fn begin(app: &AppHandle) -> Result<bool, String> {
         (cfg.device, cfg.device_description) = (Some(d.name), Some(d.description));
         c = cfg.clone();
     }
-    let device = c.device.clone().ok_or("尚未選擇網路卡")?;
+    let device = c.device.clone().ok_or("err.capture.noNic")?;
     let description = c
         .device_description
         .clone()
@@ -488,7 +488,7 @@ fn export_fight(app: AppHandle, state: State<'_, App>, id: u32) -> Result<String
         .engine
         .history()
         .export(id)
-        .ok_or("找不到這場戰鬥的紀錄")?;
+        .ok_or("err.fight.notFound")?;
     let dir = app.path().download_dir().map_err(|e| e.to_string())?;
     let start = state
         .engine
@@ -524,7 +524,7 @@ fn replay_view(state: State<'_, App>, id: u32, at: f64) -> Result<replay::Replay
         .engine
         .history()
         .path(id)
-        .ok_or("找不到這場戰鬥的紀錄")?;
+        .ok_or("err.fight.notFound")?;
     let (step, chart) = state.engine.chart();
     state.replays.view(id, &path, at, step, chart)
 }
@@ -540,7 +540,7 @@ fn replay_detail(
         .engine
         .history()
         .path(id)
-        .ok_or("找不到這場戰鬥的紀錄")?;
+        .ok_or("err.fight.notFound")?;
     let (step, _) = state.engine.chart();
     state.replays.detail(id, &path, at, step)
 }
@@ -555,7 +555,7 @@ async fn fight_hits(
         .engine
         .history()
         .path(id)
-        .ok_or("戰鬥存檔後才有逐擊資料")?;
+        .ok_or("err.fight.noHitData")?;
     let who: std::collections::HashSet<u64> = who.into_iter().collect();
     // Hits are worked out once the game's tables are read.
     let game = state.game.get().cloned();
@@ -717,7 +717,7 @@ fn notify_device(
     {
         Ok(())
     } else {
-        Err("裝置代號不對".into())
+        Err("err.push.badDevice".into())
     }
 }
 
@@ -741,7 +741,7 @@ fn push_subscribe(
     {
         Ok(())
     } else {
-        Err("這個推播訂閱不能用".into())
+        Err("err.push.badSubscription".into())
     }
 }
 
@@ -936,14 +936,6 @@ commands::commands! {
 
 use config::GAME_EXE;
 
-/// The service as the UI names it.
-fn region_name(r: &str) -> &'static str {
-    match r {
-        "jp" => "日版",
-        _ => "台版",
-    }
-}
-
 /// On auto, when only another service's client runs: remember it and start MMK again to follow it (each service
 /// has its own fights and game data, opened at start). True when MMK is about to exit.
 fn switch_region(app: &AppHandle) -> bool {
@@ -1057,7 +1049,7 @@ fn watch_game(app: AppHandle) {
             if was != Some(up) {
                 was = Some(up);
                 if !up {
-                    st.engine.wait_for_game(&app, "等待遊戲啟動");
+                    st.engine.wait_for_game(&app, "status.waitingForGameStart");
                 }
             }
             let failed = st.engine.status.lock().state == engine::State::Error;

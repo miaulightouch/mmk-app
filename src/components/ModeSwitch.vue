@@ -16,7 +16,7 @@ const host = computed({
 
 <template>
   <label flex items-center gap-2 text-sm cursor-pointer>
-    <Toggle v-model="host" :label="t('主機設定')" />
-    {{ t('主機設定') }}
+    <Toggle v-model="host" :label="t('common.hostSettings')" />
+    {{ t('common.hostSettings') }}
   </label>
 </template>

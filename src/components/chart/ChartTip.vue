@@ -24,17 +24,17 @@ const limit = () => props.casts ?? 8
     :style="{ left: tip.left + 'px' }"
   >
     <b font-mono font-medium text-muted>{{ tip.time }}<template v-if="tip.total">　{{ tip.total }}</template></b>
-    <span v-for="(b, i) in tip.breaks" :key="'b' + i" text-bad font-semibold>{{ t('破防：{b}', { b }) }}</span>
+    <span v-for="(b, i) in tip.breaks" :key="'b' + i" text-bad font-semibold>{{ t('chart.breakTime', { b }) }}</span>
     <span v-for="(r, i) in tip.rows" :key="'r' + i" flex items-center gap-1 min-w-0
       ><i size-2 rounded-xs shrink-0 :style="{ background: r.color }"></i>{{ r.name }}<em ml-auto pl-3 not-italic font-mono>{{ r.value }}</em
       ><small v-if="r.sub" ml-2 min-w-12 text-xs text-muted font-mono>{{ r.sub }}</small></span
     >
-    <span v-if="tip.more" text-muted>{{ t('還有 {n} 項', { n: tip.more }) }}</span>
+    <span v-if="tip.more" text-muted>{{ t('chart.moreItems', { n: tip.more }) }}</span>
     <!-- Skill uses: a thin mark, as the ticks on the lane. -->
     <span v-for="(c, i) in tip.casts.slice(0, limit())" :key="'c' + i" flex items-center gap-1 min-w-0
       ><i w-1 h-3 rounded-xs shrink-0 :style="{ background: c.color }"></i><span truncate :style="{ color: c.color }">{{ c.name }}</span
       ><em v-if="c.count > 1" ml-2 not-italic font-mono text-muted>×{{ c.count }}</em></span
     >
-    <span v-if="tip.casts.length > limit()" text-muted>{{ t('還有 {n} 招', { n: tip.casts.length - limit() }) }}</span>
+    <span v-if="tip.casts.length > limit()" text-muted>{{ t('chart.moreSkills', { n: tip.casts.length - limit() }) }}</span>
   </div>
 </template>

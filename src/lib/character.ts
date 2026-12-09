@@ -1,6 +1,6 @@
 // What the character page shows of our character (views/CharacterPage.vue): its gear in two columns as the game lays
 // it out around the character, and how much it carries.
-import { N } from '@/lib/i18n'
+import { N, type Key } from '@/lib/i18n'
 import type {
   Character,
   EquipSlot,
@@ -15,18 +15,18 @@ import type {
 export const LEFT: EquipSlot[] = ['weapon', 'head', 'top', 'bottom', 'gloves']
 export const RIGHT: EquipSlot[] = ['shoes', 'necklace', 'ring1', 'ring2', 'emblem']
 
-export const SLOT_NAMES: Record<EquipSlot, string> = {
-  weapon: N('武器'),
-  head: N('頭部'),
-  top: N('上衣'),
-  bottom: N('下衣'),
-  gloves: N('手套'),
-  shoes: N('鞋子'),
-  necklace: N('項鍊'),
-  ring1: N('戒指 1'),
-  ring2: N('戒指 2'),
-  emblem: N('徽章'),
-  other: N('其他'),
+export const SLOT_NAMES: Record<EquipSlot, Key> = {
+  weapon: N('character.weapon'),
+  head: N('character.head'),
+  top: N('character.top'),
+  bottom: N('character.bottom'),
+  gloves: N('character.gloves'),
+  shoes: N('character.shoes'),
+  necklace: N('character.necklace'),
+  ring1: N('character.ring1'),
+  ring2: N('character.ring2'),
+  emblem: N('character.emblem'),
+  other: N('common.other'),
 }
 
 /** A column's slots, each with what is worn there (null: nothing, or not known yet). */

@@ -15,7 +15,7 @@ import { useNamesStore } from '@/stores/names'
 import { usePrefsStore } from '@/stores/prefs'
 import { useProgressStore } from '@/stores/progress'
 import { when } from '@/lib/format'
-import { N, t } from '@/lib/i18n'
+import { N, t, type Key } from '@/lib/i18n'
 import { useNarrow } from '@/lib/media'
 import { useTabSwipe } from '@/lib/tabSwipe'
 
@@ -106,9 +106,9 @@ useIntervalFn(() => (now.value = Date.now() / 1000), 30_000)
 const pick = ref<string | null>(null)
 /** On a phone one card shows at a time, picked by its tab; wider, they all show side by side as they fit. */
 const TABS = [
-  { key: 'daily', title: N('每日') },
-  { key: 'weekly', title: N('每週') },
-  { key: 'records', title: N('副本') },
+  { key: 'daily', title: N('common.daily') },
+  { key: 'weekly', title: N('common.weekly') },
+  { key: 'records', title: N('progress.dungeons') },
 ] as const
 const tab = ref<(typeof TABS)[number]['key']>('daily')
 // On a phone only one of the lists shows: swipe sideways to the next.
@@ -137,9 +137,9 @@ const lacking = computed(() => {
   )
 })
 
-const KINDS: { kind: Kind; title: string }[] = [
-  { kind: 'daily', title: N('每日任務') },
-  { kind: 'weekly', title: N('每週任務') },
+const KINDS: { kind: Kind; title: Key }[] = [
+  { kind: 'daily', title: N('progress.dailyMissions') },
+  { kind: 'weekly', title: N('progress.weeklyMissions') },
 ]
 const lists = computed(() => {
   const c = char.value
@@ -210,7 +210,7 @@ function tabCount(key: string) {
 }
 
 function summary(l: (typeof lists.value)[number]) {
-  return l.list.reset ? t('{time}後重置', { time: until(l.list.reset, now.value) }) : ''
+  return l.list.reset ? t('progress.resetsIn', { time: until(l.list.reset, now.value) }) : ''
 }
 
 const refitAll = () => void nextTick(refit)
@@ -220,7 +220,7 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
 <template>
   <main ref="pageEl" class="page" min-h-0 overflow-auto p-2 flex flex-col gap-1.5>
     <p v-if="!char" class="empty" h-full grid place-items-center text-center>
-      {{ t('還沒有任務資料，換區域或傳送後出現。') }}
+      {{ t('common.noMissionData') }}
     </p>
     <template v-else>
       <div flex flex-wrap items-center gap-1.5>
@@ -235,11 +235,11 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
           {{ c.name }}
         </button>
         <label v-if="lacking" ml-auto flex items-center gap-2 text-xs text-muted cursor-pointer data-hide-membership>
-          {{ t('隱藏會員任務') }}
-          <Toggle v-model="noMembership" :label="t('隱藏會員任務')" />
+          {{ t('settings.progress.hideMembership') }}
+          <Toggle v-model="noMembership" :label="t('settings.progress.hideMembership')" />
         </label>
       </div>
-      <PageMeta data-updated>{{ t('最後更新 {time}', { time: when(char.updated) }) }}</PageMeta>
+      <PageMeta data-updated>{{ t('common.lastUpdated', { time: when(char.updated) }) }}</PageMeta>
       <div class="tab-bar bleed-page sm:hidden" shrink-0 role="tablist" data-tabs>
         <button
           v-for="tb in TABS"
@@ -272,7 +272,7 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
           </div>
           <div class="fit-body" data-scroll>
             <p v-if="l.list.stale" class="hint" px-3 pb-1 text-warn>
-              {{ t('已重置，進度要等這個角色上線後才會更新。') }}
+              {{ t('progress.resetPending') }}
             </p>
             <ul :class="grid(l.kind)">
               <ProgressRing
@@ -306,13 +306,13 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
         >
           <div class="card-head max-sm:hidden">
             <h2 class="card-title">
-              {{ t('副本') }} <span tabular-nums>{{ recordsDone }}</span>
+              {{ t('progress.dungeons') }} <span tabular-nums>{{ recordsDone }}</span>
             </h2>
           </div>
           <div class="fit-body" data-scroll>
-            <p v-if="!records" class="hint" px-3 pb-2>{{ t('還沒有副本資料，換區域或傳送後出現。') }}</p>
+            <p v-if="!records" class="hint" px-3 pb-2>{{ t('progress.noDungeonData') }}</p>
             <template v-else>
-              <h3 class="hint" px-3 pt-1 pb-1.5 font-semibold>{{ t('團隊副本') }}</h3>
+              <h3 class="hint" px-3 pt-1 pb-1.5 font-semibold>{{ t('progress.raids') }}</h3>
               <ul :class="grid('records')">
                 <ProgressRing
                   :compact="compact.records"
@@ -326,19 +326,19 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
                   :goal="g.max"
                   :rewarded="g.taken >= g.max"
                 />
-                <li v-if="!records.raids.length" class="hint">{{ t('沒有紀錄') }}</li>
+                <li v-if="!records.raids.length" class="hint">{{ t('progress.noRecords') }}</li>
               </ul>
-              <h3 class="hint" mx-3 pt-2 pb-1.5 border-t border-line font-semibold>{{ t('狩獵區') }}</h3>
+              <h3 class="hint" mx-3 pt-2 pb-1.5 border-t border-line font-semibold>{{ t('progress.huntingGrounds') }}</h3>
               <ul :class="grid('records')">
                 <template v-if="records.holes">
                   <ProgressRing
                     :compact="compact.records"
                     data-black-hole
-                    :title="t('黑色坑洞')"
-                    :label="t('本日 {used}/{max}', records.holes.today)"
+                    :title="t('progress.blackHoles')"
+                    :label="t('progress.today', records.holes.today)"
                     :image="fieldIcon(names.names.dimensionHoleIcon)"
                     image-pos="glyph"
-                    :hint="t('地下與深層的黑色坑洞共用次數')"
+                    :hint="t('progress.blackHoleShared')"
                     :count="records.holes.today.used"
                     :goal="records.holes.today.max"
                     :rewarded="records.holes.today.used >= records.holes.today.max"
@@ -346,11 +346,11 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
                   <ProgressRing
                     :compact="compact.records"
                     data-black-hole
-                    :title="t('黑色坑洞')"
-                    :label="t('本週 {used}/{max}', records.holes.total)"
+                    :title="t('progress.blackHoles')"
+                    :label="t('progress.week', records.holes.total)"
                     :image="fieldIcon(names.names.dimensionHoleIcon)"
                     image-pos="glyph"
-                    :hint="t('地下與深層的黑色坑洞共用次數')"
+                    :hint="t('progress.blackHoleShared')"
                     :count="records.holes.total.used"
                     :goal="records.holes.total.max"
                     :rewarded="records.holes.total.used >= records.holes.total.max"
@@ -360,21 +360,21 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
                   :compact="compact.records"
                   v-if="records.summon"
                   data-summon
-                  :title="t('召喚結界')"
+                  :title="t('progress.summoningBarrier')"
                   :image="fieldIcon(names.names.summonCircleIcon)"
                   image-pos="glyph"
-                  :label="t('本週 {used}/{max}', records.summon)"
+                  :label="t('progress.week', records.summon)"
                   :count="records.summon.used"
                   :goal="records.summon.max"
                   :rewarded="records.summon.used >= records.summon.max"
                 />
-                <li v-if="!records.holes && !records.summon" class="hint" col-span-3>{{ t('沒有紀錄') }}</li>
+                <li v-if="!records.holes && !records.summon" class="hint" col-span-3>{{ t('progress.noRecords') }}</li>
               </ul>
               <template v-if="records.abyss">
                 <h3 class="hint" mx-3 pt-2 pb-1.5 border-t border-line font-semibold flex items-baseline gap-2>
                   {{ records.abyss.name }}
                   <span ml-auto font-normal data-abyss-week
-                    >{{ t('每週獎勵') }}
+                    >{{ t('progress.weeklyReward') }}
                     <span tabular-nums :class="records.abyss.taken >= records.abyss.max ? '' : 'text-text'"
                       >{{ records.abyss.taken }}/{{ records.abyss.max }}</span
                     ></span
@@ -394,11 +394,11 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
                     :goal="1"
                     :image="g.icon ? iconUrl('abyss', g.icon) : undefined"
                     image-pos="85% 50%"
-                    :label="g.week?.name ?? t('本週未通關')"
+                    :label="g.week?.name ?? t('progress.notClearedThisWeek')"
                     :color="g.week?.color || undefined"
                     :rewarded="!g.week"
-                    :sub="g.best ? t('最高 {name}', { name: g.best.name }) : undefined"
-                    :hint="g.best ? t('最高通關：{name}', { name: g.best.name }) : t('還沒通關')"
+                    :sub="g.best ? t('progress.bestTier', { name: g.best.name }) : undefined"
+                    :hint="g.best ? t('progress.bestClear', { name: g.best.name }) : t('progress.notCleared')"
                   />
                 </ul>
               </template>

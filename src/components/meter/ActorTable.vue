@@ -48,7 +48,7 @@ type Col = 'rank' | 'share' | 'dps' | 'hits' | 'crit' | 'max'
 const table = useTemplateRef('table')
 const { widths } = useColumnWidths(table, () => [rows.value, lang.value], () => {
   const col = (head: string, key: Col) => [head, ...rows.value.map((r) => String(r[key]))]
-  return { rank: col('#', 'rank'), share: col(t('占比'), 'share'), dps: col('DPS', 'dps'), hits: col(t('命中'), 'hits'), crit: col(t('暴擊'), 'crit'), max: col(t('最高'), 'max') }
+  return { rank: col('#', 'rank'), share: col(t('common.share'), 'share'), dps: col('DPS', 'dps'), hits: col(t('common.hits'), 'hits'), crit: col(t('common.crit'), 'crit'), max: col(t('common.max'), 'max') }
 })
 
 // The view sends the top ones only: with more on our side, how many there are and how many are listed.
@@ -73,7 +73,7 @@ const COL = {
 <template>
   <div class="card @container" flex flex-col overflow-hidden>
     <div class="card-head">
-      <h2 class="card-title">{{ t('輸出排行') }}</h2>
+      <h2 class="card-title">{{ t('meter.damageRanking') }}</h2>
       <span text-xs text-muted>{{ count }}</span>
     </div>
     <PersonalOnlyNote v-if="meter.view?.personalOnly" mx-2 mb-1 shrink-0 />
@@ -82,12 +82,12 @@ const COL = {
       <thead sticky top-0 z-1 table w-full table-fixed bg-panel>
         <tr text-muted text-left>
           <th :class="[TH, COL.rank]" :style="widths.rank" data-col="rank">#</th>
-          <th :class="TH">{{ t('角色 / 傷害') }}</th>
-          <th :class="[TH, COL.share, 'text-right']" :style="widths.share" data-col="share">{{ t('占比') }}</th>
+          <th :class="TH">{{ t('common.characterDamage') }}</th>
+          <th :class="[TH, COL.share, 'text-right']" :style="widths.share" data-col="share">{{ t('common.share') }}</th>
           <th :class="[TH, COL.dps, 'text-right']" :style="widths.dps" data-col="dps">DPS</th>
-          <th :class="[TH, COL.hits, 'text-right']" :style="widths.hits" data-col="hits">{{ t('命中') }}</th>
-          <th :class="[TH, COL.crit, 'text-right']" :style="widths.crit" data-col="crit">{{ t('暴擊') }}</th>
-          <th :class="[TH, COL.max, 'text-right']" :style="widths.max" data-col="max">{{ t('最高') }}</th>
+          <th :class="[TH, COL.hits, 'text-right']" :style="widths.hits" data-col="hits">{{ t('common.hits') }}</th>
+          <th :class="[TH, COL.crit, 'text-right']" :style="widths.crit" data-col="crit">{{ t('common.crit') }}</th>
+          <th :class="[TH, COL.max, 'text-right']" :style="widths.max" data-col="max">{{ t('common.max') }}</th>
         </tr>
       </thead>
       <tbody table w-full table-fixed>
@@ -125,6 +125,6 @@ const COL = {
         </tr>
       </tbody>
     </table>
-    <p v-if="!rows.length" class="empty">{{ t('等待戰鬥資料…') }}</p>
+    <p v-if="!rows.length" class="empty">{{ t('meter.waitingData') }}</p>
   </div>
 </template>

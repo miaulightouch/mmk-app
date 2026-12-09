@@ -3,18 +3,18 @@
 // taken out. As last told: the log changes when the character is next online.
 import type { ArbeitBoard, ArbeitRow } from '@/lib/arbeit'
 import { DIFFICULTY } from '@/lib/arbeit'
-import { N, t } from '@/lib/i18n'
+import { N, t, type Key } from '@/lib/i18n'
 import type { GameNames, QuestKind, QuestState, QuestStatus, Records } from '@/types'
 
 export type QuestObjective = { text: string; count: number; goal: number; done: boolean }
 
 /** Where a quest or a job is, in the words of the client's quest log (`ready` is ours: the client's has none). */
 export type QuestPhase = 'open' | 'accepted' | 'ready' | 'done'
-export const PHASE: Record<QuestPhase, string> = {
-  open: N('未接取'),
-  accepted: N('進行中'),
-  ready: N('可完成'),
-  done: N('已完成'),
+export const PHASE: Record<QuestPhase, Key> = {
+  open: N('quests.notAccepted'),
+  accepted: N('quests.progress'),
+  ready: N('quests.ready'),
+  done: N('quests.completed'),
 }
 
 export type QuestRow = {
@@ -50,13 +50,13 @@ export type QuestRow = {
  * quest that others need first) is not told apart from epic: which they are is not read yet. */
 /** `open` is not a kind: it picks the quests not accepted yet, whatever their kind. */
 export type QuestFilter = 'open' | 'epic' | 'character' | 'guide' | 'repeat' | 'etc'
-export const FILTERS: { key: QuestFilter; title: string }[] = [
-  { key: 'open', title: N('未接取') },
-  { key: 'epic', title: N('史詩') },
-  { key: 'character', title: N('角色') },
-  { key: 'guide', title: N('引導') },
-  { key: 'repeat', title: N('任務') },
-  { key: 'etc', title: N('一般') },
+export const FILTERS: { key: QuestFilter; title: Key }[] = [
+  { key: 'open', title: N('quests.notAccepted') },
+  { key: 'epic', title: N('quests.epic') },
+  { key: 'character', title: N('common.character') },
+  { key: 'guide', title: N('quests.guide') },
+  { key: 'repeat', title: N('quests.quests') },
+  { key: 'etc', title: N('quests.regular') },
 ]
 /** What the client does with a side quest's category (QuestSideCategory), as its filter does (read from its code). */
 const FILTER_OF: Record<string, QuestFilter> = {
@@ -66,10 +66,10 @@ const FILTER_OF: Record<string, QuestFilter> = {
   Repeat: 'repeat',
 }
 
-export type QuestGroup = { key: QuestStatus; title: string; rows: QuestRow[] }
+export type QuestGroup = { key: QuestStatus; title: Key; rows: QuestRow[] }
 
 /** The log's groups, named as the client names them. */
-const GROUP: Record<QuestStatus, string> = { accepted: N('進行中'), open: N('未接取'), done: N('完成') }
+const GROUP: Record<QuestStatus, Key> = { accepted: N('quests.progress'), open: N('quests.notAccepted'), done: N('common.done') }
 const ORDER: QuestStatus[] = ['accepted', 'open', 'done']
 /** The game's own order of the kinds: the main story first. */
 const KIND: Record<QuestKind, number> = { main: 0, lowMain: 1, side: 2, event: 3, unknown: 4 }
@@ -139,7 +139,7 @@ function row(
     tags: [
       FILTERS.find((f) => f.key === (categories[q.name] ? (FILTER_OF[categories[q.name]!] ?? 'etc') : null))?.title,
     ]
-      .filter((x): x is string => !!x)
+      .filter((x): x is Key => !!x)
       .map((x) => t(x)),
     sub: [npcs[q.npc] || npcName(npcs, q.npc) || '', text(q.stepTitle)].filter(Boolean).join('・'),
     status: q.status,

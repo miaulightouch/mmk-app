@@ -10,7 +10,7 @@ const props = defineProps<{ work: WorkRow }>()
 
 const R = 23
 const C = 2 * Math.PI * R
-const name = () => props.work.name || t('（名稱未知）')
+const name = () => props.work.name || t('common.nameUnknown')
 </script>
 
 <template>
@@ -69,7 +69,7 @@ const name = () => props.work.name || t('（名稱未知）')
       :class="work.done ? 'text-good font-semibold' : work.making ? 'text-muted' : 'text-muted opacity-70'"
       :data-making="work.making || undefined"
       data-left
-      >{{ work.done ? t('可領取') : clock(work.making ? work.left : work.duration) }}</span
+      >{{ work.done ? t('altering.ready') : clock(work.making ? work.left : work.duration) }}</span
     >
   </li>
 </template>

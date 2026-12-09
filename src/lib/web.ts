@@ -73,7 +73,7 @@ export function createWeb(): Backend {
       headers: { 'content-type': 'application/json', 'x-mmk-key': key },
       body: JSON.stringify(args ?? {}),
     })
-    if (r.status === 401) throw new KeyRejected(t('存取密鑰不對，請重新掃描 QR code'))
+    if (r.status === 401) throw new KeyRejected(t('viewer.wrongKey'))
     if (!r.ok) throw new Error(await r.text())
     return (await r.json()) as T
   }

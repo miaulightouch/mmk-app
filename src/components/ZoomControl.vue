@@ -23,8 +23,8 @@ const last = computed(() => ZOOM_STEPS.indexOf(zoom.max.value))
     <PopoverTrigger
       class="nav-item justify-center"
       h-10
-      :title="t('頁面縮放 {n}%', { n: zoom.percent.value })"
-      :aria-label="t('頁面縮放')"
+      :title="t('zoom.title', { n: zoom.percent.value })"
+      :aria-label="t('zoom.label')"
     >
       <Icon name="zoom" :size="20" />
     </PopoverTrigger>
@@ -42,13 +42,13 @@ const last = computed(() => ZOOM_STEPS.indexOf(zoom.max.value))
         shadow-black
       >
         <div flex items-center justify-between gap-2 mb-1>
-          <span text-muted>{{ t('頁面縮放') }}</span>
+          <span text-muted>{{ t('zoom.label') }}</span>
           <button
             type="button"
             class="btn-ghost tabular-nums"
             px-2
-            :title="t('回到 100%')"
-            :aria-label="t('回到 100%')"
+            :title="t('zoom.reset')"
+            :aria-label="t('zoom.reset')"
             @click="zoom.reset()"
           >
             {{ zoom.percent.value }}%
@@ -62,20 +62,20 @@ const last = computed(() => ZOOM_STEPS.indexOf(zoom.max.value))
           min="0"
           :max="last"
           step="1"
-          :aria-label="t('頁面縮放')"
+          :aria-label="t('zoom.label')"
           :aria-valuetext="`${zoom.percent.value}%`"
         />
       </PopoverContent>
     </PopoverPortal>
   </PopoverRoot>
-  <div v-else role="group" :aria-label="t('頁面縮放')" flex items-center gap-1 data-zoom>
+  <div v-else role="group" :aria-label="t('zoom.label')" flex items-center gap-1 data-zoom>
     <button
       type="button"
       class="nav-item justify-center disabled:(opacity-40 pointer-events-none) w-10 shrink-0"
       :class="tall ? 'h-11' : 'h-10'"
       :disabled="!zoom.canOut.value"
-      :title="t('縮小頁面')"
-      :aria-label="t('縮小頁面')"
+      :title="t('zoom.out')"
+      :aria-label="t('zoom.out')"
       @click="zoom.zoomOut()"
     >
       <Icon name="minus" :size="18" />
@@ -84,8 +84,8 @@ const last = computed(() => ZOOM_STEPS.indexOf(zoom.max.value))
       type="button"
       class="nav-item justify-center tabular-nums flex-1 min-w-0 text-sm"
       :class="tall ? 'h-11' : 'h-10'"
-      :title="t('頁面縮放 {n}%（點一下回到 100%）', { n: zoom.percent.value })"
-      :aria-label="t('頁面縮放 {n}%（點一下回到 100%）', { n: zoom.percent.value })"
+      :title="t('zoom.titleReset', { n: zoom.percent.value })"
+      :aria-label="t('zoom.titleReset', { n: zoom.percent.value })"
       @click="zoom.reset()"
     >
       {{ zoom.percent.value }}%
@@ -95,8 +95,8 @@ const last = computed(() => ZOOM_STEPS.indexOf(zoom.max.value))
       class="nav-item justify-center disabled:(opacity-40 pointer-events-none) w-10 shrink-0"
       :class="tall ? 'h-11' : 'h-10'"
       :disabled="!zoom.canIn.value"
-      :title="t('放大頁面')"
-      :aria-label="t('放大頁面')"
+      :title="t('zoom.in')"
+      :aria-label="t('zoom.in')"
       @click="zoom.zoomIn()"
     >
       <Icon name="plus" :size="18" />

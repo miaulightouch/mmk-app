@@ -20,11 +20,11 @@ const guilds = ref<ChatGuilds>({ regions: [] })
 const want = usePersisted<{ region: string; guild: string } | null>('mmk.chat.guild', null)
 const region = ref('')
 const guild = ref('')
-const regionName = (x: string) => (x === 'tw' ? t('台版') : x === 'jp' ? t('日版') : x)
+const regionName = (x: string) => (x === 'tw' ? t('common.regionTw') : x === 'jp' ? t('common.regionJp') : x)
 /** Every guild kept, one list: a game version and a guild id make one choice, shown as "台版・name". */
 const choices = computed(() =>
   guilds.value.regions.flatMap((r) =>
-    r.guilds.map((g) => ({ key: chatKey(r.region, g.id), region: r.region, guild: g.id, text: `${regionName(r.region)}・${guildLabel(g, t('未知公會'))}` })),
+    r.guilds.map((g) => ({ key: chatKey(r.region, g.id), region: r.region, guild: g.id, text: `${regionName(r.region)}・${guildLabel(g, t('chat.unknownGuild'))}` })),
   ),
 )
 const key = computed(() => chatKey(region.value, guild.value))
@@ -166,35 +166,35 @@ const clear = () => ((search.value = ''), (day.value = ''))
         :value="key"
         class="field"
         flex-1 min-w-0
-        :aria-label="t('公會')"
+        :aria-label="t('chat.guild')"
         data-guild
         @change="choose(($event.target as HTMLSelectElement).value)"
       >
         <option v-for="c in choices" :key="c.key" :value="c.key">{{ c.text }}</option>
       </select>
-      <input v-model="day" type="date" class="field" :aria-label="t('日期')" data-day />
+      <input v-model="day" type="date" class="field" :aria-label="t('chat.date')" data-day />
       <label class="field" flex items-center gap-1.5 basis-full sm:basis-0 sm:flex-1 sm:min-w-40 order-last sm:order-none>
         <Icon name="search" :size="14" />
         <input
           v-model="search"
           type="search"
-          :placeholder="t('搜尋發言或玩家')"
-          :aria-label="t('搜尋發言或玩家')"
+          :placeholder="t('chat.searchPlaceholder')"
+          :aria-label="t('chat.searchPlaceholder')"
           bg-transparent outline-none flex-1 min-w-0 text-text
           data-search
         />
       </label>
-      <button v-if="filtered" type="button" class="btn" data-clear @click="clear">{{ t('清除') }}</button>
+      <button v-if="filtered" type="button" class="btn" data-clear @click="clear">{{ t('chat.clear') }}</button>
     </div>
 
-    <p v-if="failed" class="hint" p-3 data-failed>{{ t('讀不到聊天紀錄。') }}</p>
+    <p v-if="failed" class="hint" p-3 data-failed>{{ t('chat.loadFailed') }}</p>
     <p v-else-if="loaded && !shown.length" class="hint" grid place-items-center text-center flex-1 p-4 data-empty>
-      {{ filtered ? t('沒有符合的發言。') : t('還沒有聊天紀錄（只記 MMK 開著時收到的）。') }}
+      {{ filtered ? t('chat.noMatches') : t('chat.empty') }}
     </p>
 
     <div v-show="shown.length" ref="log" flex-1 min-h-0 overflow-auto px-2.5 py-1.5 data-log>
       <button v-if="more" type="button" class="btn" mx-auto my-2 block data-older @click="older">
-        {{ t('載入更早的發言') }}
+        {{ t('chat.loadEarlier') }}
       </button>
       <template v-for="r in shown" :key="r.kind === 'day' ? 'd' + r.key : r.line.id">
         <div v-if="r.kind === 'day'" class="hint" text-center text-xs mt-3 mb-1.5 data-day-divider>{{ dayText(r.ms) }}</div>
@@ -215,6 +215,6 @@ const clear = () => ((search.value = ''), (day.value = ''))
       </template>
     </div>
 
-    <PageMeta v-if="loaded" data-total>{{ t('已保存 {n} 則', { n: total.toLocaleString() }) }}</PageMeta>
+    <PageMeta v-if="loaded" data-total>{{ t('chat.savedCount', { n: total.toLocaleString() }) }}</PageMeta>
   </main>
 </template>

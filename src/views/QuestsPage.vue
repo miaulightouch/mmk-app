@@ -8,7 +8,7 @@ import PageMeta from '@/components/PageMeta.vue'
 import QuestItem from '@/components/quests/QuestItem.vue'
 import { arbeitBoard } from '@/lib/arbeit'
 import { when } from '@/lib/format'
-import { N, t } from '@/lib/i18n'
+import { N, t, type Key } from '@/lib/i18n'
 import { useNarrow } from '@/lib/media'
 import { until } from '@/lib/missions'
 import { arbeitLog, FILTERS, questLog, type QuestFilter } from '@/lib/quests'
@@ -38,8 +38,8 @@ const char = computed(() => chars.value.find((c) => c.name === pick.value) ?? ch
 
 /** On a phone one card shows at a time, picked by its tab (or by swiping sideways); wider, both show side by side. */
 const TABS = [
-  { key: 'quests', title: N('任務') },
-  { key: 'arbeit', title: N('兼職') },
+  { key: 'quests', title: N('quests.quests') },
+  { key: 'arbeit', title: N('quests.partTimeJobs') },
 ] as const
 const tab = ref<(typeof TABS)[number]['key']>('quests')
 const pageEl = ref<HTMLElement | null>(null)
@@ -96,7 +96,7 @@ const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, now.value, h
 <template>
   <main ref="pageEl" class="page" min-h-0 overflow-auto p-2 flex flex-col gap-1.5>
     <p v-if="!char" class="empty" h-full grid place-items-center text-center>
-      {{ t('還沒有任務資料，換區域或傳送後出現。') }}
+      {{ t('common.noMissionData') }}
     </p>
     <template v-else>
       <div flex flex-wrap items-center gap-1.5>
@@ -112,7 +112,7 @@ const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, now.value, h
         </button>
       </div>
       <PageMeta data-updated>{{
-        t('最後更新 {time}', { time: when(char.records?.updated || char.updated) })
+        t('common.lastUpdated', { time: when(char.records?.updated || char.updated) })
       }}</PageMeta>
       <div class="tab-bar bleed-page sm:hidden" shrink-0 role="tablist" data-tabs>
         <button
@@ -139,13 +139,13 @@ const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, now.value, h
         >
           <div class="card-head max-sm:hidden">
             <h2 class="card-title">
-              {{ t('任務') }} <span v-if="log" tabular-nums>{{ questCount }}</span>
+              {{ t('quests.quests') }} <span v-if="log" tabular-nums>{{ questCount }}</span>
             </h2>
           </div>
           <div flex-1 min-h-0 overflow-y-auto data-scroll>
             <div v-if="filters.length" flex flex-wrap gap-1 px-3 pb-1 role="group" data-filters>
               <button
-                v-for="f in [{ key: null, title: '全部' }, ...filters]"
+                v-for="f in [{ key: null, title: N('common.all') }, ...filters]"
                 :key="f.key ?? 'all'"
                 class="btn"
                 text-xs
@@ -156,8 +156,8 @@ const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, now.value, h
                 {{ t(f.title) }}
               </button>
             </div>
-            <p v-if="!log" class="hint" px-3 pb-2>{{ t('還沒有任務資料，換區域或傳送後出現。') }}</p>
-            <p v-else-if="!log.length" class="hint" px-3 pb-2 data-empty>{{ t('目前沒有任務。') }}</p>
+            <p v-if="!log" class="hint" px-3 pb-2>{{ t('common.noMissionData') }}</p>
+            <p v-else-if="!log.length" class="hint" px-3 pb-2 data-empty>{{ t('quests.empty') }}</p>
             <template v-else>
               <section v-for="g in log" :key="g.key" pb-2 :data-group="g.key">
                 <h3 px-3 pt-1 pb-1 text-xs font-semibold text-muted>
@@ -182,14 +182,14 @@ const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, now.value, h
         >
           <div class="card-head max-sm:hidden">
             <h2 class="card-title">
-              {{ t('兼職') }} <span v-if="arbeit" tabular-nums>{{ arbeitCount }}</span>
+              {{ t('quests.partTimeJobs') }} <span v-if="arbeit" tabular-nums>{{ arbeitCount }}</span>
             </h2>
           </div>
           <div flex-1 min-h-0 overflow-y-auto data-scroll>
-            <p v-if="!arbeit" class="hint" px-3 pb-2>{{ t('還沒有兼職資料，換區域或傳送後出現。') }}</p>
+            <p v-if="!arbeit" class="hint" px-3 pb-2>{{ t('quests.noJobData') }}</p>
             <template v-else>
               <p v-if="arbeit.stale" class="hint" px-3 pb-1 text-warn>
-                {{ t('兼職板已刷新，要等這個角色上線後才會更新。') }}
+                {{ t('quests.boardRenewed') }}
               </p>
               <section v-for="g in jobs ?? []" :key="g.key" pb-2 :data-group="g.key">
                 <h3 px-3 pt-1 pb-1 text-xs font-semibold text-muted>
@@ -202,7 +202,7 @@ const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, now.value, h
             </template>
           </div>
           <p v-if="arbeit?.next" class="hint" px-3 pt-1 pb-2 text-right data-reset>
-            {{ t('{time}後刷新', { time: until(arbeit.next, now) }) }}
+            {{ t('quests.renewsIn', { time: until(arbeit.next, now) }) }}
           </p>
         </section>
       </div>

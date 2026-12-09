@@ -24,26 +24,26 @@ const STOP = 'h-8 min-w-8 shrink-0 max-sm:px-0'
 <template>
   <div
     v-if="r"
-    role="group" :aria-label="t('重播')"
+    role="group" :aria-label="t('settings.packets.replayStart')"
     class="replaybar"
     flex items-center gap-3 px-3 py-1 bg-raised border-t border-line text-sm text-muted whitespace-nowrap max-sm:(gap-2 px-2)
   >
-    <span shrink-0 text-accent font-semibold max-sm:hidden>{{ t('重播') }}</span>
-    <button type="button" class="btn-primary" :class="[BTN, HIT]" :title="r.playing ? t('暫停') : t('從頭播放')" :aria-label="r.playing ? t('暫停') : t('播放')" @click="meter.togglePlay()">
+    <span shrink-0 text-accent font-semibold max-sm:hidden>{{ t('settings.packets.replayStart') }}</span>
+    <button type="button" class="btn-primary" :class="[BTN, HIT]" :title="r.playing ? t('replay.pause') : t('replay.playStart')" :aria-label="r.playing ? t('replay.pause') : t('replay.play')" @click="meter.togglePlay()">
       <Icon :name="r.playing ? 'pause' : 'play'" :size="18" />
     </button>
     <div flex items-center gap-3 flex-1 min-w-0 max-sm:gap-1.5>
       <input
         type="range" class="seek" flex-1 min-w-12 :min="0" :max="r.end ?? 0" step="0.1" :value="r.at" :disabled="r.end === null"
         :style="{ '--done': `${done * 100}%` }"
-        :aria-label="t('重播位置')" :aria-valuetext="`${dur(r.at)} / ${r.end === null ? '—' : dur(r.end)}`"
+        :aria-label="t('replay.replayPosition')" :aria-valuetext="`${dur(r.at)} / ${r.end === null ? '—' : dur(r.end)}`"
         @input="meter.seek(Number(($event.target as HTMLInputElement).value))"
       />
       <span shrink-0 font-mono text-text max-sm:text-xs>{{ r.end === null ? '—' : dur(r.at) }} / {{ r.end === null ? '—' : dur(r.end) }}</span>
     </div>
-    <Select v-model="speed" :options="SPEEDS" :label="t('重播速度')" large h-8 w-18 shrink-0 :class="HIT" class="max-sm:w-17" />
-    <button type="button" class="btn" border-line-strong :class="[STOP, HIT]" :title="t('回到即時')" :aria-label="t('回到即時')" @click="meter.follow()">
-      <Icon name="stop" :size="16" /><span max-sm:hidden>{{ t('回到即時') }}</span>
+    <Select v-model="speed" :options="SPEEDS" :label="t('replay.replaySpeed')" large h-8 w-18 shrink-0 :class="HIT" class="max-sm:w-17" />
+    <button type="button" class="btn" border-line-strong :class="[STOP, HIT]" :title="t('replay.backLive')" :aria-label="t('replay.backLive')" @click="meter.follow()">
+      <Icon name="stop" :size="16" /><span max-sm:hidden>{{ t('replay.backLive') }}</span>
     </button>
     <span v-if="r.error" min-w-0 truncate class="max-w-1/3" text-bad :title="r.error">{{ r.error }}</span>
   </div>
