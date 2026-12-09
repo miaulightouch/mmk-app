@@ -1,5 +1,5 @@
 // The character page on a made-up character (src/dev/character.ts): its gear in two columns with how far each piece
-// is enhanced, who it is in between, what it is doing and where, and how much it carries; the item panel a shell. On a
+// is enhanced, who it is in between, what it is doing (and the quest it is on) and where, and what it carries. On a
 // phone it is one column, nothing wider than the page. A change told by the app shows at once.
 import { expect, open, test } from './lib'
 
@@ -11,7 +11,7 @@ test('character: gear, who and where, what it carries', async ({ page }, info) =
   await expect(page.locator('[data-slot][data-name=weapon] [data-enhance]')).toHaveText('+9')
   // Enhanced to +0: no badge.
   await expect(page.locator('[data-slot][data-name=emblem] [data-enhance]')).toHaveCount(0)
-  await expect(page.locator('[data-name]').filter({ hasText: '樣本角色' })).toHaveCount(1)
+  await expect(page.locator('[data-name]').filter({ hasText: '角色甲' })).toHaveCount(1)
   await expect(page.locator('[data-level]')).toHaveText('Lv.85')
   await expect(page.locator('[data-job]')).toHaveText('職業 001')
   await expect(page.locator('[data-combat-score]')).toContainText((42367).toLocaleString('en-US'))
@@ -20,14 +20,25 @@ test('character: gear, who and where, what it carries', async ({ page }, info) =
   await expect(page.locator('[data-load=bag]')).toContainText('869.7')
   // Storage weight not told yet: capacity only.
   await expect(page.locator('[data-load=character]')).toContainText('?')
-  await expect(page.locator('[data-currencies]')).toBeVisible()
+  // The quest it is on: the first accepted one still to be done, the main story first (src/dev/progress.ts).
+  await expect(page.locator('[data-quest]')).toContainText('第一步：收集素材 3/5')
+  // What is in the bag, most first; then in the account's storage.
+  await expect(page.locator('[data-item]')).toHaveCount(2)
+  await expect(page.locator('[data-item]').first()).toHaveAttribute('data-key', '2')
+  await expect(page.locator('[data-item]').first()).toHaveAttribute('title', '錠塊乙 ×3')
+  await page.locator('[data-place=accountStorage]').click()
+  await expect(page.locator('[data-item]')).toHaveCount(1)
+  await page.locator('[data-place=characterStorage]').click()
+  await expect(page.locator('[data-items-empty]')).toBeVisible()
+  await page.locator('[data-place=bag]').click()
+  await expect(page.locator('[data-money][data-key="99"]')).toContainText((12345).toLocaleString('en-US'))
   await info.attach('character', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
 
   // The app tells of a change: shown as it comes.
   await page.evaluate(() => {
     const w = window as unknown as { __fixtureEmit: (n: string, p: unknown) => void }
     w.__fixtureEmit('character', {
-      name: '樣本角色',
+      name: '角色甲',
       job: 100005,
       level: 86,
       combatScore: 43000,

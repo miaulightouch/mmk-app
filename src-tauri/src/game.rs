@@ -92,6 +92,9 @@ pub fn extract_icons(dec: &Decoder, game: &v1::GameData, dir: &Path) -> Result<u
     }
     names.extend(portraits.iter().map(|n| (v1::IconKind::Npc, *n)));
     names.extend(game.altering_items.values().map(|x| (v1::IconKind::Item, x.icon.as_str())));
+    // The character page: what is worn, held and in the wallet.
+    names.extend(game.equipment_icons.values().map(|n| (v1::IconKind::Item, n.as_str())));
+    names.extend(game.items.values().chain(game.moneys.values()).map(|x| (item_icon_kind(x), x.icon.as_str())));
     names.sort_unstable();
     names.dedup();
     // Current when the client's icons are the same and so are those asked for (a newer app asks for more).
@@ -198,6 +201,35 @@ pub struct GameNames {
     pub quest_categories: HashMap<String, String>,
     /// Equipment names by item key.
     pub equipment: HashMap<u32, String>,
+    /// Equipment icons (`IconKind::Item`) by item key; missing: none read.
+    pub equipment_icons: HashMap<u32, String>,
+    /// Every consumable (`ItemStockState.key`): its name and icon.
+    pub items: HashMap<u32, ItemInfo>,
+    /// The moneys (`MoneyStockState.money`): name and icon.
+    pub moneys: HashMap<u32, ItemInfo>,
+}
+
+/// An item's or a money's name and icon.
+#[derive(Default, Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ItemInfo {
+    /// As the game shows it ('': not known).
+    pub name: String,
+    /// Its icon ('': none), of the kind `rune` says: a rune's (`IconKind::Rune`) or else an item's.
+    pub icon: String,
+    pub rune: bool,
+}
+
+impl From<&v1::ItemInfo> for ItemInfo {
+    fn from(x: &v1::ItemInfo) -> Self {
+        Self { name: x.name.clone(), icon: x.icon.clone(), rune: item_icon_kind(x) == v1::IconKind::Rune }
+    }
+}
+
+/// Where an item's icon is kept: with the runes, or the items.
+fn item_icon_kind(x: &v1::ItemInfo) -> v1::IconKind {
+    if x.icon_kind() == v1::IconKind::Rune { v1::IconKind::Rune } else { v1::IconKind::Item }
 }
 
 /// What an altering facility makes.
@@ -475,6 +507,9 @@ impl From<&v1::GameData> for GameNames {
             buff_icons: m(&g.buff_icons),
             rune_icons: m(&g.rune_icons),
             equipment: m(&g.equipment),
+            equipment_icons: m(&g.equipment_icons),
+            items: g.items.iter().map(|(k, x)| (*k, ItemInfo::from(x))).collect(),
+            moneys: g.moneys.iter().map(|(k, x)| (*k, ItemInfo::from(x))).collect(),
             barter_shops: g
                 .barter_shops
                 .iter()

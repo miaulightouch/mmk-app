@@ -2,7 +2,18 @@
 // and its keys are of the fixture's names (e2e/fixtures/names.json).
 import type { Character, EquipSlot, Gear } from '@/types'
 
-const SLOTS: EquipSlot[] = ['weapon', 'head', 'top', 'bottom', 'gloves', 'shoes', 'ring1', 'ring2', 'necklace', 'emblem']
+const SLOTS: EquipSlot[] = [
+  'weapon',
+  'head',
+  'top',
+  'bottom',
+  'gloves',
+  'shoes',
+  'ring1',
+  'ring2',
+  'necklace',
+  'emblem',
+]
 
 /** Names of the sample's gear, by key (`GameNames.equipment`). */
 export const SAMPLE_EQUIPMENT_NAMES: Record<number, string> = Object.fromEntries(
@@ -10,24 +21,23 @@ export const SAMPLE_EQUIPMENT_NAMES: Record<number, string> = Object.fromEntries
 )
 
 export function sampleCharacter(): Character {
-  const equipment = SLOTS.map(
-    (slot, i): Gear => ({
-      slot,
-      key: 900001 + i,
-      enhance: [9, 7, 7, 6, 8, 5, 3, 3, 4, 0][i]!,
-      attribute: 1200 - i * 60,
-      baseAttribute: 900 - i * 50,
-      durability: slot === 'emblem' ? null : 100 - i * 3,
-      rune: i < 2,
-      sockets: i < 6 ? 2 : 1,
-      socketed: i < 4 ? 2 : i < 6 ? 1 : 0,
-      amplify: i % 3,
-      slotBonus: i * 10,
-      enchanted: i % 2 === 0,
-    }),
-  )
+  const equipment = SLOTS.map((slot, i): Gear => ({
+    slot,
+    key: 900001 + i,
+    enhance: [9, 7, 7, 6, 8, 5, 3, 3, 4, 0][i]!,
+    attribute: 1200 - i * 60,
+    baseAttribute: 900 - i * 50,
+    durability: slot === 'emblem' ? null : 100 - i * 3,
+    rune: i < 2,
+    sockets: i < 6 ? 2 : 1,
+    socketed: i < 4 ? 2 : i < 6 ? 1 : 0,
+    amplify: i % 3,
+    slotBonus: i * 10,
+    enchanted: i % 2 === 0,
+  }))
   return {
-    name: '樣本角色',
+    // The first sample character's (src/dev/progress.ts), so that its quests and items show.
+    name: '角色甲',
     job: 100005,
     level: 85,
     combatScore: 42367,

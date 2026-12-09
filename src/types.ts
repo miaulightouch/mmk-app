@@ -797,6 +797,18 @@ export type GameNames = {
    * Equipment names by item key.
    */
   equipment: { [key in number]: string }
+  /**
+   * Equipment icons (`IconKind::Item`) by item key; missing: none read.
+   */
+  equipmentIcons: { [key in number]: string }
+  /**
+   * Every consumable (`ItemStockState.key`): its name and icon.
+   */
+  items: { [key in number]: ItemInfo }
+  /**
+   * The moneys (`MoneyStockState.money`): name and icon.
+   */
+  moneys: { [key in number]: ItemInfo }
 }
 
 /**
@@ -1019,6 +1031,21 @@ export type AlteringItem = {
    * Its icon (`IconKind::Item`; '': none).
    */
   icon: string
+}
+
+/**
+ * An item's or a money's name and icon.
+ */
+export type ItemInfo = {
+  /**
+   * As the game shows it ('': not known).
+   */
+  name: string
+  /**
+   * Its icon ('': none), of the kind `rune` says: a rune's (`IconKind::Rune`) or else an item's.
+   */
+  icon: string
+  rune: boolean
 }
 
 /**
