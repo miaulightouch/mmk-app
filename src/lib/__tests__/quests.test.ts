@@ -81,3 +81,13 @@ describe('questLog', () => {
     expect(questProgress(r)).toBe(0.5)
   })
 })
+
+describe('inTown', () => {
+  it('matches a place to the zone by the town its text starts with', async () => {
+    const { inTown } = await import('@/lib/quests')
+    expect(inTown('堤爾克那食品店', '堤爾克那')).toBe(true)
+    expect(inTown('庫漢旅館', '庫漢')).toBe(true)
+    expect(inTown('杜巴頓銀行', '堤爾克那')).toBe(false)
+    expect(inTown('杜巴頓銀行', '')).toBe(false)
+  })
+})
