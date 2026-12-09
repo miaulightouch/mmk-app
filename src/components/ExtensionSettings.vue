@@ -91,7 +91,7 @@ function drop(kind: Exclude<HookKind, 'listen'>) {
           @click="remove(e)"
           @blur="removing === e.id && (removing = null)"
         >
-          {{ removing === e.id ? t('確定移除') : t('移除') }}
+          {{ removing === e.id ? t('確認移除') : t('移除') }}
         </button>
         <Toggle
           v-if="switchable(e)"

@@ -12,7 +12,7 @@ import { N, t } from '@/lib/i18n'
 
 type Tab = 'skills' | 'targets'
 const HEADS: Record<Tab, string[]> = {
-  skills: [N('技能'), N('傷害'), N('次數'), N('爆擊'), N('平均'), N('最高')],
+  skills: [N('技能'), N('傷害'), N('次數'), N('暴擊'), N('平均'), N('最高')],
   targets: [N('目標'), N('傷害')],
 }
 

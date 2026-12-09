@@ -177,7 +177,7 @@ const scanning = ref(false)
               <SettingRow :title="t('數字單位')">
                 <Select v-model="units" :options="UNITS" :label="t('數字單位')" w-40 />
               </SettingRow>
-              <SettingRow v-if="!nav.drawer.value" :title="t('側邊選單')" :hint="t('中等寬度只有圖示或隱藏。')">
+              <SettingRow v-if="!nav.drawer.value" :title="t('側邊選單')">
                 <Select v-model="nav.saved.value" :options="NAV" :label="t('側邊選單')" w-40 />
               </SettingRow>
             </template>

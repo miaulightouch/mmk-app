@@ -16,10 +16,29 @@ impl Sink for Native {
         }
         static NAMED: Once = Once::new();
         NAMED.call_once(|| name_sender(&self.0.config().identifier, "MMK"));
-        let Ok(json) = serde_json::to_string(n) else { return };
-        let Ok(shown) = serde_json::from_str::<serde_json::Value>(&crate::notice_for(&self.0, None, &json)) else { return };
-        let text = |k: &str| shown.get(k).and_then(|v| v.as_str()).unwrap_or_default().to_string();
-        if let Err(e) = self.0.notification().builder().title(text("title")).body(text("body")).show() {
+        let Ok(json) = serde_json::to_string(n) else {
+            return;
+        };
+        let Ok(shown) =
+            serde_json::from_str::<serde_json::Value>(&crate::notice_for(&self.0, None, &json))
+        else {
+            return;
+        };
+        let text = |k: &str| {
+            shown
+                .get(k)
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string()
+        };
+        if let Err(e) = self
+            .0
+            .notification()
+            .builder()
+            .title(text("title"))
+            .body(text("body"))
+            .show()
+        {
             crate::log::warn(format_args!("notify: desktop notification: {e}"));
         }
     }
@@ -30,21 +49,49 @@ impl Sink for Native {
 /// current user's registry (`HKCU\Software\Classes\AppUserModelId\<id>`, `DisplayName`), once per run.
 #[cfg(windows)]
 fn name_sender(id: &str, name: &str) {
-    use windows_sys::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey, RegCreateKeyExW, RegSetValueExW};
+    use windows_sys::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey,
+        RegCreateKeyExW, RegSetValueExW,
+    };
     let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-    let (key, value, data) = (wide(&format!("Software\\Classes\\AppUserModelId\\{id}")), wide("DisplayName"), wide(name));
+    let (key, value, data) = (
+        wide(&format!("Software\\Classes\\AppUserModelId\\{id}")),
+        wide("DisplayName"),
+        wide(name),
+    );
     // SAFETY: the strings are NUL-terminated and outlive the calls; the key opened is closed.
     unsafe {
         let mut h: HKEY = std::ptr::null_mut();
-        let made = RegCreateKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, std::ptr::null(), REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, std::ptr::null(), &mut h, std::ptr::null_mut());
+        let made = RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            0,
+            std::ptr::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE,
+            std::ptr::null(),
+            &mut h,
+            std::ptr::null_mut(),
+        );
         if made != 0 {
-            crate::log::warn(format_args!("notify: naming the sender of desktop notifications failed ({made})"));
+            crate::log::warn(format_args!(
+                "notify: naming the sender of desktop notifications failed ({made})"
+            ));
             return;
         }
-        let set = RegSetValueExW(h, value.as_ptr(), 0, REG_SZ, data.as_ptr().cast(), (data.len() * 2) as u32);
+        let set = RegSetValueExW(
+            h,
+            value.as_ptr(),
+            0,
+            REG_SZ,
+            data.as_ptr().cast(),
+            (data.len() * 2) as u32,
+        );
         RegCloseKey(h);
         if set != 0 {
-            crate::log::warn(format_args!("notify: naming the sender of desktop notifications failed ({set})"));
+            crate::log::warn(format_args!(
+                "notify: naming the sender of desktop notifications failed ({set})"
+            ));
         }
     }
 }

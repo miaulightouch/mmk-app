@@ -45,7 +45,9 @@ impl Args {
         if body.trim().is_empty() {
             return Ok(Self(Map::new(), false));
         }
-        serde_json::from_str(body).map(|m| Self(m, false)).map_err(|e| Refused::Args(e.to_string()))
+        serde_json::from_str(body)
+            .map(|m| Self(m, false))
+            .map_err(|e| Refused::Args(e.to_string()))
     }
 
     /// The call came with the admin key (set by the server from the request, never from its body).
@@ -61,7 +63,8 @@ impl Args {
 
     /// The argument `name`, as the type the command takes it as; one left out is `null`.
     pub fn get<T: DeserializeOwned>(&mut self, name: &str) -> Result<T, Refused> {
-        serde_json::from_value(self.0.remove(name).unwrap_or(Value::Null)).map_err(|e| Refused::Args(format!("{name}: {e}")))
+        serde_json::from_value(self.0.remove(name).unwrap_or(Value::Null))
+            .map_err(|e| Refused::Args(format!("{name}: {e}")))
     }
 }
 
@@ -137,11 +140,23 @@ mod tests {
 
     #[test]
     fn viewers_get_nothing_that_changes_anything() {
-        for name in ["set_prefs", "delete_fights", "export_fight", "ext_call", "install_update", "web_access", "open_records_dir", "ext_open_dir"] {
+        for name in [
+            "set_prefs",
+            "delete_fights",
+            "export_fight",
+            "ext_call",
+            "install_update",
+            "web_access",
+            "open_records_dir",
+            "ext_open_dir",
+        ] {
             assert!(find(name).is_some_and(|c| c.web.is_none()), "{name}");
         }
         // These two only with the admin key (`Args::admin`).
-        assert!(find("set_config").is_some_and(|c| c.web.is_some()) && find("start_live").is_some_and(|c| c.web.is_some()));
+        assert!(
+            find("set_config").is_some_and(|c| c.web.is_some())
+                && find("start_live").is_some_and(|c| c.web.is_some())
+        );
         assert!(find("status").is_some_and(|c| c.web.is_some()));
         assert!(find("no_such_command").is_none());
     }

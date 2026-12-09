@@ -101,7 +101,12 @@ pub struct BarterTrack {
 
 impl Default for BarterTrack {
     fn default() -> Self {
-        Self { tracked: vec![], order: vec![], by_area: true, need_order: vec![] }
+        Self {
+            tracked: vec![],
+            order: vec![],
+            by_area: true,
+            need_order: vec![],
+        }
     }
 }
 
@@ -129,7 +134,16 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { show_pets: true, smooth_secs: 1.0, units: "cjk".into(), self_names: vec![], fold_pets: true, hide_small: true, hide_membership_missions: false, hidden_moneys: vec![] }
+        Self {
+            show_pets: true,
+            smooth_secs: 1.0,
+            units: "cjk".into(),
+            self_names: vec![],
+            fold_pets: true,
+            hide_small: true,
+            hide_membership_missions: false,
+            hidden_moneys: vec![],
+        }
     }
 }
 
@@ -244,11 +258,23 @@ impl Config {
             self.region = crate::region::AUTO.into();
         }
         self.region = self.region.to_lowercase();
-        self.last_region = crate::region::known(&self.last_region).unwrap_or_default().into();
+        self.last_region = crate::region::known(&self.last_region)
+            .unwrap_or_default()
+            .into();
         self.port = self.port.max(1);
-        self.idle_secs = if self.idle_secs.is_finite() { self.idle_secs.clamp(1.0, 600.0) } else { 20.0 };
-        self.chart_step = if self.chart_step.is_finite() { self.chart_step.clamp(0.1, 1.0) } else { 1.0 };
-        self.chart_actors = self.chart_actors.clamp(1, mmk_meter::view::MAX_ACTORS as u32);
+        self.idle_secs = if self.idle_secs.is_finite() {
+            self.idle_secs.clamp(1.0, 600.0)
+        } else {
+            20.0
+        };
+        self.chart_step = if self.chart_step.is_finite() {
+            self.chart_step.clamp(0.1, 1.0)
+        } else {
+            1.0
+        };
+        self.chart_actors = self
+            .chart_actors
+            .clamp(1, mmk_meter::view::MAX_ACTORS as u32);
         self.history_days = self.history_days.clamp(1, 3650);
         self.capture_days = self.capture_days.clamp(1, 365);
         self.capture_count = self.capture_count.clamp(1, 10_000);
@@ -264,7 +290,11 @@ impl Config {
 
     /// The key that opens the server as an admin: none while admin mode is off.
     pub(crate) fn admin_key(&self) -> &str {
-        if self.web_admin { &self.web_admin_key } else { "" }
+        if self.web_admin {
+            &self.web_admin_key
+        } else {
+            ""
+        }
     }
 
     /// These settings as a viewer may save them over `current`: what could lock the viewer out or reach beyond the
@@ -273,11 +303,30 @@ impl Config {
     /// deleted there) and the extensions (code that runs in MMK).
     pub(crate) fn for_remote(mut self, current: &Config) -> Self {
         let c = current.clone();
-        (self.web_enabled, self.web_port, self.web_key, self.web_tailscale) = (c.web_enabled, c.web_port, c.web_key, c.web_tailscale);
+        (
+            self.web_enabled,
+            self.web_port,
+            self.web_key,
+            self.web_tailscale,
+        ) = (c.web_enabled, c.web_port, c.web_key, c.web_tailscale);
         (self.web_admin, self.web_admin_key) = (c.web_admin, c.web_admin_key);
-        (self.device, self.device_description, self.device_manual) = (c.device, c.device_description, c.device_manual);
-        (self.save_captures, self.capture_limit_by, self.capture_days, self.capture_count, self.capture_dir) = (c.save_captures, c.capture_limit_by, c.capture_days, c.capture_count, c.capture_dir);
-        (self.extensions, self.extensions_off, self.extension_order) = (c.extensions, c.extensions_off, c.extension_order);
+        (self.device, self.device_description, self.device_manual) =
+            (c.device, c.device_description, c.device_manual);
+        (
+            self.save_captures,
+            self.capture_limit_by,
+            self.capture_days,
+            self.capture_count,
+            self.capture_dir,
+        ) = (
+            c.save_captures,
+            c.capture_limit_by,
+            c.capture_days,
+            c.capture_count,
+            c.capture_dir,
+        );
+        (self.extensions, self.extensions_off, self.extension_order) =
+            (c.extensions, c.extensions_off, c.extension_order);
         self
     }
 
@@ -293,23 +342,32 @@ impl Config {
 /// to its default alone, keeping the others; a file that cannot be read at all is set aside as
 /// `config.json.bad` rather than written over.
 pub(crate) fn load_config(path: &Path) -> Config {
-    let Ok(bytes) = std::fs::read(path) else { return Config::default() };
+    let Ok(bytes) = std::fs::read(path) else {
+        return Config::default();
+    };
     let file = match serde_json::from_slice::<serde_json::Value>(&bytes) {
         Ok(serde_json::Value::Object(m)) => m,
         _ => {
             let _ = std::fs::copy(path, path.with_extension("json.bad"));
-            log::warn(format_args!("config: unreadable, set aside as config.json.bad"));
+            log::warn(format_args!(
+                "config: unreadable, set aside as config.json.bad"
+            ));
             return Config::default();
         }
     };
-    let serde_json::Value::Object(mut kept) = serde_json::to_value(Config::default()).unwrap() else { unreachable!() };
+    let serde_json::Value::Object(mut kept) = serde_json::to_value(Config::default()).unwrap()
+    else {
+        unreachable!()
+    };
     for (k, v) in file {
         let mut trial = kept.clone();
         trial.insert(k.clone(), v.clone());
         if serde_json::from_value::<Config>(serde_json::Value::Object(trial)).is_ok() {
             kept.insert(k, v);
         } else {
-            log::warn(format_args!("config: {k} could not be read, using its default"));
+            log::warn(format_args!(
+                "config: {k} could not be read, using its default"
+            ));
         }
     }
     serde_json::from_value(serde_json::Value::Object(kept)).unwrap_or_default()
@@ -361,7 +419,15 @@ mod remote_tests {
             ..current.clone()
         };
         let kept = sent.for_remote(&current);
-        let want = Config { idle_secs: 30.0, history_days: 5, close_action: CloseAction::Exit, ..current.clone() };
-        assert_eq!(serde_json::to_value(&kept).unwrap(), serde_json::to_value(&want).unwrap());
+        let want = Config {
+            idle_secs: 30.0,
+            history_days: 5,
+            close_action: CloseAction::Exit,
+            ..current.clone()
+        };
+        assert_eq!(
+            serde_json::to_value(&kept).unwrap(),
+            serde_json::to_value(&want).unwrap()
+        );
     }
 }

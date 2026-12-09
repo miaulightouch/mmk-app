@@ -6,7 +6,16 @@ fn ev(k: Kind) -> v1::Event {
 }
 
 fn hit(seq: u64, t: f64, src: u64, dst: u64, skill: u32, amount: u64, flags: u64) -> v1::Event {
-    ev(Kind::Hit(v1::Hit { seq, t, src, dst, skill, amount, flags, ..Default::default() }))
+    ev(Kind::Hit(v1::Hit {
+        seq,
+        t,
+        src,
+        dst,
+        skill,
+        amount,
+        flags,
+        ..Default::default()
+    }))
 }
 
 fn zone(t: f64, z: u32) -> v1::Event {
@@ -14,7 +23,12 @@ fn zone(t: f64, z: u32) -> v1::Event {
 }
 
 fn actor(id: u64, kind: ActorKind, name: Option<&str>) -> v1::Actor {
-    v1::Actor { id, kind: kind as i32, name: name.map(Into::into), ..Default::default() }
+    v1::Actor {
+        id,
+        kind: kind as i32,
+        name: name.map(Into::into),
+        ..Default::default()
+    }
 }
 
 fn run(f: &mut Fights, evs: &[v1::Event]) {
@@ -26,7 +40,18 @@ fn run(f: &mut Fights, evs: &[v1::Event]) {
 #[test]
 fn idle_and_zones_split_fights() {
     let mut f = Fights::new(20.0);
-    run(&mut f, &[zone(0.0, 7), hit(1, 0.0, 1, 9, 5, 10, 0), hit(2, 10.0, 1, 9, 5, 10, 0), hit(3, 31.0, 1, 9, 5, 10, 0), hit(4, 31.5, 1, 9, 5, 10, 0), zone(32.0, 8), hit(5, 33.0, 1, 9, 5, 10, 0)]);
+    run(
+        &mut f,
+        &[
+            zone(0.0, 7),
+            hit(1, 0.0, 1, 9, 5, 10, 0),
+            hit(2, 10.0, 1, 9, 5, 10, 0),
+            hit(3, 31.0, 1, 9, 5, 10, 0),
+            hit(4, 31.5, 1, 9, 5, 10, 0),
+            zone(32.0, 8),
+            hit(5, 33.0, 1, 9, 5, 10, 0),
+        ],
+    );
     let ids: Vec<(u32, Option<u32>, u64)> = f.all().map(|x| (x.id, x.zone, x.total())).collect();
     assert_eq!(ids, [(1, Some(7), 20), (2, Some(7), 20), (3, Some(8), 10)]);
 }
@@ -35,12 +60,28 @@ fn idle_and_zones_split_fights() {
 fn a_skill_named_later_moves_the_hit() {
     let mut f = Fights::new(20.0);
     f.keep_hits();
-    run(&mut f, &[hit(1, 0.0, 1, 9, 0, 50, 1), hit(2, 0.1, 1, 9, 0, 60, 0), ev(Kind::HitCorrected(v1::HitCorrected { seq: 2, skill: 77 }))]);
+    run(
+        &mut f,
+        &[
+            hit(1, 0.0, 1, 9, 0, 50, 1),
+            hit(2, 0.1, 1, 9, 0, 60, 0),
+            ev(Kind::HitCorrected(v1::HitCorrected { seq: 2, skill: 77 })),
+        ],
+    );
     let a = &f.current.actors[&1];
-    assert_eq!((a.skills[&0].total, a.skills[&0].hits, a.skills[&77].total), (50, 1, 60));
+    assert_eq!(
+        (a.skills[&0].total, a.skills[&0].hits, a.skills[&77].total),
+        (50, 1, 60)
+    );
     assert_eq!(f.current.hits.as_ref().unwrap()[1].skill, 77);
     // A correction for a hit of a fight already closed is left as is.
-    run(&mut f, &[hit(3, 30.0, 1, 9, 5, 1, 0), ev(Kind::HitCorrected(v1::HitCorrected { seq: 1, skill: 78 }))]);
+    run(
+        &mut f,
+        &[
+            hit(3, 30.0, 1, 9, 5, 1, 0),
+            ev(Kind::HitCorrected(v1::HitCorrected { seq: 1, skill: 78 })),
+        ],
+    );
     assert_eq!((f.late, f.done[0].actors[&1].skills[&0].total), (1, 50));
 }
 
@@ -48,14 +89,30 @@ fn a_skill_named_later_moves_the_hit() {
 fn skill_uses_just_before_belong_to_the_fight_they_open() {
     let cast = |t, skill| ev(Kind::Cast(v1::Cast { t, src: 1, skill }));
     let mut f = Fights::new(20.0);
-    run(&mut f, &[cast(0.0, 1), cast(8.0, 2), hit(1, 10.0, 1, 9, 2, 5, 0), cast(12.0, 3)]);
+    run(
+        &mut f,
+        &[
+            cast(0.0, 1),
+            cast(8.0, 2),
+            hit(1, 10.0, 1, 9, 2, 5, 0),
+            cast(12.0, 3),
+        ],
+    );
     assert_eq!(f.current.casts[&1], [(8.0, 2), (12.0, 3)]);
 }
 
 #[test]
 fn hits_on_a_broken_target_are_one_break() {
     let mut f = Fights::new(20.0);
-    run(&mut f, &[hit(1, 0.0, 1, 9, 5, 1, 0), hit(2, 1.0, 1, 9, 5, 1, 2), hit(3, 2.0, 1, 9, 5, 1, 2), hit(4, 9.0, 1, 9, 5, 1, 4)]);
+    run(
+        &mut f,
+        &[
+            hit(1, 0.0, 1, 9, 5, 1, 0),
+            hit(2, 1.0, 1, 9, 5, 1, 2),
+            hit(3, 2.0, 1, 9, 5, 1, 2),
+            hit(4, 9.0, 1, 9, 5, 1, 4),
+        ],
+    );
     assert_eq!(f.current.breaks, [(1.0, 9), (9.0, 9)]);
 }
 
@@ -65,17 +122,32 @@ fn a_new_id_mid_fight_is_the_same_one() {
     run(
         &mut f,
         &[
-            ev(Kind::Actor(v1::Actor { pet: Some(30), owner: Some(1), ..actor(4, ActorKind::Pet, None) })),
+            ev(Kind::Actor(v1::Actor {
+                pet: Some(30),
+                owner: Some(1),
+                ..actor(4, ActorKind::Pet, None)
+            })),
             hit(1, 0.0, 1, 9, 5, 10, 0),
             hit(2, 0.5, 2, 9, 0, 3, 0),
-            ev(Kind::IdChanged(v1::IdChanged { t: 1.0, old: 1, new: 11 })),
+            ev(Kind::IdChanged(v1::IdChanged {
+                t: 1.0,
+                old: 1,
+                new: 11,
+            })),
             hit(3, 1.5, 11, 9, 5, 7, 0),
-            ev(Kind::IdChanged(v1::IdChanged { t: 1.6, old: 2, new: 12 })),
+            ev(Kind::IdChanged(v1::IdChanged {
+                t: 1.6,
+                old: 2,
+                new: 12,
+            })),
             ev(Kind::HitCorrected(v1::HitCorrected { seq: 2, skill: 66 })),
         ],
     );
     assert!(!f.current.actors.contains_key(&1));
-    assert_eq!((f.current.actors[&11].total, f.current.actors[&11].hits), (17, 2));
+    assert_eq!(
+        (f.current.actors[&11].total, f.current.actors[&11].hits),
+        (17, 2)
+    );
     assert_eq!(f.current.actors[&12].skills[&66].total, 3);
     assert_eq!(f.roster.pets[&4], (11, 30));
 }
@@ -94,7 +166,14 @@ fn field_zones_count_nothing_unless_asked() {
 #[test]
 fn a_zone_not_known_is_no_zone() {
     let mut f = Fights::new(20.0);
-    run(&mut f, &[zone(0.0, 7), hit(1, 1.0, 1, 9, 5, 10, 0), hit(11, 1.5, 1, 9, 5, 10, 0)]);
+    run(
+        &mut f,
+        &[
+            zone(0.0, 7),
+            hit(1, 1.0, 1, 9, 5, 10, 0),
+            hit(11, 1.5, 1, 9, 5, 10, 0),
+        ],
+    );
     assert_eq!(f.current.zone, Some(7));
     // Entered a zone whose start was not seen: the fight ends, and the next one is in no zone (not in 7, not in "0").
     run(&mut f, &[zone(2.0, 0), hit(2, 3.0, 1, 9, 5, 10, 0)]);
@@ -105,21 +184,62 @@ fn a_zone_not_known_is_no_zone() {
 #[test]
 fn a_zone_entered_again_starts_over() {
     let mut f = Fights::new(20.0);
-    let actor = |id: u64, kind: v1::ActorKind| ev(Kind::Actor(v1::Actor { id, kind: kind as i32, name: Some("me".into()), ..Default::default() }));
-    run(&mut f, &[zone(0.0, 7), actor(1, v1::ActorKind::Self_), hit(1, 1.0, 1, 9, 5, 10, 0), hit(11, 1.5, 1, 9, 5, 10, 0)]);
+    let actor = |id: u64, kind: v1::ActorKind| {
+        ev(Kind::Actor(v1::Actor {
+            id,
+            kind: kind as i32,
+            name: Some("me".into()),
+            ..Default::default()
+        }))
+    };
+    run(
+        &mut f,
+        &[
+            zone(0.0, 7),
+            actor(1, v1::ActorKind::Self_),
+            hit(1, 1.0, 1, 9, 5, 10, 0),
+            hit(11, 1.5, 1, 9, 5, 10, 0),
+        ],
+    );
     let first = f.current.id;
     // The same dungeon once more: a new fight, and our character has a new id.
-    run(&mut f, &[zone(2.0, 7), actor(3, v1::ActorKind::Self_), hit(2, 3.0, 3, 9, 5, 10, 0)]);
+    run(
+        &mut f,
+        &[
+            zone(2.0, 7),
+            actor(3, v1::ActorKind::Self_),
+            hit(2, 3.0, 3, 9, 5, 10, 0),
+        ],
+    );
     assert_eq!(f.done.last().map(|d| d.id), Some(first));
     assert_eq!(f.roster.self_ids.iter().copied().collect::<Vec<_>>(), [3]);
-    assert_eq!(f.done.last().unwrap().roster.as_ref().unwrap().self_ids.iter().copied().collect::<Vec<_>>(), [1]);
+    assert_eq!(
+        f.done
+            .last()
+            .unwrap()
+            .roster
+            .as_ref()
+            .unwrap()
+            .self_ids
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        [1]
+    );
 }
 
 #[test]
 fn a_restart_closes_the_fight_and_forgets_the_zone() {
     let mut f = Fights::new(20.0);
     f.fields.insert(7);
-    run(&mut f, &[zone(0.0, 8), hit(1, 1.0, 1, 9, 5, 10, 0), hit(11, 1.5, 1, 9, 5, 10, 0)]);
+    run(
+        &mut f,
+        &[
+            zone(0.0, 8),
+            hit(1, 1.0, 1, 9, 5, 10, 0),
+            hit(11, 1.5, 1, 9, 5, 10, 0),
+        ],
+    );
     let id = f.current.id;
     assert!(f.restart());
     assert_eq!(f.done.last().map(|d| d.id), Some(id));
@@ -141,8 +261,13 @@ fn who_is_who_starts_over_in_each_zone_and_a_closed_fight_keeps_its_own() {
         &mut f,
         &[
             zone(0.0, 7),
-            ev(Kind::Actor(v1::Actor { job: Some(3), ..actor(1, ActorKind::Self_, Some("me")) })),
-            ev(Kind::SkillGrades(v1::SkillGrades { grades: [(5, 20)].into() })),
+            ev(Kind::Actor(v1::Actor {
+                job: Some(3),
+                ..actor(1, ActorKind::Self_, Some("me"))
+            })),
+            ev(Kind::SkillGrades(v1::SkillGrades {
+                grades: [(5, 20)].into(),
+            })),
             hit(1, 0.1, 1, 9, 5, 5, 0),
             hit(2, 0.2, 1, 9, 5, 5, 0),
             zone(1.0, 8),
@@ -163,7 +288,11 @@ fn a_pet_taken_for_ours_is_put_right() {
         &[
             ev(Kind::Actor(actor(4, ActorKind::Self_, None))),
             ev(Kind::Actor(actor(1, ActorKind::Self_, None))),
-            ev(Kind::Actor(v1::Actor { pet: Some(30), owner: Some(1), ..actor(4, ActorKind::Pet, None) })),
+            ev(Kind::Actor(v1::Actor {
+                pet: Some(30),
+                owner: Some(1),
+                ..actor(4, ActorKind::Pet, None)
+            })),
         ],
     );
     assert_eq!(f.roster.self_ids, [1].into());
@@ -185,10 +314,20 @@ fn our_name_told_later_names_the_fights_before() {
             hit(2, 2.0, 2, 9, 5, 5, 0),
             hit(12, 2.5, 2, 9, 5, 5, 0),
             zone(3.0, 9),
-            ev(Kind::SelfNamed(v1::SelfNamed { t: 4.0, name: "me".into(), job: Some(3) })),
+            ev(Kind::SelfNamed(v1::SelfNamed {
+                t: 4.0,
+                name: "me".into(),
+                job: Some(3),
+            })),
         ],
     );
-    assert_eq!(f.take_named(), [(2, "me".to_string(), Some(3)), (1, "me".to_string(), Some(3))]);
+    assert_eq!(
+        f.take_named(),
+        [
+            (2, "me".to_string(), Some(3)),
+            (1, "me".to_string(), Some(3))
+        ]
+    );
     assert_eq!(f.roster_of(&f.done[0]).names[&1], "me");
     assert_eq!(f.roster_of(&f.done[1]).jobs[&2], 3);
 }
@@ -196,7 +335,14 @@ fn our_name_told_later_names_the_fights_before() {
 #[test]
 fn timelines_are_per_tick_from_the_first_hit() {
     let mut f = Fights::new(20.0);
-    run(&mut f, &[hit(1, 5.0, 1, 9, 5, 10, 1), hit(2, 5.25, 1, 9, 5, 20, 0), hit(3, 5.28, 1, 9, 6, 1, 0)]);
+    run(
+        &mut f,
+        &[
+            hit(1, 5.0, 1, 9, 5, 10, 1),
+            hit(2, 5.25, 1, 9, 5, 20, 0),
+            hit(3, 5.28, 1, 9, 6, 1, 0),
+        ],
+    );
     let a = &f.current.actors[&1];
     assert_eq!(a.timeline, [10, 0, 21]);
     assert_eq!(a.hit_timeline, [(1, 1), (0, 0), (2, 0)]);
@@ -209,7 +355,14 @@ fn powerful_and_rapid_hits_are_counted() {
     use mmk_proto::v1::HitFlag as F;
     let (p, r) = (1u64 << F::Powerful as u64, 1u64 << F::Rapid as u64);
     let mut f = Fights::new(20.0);
-    run(&mut f, &[hit(1, 5.0, 1, 9, 5, 10, p), hit(2, 5.5, 1, 9, 5, 20, p | r), hit(3, 6.0, 1, 9, 5, 1, 0)]);
+    run(
+        &mut f,
+        &[
+            hit(1, 5.0, 1, 9, 5, 10, p),
+            hit(2, 5.5, 1, 9, 5, 20, p | r),
+            hit(3, 6.0, 1, 9, 5, 1, 0),
+        ],
+    );
     let a = &f.current.actors[&1];
     assert_eq!((a.hits, a.powerful, a.rapid), (3, 2, 1));
 }
@@ -222,14 +375,40 @@ mod records {
     /// it, grades, a skill named later, an id change, someone learned mid-fight, effects, a pause and a zone.
     fn session() -> Vec<v1::Event> {
         let cast = |t, src, skill| ev(Kind::Cast(v1::Cast { t, src, skill }));
-        let effect = |t, entity| ev(Kind::Effect(v1::Effect { t, entity, instance: 1, key: 5, stacks: 1, caster: 1 }));
+        let effect = |t, entity| {
+            ev(Kind::Effect(v1::Effect {
+                t,
+                entity,
+                instance: 1,
+                key: 5,
+                stacks: 1,
+                caster: 1,
+            }))
+        };
         vec![
             zone(0.0, 7),
-            ev(Kind::Actor(v1::Actor { job: Some(3), attack: Some(900), ..actor(1, ActorKind::Self_, Some("me")) })),
-            ev(Kind::Actor(v1::Actor { npc: Some(100), defence: Some(50), ..actor(9, ActorKind::Npc, None) })),
-            ev(Kind::Actor(v1::Actor { npc: Some(101), ..actor(8, ActorKind::Npc, None) })),
-            ev(Kind::Actor(v1::Actor { pet: Some(30), owner: Some(1), ..actor(4, ActorKind::Pet, None) })),
-            ev(Kind::SkillGrades(v1::SkillGrades { grades: [(5, 20)].into() })),
+            ev(Kind::Actor(v1::Actor {
+                job: Some(3),
+                attack: Some(900),
+                ..actor(1, ActorKind::Self_, Some("me"))
+            })),
+            ev(Kind::Actor(v1::Actor {
+                npc: Some(100),
+                defence: Some(50),
+                ..actor(9, ActorKind::Npc, None)
+            })),
+            ev(Kind::Actor(v1::Actor {
+                npc: Some(101),
+                ..actor(8, ActorKind::Npc, None)
+            })),
+            ev(Kind::Actor(v1::Actor {
+                pet: Some(30),
+                owner: Some(1),
+                ..actor(4, ActorKind::Pet, None)
+            })),
+            ev(Kind::SkillGrades(v1::SkillGrades {
+                grades: [(5, 20)].into(),
+            })),
             cast(0.5, 1, 1),
             cast(2.0, 1, 2),
             hit(1, 3.0, 1, 9, 2, 50, 1),
@@ -237,10 +416,22 @@ mod records {
             effect(3.1, 8),
             hit(2, 3.2, 4, 9, 0, 10, 4),
             ev(Kind::HitCorrected(v1::HitCorrected { seq: 2, skill: 66 })),
-            ev(Kind::Actor(v1::Actor { name: Some("you".into()), job: Some(4), ..actor(2, ActorKind::Player, None) })),
+            ev(Kind::Actor(v1::Actor {
+                name: Some("you".into()),
+                job: Some(4),
+                ..actor(2, ActorKind::Player, None)
+            })),
             hit(3, 4.0, 2, 9, 7, 30, 0),
-            ev(Kind::IdChanged(v1::IdChanged { t: 4.5, old: 9, new: 10 })),
-            ev(Kind::Actor(v1::Actor { npc: Some(100), defence: Some(50), ..actor(10, ActorKind::Npc, None) })),
+            ev(Kind::IdChanged(v1::IdChanged {
+                t: 4.5,
+                old: 9,
+                new: 10,
+            })),
+            ev(Kind::Actor(v1::Actor {
+                npc: Some(100),
+                defence: Some(50),
+                ..actor(10, ActorKind::Npc, None)
+            })),
             hit(4, 5.0, 1, 10, 2, 70, 8),
             cast(30.0, 1, 3),
             hit(5, 31.0, 1, 10, 3, 5, 0),
@@ -251,11 +442,21 @@ mod records {
     }
 
     fn same(a: &Fight, b: &Fight, ra: &Roster, rb: &Roster) {
-        assert_eq!((a.id, a.zone, a.start, a.last), (b.id, b.zone, b.start, b.last));
+        assert_eq!(
+            (a.id, a.zone, a.start, a.last),
+            (b.id, b.zone, b.start, b.last)
+        );
         assert_eq!(a.actors, b.actors);
-        assert_eq!((&a.breaks, &a.casts, &a.hits), (&b.breaks, &b.casts, &b.hits));
+        assert_eq!(
+            (&a.breaks, &a.casts, &a.hits),
+            (&b.breaks, &b.casts, &b.hits)
+        );
         // Those taking part are known alike (the snapshot keeps only them).
-        for id in a.actors.keys().chain(a.actors.values().flat_map(|x| x.targets.keys())) {
+        for id in a
+            .actors
+            .keys()
+            .chain(a.actors.values().flat_map(|x| x.targets.keys()))
+        {
             assert_eq!(ra.actor(0.0, *id), rb.actor(0.0, *id), "actor {id}");
         }
         assert_eq!((&ra.self_ids, &ra.grades), (&rb.self_ids, &rb.grades));
@@ -270,13 +471,25 @@ mod records {
         let mut files: Vec<(u32, f64, Vec<u8>, Vec<u8>, bool)> = vec![];
         for o in live.take_records() {
             match o {
-                Out::Open { id, start, snapshot } => files.push((id, start, snapshot, vec![], false)),
-                Out::Events { id, bytes, .. } => files.iter_mut().find(|f| f.0 == id).unwrap().3.extend(bytes),
+                Out::Open {
+                    id,
+                    start,
+                    snapshot,
+                } => files.push((id, start, snapshot, vec![], false)),
+                Out::Events { id, bytes, .. } => files
+                    .iter_mut()
+                    .find(|f| f.0 == id)
+                    .unwrap()
+                    .3
+                    .extend(bytes),
                 Out::Close { id } => files.iter_mut().find(|f| f.0 == id).unwrap().4 = true,
                 Out::Discard { id } => files.retain(|f| f.0 != id),
             }
         }
-        assert_eq!(files.iter().map(|f| (f.0, f.1, f.4)).collect::<Vec<_>>(), [(1, 3.0, true), (2, 31.0, true), (3, 41.0, false)]);
+        assert_eq!(
+            files.iter().map(|f| (f.0, f.1, f.4)).collect::<Vec<_>>(),
+            [(1, 3.0, true), (2, 31.0, true), (3, 41.0, false)]
+        );
         let fights: Vec<&Fight> = live.all().collect();
         for (f, (id, _, snap, events, _)) in fights.iter().zip(&files) {
             let snap = record::trim(snap, events).unwrap();
@@ -288,13 +501,36 @@ mod records {
         // Effects during the fight are kept on anyone (who is hit later may have had one put on before);
         // the trimmed snapshot keeps only who took part.
         let evs = record::decode(&files[0].3).unwrap();
-        assert_eq!(evs.iter().filter(|e| matches!(e.kind, Some(Kind::Effect(_)))).count(), 2);
+        assert_eq!(
+            evs.iter()
+                .filter(|e| matches!(e.kind, Some(Kind::Effect(_))))
+                .count(),
+            2
+        );
         let snap = record::decode(&record::trim(&files[0].2, &files[0].3).unwrap()).unwrap();
-        let ids: Vec<u64> = snap.iter().filter_map(|e| if let Some(Kind::Actor(a)) = &e.kind { Some(a.id) } else { None }).collect();
+        let ids: Vec<u64> = snap
+            .iter()
+            .filter_map(|e| {
+                if let Some(Kind::Actor(a)) = &e.kind {
+                    Some(a.id)
+                } else {
+                    None
+                }
+            })
+            .collect();
         assert_eq!(ids, [1, 4, 9]);
         // An effect still on as the next fight starts is in its snapshot, under the id it has by then.
         let snap = record::decode(&record::trim(&files[1].2, &files[1].3).unwrap()).unwrap();
-        let on: Vec<u64> = snap.iter().filter_map(|e| if let Some(Kind::Effect(x)) = &e.kind { Some(x.entity) } else { None }).collect();
+        let on: Vec<u64> = snap
+            .iter()
+            .filter_map(|e| {
+                if let Some(Kind::Effect(x)) = &e.kind {
+                    Some(x.entity)
+                } else {
+                    None
+                }
+            })
+            .collect();
         assert_eq!(on, [10]);
     }
 
@@ -306,20 +542,53 @@ mod records {
             &mut live,
             &[
                 ev(Kind::Actor(actor(1, ActorKind::Self_, None))),
-                ev(Kind::Actor(v1::Actor { job: Some(4), ..actor(2, ActorKind::Player, Some("friend")) })),
-                ev(Kind::Actor(v1::Actor { job: Some(5), ..actor(3, ActorKind::Player, Some("stranger")) })),
+                ev(Kind::Actor(v1::Actor {
+                    job: Some(4),
+                    ..actor(2, ActorKind::Player, Some("friend"))
+                })),
+                ev(Kind::Actor(v1::Actor {
+                    job: Some(5),
+                    ..actor(3, ActorKind::Player, Some("stranger"))
+                })),
                 hit(1, 0.0, 1, 9, 5, 1, 0),
                 hit(2, 0.1, 2, 9, 5, 1, 0),
                 hit(3, 0.2, 3, 9, 5, 1, 0),
             ],
         );
-        let Out::Open { snapshot, .. } = &live.take_records()[0] else { panic!() };
-        let named =
-            |b: &[u8]| -> Vec<(u64, Option<String>)> { record::decode(b).unwrap().into_iter().filter_map(|e| if let Some(Kind::Actor(a)) = e.kind { Some((a.id, a.name)) } else { None }).collect() };
-        assert_eq!(named(snapshot), [(1, None), (2, Some("friend".into())), (3, Some("stranger".into()))]);
-        let (snap, _) = record::name_self(snapshot, &[], "me", Some(3)).unwrap().unwrap();
+        let Out::Open { snapshot, .. } = &live.take_records()[0] else {
+            panic!()
+        };
+        let named = |b: &[u8]| -> Vec<(u64, Option<String>)> {
+            record::decode(b)
+                .unwrap()
+                .into_iter()
+                .filter_map(|e| {
+                    if let Some(Kind::Actor(a)) = e.kind {
+                        Some((a.id, a.name))
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        };
+        assert_eq!(
+            named(snapshot),
+            [
+                (1, None),
+                (2, Some("friend".into())),
+                (3, Some("stranger".into()))
+            ]
+        );
+        let (snap, _) = record::name_self(snapshot, &[], "me", Some(3))
+            .unwrap()
+            .unwrap();
         assert_eq!(named(&snap)[0], (1, Some("me".into())));
-        assert!(record::name_self(&snap, &[], "me", Some(3)).unwrap().is_none(), "named already");
+        assert!(
+            record::name_self(&snap, &[], "me", Some(3))
+                .unwrap()
+                .is_none(),
+            "named already"
+        );
     }
 }
 
@@ -329,20 +598,62 @@ fn one_hit_is_no_fight() {
     let mut f = Fights::new(20.0);
     f.set_recording(true);
     // One hit, then nothing for longer than the idle time; and one hit before the zone changes (also in no zone).
-    run(&mut f, &[me.clone(), hit(1, 0.0, 1, 9, 5, 10, 0), hit(2, 30.0, 1, 9, 5, 10, 0), zone(31.0, 7)]);
+    run(
+        &mut f,
+        &[
+            me.clone(),
+            hit(1, 0.0, 1, 9, 5, 10, 0),
+            hit(2, 30.0, 1, 9, 5, 10, 0),
+            zone(31.0, 7),
+        ],
+    );
     // One hit of ours, however often we were hit.
-    run(&mut f, &[me.clone(), hit(3, 32.0, 1, 9, 5, 10, 0), hit(4, 33.0, 9, 1, 5, 10, 0), hit(5, 34.0, 9, 1, 5, 10, 0), zone(35.0, 8)]);
+    run(
+        &mut f,
+        &[
+            me.clone(),
+            hit(3, 32.0, 1, 9, 5, 10, 0),
+            hit(4, 33.0, 9, 1, 5, 10, 0),
+            hit(5, 34.0, 9, 1, 5, 10, 0),
+            zone(35.0, 8),
+        ],
+    );
     assert!(f.done.is_empty());
     let outs = f.take_records();
-    assert_eq!(outs.iter().filter(|o| matches!(o, record::Out::Discard { .. })).count(), 3, "{outs:?}");
+    assert_eq!(
+        outs.iter()
+            .filter(|o| matches!(o, record::Out::Discard { .. }))
+            .count(),
+        3,
+        "{outs:?}"
+    );
     // One hit of ours, however often those with us hit.
-    run(&mut f, &[me.clone(), hit(6, 36.0, 1, 9, 5, 10, 0), hit(7, 37.0, 2, 9, 5, 10, 0), hit(8, 38.0, 2, 9, 5, 10, 0), zone(39.0, 7)]);
+    run(
+        &mut f,
+        &[
+            me.clone(),
+            hit(6, 36.0, 1, 9, 5, 10, 0),
+            hit(7, 37.0, 2, 9, 5, 10, 0),
+            hit(8, 38.0, 2, 9, 5, 10, 0),
+            zone(39.0, 7),
+        ],
+    );
     assert!(f.done.is_empty());
     // One hit by another with us and none of ours: the only one of our side.
-    run(&mut f, &[me.clone(), hit(9, 40.0, 2, 9, 5, 10, 0), zone(41.0, 8)]);
+    run(
+        &mut f,
+        &[me.clone(), hit(9, 40.0, 2, 9, 5, 10, 0), zone(41.0, 8)],
+    );
     assert!(f.done.is_empty());
     // Two of ours are a fight; its number is not one given before.
-    run(&mut f, &[me, hit(10, 42.0, 1, 9, 5, 10, 0), hit(11, 43.0, 1, 9, 5, 10, 0)]);
+    run(
+        &mut f,
+        &[
+            me,
+            hit(10, 42.0, 1, 9, 5, 10, 0),
+            hit(11, 43.0, 1, 9, 5, 10, 0),
+        ],
+    );
     assert!(f.split());
     assert_eq!(f.done.iter().map(|d| d.id).collect::<Vec<_>>(), [6]);
 }
@@ -353,46 +664,135 @@ fn a_fight_ours_never_hit_in_is_not_kept() {
     let other = |seq, t| hit(seq, t, 2, 9, 5, 10, 0);
     let mut f = Fights::new(20.0);
     // Others fight next to us, and we are hit: shown while it goes on, gone once it is over.
-    run(&mut f, &[zone(0.0, 7), me(1), other(1, 1.0), other(2, 2.0), hit(3, 2.5, 9, 1, 5, 3, 0)]);
+    run(
+        &mut f,
+        &[
+            zone(0.0, 7),
+            me(1),
+            other(1, 1.0),
+            other(2, 2.0),
+            hit(3, 2.5, 9, 1, 5, 3, 0),
+        ],
+    );
     assert_eq!(f.current.hit_count(), 3);
-    run(&mut f, &[other(4, 30.0), hit(5, 31.0, 1, 9, 5, 10, 0), hit(15, 31.5, 1, 9, 5, 10, 0)]);
+    run(
+        &mut f,
+        &[
+            other(4, 30.0),
+            hit(5, 31.0, 1, 9, 5, 10, 0),
+            hit(15, 31.5, 1, 9, 5, 10, 0),
+        ],
+    );
     assert!(f.done.is_empty());
     // We hit in this one: kept.
     run(&mut f, &[other(6, 60.0), other(7, 61.0)]);
     assert_eq!(f.done.iter().map(|d| d.id).collect::<Vec<_>>(), [2]);
     // While which one is ours is not known, what others fought is kept.
-    run(&mut f, &[zone(70.0, 8), other(8, 71.0), other(9, 72.0), zone(80.0, 7)]);
-    assert_eq!(f.done.iter().map(|d| (d.id, d.zone)).collect::<Vec<_>>(), [(2, Some(7)), (4, Some(8))]);
+    run(
+        &mut f,
+        &[zone(70.0, 8), other(8, 71.0), other(9, 72.0), zone(80.0, 7)],
+    );
+    assert_eq!(
+        f.done.iter().map(|d| (d.id, d.zone)).collect::<Vec<_>>(),
+        [(2, Some(7)), (4, Some(8))]
+    );
 }
 
 #[test]
 fn a_boss_met_after_a_wait_is_a_fight_of_its_own() {
-    let npc = |id: u64, key: u32| ev(Kind::Actor(v1::Actor { npc: Some(key), ..actor(id, ActorKind::Npc, None) }));
+    let npc = |id: u64, key: u32| {
+        ev(Kind::Actor(v1::Actor {
+            npc: Some(key),
+            ..actor(id, ActorKind::Npc, None)
+        }))
+    };
     let me = ev(Kind::Actor(actor(1, ActorKind::Self_, Some("me"))));
     let mut f = Fights::new(20.0);
     f.bosses.insert(900);
     // On the way: two hits, then the boss first hit 12 s later, while what was fought before still hits us.
-    run(&mut f, &[zone(0.0, 7), me, npc(8, 100), npc(9, 900), hit(1, 1.0, 1, 8, 5, 10, 0), hit(2, 2.0, 1, 8, 5, 10, 0), hit(3, 9.0, 8, 1, 5, 3, 0)]);
+    run(
+        &mut f,
+        &[
+            zone(0.0, 7),
+            me,
+            npc(8, 100),
+            npc(9, 900),
+            hit(1, 1.0, 1, 8, 5, 10, 0),
+            hit(2, 2.0, 1, 8, 5, 10, 0),
+            hit(3, 9.0, 8, 1, 5, 3, 0),
+        ],
+    );
     run(&mut f, &[hit(4, 14.0, 1, 9, 5, 10, 0)]);
-    assert_eq!(f.done.iter().map(|d| (d.id, d.hit_count())).collect::<Vec<_>>(), [(1, 3)]);
+    assert_eq!(
+        f.done
+            .iter()
+            .map(|d| (d.id, d.hit_count()))
+            .collect::<Vec<_>>(),
+        [(1, 3)]
+    );
     // Once it was hit, a pause to dodge splits nothing, nor does what comes with it.
-    run(&mut f, &[hit(5, 15.0, 9, 1, 5, 3, 0), hit(6, 27.0, 1, 9, 5, 10, 0), hit(7, 28.0, 1, 8, 5, 10, 0), hit(8, 45.0, 1, 9, 5, 10, 0)]);
-    assert_eq!((f.done.len(), f.current.id, f.current.hit_count()), (1, 2, 5));
+    run(
+        &mut f,
+        &[
+            hit(5, 15.0, 9, 1, 5, 3, 0),
+            hit(6, 27.0, 1, 9, 5, 10, 0),
+            hit(7, 28.0, 1, 8, 5, 10, 0),
+            hit(8, 45.0, 1, 9, 5, 10, 0),
+        ],
+    );
+    assert_eq!(
+        (f.done.len(), f.current.id, f.current.hit_count()),
+        (1, 2, 5)
+    );
     // What comes right before a boss (less than the wait) is of its fight.
-    run(&mut f, &[zone(50.0, 7), ev(Kind::Actor(actor(1, ActorKind::Self_, Some("me")))), npc(8, 100), npc(9, 900)]);
-    run(&mut f, &[hit(9, 51.0, 1, 8, 5, 10, 0), hit(10, 52.0, 1, 8, 5, 10, 0), hit(11, 58.0, 1, 9, 5, 10, 0)]);
-    assert_eq!((f.done.len(), f.current.id, f.current.hit_count()), (2, 3, 3));
+    run(
+        &mut f,
+        &[
+            zone(50.0, 7),
+            ev(Kind::Actor(actor(1, ActorKind::Self_, Some("me")))),
+            npc(8, 100),
+            npc(9, 900),
+        ],
+    );
+    run(
+        &mut f,
+        &[
+            hit(9, 51.0, 1, 8, 5, 10, 0),
+            hit(10, 52.0, 1, 8, 5, 10, 0),
+            hit(11, 58.0, 1, 9, 5, 10, 0),
+        ],
+    );
+    assert_eq!(
+        (f.done.len(), f.current.id, f.current.hit_count()),
+        (2, 3, 3)
+    );
 }
 
 #[test]
 fn a_boss_killed_ends_its_fight() {
-    let npc = |id: u64, key: u32| ev(Kind::Actor(v1::Actor { npc: Some(key), ..actor(id, ActorKind::Npc, None) }));
+    let npc = |id: u64, key: u32| {
+        ev(Kind::Actor(v1::Actor {
+            npc: Some(key),
+            ..actor(id, ActorKind::Npc, None)
+        }))
+    };
     let me = ev(Kind::Actor(actor(1, ActorKind::Self_, Some("me"))));
     let killed = 1u64 << v1::HitFlag::Killed as u64;
     let mut f = Fights::new(20.0);
     f.bosses.extend([900, 901]);
     f.field_bosses.insert(900);
-    run(&mut f, &[zone(0.0, 7), me, npc(8, 900), npc(9, 901), npc(10, 900), npc(11, 100), npc(12, 901)]);
+    run(
+        &mut f,
+        &[
+            zone(0.0, 7),
+            me,
+            npc(8, 900),
+            npc(9, 901),
+            npc(10, 900),
+            npc(11, 100),
+            npc(12, 901),
+        ],
+    );
     // Another boss dies and one more of its kind is fought (not of a field: things of one fight), then the field
     // boss: one fight. What is left after it died is still of its fight.
     run(
@@ -409,8 +809,20 @@ fn a_boss_killed_ends_its_fight() {
     );
     assert!(f.done.is_empty());
     // The next of its kind, met right away: a new fight.
-    run(&mut f, &[hit(6, 9.0, 1, 10, 5, 10, 0), hit(7, 10.0, 1, 10, 5, 10, 0)]);
-    assert_eq!((f.done.iter().map(|d| (d.id, d.hit_count())).collect::<Vec<_>>(), f.current.hit_count()), (vec![(1, 7)], 2));
+    run(
+        &mut f,
+        &[hit(6, 9.0, 1, 10, 5, 10, 0), hit(7, 10.0, 1, 10, 5, 10, 0)],
+    );
+    assert_eq!(
+        (
+            f.done
+                .iter()
+                .map(|d| (d.id, d.hit_count()))
+                .collect::<Vec<_>>(),
+            f.current.hit_count()
+        ),
+        (vec![(1, 7)], 2)
+    );
 }
 
 #[test]
@@ -419,8 +831,20 @@ fn in_a_zone_not_known_the_one_told_as_ours_is_not_counted_on() {
     let mut f = Fights::new(20.0);
     // The zone's start was not seen: who is told as ours may be of the zone before, and a fight it is not in
     // may well be ours.
-    run(&mut f, &[zone(0.0, 0), me, hit(1, 1.0, 5, 9, 5, 10, 0), hit(2, 2.0, 5, 9, 5, 10, 0), zone(10.0, 7)]);
-    assert_eq!(f.done.iter().map(|d| (d.id, d.zone)).collect::<Vec<_>>(), [(1, None)]);
+    run(
+        &mut f,
+        &[
+            zone(0.0, 0),
+            me,
+            hit(1, 1.0, 5, 9, 5, 10, 0),
+            hit(2, 2.0, 5, 9, 5, 10, 0),
+            zone(10.0, 7),
+        ],
+    );
+    assert_eq!(
+        f.done.iter().map(|d| (d.id, d.zone)).collect::<Vec<_>>(),
+        [(1, None)]
+    );
 }
 
 #[test]
@@ -429,17 +853,33 @@ fn a_fight_not_worth_keeping_is_dropped_when_its_idle_time_is_up() {
     let other = |seq, t| hit(seq, t, 2, 9, 5, 10, 0);
     let mut f = Fights::new(20.0);
     f.set_recording(true);
-    run(&mut f, &[zone(0.0, 7), me, other(1, 1.0), other(2, 2.0), hit(3, 3.0, 1, 9, 5, 10, 0)]);
+    run(
+        &mut f,
+        &[
+            zone(0.0, 7),
+            me,
+            other(1, 1.0),
+            other(2, 2.0),
+            hit(3, 3.0, 1, 9, 5, 10, 0),
+        ],
+    );
     // Not over yet.
     assert!(!f.close_idle(22.0));
     assert!(!f.current.is_empty());
     // Over, and ours was one hit: dropped, its record too.
     assert!(f.close_idle(24.0));
     assert!(f.current.is_empty() && f.done.is_empty());
-    assert!(f.take_records().iter().any(|o| matches!(o, record::Out::Discard { .. })));
+    assert!(
+        f.take_records()
+            .iter()
+            .any(|o| matches!(o, record::Out::Discard { .. }))
+    );
     assert!(!f.close_idle(100.0));
     // A fight worth keeping stays as the current one, until the next hit or zone.
-    run(&mut f, &[hit(4, 30.0, 1, 9, 5, 10, 0), hit(5, 31.0, 1, 9, 5, 10, 0)]);
+    run(
+        &mut f,
+        &[hit(4, 30.0, 1, 9, 5, 10, 0), hit(5, 31.0, 1, 9, 5, 10, 0)],
+    );
     assert!(!f.close_idle(100.0));
     assert_eq!(f.current.hit_count(), 2);
     run(&mut f, &[hit(6, 200.0, 1, 9, 5, 10, 0)]);
@@ -451,7 +891,13 @@ fn our_name_told_later_drops_the_fights_kept_while_we_were_not_known() {
     let named = |id, n| ev(Kind::Actor(actor(id, ActorKind::Player, Some(n))));
     let mut f = Fights::new(20.0);
     f.set_recording(true);
-    let hits = |from: u64, t: f64, src| [hit(from, t, src, 9, 5, 10, 0), hit(from + 1, t + 1.0, src, 9, 5, 10, 0), hit(from + 2, t + 2.0, src, 9, 5, 10, 0)];
+    let hits = |from: u64, t: f64, src| {
+        [
+            hit(from, t, src, 9, 5, 10, 0),
+            hit(from + 1, t + 1.0, src, 9, 5, 10, 0),
+            hit(from + 2, t + 2.0, src, 9, 5, 10, 0),
+        ]
+    };
     // Which one is ours is not known: a fight of another player (named), one of an unnamed one, and one of ours.
     run(&mut f, &[zone(0.0, 7), named(2, "other"), named(3, "me")]);
     run(&mut f, &hits(1, 1.0, 2));
@@ -462,7 +908,14 @@ fn our_name_told_later_drops_the_fights_kept_while_we_were_not_known() {
     run(&mut f, &[zone(30.0, 7)]);
     assert_eq!(f.done.iter().map(|d| d.id).collect::<Vec<_>>(), [1, 2, 3]);
     f.take_records();
-    run(&mut f, &[ev(Kind::SelfNamed(v1::SelfNamed { t: 31.0, name: "me".into(), job: None }))]);
+    run(
+        &mut f,
+        &[ev(Kind::SelfNamed(v1::SelfNamed {
+            t: 31.0,
+            name: "me".into(),
+            job: None,
+        }))],
+    );
     // Only the one of the other, named player is dropped; the unnamed one may be ours.
     assert_eq!(f.done.iter().map(|d| d.id).collect::<Vec<_>>(), [2, 3]);
     let outs = f.take_records();

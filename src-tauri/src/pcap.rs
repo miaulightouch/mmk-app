@@ -25,14 +25,24 @@ impl<R: Read> Reader<R> {
             0xa1b23c4d => (false, true),
             0xd4c3b2a1 => (true, false),
             0x4d3cb2a1 => (true, true),
-            _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "not a pcap file")),
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "not a pcap file",
+                ));
+            }
         };
         let rd = |b: &[u8]| {
             let v = u32::from_le_bytes(b.try_into().unwrap());
             if swapped { v.swap_bytes() } else { v }
         };
         let linktype = rd(&h[20..24]);
-        Ok(Self { r, swapped, nano, linktype })
+        Ok(Self {
+            r,
+            swapped,
+            nano,
+            linktype,
+        })
     }
 
     /// Next packet: (timestamp seconds, bytes). None at EOF.
@@ -80,15 +90,28 @@ impl Files {
     pub fn new(files: impl IntoIterator<Item = PathBuf>) -> Result<Self, String> {
         let mut rest: VecDeque<PathBuf> = files.into_iter().collect();
         let reader = Self::open(&mut rest)?;
-        Ok(Self { rest, reader, done: f64::NEG_INFINITY, end: f64::NEG_INFINITY, first: true })
+        Ok(Self {
+            rest,
+            reader,
+            done: f64::NEG_INFINITY,
+            end: f64::NEG_INFINITY,
+            first: true,
+        })
     }
 
     /// Open the first of `rest` (taking it out).
     fn open(rest: &mut VecDeque<PathBuf>) -> Result<Reader<BufReader<File>>, String> {
         let path = rest.pop_front().ok_or("沒有錄製檔")?;
-        let r = File::open(&path).map(BufReader::new).and_then(Reader::new).map_err(|e| format!("{}: {e}", path.display()))?;
+        let r = File::open(&path)
+            .map(BufReader::new)
+            .and_then(Reader::new)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
         if r.linktype != LINKTYPE_ETHERNET {
-            return Err(format!("{}: unsupported link type {}", path.display(), r.linktype));
+            return Err(format!(
+                "{}: unsupported link type {}",
+                path.display(),
+                r.linktype
+            ));
         }
         Ok(r)
     }
@@ -155,23 +178,39 @@ mod tests {
     fn recordings_made_at_the_same_time_give_each_packet_once() {
         let tmp = tempfile::tempdir().unwrap();
         let write = |name: &str, ts: &[u32]| {
-            let mut w = Writer::new(File::create(tmp.path().join(name)).unwrap(), LINKTYPE_ETHERNET).unwrap();
+            let mut w = Writer::new(
+                File::create(tmp.path().join(name)).unwrap(),
+                LINKTYPE_ETHERNET,
+            )
+            .unwrap();
             for &t in ts {
                 // Same time, same packet; a few at one time.
-                w.write(1_000.0 + t as f64 / 10.0, &t.to_le_bytes()).unwrap();
+                w.write(1_000.0 + t as f64 / 10.0, &t.to_le_bytes())
+                    .unwrap();
             }
             w.flush().unwrap();
         };
         write("1.pcap", &[1, 2, 3, 3, 4, 5, 6, 7, 8]);
         write("2.pcap", &[3, 3, 4, 5, 6]);
         write("3.pcap", &[6, 7, 8, 9, 10, 10, 11]);
-        let mut f = Files::new(["1.pcap", "2.pcap", "3.pcap"].iter().map(|n| tmp.path().join(n))).unwrap();
+        let mut f = Files::new(
+            ["1.pcap", "2.pcap", "3.pcap"]
+                .iter()
+                .map(|n| tmp.path().join(n)),
+        )
+        .unwrap();
         let mut got = vec![];
         while let Some((_, data, first)) = f.next_packet().unwrap() {
             got.push((u32::from_le_bytes(data.try_into().unwrap()), first));
         }
-        assert_eq!(got.iter().map(|p| p.0).collect::<Vec<_>>(), [1, 2, 3, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11]);
-        assert_eq!(got.iter().filter(|p| p.1).map(|p| p.0).collect::<Vec<_>>(), [1, 9]);
+        assert_eq!(
+            got.iter().map(|p| p.0).collect::<Vec<_>>(),
+            [1, 2, 3, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11]
+        );
+        assert_eq!(
+            got.iter().filter(|p| p.1).map(|p| p.0).collect::<Vec<_>>(),
+            [1, 9]
+        );
         assert!(f.next_packet().unwrap().is_none(), "the end stays the end");
     }
 

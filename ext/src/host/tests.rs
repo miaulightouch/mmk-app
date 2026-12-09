@@ -8,18 +8,36 @@ fn tmp(name: &str) -> PathBuf {
 }
 
 fn manifest(id: &str) -> String {
-    format!(r#"{{"id":"{id}","name":"N","version":"1.0.0","contract":{},"ui":{{"entry":"ui/index.js","pages":[{{"id":"main","title":"T"}}]}}}}"#, mmk_proto::CONTRACT_MAJOR)
+    format!(
+        r#"{{"id":"{id}","name":"N","version":"1.0.0","contract":{},"ui":{{"entry":"ui/index.js","pages":[{{"id":"main","title":"T"}}]}}}}"#,
+        mmk_proto::CONTRACT_MAJOR
+    )
 }
 
 #[test]
 fn a_manifest_is_checked() {
     assert!(Manifest::parse(manifest("ok-1").as_bytes()).is_ok());
-    assert!(Manifest::parse(manifest("Bad").as_bytes()).unwrap_err().contains("id"));
+    assert!(
+        Manifest::parse(manifest("Bad").as_bytes())
+            .unwrap_err()
+            .contains("id")
+    );
     assert!(Manifest::parse(manifest("../x").as_bytes()).is_err());
-    let other = manifest("x").replace(&format!("\"contract\":{}", mmk_proto::CONTRACT_MAJOR), "\"contract\":999");
-    assert!(Manifest::parse(other.as_bytes()).unwrap_err().contains("contract"));
+    let other = manifest("x").replace(
+        &format!("\"contract\":{}", mmk_proto::CONTRACT_MAJOR),
+        "\"contract\":999",
+    );
+    assert!(
+        Manifest::parse(other.as_bytes())
+            .unwrap_err()
+            .contains("contract")
+    );
     let up = manifest("x").replace("ui/index.js", "../index.js");
-    assert!(Manifest::parse(up.as_bytes()).unwrap_err().contains("ui.entry"));
+    assert!(
+        Manifest::parse(up.as_bytes())
+            .unwrap_err()
+            .contains("ui.entry")
+    );
     let abi = manifest("x").replace("\"ui\"", "\"backend\":\"b\",\"abi\":99,\"ui\"");
     assert!(Manifest::parse(abi.as_bytes()).unwrap_err().contains("ABI"));
 }
@@ -28,7 +46,11 @@ fn a_manifest_is_checked() {
 fn a_registration_is_checked() {
     use crate::proto::{Hook, HookKind, Registration};
     fn hook(id: &str, kind: HookKind) -> Hook {
-        Hook { id: id.into(), kind: kind as i32, ..Default::default() }
+        Hook {
+            id: id.into(),
+            kind: kind as i32,
+            ..Default::default()
+        }
     }
     fn listen(id: &str) -> Hook {
         hook(id, HookKind::Listen)
@@ -40,7 +62,9 @@ fn a_registration_is_checked() {
         hook(id, HookKind::Preprocessor)
     }
     fn hooks(h: impl IntoIterator<Item = Hook>) -> Registration {
-        Registration { hooks: h.into_iter().collect() }
+        Registration {
+            hooks: h.into_iter().collect(),
+        }
     }
     trait HookExt: Sized {
         fn name(self, n: &str) -> Self;
@@ -66,17 +90,57 @@ fn a_registration_is_checked() {
             self
         }
     }
-    assert!(registered(&hooks([listen("a").events(&["hits"])])).err().unwrap().contains("hits"));
-    assert!(registered(&hooks([listen("a"), middleware("a")])).err().unwrap().contains("of its own"));
-    assert!(registered(&hooks([listen("")])).err().unwrap().contains("of its own"));
-    assert!(registered(&hooks([preprocessor("p").events(&["hit"])])).err().unwrap().contains("game messages only"));
+    assert!(
+        registered(&hooks([listen("a").events(&["hits"])]))
+            .err()
+            .unwrap()
+            .contains("hits")
+    );
+    assert!(
+        registered(&hooks([listen("a"), middleware("a")]))
+            .err()
+            .unwrap()
+            .contains("of its own")
+    );
+    assert!(
+        registered(&hooks([listen("")]))
+            .err()
+            .unwrap()
+            .contains("of its own")
+    );
+    assert!(
+        registered(&hooks([preprocessor("p").events(&["hit"])]))
+            .err()
+            .unwrap()
+            .contains("game messages only")
+    );
     let mut bad = listen("x");
     bad.kind = 9;
     assert!(registered(&hooks([bad])).is_err());
     // Any number of each kind, in the order given.
-    let r = registered(&hooks([middleware("m1").events(&["hit"]).name("One").description("d"), preprocessor("p").raw(&[1]), middleware("m2").raw(&[2]), listen("l")])).unwrap();
-    let got: Vec<_> = r.iter().map(|(h, i)| (i.kind.as_str(), h.id.as_str(), i.name.as_str())).collect();
-    assert_eq!(got, [("middleware", "m1", "One"), ("preprocessor", "p", "p"), ("middleware", "m2", "m2"), ("listen", "l", "l")]);
+    let r = registered(&hooks([
+        middleware("m1")
+            .events(&["hit"])
+            .name("One")
+            .description("d"),
+        preprocessor("p").raw(&[1]),
+        middleware("m2").raw(&[2]),
+        listen("l"),
+    ]))
+    .unwrap();
+    let got: Vec<_> = r
+        .iter()
+        .map(|(h, i)| (i.kind.as_str(), h.id.as_str(), i.name.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("middleware", "m1", "One"),
+            ("preprocessor", "p", "p"),
+            ("middleware", "m2", "m2"),
+            ("listen", "l", "l")
+        ]
+    );
     assert_eq!(r[0].1.description, "d");
 }
 
@@ -93,7 +157,11 @@ fn every_kind_has_a_name() {
 #[test]
 fn zips_and_folders_load_and_broken_ones_are_listed() {
     let root = tmp("load");
-    let (exts, unpack, data) = (root.join("extensions"), root.join("unpack"), root.join("data"));
+    let (exts, unpack, data) = (
+        root.join("extensions"),
+        root.join("unpack"),
+        root.join("data"),
+    );
     // A folder, used in place.
     let folder = exts.join("in-place");
     std::fs::create_dir_all(folder.join("ui")).unwrap();
@@ -111,14 +179,39 @@ fn zips_and_folders_load_and_broken_ones_are_listed() {
     // Neither: ignored.
     std::fs::write(exts.join("notes.txt"), b"").unwrap();
 
-    let host = Host::load(&Folders { extensions: &exts, unpack: &unpack, data: &data }, "0.0.0", &[], &Order::default());
+    let host = Host::load(
+        &Folders {
+            extensions: &exts,
+            unpack: &unpack,
+            data: &data,
+        },
+        "0.0.0",
+        &[],
+        &Order::default(),
+    );
     let list = host.list();
-    let by = |id: &str| list.iter().find(|i| i.id == id).unwrap_or_else(|| panic!("{id} in {list:?}"));
+    let by = |id: &str| {
+        list.iter()
+            .find(|i| i.id == id)
+            .unwrap_or_else(|| panic!("{id} in {list:?}"))
+    };
     assert_eq!(list.len(), 4);
     assert_eq!(by("folder").error, None);
     assert_eq!(by("zipped").error, None);
-    assert!(by("broken.zip").error.as_deref().unwrap().contains("not a zip"));
-    assert!(by("zz-again.zip").error.as_deref().unwrap().contains("already"));
+    assert!(
+        by("broken.zip")
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("not a zip")
+    );
+    assert!(
+        by("zz-again.zip")
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("already")
+    );
     assert_eq!(host.ui_dir("folder").unwrap(), folder);
     let dir = host.ui_dir("zipped").unwrap();
     assert_eq!(dir, unpack.join("zipped"));
@@ -142,7 +235,16 @@ fn a_zip_reaching_outside_its_folder_is_refused() {
     zip.start_file("../../outside.txt", o).unwrap();
     std::io::Write::write_all(&mut zip, b"x").unwrap();
     zip.finish().unwrap();
-    let host = Host::load(&Folders { extensions: &exts, unpack: &root.join("unpack"), data: &root.join("data") }, "0", &[], &Order::default());
+    let host = Host::load(
+        &Folders {
+            extensions: &exts,
+            unpack: &root.join("unpack"),
+            data: &root.join("data"),
+        },
+        "0",
+        &[],
+        &Order::default(),
+    );
     assert!(host.list()[0].error.as_deref().unwrap().contains("outside"));
     assert!(!root.join("outside.txt").exists());
 }
@@ -162,8 +264,30 @@ fn zips_are_not_unpacked_inside_the_extensions_folder() {
     let mine = exts.join("zipped");
     std::fs::create_dir_all(&mine).unwrap();
     std::fs::write(mine.join("mine.txt"), "keep").unwrap();
-    let host = Host::load(&Folders { extensions: &exts, unpack: &exts, data: &root.join("data") }, "0", &[], &Order::default());
-    let z = host.list().into_iter().find(|i| i.source.ends_with("zipped.zip")).unwrap();
-    assert!(z.error.as_deref().unwrap().contains("inside the extensions folder"), "{z:?}");
-    assert_eq!(std::fs::read_to_string(mine.join("mine.txt")).unwrap(), "keep");
+    let host = Host::load(
+        &Folders {
+            extensions: &exts,
+            unpack: &exts,
+            data: &root.join("data"),
+        },
+        "0",
+        &[],
+        &Order::default(),
+    );
+    let z = host
+        .list()
+        .into_iter()
+        .find(|i| i.source.ends_with("zipped.zip"))
+        .unwrap();
+    assert!(
+        z.error
+            .as_deref()
+            .unwrap()
+            .contains("inside the extensions folder"),
+        "{z:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(mine.join("mine.txt")).unwrap(),
+        "keep"
+    );
 }

@@ -156,7 +156,7 @@ const { widths } = useColumnWidths(
   () => ({
     share: [t('占比'), ...shown.value.map((r) => pct(r.share))],
     dps: ['DPS', dpsText(teamDps.value), ...shown.value.map((r) => dpsText(r.dps))],
-    crit: [t('爆擊'), ...shown.value.map(critText)],
+    crit: [t('暴擊'), ...shown.value.map(critText)],
   }),
 )
 // As the meter's ranking's cells: rows 25 px (a 20 px bar and its line), 1 unit of padding a side.
@@ -195,7 +195,7 @@ const BOX = 'shrink-0 size-4 grid place-items-center rounded-sm border-2 border-
           <th :class="TH">{{ t('角色 / 傷害') }}</th>
           <th :class="[TH, NUM, COL.num]" :style="widths.share" data-col="share">{{ t('占比') }}</th>
           <th :class="[TH, NUM, COL.num]" :style="widths.dps" data-col="dps">DPS</th>
-          <th :class="[TH, NUM, COL.crit]" :style="widths.crit" data-col="crit">{{ t('爆擊') }}</th>
+          <th :class="[TH, NUM, COL.crit]" :style="widths.crit" data-col="crit">{{ t('暴擊') }}</th>
         </tr>
       </thead>
       <tbody>

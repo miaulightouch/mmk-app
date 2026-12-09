@@ -39,9 +39,16 @@ impl SkillStats {
         match i {
             Some(i) if self.slots[i].0 == slot => {
                 let s = &mut self.slots[i];
-                *s = (slot, s.1 + amount, s.2.saturating_add(1), s.3.saturating_add(crit as u16));
+                *s = (
+                    slot,
+                    s.1 + amount,
+                    s.2.saturating_add(1),
+                    s.3.saturating_add(crit as u16),
+                );
             }
-            _ => self.slots.insert(i.map_or(0, |i| i + 1), (slot, amount, 1, crit as u16)),
+            _ => self
+                .slots
+                .insert(i.map_or(0, |i| i + 1), (slot, amount, 1, crit as u16)),
         }
     }
 
@@ -52,7 +59,12 @@ impl SkillStats {
         self.crits -= crit as u32;
         if let Some(i) = self.slots.iter().rposition(|s| s.0 == slot) {
             let s = &mut self.slots[i];
-            *s = (slot, s.1 - amount, s.2.saturating_sub(1), s.3.saturating_sub(crit as u16));
+            *s = (
+                slot,
+                s.1 - amount,
+                s.2.saturating_sub(1),
+                s.3.saturating_sub(crit as u16),
+            );
             if s.2 == 0 {
                 self.slots.remove(i);
             }
@@ -68,7 +80,12 @@ impl SkillStats {
             match self.slots.binary_search_by_key(&slot, |s| s.0) {
                 Ok(i) => {
                     let s = &mut self.slots[i];
-                    *s = (slot, s.1 + amount, s.2.saturating_add(hits), s.3.saturating_add(crits));
+                    *s = (
+                        slot,
+                        s.1 + amount,
+                        s.2.saturating_add(hits),
+                        s.3.saturating_add(crits),
+                    );
                 }
                 Err(i) => self.slots.insert(i, (slot, amount, hits, crits)),
             }
@@ -181,7 +198,11 @@ pub struct Fight {
 
 impl Fight {
     pub fn new(id: u32, zone: Option<u32>) -> Self {
-        Self { id, zone, ..Default::default() }
+        Self {
+            id,
+            zone,
+            ..Default::default()
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -200,18 +221,34 @@ impl Fight {
         let crit = h.flags & CRITICAL != 0;
         let log_i = self.hits.as_ref().map(|v| v.len());
         if h.skill == 0 {
-            self.unnamed.insert(h.seq, (h.src, h.amount, crit, slot as u32, log_i));
+            self.unnamed
+                .insert(h.seq, (h.src, h.amount, crit, slot as u32, log_i));
         }
         if let Some(log) = &mut self.hits {
-            log.push(Hit { seq: h.seq, t: h.t, src: h.src, dst: h.dst, skill: h.skill, amount: h.amount, crit, flags: h.flags, absorbed: h.absorbed, estimated: h.estimated });
+            log.push(Hit {
+                seq: h.seq,
+                t: h.t,
+                src: h.src,
+                dst: h.dst,
+                skill: h.skill,
+                amount: h.amount,
+                crit,
+                flags: h.flags,
+                absorbed: h.absorbed,
+                estimated: h.estimated,
+            });
         }
         if h.flags & ON_BREAK != 0 {
             let prev = self.break_last.insert(h.dst, h.t);
             if prev.is_none_or(|p| h.t - p > BREAK_GAP) && self.breaks.len() < MAX_BREAKS {
-                self.breaks.push((((h.t - start) * 10.0).round() / 10.0, h.dst));
+                self.breaks
+                    .push((((h.t - start) * 10.0).round() / 10.0, h.dst));
             }
         }
-        let a = self.actors.entry(h.src).or_insert_with(|| ActorStats { first_ts: h.t, ..Default::default() });
+        let a = self.actors.entry(h.src).or_insert_with(|| ActorStats {
+            first_ts: h.t,
+            ..Default::default()
+        });
         a.total += h.amount;
         a.hits += 1;
         a.crits += crit as u32;
@@ -226,12 +263,17 @@ impl Fight {
         }
         let x = &mut a.hit_timeline[slot];
         *x = (x.0.saturating_add(1), x.1.saturating_add(crit as u16));
-        a.skills.entry(h.skill).or_default().add(h.amount, crit, slot as u32);
+        a.skills
+            .entry(h.skill)
+            .or_default()
+            .add(h.amount, crit, slot as u32);
     }
 
     /// Hit `seq`, counted with no skill, is of `skill`. False when it is not one of this fight's.
     pub(crate) fn correct(&mut self, seq: u64, skill: u32) -> bool {
-        let Some((src, amount, crit, slot, log_i)) = self.unnamed.remove(&seq) else { return false };
+        let Some((src, amount, crit, slot, log_i)) = self.unnamed.remove(&seq) else {
+            return false;
+        };
         if let Some(a) = self.actors.get_mut(&src) {
             if let Some(u) = a.skills.get_mut(&0) {
                 u.remove(amount, crit, slot);

@@ -21,7 +21,12 @@ const FILE: &str = "game.pb";
 /// core), otherwise read by the core (a few seconds) and cached.
 pub fn load(dec: &Core, dir: &Path, region: &str) -> Result<v1::GameData, String> {
     let path = dir.join(FILE);
-    let known = std::fs::read(&path).ok().and_then(|b| Some(String::from_utf8_lossy(&b[..b.iter().position(|&c| c == b'\n')?]).into_owned())).unwrap_or_default();
+    let known = std::fs::read(&path)
+        .ok()
+        .and_then(|b| {
+            Some(String::from_utf8_lossy(&b[..b.iter().position(|&c| c == b'\n')?]).into_owned())
+        })
+        .unwrap_or_default();
     let game = match dec.call(load_request(known.clone(), region))? {
         response::Kind::GameData(g) => g,
         _ => return Err("core: unexpected answer".into()),
@@ -29,7 +34,9 @@ pub fn load(dec: &Core, dir: &Path, region: &str) -> Result<v1::GameData, String
     if game.unchanged {
         if let Some(mut g) = cached(&path, &known) {
             g.icons_version = game.icons_version;
-            dec.ask(request::Kind::UseGameData(v1::UseGameData { game: Some(g.clone()) }))?;
+            dec.ask(request::Kind::UseGameData(v1::UseGameData {
+                game: Some(g.clone()),
+            }))?;
             return Ok(g);
         }
         // The cache went bad since: read it all.
@@ -43,7 +50,11 @@ pub fn load(dec: &Core, dir: &Path, region: &str) -> Result<v1::GameData, String
 
 /// Asks for the game data of `region`'s client (`region::REGIONS`); `known`: the version of the copy kept, if any.
 pub fn load_request(known: String, region: &str) -> request::Kind {
-    request::Kind::LoadGameData(v1::LoadGameData { client_root: String::new(), region: region.into(), known_version: known })
+    request::Kind::LoadGameData(v1::LoadGameData {
+        client_root: String::new(),
+        region: region.into(),
+        known_version: known,
+    })
 }
 
 fn keep(path: &Path, game: v1::GameData) -> Result<v1::GameData, String> {
@@ -61,7 +72,9 @@ fn keep(path: &Path, game: v1::GameData) -> Result<v1::GameData, String> {
 fn cached(path: &Path, version: &str) -> Option<v1::GameData> {
     let b = std::fs::read(path).ok()?;
     let nl = b.iter().position(|&c| c == b'\n')?;
-    (&b[..nl] == version.as_bytes()).then(|| v1::GameData::decode(&b[nl + 1..]).ok()).flatten()
+    (&b[..nl] == version.as_bytes())
+        .then(|| v1::GameData::decode(&b[nl + 1..]).ok())
+        .flatten()
 }
 
 /// Where the icons are kept.
@@ -79,23 +92,76 @@ pub fn extract_icons(dec: &Core, game: &v1::GameData, dir: &Path) -> Result<usiz
     }
     // The givers of quests and jobs: every portrait the client has for an NPC.
     let portraits: Vec<&str> = game.npc_icons.values().map(String::as_str).collect();
-    let mut names: Vec<(v1::IconKind, &str)> = game.skill_icons.values().map(|n| (v1::IconKind::Skill, n.as_str())).collect();
-    names.extend(game.job_icons.values().map(|n| (v1::IconKind::Job, n.as_str())));
-    names.extend(game.buff_icons.values().map(|n| (v1::IconKind::Buff, n.as_str())));
-    names.extend(game.rune_icons.values().map(|n| (v1::IconKind::Rune, n.as_str())));
-    names.extend(game.abyss_groups.values().filter(|g| !g.icon.is_empty()).map(|g| (v1::IconKind::Abyss, g.icon.as_str())));
-    names.extend(game.raid_groups.values().filter(|g| !g.icon.is_empty()).map(|g| (v1::IconKind::Raid, g.icon.as_str())));
-    names.extend([&game.dimension_hole_icon, &game.summon_circle_icon].into_iter().filter(|n| !n.is_empty()).map(|n| (v1::IconKind::Field, n.as_str())));
+    let mut names: Vec<(v1::IconKind, &str)> = game
+        .skill_icons
+        .values()
+        .map(|n| (v1::IconKind::Skill, n.as_str()))
+        .collect();
+    names.extend(
+        game.job_icons
+            .values()
+            .map(|n| (v1::IconKind::Job, n.as_str())),
+    );
+    names.extend(
+        game.buff_icons
+            .values()
+            .map(|n| (v1::IconKind::Buff, n.as_str())),
+    );
+    names.extend(
+        game.rune_icons
+            .values()
+            .map(|n| (v1::IconKind::Rune, n.as_str())),
+    );
+    names.extend(
+        game.abyss_groups
+            .values()
+            .filter(|g| !g.icon.is_empty())
+            .map(|g| (v1::IconKind::Abyss, g.icon.as_str())),
+    );
+    names.extend(
+        game.raid_groups
+            .values()
+            .filter(|g| !g.icon.is_empty())
+            .map(|g| (v1::IconKind::Raid, g.icon.as_str())),
+    );
+    names.extend(
+        [&game.dimension_hole_icon, &game.summon_circle_icon]
+            .into_iter()
+            .filter(|n| !n.is_empty())
+            .map(|n| (v1::IconKind::Field, n.as_str())),
+    );
     for s in &game.barter_shops {
         names.push((v1::IconKind::Npc, s.npc_icon.as_str()));
-        names.extend(s.products.iter().flat_map(|p| [&p.item_icon, &p.price_icon]).map(|n| (v1::IconKind::Item, n.as_str())));
+        names.extend(
+            s.products
+                .iter()
+                .flat_map(|p| [&p.item_icon, &p.price_icon])
+                .map(|n| (v1::IconKind::Item, n.as_str())),
+        );
     }
     names.extend(portraits.iter().map(|n| (v1::IconKind::Npc, *n)));
-    names.extend(game.altering_items.values().map(|x| (v1::IconKind::Item, x.icon.as_str())));
-    names.extend(game.altering_facility_icons.values().map(|n| (v1::IconKind::Facility, n.as_str())));
+    names.extend(
+        game.altering_items
+            .values()
+            .map(|x| (v1::IconKind::Item, x.icon.as_str())),
+    );
+    names.extend(
+        game.altering_facility_icons
+            .values()
+            .map(|n| (v1::IconKind::Facility, n.as_str())),
+    );
     // The character page: what is worn, held and in the wallet.
-    names.extend(game.equipment_icons.values().map(|n| (v1::IconKind::Item, n.as_str())));
-    names.extend(game.items.values().chain(game.moneys.values()).map(|x| (item_icon_kind(x), x.icon.as_str())));
+    names.extend(
+        game.equipment_icons
+            .values()
+            .map(|n| (v1::IconKind::Item, n.as_str())),
+    );
+    names.extend(
+        game.items
+            .values()
+            .chain(game.moneys.values())
+            .map(|x| (item_icon_kind(x), x.icon.as_str())),
+    );
     names.sort_unstable();
     names.dedup();
     // Current when the client's icons are the same and so are those asked for (a newer app asks for more).
@@ -118,12 +184,22 @@ pub fn extract_icons(dec: &Core, game: &v1::GameData, dir: &Path) -> Result<usiz
             _ => "job",
         };
         // Only names a file can have (they come from the client).
-        if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.') || name.contains("..") {
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.')
+            || name.contains("..")
+        {
             continue;
         }
-        if let Ok(response::Kind::Png(p)) = dec.call(request::Kind::GetIcon(v1::GetIcon { kind: kind as i32, name: name.into(), ..Default::default() })) {
+        if let Ok(response::Kind::Png(p)) = dec.call(request::Kind::GetIcon(v1::GetIcon {
+            kind: kind as i32,
+            name: name.into(),
+            ..Default::default()
+        })) {
             std::fs::create_dir_all(dir.join(sub)).map_err(|e| e.to_string())?;
-            std::fs::write(dir.join(sub).join(format!("{name}.png")), p.data).map_err(|e| e.to_string())?;
+            std::fs::write(dir.join(sub).join(format!("{name}.png")), p.data)
+                .map_err(|e| e.to_string())?;
             n += 1;
         }
     }
@@ -230,13 +306,21 @@ pub struct ItemInfo {
 
 impl From<&v1::ItemInfo> for ItemInfo {
     fn from(x: &v1::ItemInfo) -> Self {
-        Self { name: x.name.clone(), icon: x.icon.clone(), rune: item_icon_kind(x) == v1::IconKind::Rune }
+        Self {
+            name: x.name.clone(),
+            icon: x.icon.clone(),
+            rune: item_icon_kind(x) == v1::IconKind::Rune,
+        }
     }
 }
 
 /// Where an item's icon is kept: with the runes, or the items.
 fn item_icon_kind(x: &v1::ItemInfo) -> v1::IconKind {
-    if x.icon_kind() == v1::IconKind::Rune { v1::IconKind::Rune } else { v1::IconKind::Item }
+    if x.icon_kind() == v1::IconKind::Rune {
+        v1::IconKind::Rune
+    } else {
+        v1::IconKind::Item
+    }
 }
 
 /// What an altering facility makes.
@@ -493,30 +577,122 @@ impl From<&v1::GameData> for GameNames {
                 })
                 .collect(),
             abyss_seasons: m(&g.abyss_seasons),
-            raid_groups: g.raid_groups.iter().map(|(k, x)| (*k, RaidGroupInfo { name: x.name.clone(), max_rewards: x.max_rewards, icon: x.icon.clone() })).collect(),
-            raids: g.raids.iter().map(|(k, x)| (*k, RaidInfo { group: x.group, difficulty: x.difficulty.clone() })).collect(),
-            abyss_groups: g.abyss_groups.iter().map(|(k, x)| (*k, AbyssGroupInfo { name: x.name.clone(), season: x.season, icon: x.icon.clone() })).collect(),
-            abyss_dungeons: g.abyss_dungeons.iter().map(|(k, x)| (*k, AbyssStageInfo { group: x.group, tier: x.tier, solo: x.solo })).collect(),
+            raid_groups: g
+                .raid_groups
+                .iter()
+                .map(|(k, x)| {
+                    (
+                        *k,
+                        RaidGroupInfo {
+                            name: x.name.clone(),
+                            max_rewards: x.max_rewards,
+                            icon: x.icon.clone(),
+                        },
+                    )
+                })
+                .collect(),
+            raids: g
+                .raids
+                .iter()
+                .map(|(k, x)| {
+                    (
+                        *k,
+                        RaidInfo {
+                            group: x.group,
+                            difficulty: x.difficulty.clone(),
+                        },
+                    )
+                })
+                .collect(),
+            abyss_groups: g
+                .abyss_groups
+                .iter()
+                .map(|(k, x)| {
+                    (
+                        *k,
+                        AbyssGroupInfo {
+                            name: x.name.clone(),
+                            season: x.season,
+                            icon: x.icon.clone(),
+                        },
+                    )
+                })
+                .collect(),
+            abyss_dungeons: g
+                .abyss_dungeons
+                .iter()
+                .map(|(k, x)| {
+                    (
+                        *k,
+                        AbyssStageInfo {
+                            group: x.group,
+                            tier: x.tier,
+                            solo: x.solo,
+                        },
+                    )
+                })
+                .collect(),
             abyss_schedules: g
                 .abyss_schedules
                 .iter()
-                .map(|s| AbyssSchedule { season: s.season, start: s.start, end: s.end, groups: s.groups.clone(), max_weekly_rewards: s.max_weekly_rewards })
+                .map(|s| AbyssSchedule {
+                    season: s.season,
+                    start: s.start,
+                    end: s.end,
+                    groups: s.groups.clone(),
+                    max_weekly_rewards: s.max_weekly_rewards,
+                })
                 .collect(),
-            raid_schedules: g.raid_schedules.iter().map(|s| RaidSchedule { start: s.start, end: s.end, groups: s.groups.clone() }).collect(),
-            dimension_hole: g.dimension_hole.map(|d| DimensionHoleLimits { max_daily: d.max_daily, max_weekly: d.max_weekly }),
+            raid_schedules: g
+                .raid_schedules
+                .iter()
+                .map(|s| RaidSchedule {
+                    start: s.start,
+                    end: s.end,
+                    groups: s.groups.clone(),
+                })
+                .collect(),
+            dimension_hole: g.dimension_hole.map(|d| DimensionHoleLimits {
+                max_daily: d.max_daily,
+                max_weekly: d.max_weekly,
+            }),
             summon_circle_max_rewards: g.summon_circle_max_rewards,
             dimension_hole_icon: g.dimension_hole_icon.clone(),
             summon_circle_icon: g.summon_circle_icon.clone(),
-            abyss_difficulties: g.abyss_difficulties.iter().map(|(k, d)| (*k, AbyssDifficulty { name: d.name.clone(), color: d.color.clone() })).collect(),
-            arbeits: g.arbeits.iter().map(|(k, a)| (*k, ArbeitInfo::from(a))).collect(),
+            abyss_difficulties: g
+                .abyss_difficulties
+                .iter()
+                .map(|(k, d)| {
+                    (
+                        *k,
+                        AbyssDifficulty {
+                            name: d.name.clone(),
+                            color: d.color.clone(),
+                        },
+                    )
+                })
+                .collect(),
+            arbeits: g
+                .arbeits
+                .iter()
+                .map(|(k, a)| (*k, ArbeitInfo::from(a)))
+                .collect(),
             arbeit_renew_minutes: g.arbeit_renew_minutes,
             npcs: g.npcs.clone(),
             buff_icons: m(&g.buff_icons),
             rune_icons: m(&g.rune_icons),
             equipment: m(&g.equipment),
             equipment_icons: m(&g.equipment_icons),
-            items: g.items.iter().map(|(k, x)| (*k, ItemInfo::from(x))).collect(),
-            moneys: g.moneys.iter().map(|(k, x)| (*k, ItemInfo::from(x))).collect(),
+            items: g
+                .items
+                .iter()
+                .map(|(k, x)| (*k, ItemInfo::from(x)))
+                .collect(),
+            moneys: g
+                .moneys
+                .iter()
+                .map(|(k, x)| (*k, ItemInfo::from(x)))
+                .collect(),
             barter_shops: g
                 .barter_shops
                 .iter()
@@ -559,7 +735,19 @@ impl From<&v1::GameData> for GameNames {
                 })
                 .collect(),
             icons_version: g.icons_version.clone(),
-            altering_items: g.altering_items.iter().map(|(k, x)| (*k, AlteringItem { name: x.name.clone(), icon: x.icon.clone() })).collect(),
+            altering_items: g
+                .altering_items
+                .iter()
+                .map(|(k, x)| {
+                    (
+                        *k,
+                        AlteringItem {
+                            name: x.name.clone(),
+                            icon: x.icon.clone(),
+                        },
+                    )
+                })
+                .collect(),
             altering_facilities: by_facility(&g.altering_facilities),
             altering_facility_icons: by_facility(&g.altering_facility_icons),
             quest_words: g.quest_words.clone(),
@@ -571,7 +759,15 @@ impl From<&v1::GameData> for GameNames {
 
 /// A map by 1::AlteringFacility number as one by AlteringFacility, those not known left out.
 fn by_facility(m: &HashMap<u32, String>) -> HashMap<AlteringFacility, String> {
-    m.iter().filter_map(|(k, v)| Some((AlteringFacility::from_proto(v1::AlteringFacility::try_from(*k as i32).ok()?), v.clone()))).filter(|(f, _)| *f != AlteringFacility::Unknown).collect()
+    m.iter()
+        .filter_map(|(k, v)| {
+            Some((
+                AlteringFacility::from_proto(v1::AlteringFacility::try_from(*k as i32).ok()?),
+                v.clone(),
+            ))
+        })
+        .filter(|(f, _)| *f != AlteringFacility::Unknown)
+        .collect()
 }
 
 impl From<&v1::ArbeitInfo> for ArbeitInfo {
@@ -588,7 +784,14 @@ impl From<&v1::ArbeitInfo> for ArbeitInfo {
             v1::ArbeitDifficulty::Hard => ArbeitDifficulty::Hard,
             v1::ArbeitDifficulty::Unspecified => ArbeitDifficulty::Unknown,
         };
-        ArbeitInfo { title: a.title.clone(), npc: a.npc.clone(), place: a.place.clone(), kind, difficulty, reward: a.reward.clone() }
+        ArbeitInfo {
+            title: a.title.clone(),
+            npc: a.npc.clone(),
+            place: a.place.clone(),
+            kind,
+            difficulty,
+            reward: a.reward.clone(),
+        }
     }
 }
 
@@ -600,21 +803,36 @@ pub struct Game {
 
 impl From<v1::GameData> for Game {
     fn from(data: v1::GameData) -> Self {
-        Self { names: GameNames::from(&data), data }
+        Self {
+            names: GameNames::from(&data),
+            data,
+        }
     }
 }
 
 // ---------- in the app ----------
 
-pub(crate) fn load_game(app: AppHandle, slot: Arc<OnceLock<Arc<Game>>>, dir: PathBuf, region: &'static str, icons: Arc<AtomicBool>, tracker: Arc<Mutex<tracker::Tracker>>) {
+pub(crate) fn load_game(
+    app: AppHandle,
+    slot: Arc<OnceLock<Arc<Game>>>,
+    dir: PathBuf,
+    region: &'static str,
+    icons: Arc<AtomicBool>,
+    tracker: Arc<Mutex<tracker::Tracker>>,
+) {
     std::thread::spawn(move || {
-        let Some(dec) = crate::mmk_core::get() else { return };
+        let Some(dec) = crate::mmk_core::get() else {
+            return;
+        };
         let g = match load(&dec, &dir, region) {
             Ok(g) => g,
             Err(e) => return log::warn(format_args!("game data ({region}): {e}")),
         };
         if g.region != region {
-            return log::warn(format_args!("game data: the core read the {:?} client, not the {region} one; not used", g.region));
+            return log::warn(format_args!(
+                "game data: the core read the {:?} client, not the {region} one; not used",
+                g.region
+            ));
         }
         tracker.lock().use_game(&g);
         let game = Arc::new(Game::from(g));
@@ -637,7 +855,11 @@ pub(crate) static GAME_DIR: OnceLock<PathBuf> = OnceLock::new();
 /// `<skill|job|abyss|raid|field|item|npc|buff|rune|facility>/<name>.png` from the icon cache.
 pub(crate) fn icon_bytes(path: &str) -> Option<Vec<u8>> {
     let path = path.trim_start_matches('/');
-    let ok = path.split('/').count() == 2 && path.bytes().all(|c| c.is_ascii_alphanumeric() || b"_/.".contains(&c)) && !path.contains("..");
+    let ok = path.split('/').count() == 2
+        && path
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_/.".contains(&c))
+        && !path.contains("..");
     if !ok {
         return None;
     }
@@ -652,7 +874,16 @@ fn dyed_icon(path: &str, file: &Path) -> Option<Vec<u8>> {
     let (name, dye) = stem.rsplit_once('.')?;
     let dye = crate::character::dye_of(dye)?;
     let dec = crate::mmk_core::get()?;
-    let response::Kind::Png(p) = dec.call(request::Kind::GetIcon(v1::GetIcon { kind: v1::IconKind::Item as i32, name: name.into(), dye })).ok()? else { return None };
+    let response::Kind::Png(p) = dec
+        .call(request::Kind::GetIcon(v1::GetIcon {
+            kind: v1::IconKind::Item as i32,
+            name: name.into(),
+            dye,
+        }))
+        .ok()?
+    else {
+        return None;
+    };
     let _ = std::fs::create_dir_all(file.parent()?).and_then(|_| std::fs::write(file, &p.data));
     Some(p.data)
 }
@@ -660,8 +891,15 @@ fn dyed_icon(path: &str, file: &Path) -> Option<Vec<u8>> {
 /// icon://localhost/<skill|job|abyss|raid|field|item|npc|buff|rune|facility>/<name>.png, from the icon cache.
 pub(crate) fn icon_response(path: &str) -> tauri::http::Response<Vec<u8>> {
     match icon_bytes(path) {
-        Some(body) => tauri::http::Response::builder().header("Content-Type", "image/png").header("Cache-Control", "max-age=86400").body(body).unwrap(),
-        None => tauri::http::Response::builder().status(404).body(Vec::new()).unwrap(),
+        Some(body) => tauri::http::Response::builder()
+            .header("Content-Type", "image/png")
+            .header("Cache-Control", "max-age=86400")
+            .body(body)
+            .unwrap(),
+        None => tauri::http::Response::builder()
+            .status(404)
+            .body(Vec::new())
+            .unwrap(),
     }
 }
 

@@ -22,7 +22,9 @@ const DLL: &str = "mmk_core.dll";
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
 pub(crate) fn repo() -> &'static str {
-    option_env!("MMK_REPO").filter(|r| !r.is_empty()).unwrap_or("miaulightouch/mmk-app")
+    option_env!("MMK_REPO")
+        .filter(|r| !r.is_empty())
+        .unwrap_or("miaulightouch/mmk-app")
 }
 
 fn pubkey() -> Option<&'static str> {
@@ -30,13 +32,15 @@ fn pubkey() -> Option<&'static str> {
 }
 
 pub(crate) fn base() -> String {
-    std::env::var("MMK_CORE_BASE").unwrap_or_else(|_| format!("https://github.com/{}/releases/download", repo()))
+    std::env::var("MMK_CORE_BASE")
+        .unwrap_or_else(|_| format!("https://github.com/{}/releases/download", repo()))
 }
 
 /// "X.Y.Z" of a kept core's file name.
 fn kept_version(name: &str) -> Option<String> {
     let v = name.strip_prefix("mmk_core-")?.strip_suffix(".dll")?;
-    (v.split('.').count() == 3 && v.split('.').all(|p| p.parse::<u64>().is_ok())).then(|| v.to_string())
+    (v.split('.').count() == 3 && v.split('.').all(|p| p.parse::<u64>().is_ok()))
+        .then(|| v.to_string())
 }
 
 fn major(v: &str) -> Option<u32> {
@@ -45,15 +49,23 @@ fn major(v: &str) -> Option<u32> {
 
 /// Cores kept in `dir` of this contract's major version, newest first.
 fn kept(dir: &Path) -> Vec<(String, PathBuf)> {
-    let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
-    let mut v: Vec<(String, PathBuf)> = rd.flatten().filter_map(|e| Some((kept_version(&e.file_name().to_string_lossy())?, e.path()))).filter(|(v, _)| major(v) == Some(CONTRACT_MAJOR)).collect();
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return vec![];
+    };
+    let mut v: Vec<(String, PathBuf)> = rd
+        .flatten()
+        .filter_map(|e| Some((kept_version(&e.file_name().to_string_lossy())?, e.path())))
+        .filter(|(v, _)| major(v) == Some(CONTRACT_MAJOR))
+        .collect();
     v.sort_by(|a, b| update::version_key(&b.0).cmp(&update::version_key(&a.0)));
     v
 }
 
 /// Remove kept cores but the newest (one still loaded by an earlier run stays until it is not).
 fn prune(dir: &Path) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     let newest = kept(dir).into_iter().next().map(|(v, _)| v);
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
@@ -72,13 +84,22 @@ pub(crate) fn local(dir: &Path) -> Result<Option<Core>, String> {
         return unsafe { Core::load(Path::new(&p)) }.map(Some);
     }
     let Some(key) = pubkey() else {
-        let beside = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name(DLL);
+        let beside = std::env::current_exe()
+            .map_err(|e| e.to_string())?
+            .with_file_name(DLL);
         // SAFETY: a build of one's own; the core beside it is as trusted as the exe.
-        return if beside.is_file() { unsafe { Core::load(&beside) }.map(Some) } else { Ok(None) };
+        return if beside.is_file() {
+            unsafe { Core::load(&beside) }.map(Some)
+        } else {
+            Ok(None)
+        };
     };
     prune(dir);
     for (v, path) in kept(dir) {
-        let ok = std::fs::read(&path).and_then(|d| std::fs::read(path.with_extension("dll.sig")).map(|s| (d, s))).map_err(|e| e.to_string()).and_then(|(d, s)| update::verify(&d, &s, key, &v));
+        let ok = std::fs::read(&path)
+            .and_then(|d| std::fs::read(path.with_extension("dll.sig")).map(|s| (d, s)))
+            .map_err(|e| e.to_string())
+            .and_then(|(d, s)| update::verify(&d, &s, key, &v));
         match ok {
             // SAFETY: signed by the app's release key, for this version.
             Ok(()) => return unsafe { Core::load(&path) }.map(Some),
@@ -90,9 +111,18 @@ pub(crate) fn local(dir: &Path) -> Result<Option<Core>, String> {
 
 /// The newest core of this major version on offer, if newer than `have`.
 fn newer_offered(have: Option<&str>) -> Result<Option<String>, String> {
-    let body = update::get(&format!("{}/core-latest/core-v{CONTRACT_MAJOR}.json", base()), &|_, _| {})?;
-    let v: serde_json::Value = serde_json::from_slice(&body).map_err(|_| "core manifest 格式錯誤")?;
-    let latest = v.get("version").and_then(|v| v.as_str()).ok_or("core manifest 格式錯誤")?.trim_start_matches('v').to_string();
+    let body = update::get(
+        &format!("{}/core-latest/core-v{CONTRACT_MAJOR}.json", base()),
+        &|_, _| {},
+    )?;
+    let v: serde_json::Value =
+        serde_json::from_slice(&body).map_err(|_| "core manifest 格式錯誤")?;
+    let latest = v
+        .get("version")
+        .and_then(|v| v.as_str())
+        .ok_or("core manifest 格式錯誤")?
+        .trim_start_matches('v')
+        .to_string();
     if major(&latest) != Some(CONTRACT_MAJOR) {
         return Ok(None);
     }
@@ -119,10 +149,14 @@ fn download(dir: &Path, version: &str, key: &str) -> Result<PathBuf, String> {
 
 /// Look for a newer core once; load it when there was none. Returns whether a core was loaded now.
 fn check(dir: &Path) -> Result<bool, String> {
-    let Some(key) = pubkey() else { return Ok(false) };
+    let Some(key) = pubkey() else {
+        return Ok(false);
+    };
     let have = mmk_core::get().map(|d| d.info.core_version.clone());
     let have = have.or_else(|| kept(dir).into_iter().next().map(|(v, _)| v));
-    let Some(v) = newer_offered(have.as_deref())? else { return Ok(false) };
+    let Some(v) = newer_offered(have.as_deref())? else {
+        return Ok(false);
+    };
     let path = download(dir, &v, key)?;
     crate::log::info(format_args!("core: downloaded {v}"));
     if mmk_core::get().is_some() {
@@ -138,7 +172,11 @@ fn check(dir: &Path) -> Result<bool, String> {
 pub fn start(dir: PathBuf, loaded: impl Fn() + Send + 'static) {
     match local(&dir) {
         Ok(Some(d)) => {
-            crate::log::info(format_args!("core: {} from {}", d.info.core_version, d.path.display()));
+            crate::log::info(format_args!(
+                "core: {} from {}",
+                d.info.core_version,
+                d.path.display()
+            ));
             mmk_core::set(d);
             loaded();
         }
@@ -156,7 +194,11 @@ pub fn start(dir: PathBuf, loaded: impl Fn() + Send + 'static) {
                 Err(e) => crate::log::warn(format_args!("core: {e}")),
             }
             // Until there is one, try again sooner.
-            std::thread::sleep(if mmk_core::get().is_some() { CHECK_EVERY } else { Duration::from_secs(60) });
+            std::thread::sleep(if mmk_core::get().is_some() {
+                CHECK_EVERY
+            } else {
+                Duration::from_secs(60)
+            });
         }
     });
 }
@@ -189,10 +231,24 @@ mod tests {
         ] {
             std::fs::write(d.join(f), b"x").unwrap();
         }
-        assert_eq!(kept(d).into_iter().map(|(v, _)| v).collect::<Vec<_>>(), [format!("{m}.10.0"), format!("{m}.2.0")]);
+        assert_eq!(
+            kept(d).into_iter().map(|(v, _)| v).collect::<Vec<_>>(),
+            [format!("{m}.10.0"), format!("{m}.2.0")]
+        );
         prune(d);
-        let mut left: Vec<String> = std::fs::read_dir(d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let mut left: Vec<String> = std::fs::read_dir(d)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
         left.sort();
-        assert_eq!(left, [format!("mmk_core-{m}.10.0.dll"), format!("mmk_core-{m}.10.0.dll.sig"), "notes.txt".into()]);
+        assert_eq!(
+            left,
+            [
+                format!("mmk_core-{m}.10.0.dll"),
+                format!("mmk_core-{m}.10.0.dll.sig"),
+                "notes.txt".into()
+            ]
+        );
     }
 }

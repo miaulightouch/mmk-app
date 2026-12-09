@@ -28,17 +28,29 @@ struct Ctx {
 unsafe extern "C" fn on_events(ctx: *mut c_void, ptr: *const u8, len: usize) {
     // SAFETY: `ctx` is the Ctx boxed in Core, alive until the core is closed; the bytes are the call's.
     let ctx = unsafe { &*(ctx as *const Ctx) };
-    let Ok(e) = v1::Events::decode(unsafe { abi::slice(ptr, len) }) else { return };
+    let Ok(e) = v1::Events::decode(unsafe { abi::slice(ptr, len) }) else {
+        return;
+    };
     if let Some(tx) = ctx.sink.lock().as_ref() {
         let _ = tx.send(e);
     }
 }
 
-unsafe extern "C" fn on_rewrite(ctx: *mut c_void, ptr: *const u8, len: usize, put: abi::PutFn, out: *mut c_void) -> i32 {
+unsafe extern "C" fn on_rewrite(
+    ctx: *mut c_void,
+    ptr: *const u8,
+    len: usize,
+    put: abi::PutFn,
+    out: *mut c_void,
+) -> i32 {
     // SAFETY: as in `on_events`; `put` and `out` are the core's, for this call.
     let ctx = unsafe { &*(ctx as *const Ctx) };
-    let Ok(m) = v1::GameMessage::decode(unsafe { abi::slice(ptr, len) }) else { return 1 };
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ctx.rewriter.lock().as_ref().and_then(|f| f(m))));
+    let Ok(m) = v1::GameMessage::decode(unsafe { abi::slice(ptr, len) }) else {
+        return 1;
+    };
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        ctx.rewriter.lock().as_ref().and_then(|f| f(m))
+    }));
     match r {
         Ok(Some(messages)) => {
             let b = v1::GameMessages { messages }.encode_to_vec();
@@ -77,10 +89,14 @@ impl Core {
         let (abi_fn, open, call, free, close) = unsafe {
             (
                 *lib.get::<abi::AbiFn>(abi::SYM_ABI).map_err(|e| fail(&e))?,
-                *lib.get::<abi::OpenFn>(abi::SYM_OPEN).map_err(|e| fail(&e))?,
-                *lib.get::<abi::CallFn>(abi::SYM_CALL).map_err(|e| fail(&e))?,
-                *lib.get::<abi::FreeFn>(abi::SYM_FREE).map_err(|e| fail(&e))?,
-                *lib.get::<abi::CloseFn>(abi::SYM_CLOSE).map_err(|e| fail(&e))?,
+                *lib.get::<abi::OpenFn>(abi::SYM_OPEN)
+                    .map_err(|e| fail(&e))?,
+                *lib.get::<abi::CallFn>(abi::SYM_CALL)
+                    .map_err(|e| fail(&e))?,
+                *lib.get::<abi::FreeFn>(abi::SYM_FREE)
+                    .map_err(|e| fail(&e))?,
+                *lib.get::<abi::CloseFn>(abi::SYM_CLOSE)
+                    .map_err(|e| fail(&e))?,
             )
         };
         let v = unsafe { abi_fn() };
@@ -88,15 +104,36 @@ impl Core {
             return Err(fail(&format!("ABI {v}, not {}", abi::VERSION)));
         }
         let ctx = Box::<Ctx>::default();
-        let host = abi::Host { ctx: &*ctx as *const Ctx as *mut c_void, events: on_events, rewrite: on_rewrite };
+        let host = abi::Host {
+            ctx: &*ctx as *const Ctx as *mut c_void,
+            events: on_events,
+            rewrite: on_rewrite,
+        };
         let handle = unsafe { open(&host) };
         if handle.is_null() {
             return Err(fail(&"failed to open"));
         }
-        let mut d = Core { handle, call, free, close, ctx, info: Default::default(), path: path.to_path_buf(), _lib: lib };
-        match d.call(request::Kind::Hello(v1::Hello { major: CONTRACT_MAJOR, minor: CONTRACT_MINOR })) {
+        let mut d = Core {
+            handle,
+            call,
+            free,
+            close,
+            ctx,
+            info: Default::default(),
+            path: path.to_path_buf(),
+            _lib: lib,
+        };
+        match d.call(request::Kind::Hello(v1::Hello {
+            major: CONTRACT_MAJOR,
+            minor: CONTRACT_MINOR,
+        })) {
             Ok(response::Kind::CoreInfo(i)) if i.major == CONTRACT_MAJOR => d.info = i,
-            Ok(response::Kind::CoreInfo(i)) => return Err(fail(&format!("contract {}.{}, not {CONTRACT_MAJOR}.x", i.major, i.minor))),
+            Ok(response::Kind::CoreInfo(i)) => {
+                return Err(fail(&format!(
+                    "contract {}.{}, not {CONTRACT_MAJOR}.x",
+                    i.major, i.minor
+                )));
+            }
             Ok(_) => return Err(fail(&"no CoreInfo")),
             Err(e) => return Err(fail(&e)),
         }
@@ -114,7 +151,10 @@ impl Core {
         if code != abi::OK {
             return Err(format!("core failed: {}", String::from_utf8_lossy(&bytes)));
         }
-        match v1::Response::decode(&bytes[..]).map_err(|e| e.to_string())?.kind {
+        match v1::Response::decode(&bytes[..])
+            .map_err(|e| e.to_string())?
+            .kind
+        {
             Some(response::Kind::Error(e)) => Err(e.message),
             Some(k) => Ok(k),
             None => Err("core: unknown response".into()),
@@ -130,7 +170,11 @@ impl Core {
     /// One captured packet (time, Ethernet frame) read as if captured; `start`: a capture of its own begins with it
     /// (connections followed so far are forgotten), on game server port `port`.
     pub fn feed(&self, ts: f64, data: Vec<u8>, start: bool, port: u16) -> Result<(), String> {
-        self.ask(request::Kind::FeedPackets(v1::FeedPackets { packets: vec![v1::RawPacket { ts, data }], start, port: port as u32 }))
+        self.ask(request::Kind::FeedPackets(v1::FeedPackets {
+            packets: vec![v1::RawPacket { ts, data }],
+            start,
+            port: port as u32,
+        }))
     }
 
     pub fn set_sink(&self, tx: Option<Sender<v1::Events>>) {

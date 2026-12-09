@@ -34,8 +34,12 @@ fn url(file: &str) -> Result<String, String> {
     if let Ok(base) = std::env::var("MMK_UPDATE_BASE") {
         return Ok(format!("{}/{file}", base.trim_end_matches('/')));
     }
-    let repo = option_env!("MMK_REPO").filter(|r| !r.is_empty()).ok_or("這個版本沒有設定更新來源")?;
-    Ok(format!("https://github.com/{repo}/releases/latest/download/{file}"))
+    let repo = option_env!("MMK_REPO")
+        .filter(|r| !r.is_empty())
+        .ok_or("這個版本沒有設定更新來源")?;
+    Ok(format!(
+        "https://github.com/{repo}/releases/latest/download/{file}"
+    ))
 }
 
 /// GET `url` into memory; `progress(received, total)` is called while reading (total 0 if unknown).
@@ -44,7 +48,12 @@ pub(crate) fn get(url: &str, progress: &dyn Fn(u64, u64)) -> Result<Vec<u8>, Str
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_global(Some(Duration::from_secs(600)))
         // Windows' own TLS and root certificates (no TLS stack or root list of our own in the exe).
-        .tls_config(TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build())
+        .tls_config(
+            TlsConfig::builder()
+                .provider(TlsProvider::NativeTls)
+                .root_certs(RootCerts::PlatformVerifier)
+                .build(),
+        )
         .build()
         .into();
     let fail = |e: &dyn std::fmt::Display| format!("下載失敗：{url}：{e}");
@@ -66,7 +75,12 @@ pub(crate) fn get(url: &str, progress: &dyn Fn(u64, u64)) -> Result<Vec<u8>, Str
 
 /// "x.y.z" as a comparable key ("1.0" and "1.0.0" are the same).
 pub(crate) fn version_key(v: &str) -> Vec<u64> {
-    let mut key: Vec<u64> = v.trim().trim_start_matches('v').split('.').map(|p| p.parse().unwrap_or(0)).collect();
+    let mut key: Vec<u64> = v
+        .trim()
+        .trim_start_matches('v')
+        .split('.')
+        .map(|p| p.parse().unwrap_or(0))
+        .collect();
     while key.last() == Some(&0) {
         key.pop();
     }
@@ -75,33 +89,46 @@ pub(crate) fn version_key(v: &str) -> Vec<u64> {
 
 /// `latest` if it is newer than `current`.
 fn newer(latest: &str, current: &str) -> Option<String> {
-    (version_key(latest) > version_key(current)).then(|| latest.trim().trim_start_matches('v').to_string())
+    (version_key(latest) > version_key(current))
+        .then(|| latest.trim().trim_start_matches('v').to_string())
 }
 
 /// Version of the latest release, if newer than this build.
 fn check() -> Result<Option<String>, String> {
     let body = get(&url("latest.json")?, &|_, _| {})?;
     let v: serde_json::Value = serde_json::from_slice(&body).map_err(|_| "latest.json 格式錯誤")?;
-    let latest = v.get("version").and_then(|v| v.as_str()).ok_or("latest.json 格式錯誤")?;
+    let latest = v
+        .get("version")
+        .and_then(|v| v.as_str())
+        .ok_or("latest.json 格式錯誤")?;
     Ok(newer(latest, env!("CARGO_PKG_VERSION")))
 }
 
 /// The version a signature was made for: `version:x.y.z` in its trusted comment
 /// (`timestamp:…<TAB>file:…<TAB>version:…`).
 fn signed_version(trusted_comment: &str) -> Option<&str> {
-    trusted_comment.split('\t').find_map(|f| f.trim().strip_prefix("version:"))
+    trusted_comment
+        .split('\t')
+        .find_map(|f| f.trim().strip_prefix("version:"))
 }
 
 /// Tauri signature: base64 of a minisign signature, checked with `key` (base64, as printed by
 /// `tauri signer`), and made for `version`.
 pub(crate) fn verify(data: &[u8], sig: &[u8], key: &str, version: &str) -> Result<(), String> {
     let b64 = |s: &[u8]| -> Result<String, String> {
-        let raw = base64::engine::general_purpose::STANDARD.decode(s.trim_ascii()).map_err(|e| e.to_string())?;
+        let raw = base64::engine::general_purpose::STANDARD
+            .decode(s.trim_ascii())
+            .map_err(|e| e.to_string())?;
         String::from_utf8(raw).map_err(|e| e.to_string())
     };
-    let pk = b64(key.as_bytes()).and_then(|k| minisign_verify::PublicKey::decode(&k).map_err(|e| e.to_string())).map_err(|e| format!("公鑰格式錯誤：{e}"))?;
-    let sig = b64(sig).and_then(|s| minisign_verify::Signature::decode(&s).map_err(|e| e.to_string())).map_err(|e| format!("簽章格式錯誤：{e}"))?;
-    pk.verify(data, &sig, true).map_err(|e| format!("簽章驗證失敗：{e}"))?;
+    let pk = b64(key.as_bytes())
+        .and_then(|k| minisign_verify::PublicKey::decode(&k).map_err(|e| e.to_string()))
+        .map_err(|e| format!("公鑰格式錯誤：{e}"))?;
+    let sig = b64(sig)
+        .and_then(|s| minisign_verify::Signature::decode(&s).map_err(|e| e.to_string()))
+        .map_err(|e| format!("簽章格式錯誤：{e}"))?;
+    pk.verify(data, &sig, true)
+        .map_err(|e| format!("簽章驗證失敗：{e}"))?;
     match signed_version(sig.trusted_comment()) {
         Some(v) if version_key(v) == version_key(version) => Ok(()),
         Some(v) => Err(format!("簽章驗證失敗：檔案是 v{v}，不是 v{version}")),
@@ -129,7 +156,9 @@ fn swap(exe: &Path, new: &[u8]) -> Result<(), String> {
 
 /// Download the latest exe, verify it and put it in place of the running one. Returns its path.
 fn download(progress: &dyn Fn(u64, u64)) -> Result<PathBuf, String> {
-    let key = option_env!("MMK_UPDATER_PUBKEY").filter(|k| !k.is_empty()).ok_or("這個版本沒有設定更新公鑰")?;
+    let key = option_env!("MMK_UPDATER_PUBKEY")
+        .filter(|k| !k.is_empty())
+        .ok_or("這個版本沒有設定更新公鑰")?;
     let version = check()?.ok_or("已是最新版本")?;
     let sig = get(&url(&format!("{EXE}.sig"))?, &|_, _| {})?;
     let new = get(&url(EXE)?, progress)?;
@@ -158,8 +187,15 @@ pub fn after_start() {
 /// Start MMK again: a new process that waits for this one to exit (as after an update), then this one exits the
 /// normal way, so the fight in progress is saved. False when the new one could not be started (nothing changes).
 pub(crate) fn restart(app: &AppHandle) -> bool {
-    let Ok(exe) = std::env::current_exe() else { return false };
-    if std::process::Command::new(&exe).arg(AFTER_UPDATE).arg(std::process::id().to_string()).spawn().is_err() {
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    if std::process::Command::new(&exe)
+        .arg(AFTER_UPDATE)
+        .arg(std::process::id().to_string())
+        .spawn()
+        .is_err()
+    {
         return false;
     }
     app.exit(0);
@@ -168,7 +204,9 @@ pub(crate) fn restart(app: &AppHandle) -> bool {
 
 fn wait_exit(pid: u32, timeout: Duration) {
     use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    };
     // SAFETY: plain Win32 calls; the handle is closed before returning.
     unsafe {
         let h = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
@@ -194,7 +232,12 @@ pub struct UpdateState {
     pub error: Option<String>,
 }
 
-static STATE: Mutex<UpdateState> = Mutex::new(UpdateState { latest: None, checked: false, checking: false, error: None });
+static STATE: Mutex<UpdateState> = Mutex::new(UpdateState {
+    latest: None,
+    checked: false,
+    checking: false,
+    error: None,
+});
 
 /// How often the app looks for an update while it runs.
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
@@ -208,7 +251,11 @@ fn check_and_keep(app: &AppHandle) -> UpdateState {
         }
         s.checking = true;
     }
-    let _ = app.emit_to(crate::web::MAIN_WINDOW, "update-state", STATE.lock().clone());
+    let _ = app.emit_to(
+        crate::web::MAIN_WINDOW,
+        "update-state",
+        STATE.lock().clone(),
+    );
     let found = check();
     let s = {
         let mut s = STATE.lock();
@@ -242,7 +289,9 @@ pub fn update_state() -> UpdateState {
 /// Look for an update now (asked for in the settings).
 #[tauri::command]
 pub async fn check_update(app: AppHandle) -> Result<UpdateState, String> {
-    tauri::async_runtime::spawn_blocking(move || check_and_keep(&app)).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || check_and_keep(&app))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Download and put in place the latest release, then restart into it. Progress goes out as
@@ -260,7 +309,11 @@ pub async fn install_update(app: AppHandle) -> Result<bool, String> {
         // About once per percent.
         let last = std::sync::atomic::AtomicU64::new(0);
         download(&|got, total| {
-            let pct = if total > 0 { got * 100 / total } else { got >> 20 };
+            let pct = if total > 0 {
+                got * 100 / total
+            } else {
+                got >> 20
+            };
             if pct != last.swap(pct, Ordering::Relaxed) || got == total {
                 let _ = a.emit_to("main", "update-progress", (got, total));
             }
@@ -278,7 +331,12 @@ pub async fn install_update(app: AppHandle) -> Result<bool, String> {
     };
     // The new exe is in place now (BUSY stays set: it is not to be replaced again from this process).
     // If it cannot be started, it is the one that starts the next time MMK does.
-    if std::process::Command::new(&exe).arg(AFTER_UPDATE).arg(std::process::id().to_string()).spawn().is_err() {
+    if std::process::Command::new(&exe)
+        .arg(AFTER_UPDATE)
+        .arg(std::process::id().to_string())
+        .spawn()
+        .is_err()
+    {
         return Ok(false);
     }
     // Exit the normal way, so the fight in progress and the window's place are saved.
@@ -345,7 +403,10 @@ mod tests {
 
     #[test]
     fn signed_versions() {
-        assert_eq!(signed_version("timestamp:1\tfile:MMK.exe\tversion:0.2.0"), Some("0.2.0"));
+        assert_eq!(
+            signed_version("timestamp:1\tfile:MMK.exe\tversion:0.2.0"),
+            Some("0.2.0")
+        );
         assert_eq!(signed_version("timestamp:1\tfile:MMK.exe"), None);
     }
 }
