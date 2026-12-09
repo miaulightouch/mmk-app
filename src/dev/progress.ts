@@ -220,6 +220,8 @@ export function sampleProgress(now = Date.now() / 1000): Progress {
             items: [
               { key: 1, bag: 1, accountStorage: 1, characterStorage: 0 },
               { key: 2, bag: 3, accountStorage: 0, characterStorage: 0 },
+              // One the client has no picture of (the fixture's icon route answers it 404).
+              { key: 3, bag: 2, accountStorage: 0, characterStorage: 0 },
             ],
             wallet: [{ money: 99, amount: 12345 }],
           },
@@ -304,7 +306,11 @@ export const SAMPLE_RECORD_NAMES = {
     medicine: 'facility_altering_herb',
   },
   // The character page's items and wallet (no icons: the fixture has none).
-  items: { 1: { name: '錠塊甲', icon: '', rune: false }, 2: { name: '錠塊乙', icon: '', rune: false } },
+  items: {
+    1: { name: '錠塊甲', icon: '', rune: false },
+    2: { name: '錠塊乙', icon: '', rune: false },
+    3: { name: '無圖道具', icon: 'sample_missing', rune: false },
+  },
   moneys: { 99: { name: '代幣甲', icon: '', rune: false } },
 }
 

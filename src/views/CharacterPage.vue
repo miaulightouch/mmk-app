@@ -65,7 +65,7 @@ const quest = computed(() => {
   return q ? questLine(q, names.names) : null
 })
 
-/** Icons the app could not give (a dyeable piece's: not made yet): the slot's letter stands in. */
+/** Icons the app could not give (the client has none): the slot's letter or the item's name stands in. */
 const broken = ref(new Set<string>())
 const gearIcon = (g: Gear) => {
   const n = names.iconsReady ? names.names.equipmentIcons?.[g.key] : undefined
@@ -76,8 +76,11 @@ const gearIcon = (g: Gear) => {
 const failed = (url: string | undefined) => {
   if (url) broken.value = new Set(broken.value).add(url)
 }
-const itemIcon = (x: { icon: string; rune: boolean }) =>
-  names.iconsReady && x.icon ? iconUrl(x.rune ? 'rune' : 'item', x.icon) : undefined
+/** An item's or a money's icon (none for one the client has no picture of: it is not asked for twice). */
+const itemIcon = (x: { icon: string; rune: boolean }) => {
+  const url = names.iconsReady && x.icon ? iconUrl(x.rune ? 'rune' : 'item', x.icon) : undefined
+  return url && !broken.value.has(url) ? url : undefined
+}
 
 const place = ref<Place>('bag')
 const PLACES: { key: Place; text: string }[] = [
@@ -311,7 +314,15 @@ const barTone = (s: number | null) =>
               :data-key="x.key"
             >
               <span relative aspect-square rounded-md border border-line bg-bg grid place-items-center overflow-hidden>
-                <img v-if="itemIcon(x)" :src="itemIcon(x)" alt="" w-full h-full object-contain />
+                <img
+                  v-if="itemIcon(x)"
+                  :src="itemIcon(x)"
+                  alt=""
+                  w-full
+                  h-full
+                  object-contain
+                  @error="failed(itemIcon(x))"
+                />
                 <span v-else text-xs text-muted truncate px-0.5>{{ itemName(x).slice(0, 2) }}</span>
                 <b
                   absolute
@@ -363,7 +374,7 @@ const barTone = (s: number | null) =>
             data-money
             :data-key="m.money"
           >
-            <img v-if="itemIcon(m)" :src="itemIcon(m)" alt="" w-5 h-5 object-contain />
+            <img v-if="itemIcon(m)" :src="itemIcon(m)" alt="" w-5 h-5 object-contain @error="failed(itemIcon(m))" />
             <span v-else class="hint">{{ moneyName(m) }}</span>
             <span tabular-nums>{{ m.amount.toLocaleString() }}</span>
           </span>
