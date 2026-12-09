@@ -759,10 +759,7 @@ export type MapView = {
 /**
  * A party member in view.
  */
-export type Mate = {
-  name: string
-  at: Spot
-}
+export type Mate = { name: string; at: Spot }
 
 /**
  * A prop of the map in view.
