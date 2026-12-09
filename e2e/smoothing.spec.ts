@@ -56,6 +56,7 @@ test('windows under a second smooth the chart differently', async ({ page }, inf
 test('the viewer offers 0.25 and 0.5 seconds and keeps the choice', async ({ page }) => {
   await open(page, { viewer: true })
   await page.evaluate(() => (location.hash = '#/settings'))
+  await page.getByRole('tab', { name: '戰鬥' }).click()
   await page.getByRole('combobox', { name: '曲線平滑' }).click()
   for (const n of ['0.25 秒', '0.5 秒', '1 秒', '3 秒', '5 秒'])
     await expect(page.getByRole('option', { name: n, exact: true })).toBeVisible()

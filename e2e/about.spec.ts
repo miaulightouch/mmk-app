@@ -11,7 +11,6 @@ test('the host lists its version, commit and core', async ({ page }) => {
   await expect(page.getByText('v0.0.0-fixture')).toBeVisible()
   await expect(page.getByText('核心', { exact: true })).toBeVisible()
   await expect(page.getByText('v1.0.0')).toBeVisible()
-  await expect(page.getByText('契約 1.13')).toBeVisible()
   // This page is the host's own build.
   await expect(page.getByText('這個頁面的建置')).toHaveCount(0)
 })
@@ -23,7 +22,6 @@ test('a viewer without the admin key sees the host build on its own settings pag
   await expect(page.getByRole('heading', { name: '關於 MMK' })).toBeVisible()
   await expect(page.getByText('v0.0.0-fixture')).toBeVisible()
   await expect(page.getByText('v1.0.0')).toBeVisible()
-  await expect(page.getByText('契約 1.13')).toBeVisible()
   await expect(page.getByText('這個頁面的建置')).toHaveCount(0)
 })
 
@@ -41,6 +39,5 @@ test('a viewer with the admin key sees the build in the host settings too', asyn
   await page.getByRole('tab', { name: '關於' }).click()
   await expect(page.getByText('v0.0.0-fixture')).toBeVisible()
   await expect(page.getByText('v1.0.0')).toBeVisible()
-  await expect(page.getByText('契約 1.13')).toBeVisible()
   await expect(page.getByText('這個頁面的建置')).toHaveCount(0)
 })

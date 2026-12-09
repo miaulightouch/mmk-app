@@ -53,7 +53,7 @@ test('a phone turns push on, tries it and turns it off', async ({ page }) => {
   await fakeBrowser(page)
   await open(page, { viewer: true })
   await phoneSettings(page)
-  await expect(page.getByText('在這支手機啟用推播，關掉頁面也收得到通知。')).toBeVisible()
+  await expect(page.getByText('關掉頁面也收得到。')).toBeVisible()
   await page.getByRole('button', { name: '在這支手機啟用推播' }).click()
   await expect(page.getByText('這支手機已啟用推播。')).toBeVisible()
   // The host keeps it by this device’s id (the stand-in answers for it, so a reload would forget): a try is asked for this device.
@@ -85,7 +85,7 @@ test('the host says how many phones have push, and offers it as a place to send'
   await open(page, { viewer: false })
   test.skip(await page.evaluate(() => new URLSearchParams(location.search).has('viewer')), 'the host’s window')
   await page.evaluate(() => (location.hash = '#/settings?tab=notify'))
-  await expect(page.getByText(/目前有 0 支手機啟用/)).toBeVisible()
+  await expect(page.getByText(/已啟用 0 支/)).toBeVisible()
   const push = page.getByRole('group', { name: '加工完成：通知到哪裡' }).getByRole('button', { name: /^手機推播/ })
   await push.click()
   await expect(push).toHaveAttribute('aria-pressed', 'true')

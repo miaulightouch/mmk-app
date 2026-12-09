@@ -21,7 +21,7 @@ onMounted(() => void update.loadBuild())
   <SettingRow :title="t('建置')">
     <code font-mono text-xs select-all>{{ build?.commit ?? '—' }}</code>
   </SettingRow>
-  <SettingRow :title="t('核心')" :hint="build?.core ? t('契約 {v}', { v: build.core.contract }) : t('尚未載入。')">
+  <SettingRow :title="t('核心')" :hint="build?.core ? '' : t('尚未載入。')">
     <code font-mono text-xs select-all>{{ build?.core ? `v${build.core.version}` : '—' }}</code>
   </SettingRow>
   <SettingRow v-if="staleUi" :title="t('這個頁面的建置')" :hint="t('比主機舊，重新整理即可更新。')">

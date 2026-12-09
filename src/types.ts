@@ -1761,10 +1761,6 @@ export type CoreBuild = {
    * The core's own version (semver).
    */
   version: string
-  /**
-   * The contract it speaks, as `major.minor`.
-   */
-  contract: string
 }
 
 /**

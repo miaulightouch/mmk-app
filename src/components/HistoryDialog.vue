@@ -102,7 +102,7 @@ async function openFolder() {
   try {
     await api.openRecordsDir()
   } catch (e) {
-    report(t('無法開啟紀錄檔資料夾：{e}', { e: reason(e) }), true)
+    report(t('無法開啟戰鬥回放資料夾：{e}', { e: reason(e) }), true)
   }
 }
 
@@ -152,7 +152,7 @@ const BOX = 'size-5 shrink-0 grid place-items-center rounded border border-line-
     <p v-if="msg" text-xs break-all :class="failed ? 'text-bad' : 'text-muted'" role="status">{{ msg }}</p>
     <template #actions>
       <button type="button" class="btn" @click="open = false">{{ t('關閉') }}</button>
-      <button v-if="!viewer" type="button" class="btn" @click="openFolder"><Icon name="file" />{{ t('開啟紀錄檔資料夾') }}</button>
+      <button v-if="!viewer" type="button" class="btn" @click="openFolder"><Icon name="file" />{{ t('開啟戰鬥回放資料夾') }}</button>
       <button v-if="!viewer" type="button" class="btn" text-bad :class="{ 'border-bad': confirming }" :disabled="!picked.size || busy" @click="remove">
         <Icon name="trash" />{{ confirming ? t('確定刪除 {n} 場？', { n: picked.size }) : picked.size ? t('刪除 {n} 場', { n: picked.size }) : t('刪除') }}
       </button>
