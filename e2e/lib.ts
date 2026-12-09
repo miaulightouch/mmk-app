@@ -324,7 +324,7 @@ export function measureDetail() {
 
 /** Groups of number cards (the meter's and the analysis page's): rows they take, and any text cut in them. */
 export function measureCards() {
-  const LABELS = /^(DPS|總傷害|爆擊率|最高一擊|最強\s?10\s?秒|沒打到|時間|參戰)$/
+  const LABELS = /^(DPS|總傷害|暴擊率|最高一擊|最強\s?10\s?秒|沒打到|時間|參戰)$/
   const groups = [...document.querySelectorAll('main section')].filter(
     (s) => [...s.children].filter((c) => c.classList.contains('card') || c.querySelector('.card')).length >= 4,
   )
