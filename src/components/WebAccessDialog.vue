@@ -79,7 +79,7 @@ const adminOn = computed(() => !!access.value?.urls.some((u) => u.adminUrl))
         {{ t('手機要和這台電腦在同一個網路。連結含存取密鑰，請勿外流。') }}
       </small>
       <small v-if="access.httpsOff" text-xs text-muted>
-        {{ t('要保持螢幕常亮需用 Tailscale（https）：{why}。', { why: hostText(access.httpsOff) }) }}
+        {{ t('要保持螢幕常亮需用 Tailscale：{why}。', { why: hostText(access.httpsOff) }) }}
       </small>
     </template>
     <template #actions>

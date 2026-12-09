@@ -30,7 +30,7 @@ export default {
   擷取: 'Capture',
   '拖曳選範圍・滾輪縮放・數值軸上滾輪縮放高度': 'Drag to select a range · scroll to zoom · scroll on the value axis to zoom its height',
   '職業：全部': 'Job: all',
-  '要保持螢幕常亮需用 Tailscale（https）：{why}。': 'Keeping the screen on needs Tailscale (https): {why}.',
+  '要保持螢幕常亮需用 Tailscale：{why}。': 'Keeping the screen on needs Tailscale: {why}.',
   '切換明細：技能／目標': 'Breakdown: skills / targets',
   載入擴充元件: 'Load extension components',
   推論: 'Inferred',
