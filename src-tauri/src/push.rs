@@ -297,10 +297,12 @@ fn page_of(shown: &serde_json::Value) -> &'static str {
     }
 }
 
-/// What the phone's service worker is sent: the notice in its language, and the page a tap opens.
-fn message_of(shown: &serde_json::Value, tag: &str) -> String {
+/// What the phone's service worker is sent: the notice in its language, and the page a tap opens (a try opens the
+/// settings it is tried from, whatever kind it is made as).
+fn message_of(shown: &serde_json::Value, tag: &str, test: bool) -> String {
     let text = |k: &str| shown[k].as_str().unwrap_or_default().to_string();
-    serde_json::json!({ "title": text("title"), "body": text("body"), "tag": tag, "url": page_of(shown) }).to_string()
+    let url = if test { "/#/settings?tab=notify" } else { page_of(shown) };
+    serde_json::json!({ "title": text("title"), "body": text("body"), "tag": tag, "url": url }).to_string()
 }
 
 /// Notices to phones, for those whose rule says so (`Channel::Push`), in the language each phone is set to: not in
@@ -331,7 +333,7 @@ fn deliver_to(app: &AppHandle, subs: Vec<(String, Subscription)>, n: &Notice) {
     for (id, sub) in subs {
         // The phone's own language, as it is now.
         let Ok(shown) = serde_json::from_str::<serde_json::Value>(&crate::notice_for(app, Some(&id), &json)) else { continue };
-        let message = message_of(&shown, &format!("mmk-{}", n.id));
+        let message = message_of(&shown, &format!("mmk-{}", n.id), n.id == 0);
         match send(&push, &agent, &sub, message.as_bytes(), now) {
             Sent::Done => {}
             Sent::Gone => {
@@ -350,7 +352,7 @@ pub fn try_device(app: &AppHandle, id: &str) -> Result<(), String> {
     let n = Notice { id: 0, at: crate::notify::unix_now(), character: String::new(), subject: crate::notify::Subject::Test, quiet: false, channels: vec![Channel::Push] };
     let json = serde_json::to_string(&n).map_err(|e| e.to_string())?;
     let shown: serde_json::Value = serde_json::from_str(&crate::notice_for(app, Some(id), &json)).map_err(|e| e.to_string())?;
-    let message = message_of(&shown, "mmk-test");
+    let message = message_of(&shown, "mmk-test", true);
     match send(&push, &agent(), &sub, message.as_bytes(), crate::notify::unix_now() as u64) {
         Sent::Done => Ok(()),
         Sent::Gone => {
@@ -460,6 +462,17 @@ mod tests {
         assert!(UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, &public).verify(signed.as_bytes(), &sig).is_ok());
         // Not for another message.
         assert!(UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, &public).verify(b"other", &sig).is_err());
+    }
+
+    #[test]
+    fn a_tap_opens_the_page_of_the_kind_and_a_try_opens_the_settings() {
+        let shown = |kind: &str| serde_json::json!({ "kind": kind, "title": "標題", "body": "內文" });
+        for (kind, page) in [("altering", "/#/altering"), ("daily", "/#/quests"), ("weekly", "/#/quests"), ("quest", "/#/quests"), ("barter", "/#/shops")] {
+            let m: serde_json::Value = serde_json::from_str(&message_of(&shown(kind), "mmk-3", false)).unwrap();
+            assert_eq!((m["url"].as_str(), m["title"].as_str(), m["tag"].as_str()), (Some(page), Some("標題"), Some("mmk-3")));
+        }
+        let m: serde_json::Value = serde_json::from_str(&message_of(&shown("altering"), "mmk-test", true)).unwrap();
+        assert_eq!(m["url"], "/#/settings?tab=notify");
     }
 
     #[test]
