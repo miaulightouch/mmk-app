@@ -42,8 +42,10 @@ const UPCOMING_MAX: usize = 20;
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub enum NoticeKind {
-    /// A processing (altering) job is done.
+    /// One processing (altering) work is done.
     Altering,
+    /// A processing facility's whole queue is done (its last work).
+    AlteringAll,
     /// Daily missions left unfinished before they start over.
     Daily,
     /// Weekly missions, likewise.
@@ -150,6 +152,7 @@ impl QuietHours {
 pub struct NotifyConfig {
     pub enabled: bool,
     pub altering: NotifyRule,
+    pub altering_all: NotifyRule,
     pub daily: NotifyRule,
     pub weekly: NotifyRule,
     pub barter: NotifyRule,
@@ -162,6 +165,7 @@ impl Default for NotifyConfig {
         Self {
             enabled: true,
             altering: NotifyRule::new(0),
+            altering_all: NotifyRule::new(0),
             daily: NotifyRule::new(60),
             weekly: NotifyRule::new(360),
             barter: NotifyRule::new(0),
@@ -176,6 +180,7 @@ impl NotifyConfig {
     pub fn clamped(mut self) -> Self {
         for r in [
             &mut self.altering,
+            &mut self.altering_all,
             &mut self.daily,
             &mut self.weekly,
             &mut self.barter,
@@ -194,6 +199,7 @@ impl NotifyConfig {
     pub fn rule(&self, k: NoticeKind) -> &NotifyRule {
         match k {
             NoticeKind::Altering => &self.altering,
+            NoticeKind::AlteringAll => &self.altering_all,
             NoticeKind::Daily => &self.daily,
             NoticeKind::Weekly => &self.weekly,
             NoticeKind::Barter => &self.barter,
@@ -221,6 +227,13 @@ pub enum Subject {
         facility: String,
         end: f64,
     },
+    /// A facility's queue is done: its last work item, of count in all.
+    AlteringAll {
+        item: String,
+        facility: String,
+        count: u32,
+        end: f64,
+    },
     Daily {
         left: u32,
         reset: f64,
@@ -245,6 +258,7 @@ impl Subject {
     pub fn kind(&self) -> NoticeKind {
         match self {
             Self::Altering { .. } | Self::Test => NoticeKind::Altering,
+            Self::AlteringAll { .. } => NoticeKind::AlteringAll,
             Self::Daily { .. } => NoticeKind::Daily,
             Self::Weekly { .. } => NoticeKind::Weekly,
             Self::Barter { .. } => NoticeKind::Barter,
@@ -364,8 +378,12 @@ pub fn plan(
     now: f64,
 ) -> Vec<Planned> {
     let mut out = vec![];
-    if let Some(lead) = rules.lead(NoticeKind::Altering) {
-        altering(p, names, lead, &mut out);
+    let (one, all) = (
+        rules.lead(NoticeKind::Altering),
+        rules.lead(NoticeKind::AlteringAll),
+    );
+    if one.is_some() || all.is_some() {
+        altering(p, names, one, all, &mut out);
     }
     for (kind, period) in [(NoticeKind::Daily, DAY), (NoticeKind::Weekly, WEEK)] {
         if let Some(lead) = rules.lead(kind) {
@@ -384,7 +402,16 @@ pub fn plan(
     out
 }
 
-fn altering(p: &Progress, names: &GameNames, lead: f64, out: &mut Vec<Planned>) {
+/// The processing notices: one for each work (`one`, its lead), and one for each facility's queue when its last work is
+/// done (`all`). The last work's own notice is left out when the queue's falls at the same moment (the same lead, both
+/// on), so a lone last item is told once, as the queue being done.
+fn altering(
+    p: &Progress,
+    names: &GameNames,
+    one: Option<f64>,
+    all: Option<f64>,
+    out: &mut Vec<Planned>,
+) {
     for c in &p.characters {
         let Some(a) = c.records.as_ref().and_then(|r| r.altering.as_ref()) else {
             continue;
@@ -395,13 +422,40 @@ fn altering(p: &Progress, names: &GameNames, lead: f64, out: &mut Vec<Planned>) 
                 .get(&q.facility)
                 .cloned()
                 .unwrap_or_default();
-            for w in q.works.iter().filter(|w| w.end > 0.0) {
-                let item = names
+            let works: Vec<_> = q.works.iter().filter(|w| w.end > 0.0).collect();
+            let Some(last) = works.iter().max_by(|a, b| a.end.total_cmp(&b.end)) else {
+                continue;
+            };
+            let item_of = |id: u32| {
+                names
                     .altering_items
-                    .get(&w.item)
+                    .get(&id)
                     .map(|i| i.name.clone())
                     .filter(|n| !n.is_empty())
-                    .unwrap_or_else(|| format!("#{}", w.item));
+                    .unwrap_or_else(|| format!("#{id}"))
+            };
+            if let Some(lead) = all {
+                out.push(Planned {
+                    key: format!(
+                        "alteringAll:{}:{:?}:{}",
+                        c.name, q.facility, last.end as i64
+                    ),
+                    at: last.end - lead,
+                    until: last.end + LATE,
+                    character: c.name.clone(),
+                    subject: Subject::AlteringAll {
+                        item: item_of(last.item),
+                        facility: facility.clone(),
+                        count: works.len() as u32,
+                        end: last.end,
+                    },
+                });
+            }
+            let Some(lead) = one else { continue };
+            for w in &works {
+                if all == Some(lead) && w.end == last.end {
+                    continue;
+                }
                 out.push(Planned {
                     key: format!(
                         "altering:{}:{:?}:{}:{}",
@@ -411,7 +465,7 @@ fn altering(p: &Progress, names: &GameNames, lead: f64, out: &mut Vec<Planned>) 
                     until: w.end + LATE,
                     character: c.name.clone(),
                     subject: Subject::Altering {
-                        item,
+                        item: item_of(w.item),
                         facility: facility.clone(),
                         end: w.end,
                     },
@@ -420,7 +474,6 @@ fn altering(p: &Progress, names: &GameNames, lead: f64, out: &mut Vec<Planned>) 
         }
     }
 }
-
 /// The account's memberships as last told by any of its characters (they are the account's); None if none told them.
 fn memberships(p: &Progress) -> Option<&[crate::progress::MembershipState]> {
     p.characters
@@ -854,6 +907,39 @@ pub fn words(s: &Subject, character: &str, at: f64, lang: Language) -> (String, 
                 (_, true) => (
                     format!("加工即將完成：{item}"),
                     format!("{place}・{left}後"),
+                ),
+            }
+        }
+        Subject::AlteringAll {
+            item,
+            facility,
+            count,
+            end,
+        } => {
+            let soon = *end - at >= 60.0;
+            let left = duration(*end - at, lang);
+            // The facility's name leads (the queue); without it, the last item stands for it.
+            let what = if facility.is_empty() { item } else { facility };
+            let detail = match lang {
+                Ja => format!("{who}・全{count}件、最後は{item}"),
+                En => format!("{who} · {count} in all, the last {item}"),
+                _ => format!("{who}・共 {count} 件，最後是{item}"),
+            };
+            match (lang, soon) {
+                (Ja, false) => (format!("加工すべて完了：{what}"), detail),
+                (Ja, true) => (
+                    format!("まもなく加工すべて完了：{what}"),
+                    format!("{detail}・{left}後"),
+                ),
+                (En, false) => (format!("All processing done: {what}"), detail),
+                (En, true) => (
+                    format!("All processing almost done: {what}"),
+                    format!("{detail} · in {left}"),
+                ),
+                (_, false) => (format!("加工全部完成：{what}"), detail),
+                (_, true) => (
+                    format!("加工即將全部完成：{what}"),
+                    format!("{detail}・{left}後"),
                 ),
             }
         }
@@ -1305,6 +1391,7 @@ mod tests {
             lead_mins: 0,
         };
         let rules = NotifyConfig {
+            altering_all: off.clone(),
             daily: off.clone(),
             weekly: off,
             ..Default::default()
@@ -1335,6 +1422,96 @@ mod tests {
         assert!(super::plan(&p, &names(), None, &off, NOW).is_empty());
     }
 
+    fn metal(ends: &[f64]) -> Progress {
+        Progress {
+            characters: vec![with_records(
+                character("甲"),
+                Records {
+                    altering: Some(AlteringState {
+                        queues: vec![AlteringQueueState {
+                            facility: AlteringFacility::Metal,
+                            works: ends
+                                .iter()
+                                .map(|e| AlteringWorkState {
+                                    item: 5,
+                                    start: NOW - 60.0,
+                                    end: *e,
+                                })
+                                .collect(),
+                        }],
+                    }),
+                    ..Default::default()
+                },
+            )],
+        }
+    }
+
+    fn only_altering(one: Option<u32>, all: Option<u32>) -> NotifyConfig {
+        let off = NotifyRule {
+            channels: vec![],
+            lead_mins: 0,
+        };
+        let on = |m: Option<u32>| m.map_or(off.clone(), NotifyRule::new);
+        NotifyConfig {
+            altering: on(one),
+            altering_all: on(all),
+            daily: off.clone(),
+            weekly: off.clone(),
+            barter: off.clone(),
+            quest: off,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_queue_done_is_told_apart_from_a_work_done() {
+        let p = metal(&[NOW + 600.0, NOW + 1200.0, NOW + 1800.0]);
+        // Both on: the first two works one each, the last one told as the queue being done (not twice).
+        let both = plan(&p, &names(), None, &only_altering(Some(0), Some(0)), NOW);
+        assert_eq!(
+            keys(&both),
+            [
+                "altering:甲:Metal:5:1800000600",
+                "altering:甲:Metal:5:1800001200",
+                "alteringAll:甲:Metal:1800001800",
+            ]
+        );
+        assert_eq!(
+            words(&both[2].subject, "甲", both[2].at, Language::ZhTw),
+            (
+                "加工全部完成：金屬加工".into(),
+                "甲・共 3 件，最後是鐵錠".into()
+            )
+        );
+        assert_eq!(both[2].subject.kind(), NoticeKind::AlteringAll);
+        // Only works: every one, the last too. Only the queue: one.
+        let one = plan(&p, &names(), None, &only_altering(Some(0), None), NOW);
+        assert_eq!(one.len(), 3);
+        let all = plan(&p, &names(), None, &only_altering(None, Some(0)), NOW);
+        assert_eq!(keys(&all), ["alteringAll:甲:Metal:1800001800"]);
+        // Other leads: the last work's notice is its own moment, so both are told.
+        let apart = plan(&p, &names(), None, &only_altering(Some(5), Some(0)), NOW);
+        assert_eq!(apart.len(), 4);
+        // A lone work with both on: once.
+        let lone = plan(
+            &metal(&[NOW + 60.0]),
+            &names(),
+            None,
+            &only_altering(Some(0), Some(0)),
+            NOW,
+        );
+        assert_eq!(keys(&lone), ["alteringAll:甲:Metal:1800000060"]);
+        // Ahead of time, in each language.
+        let soon = plan(&p, &names(), None, &only_altering(None, Some(10)), NOW);
+        assert_eq!(
+            words(&soon[0].subject, "甲", soon[0].at, Language::En).0,
+            "All processing almost done: 金屬加工"
+        );
+        assert_eq!(
+            words(&soon[0].subject, "甲", soon[0].at, Language::Ja).0,
+            "まもなく加工すべて完了：金屬加工"
+        );
+    }
     #[test]
     fn missions_left_unfinished_are_told_before_the_reset() {
         let mut c = character("甲");
@@ -1634,6 +1811,7 @@ mod tests {
             )],
         };
         let mut rules = NotifyConfig::default();
+        rules.altering_all.channels = vec![];
         rules.altering.channels = vec![];
         assert!(
             plan(&p, &names(), None, &rules, NOW)

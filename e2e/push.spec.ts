@@ -100,7 +100,7 @@ test('the host says how many phones have push, and offers it as a place to send'
   test.skip(await page.evaluate(() => new URLSearchParams(location.search).has('viewer')), 'the host’s window')
   await page.evaluate(() => (location.hash = '#/settings?tab=notify'))
   await expect(page.getByText(/已啟用 0 支/)).toBeVisible()
-  const push = page.getByRole('group', { name: '加工完成：通知到哪裡' }).getByRole('button', { name: /^手機推播/ })
+  const push = page.getByRole('group', { name: '加工單件完成：通知到哪裡' }).getByRole('button', { name: /^手機推播/ })
   await push.click()
   await expect(push).toHaveAttribute('aria-pressed', 'true')
 })
