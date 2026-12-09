@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { byRegion, moveShop, nextReset, shopStock, sortShops } from '@/lib/barter'
+import { byRegion, moveRegion, moveShop, nextReset, shopStock, sortShops } from '@/lib/barter'
 import type { BarterProduct, BarterShop } from '@/types'
 
 const DAY = 86400
@@ -107,5 +107,10 @@ describe('order and areas', () => {
       ['a', 1],
       ['', 1],
     ])
+  })
+
+  it('moves an area with its shops, and keeps the shops outside the view', () => {
+    expect(moveRegion([1, 2, 3, 4, 9], [[1, 2], [3], [4]], 1, -1)).toEqual([3, 1, 2, 4, 9])
+    expect(moveRegion([1, 2, 3], [[1, 2], [3]], 1, 1)).toEqual([1, 2, 3])
   })
 })

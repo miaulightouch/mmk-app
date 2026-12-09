@@ -118,6 +118,17 @@ export function moveShop(
   return [...rest, ...order.filter((k) => !shown.includes(k))]
 }
 
+/** The order to keep after moving the area at `from` one place (`by`) among `groups` (each the keys of its shops):
+    its shops move together, and keep their order inside. */
+export function moveRegion(order: readonly number[], groups: readonly (readonly number[])[], from: number, by: -1 | 1): number[] {
+  const at = from + by
+  if (at < 0 || at >= groups.length) return [...order]
+  const next = [...groups]
+  next.splice(at, 0, next.splice(from, 1)[0]!)
+  const shown = next.flat()
+  return [...shown, ...order.filter((k) => !shown.includes(k))]
+}
+
 export type RegionGroup<T> = { region: string; regionKey: string; items: T[] }
 
 /** `list` in groups by the area of each shop, the areas in the order they first show in `list`; shops of no known

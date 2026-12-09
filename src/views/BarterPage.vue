@@ -9,9 +9,9 @@ import BarterPicker from '@/components/barter/BarterPicker.vue'
 import GameIcon from '@/components/barter/GameIcon.vue'
 import NeedsList from '@/components/barter/NeedsList.vue'
 import Icon from '@/components/Icon.vue'
+import LabelSwitch from '@/components/LabelSwitch.vue'
 import Tag from '@/components/ui/Tag.vue'
-import Toggle from '@/components/ui/Toggle.vue'
-import { byRegion, moveShop, type BarterRow, type ShopStock } from '@/lib/barter'
+import { byRegion, moveRegion, moveShop, type BarterRow, type ShopStock } from '@/lib/barter'
 import { useBarterNeeds } from '@/lib/barterNeeds'
 import { t } from '@/lib/i18n'
 import { until } from '@/lib/missions'
@@ -75,6 +75,16 @@ function move(shown: number[], key: number, before: number | null) {
     before,
   )
 }
+/** Areas with a name (the shops of none stay last). */
+const placed = computed(() => groups.value.filter((g) => g.regionKey).length)
+function stepRegion(i: number, by: -1 | 1) {
+  order.value = moveRegion(
+    order.value,
+    groups.value.map((g) => g.items.map((x) => x.shop.key)),
+    i,
+    by,
+  )
+}
 function drop(shown: number[]) {
   const d = drag.value
   drag.value = null
@@ -121,12 +131,10 @@ function step(shown: number[], i: number, by: -1 | 1) {
       </div>
 
       <template v-else>
-        <!-- The page's controls sit in the header (<TopBar>'s #topbar-page). -->
-        <Teleport defer to="#topbar-page">
+        <!-- The page's controls sit in the header (<TopBar>'s #topbar-meta, at the right). -->
+        <Teleport defer to="#topbar-meta">
           <div flex items-center gap-2 data-tools>
-            <label flex items-center gap-2 text-xs text-muted cursor-pointer whitespace-nowrap>
-              {{ t('依地區') }}<Toggle v-model="byArea" :label="t('依地區')" />
-            </label>
+            <LabelSwitch v-model="byArea" :off-text="t('自由')" :on-text="t('地區')" :label="t('排列方式')" :title="t('排列方式：地區／自由')" />
             <button
               type="button"
               class="btn"
@@ -162,12 +170,38 @@ function step(shown: number[], i: number, by: -1 | 1) {
 
         <div flex gap-2 :class="wide ? 'flex-row flex-1 min-h-0' : 'flex-col'">
           <div v-show="wide || tab === 'shops'" flex flex-col gap-2 flex-1 min-w-0 :class="wide ? 'overflow-auto' : ''">
-            <section v-for="g in groups" :key="g.regionKey" shrink-0 flex flex-col gap-1.5 data-group>
+            <section v-for="(g, gi) in groups" :key="g.regionKey" shrink-0 flex flex-col gap-1.5 data-group>
               <h2 v-if="byArea" flex items-center gap-2 text-sm font-semibold text-muted>
                 <span size-6 grid place-items-center rounded-full bg-raised border border-line text-accent
                   ><Icon name="pin" :size="14"
                 /></span>
-                {{ g.region || t('其他') }}
+                <span flex-1 min-w-0 break-words>{{ g.region || t('其他') }}</span>
+                <template v-if="arranging && g.regionKey">
+                  <button
+                    type="button"
+                    class="btn-ghost"
+                    p-1
+                    disabled:opacity-30
+                    :disabled="gi === 0"
+                    :aria-label="t('{name} 往上', { name: g.region })"
+                    data-region-up
+                    @click="stepRegion(gi, -1)"
+                  >
+                    <Icon name="chevron" class="rotate-180" />
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-ghost"
+                    p-1
+                    disabled:opacity-30
+                    :disabled="gi >= placed - 1"
+                    :aria-label="t('{name} 往下', { name: g.region })"
+                    data-region-down
+                    @click="stepRegion(gi, 1)"
+                  >
+                    <Icon name="chevron" />
+                  </button>
+                </template>
               </h2>
               <ul :style="FLOW" @dragover.prevent @drop.prevent="drop(g.items.map((x) => x.shop.key))">
                 <li
