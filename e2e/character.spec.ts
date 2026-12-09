@@ -1,5 +1,6 @@
 // The character page on a made-up character (src/dev/character.ts): its gear in two columns with how far each piece
-// is enhanced, who it is in between, what it is doing (and the quest it is on) and where, and what it carries. On a
+// is enhanced, who it is in between, what it is doing (and the quest it is on) and where, and what it carries (the moneys
+// shown chosen on the page or the settings page). On a
 // phone it is one column, nothing wider than the page. A change told by the app shows at once.
 import { expect, open, test } from './lib'
 
@@ -9,6 +10,15 @@ test('character: gear, who and where, what it carries', async ({ page }, info) =
   await expect(page.locator('[data-slot]')).toHaveCount(10)
   await expect(page.locator('[data-column=left] [data-slot]').first()).toHaveAttribute('data-name', 'weapon')
   await expect(page.locator('[data-slot][data-name=weapon] [data-enhance]')).toHaveText('+9')
+  // Gear icons; a dyed piece's as dyed.
+  await expect(page.locator('[data-slot][data-name=weapon] [data-gear-icon]')).toHaveAttribute(
+    'src',
+    /item\/sample_weapon\.png/,
+  )
+  await expect(page.locator('[data-slot][data-name=head] [data-gear-icon]')).toHaveAttribute(
+    'src',
+    /item\/sample_helmet\.dyeff0000ff0{40}\.png/,
+  )
   // Enhanced to +0: no badge.
   await expect(page.locator('[data-slot][data-name=emblem] [data-enhance]')).toHaveCount(0)
   await expect(page.locator('[data-name]').filter({ hasText: '角色甲' })).toHaveCount(1)
@@ -32,6 +42,23 @@ test('character: gear, who and where, what it carries', async ({ page }, info) =
   await expect(page.locator('[data-items-empty]')).toBeVisible()
   await page.locator('[data-place=bag]').click()
   await expect(page.locator('[data-money][data-key="99"]')).toContainText((12345).toLocaleString('en-US'))
+  // Each item's name under it.
+  await expect(page.locator('[data-item]').first().locator('[data-item-name]')).toHaveText('錠塊乙')
+  // The currency row opens the choice of moneys shown: hidden at once, and back.
+  await page.locator('[data-currencies]').click()
+  const choice = page.getByRole('dialog').locator('[data-money-choice="99"]')
+  await expect(choice).toContainText('代幣甲')
+  await choice.getByRole('switch').click()
+  await page.locator('[data-money-choices-close]').click()
+  await expect(page.locator('[data-money]')).toHaveCount(0)
+  // The settings page holds the same choice.
+  await page.evaluate(() => (location.hash = '#/settings'))
+  await page.getByRole('tab', { name: '顯示' }).click()
+  const setting = page.locator('[data-money-choice="99"]').getByRole('switch')
+  await expect(setting).toHaveAttribute('aria-checked', 'false')
+  await setting.click()
+  await page.evaluate(() => (location.hash = '#/character'))
+  await expect(page.locator('[data-money][data-key="99"]')).toBeVisible()
   await info.attach('character', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
 
   // The app tells of a change: shown as it comes.

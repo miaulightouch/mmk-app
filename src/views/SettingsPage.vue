@@ -5,6 +5,7 @@ import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import BuildRows from '@/components/BuildRows.vue'
 import ModeSwitch from '@/components/ModeSwitch.vue'
+import MoneyChoices from '@/components/MoneyChoices.vue'
 import SettingRow from '@/components/SettingRow.vue'
 import Icon from '@/components/Icon.vue'
 import NumberField from '@/components/ui/NumberField.vue'
@@ -499,6 +500,13 @@ onMounted(async () => {
                   toggle
                 >
                   <Toggle v-model="form.hideMembershipMissions" />
+                </SettingRow>
+                <SettingRow
+                  :title="t('角色資訊的貨幣')"
+                  :hint="t('角色資訊頁要顯示錢包裡的哪些貨幣。角色資訊頁點貨幣列是同一個設定。')"
+                  below
+                >
+                  <MoneyChoices grow />
                 </SettingRow>
                 <SettingRow :title="t('曲線平滑')" :hint="t('取最近幾秒的平均。短於 DPS 圖一點的時間，曲線不會更細（見「DPS 圖精細度」）。')">
                   <Select v-model="form.smoothSecs" :options="SMOOTH" :label="t('曲線平滑')" w-40 />

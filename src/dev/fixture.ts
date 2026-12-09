@@ -10,7 +10,7 @@
 // &oldui               the viewer's page is of an older build than its host
 // &captures            as if recordings were left in their folder
 // With no ?fixture (the dev server opened as it is): a few saved fights and a live one (DEFAULT).
-import { SAMPLE_EQUIPMENT_NAMES, sampleCharacter } from '@/dev/character'
+import { SAMPLE_EQUIPMENT_ICONS, SAMPLE_EQUIPMENT_NAMES, sampleCharacter } from '@/dev/character'
 import { queryChat, sampleChat, sampleGuilds } from '@/dev/chat'
 import { SAMPLE_BARTER_SHOPS, SAMPLE_MISSIONS, SAMPLE_RECORD_NAMES, sampleProgress } from '@/dev/progress'
 import type { Backend } from '@/lib/backend'
@@ -215,6 +215,7 @@ export async function createFixture(): Promise<Backend> {
       barterShops: LOCAL_BARTER?.shops ?? SAMPLE_BARTER_SHOPS,
       ...SAMPLE_RECORD_NAMES,
       equipment: SAMPLE_EQUIPMENT_NAMES,
+      equipmentIcons: SAMPLE_EQUIPMENT_ICONS,
       ...LOCAL_ALTERING?.names,
       ...LOCAL_NAMES,
     }),

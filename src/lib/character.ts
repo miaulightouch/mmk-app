@@ -113,6 +113,13 @@ export function wallet(inv: InventoryState | null | undefined, moneys: Record<nu
   })
 }
 
+/** Every money a wallet was seen to hold, of any character (the ones that can be shown), in order. */
+export function seenMoneys(characters: { records?: { inventory: InventoryState | null } | null }[]): number[] {
+  const s = new Set<number>()
+  for (const c of characters) for (const m of c.records?.inventory?.wallet ?? []) s.add(m.money)
+  return [...s].sort((a, b) => a - b)
+}
+
 /** Counts of each accepted quest's objectives, to tell which one moved last. */
 export type QuestCounts = Map<number, string>
 
