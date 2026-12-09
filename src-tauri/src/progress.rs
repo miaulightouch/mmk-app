@@ -148,6 +148,35 @@ pub struct InventoryState {
     pub wallet: Vec<MoneyStockState>,
     /// Gems and runes held.
     pub socketables: Vec<SocketableStockState>,
+    /// Every piece of equipment held, worn or not.
+    #[serde(default)]
+    pub equipment: Vec<HeldEquipmentState>,
+}
+
+/// One piece of equipment held (`GameNames.equipment` key).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HeldEquipmentState {
+    /// Its instance, as a decimal string (it does not fit a JS number).
+    pub id: String,
+    pub key: u32,
+    pub enhance: u32,
+    pub place: ItemPlace,
+    /// Worn now.
+    pub equipped: bool,
+}
+
+/// Where an item is held (`unknown`: not told).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum ItemPlace {
+    #[default]
+    Unknown,
+    Bag,
+    AccountStorage,
+    CharacterStorage,
 }
 
 /// How many of a gem or a rune (`GameNames.socketables` key) are held.
@@ -517,6 +546,22 @@ impl From<&v1::Records> for Records {
                         key: s.key,
                         count: s.count,
                         effects: s.effects.iter().map(GearEffect::from).collect(),
+                    })
+                    .collect(),
+                equipment: i
+                    .equipment
+                    .iter()
+                    .map(|e| HeldEquipmentState {
+                        id: e.id.to_string(),
+                        key: e.key,
+                        enhance: e.enhance,
+                        place: match e.place() {
+                            v1::ItemPlace::Bag => ItemPlace::Bag,
+                            v1::ItemPlace::AccountStorage => ItemPlace::AccountStorage,
+                            v1::ItemPlace::CharacterStorage => ItemPlace::CharacterStorage,
+                            v1::ItemPlace::Unspecified => ItemPlace::Unknown,
+                        },
+                        equipped: e.equipped,
                     })
                     .collect(),
             }),

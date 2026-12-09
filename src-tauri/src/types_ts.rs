@@ -24,9 +24,10 @@ use crate::profile::ProfileInfo;
 use crate::progress::{
     AbyssSeasonState, AbyssStageState, AlteringFacility, AlteringQueueState, AlteringState,
     AlteringWorkState, ArbeitBoardState, ArbeitJobState, ArbeitStatus, BarterPurchaseState,
-    CharacterProgress, DimensionState, InventoryState, ItemStockState, MembershipState,
-    MissionState, MoneyStockState, Progress, QuestKind, QuestObjectiveState, QuestState,
-    QuestStatus, RaidGroupState, RaidState, Records, SocketableStockState,
+    CharacterProgress, DimensionState, HeldEquipmentState, InventoryState, ItemPlace,
+    ItemStockState, MembershipState, MissionState, MoneyStockState, Progress, QuestKind,
+    QuestObjectiveState, QuestState, QuestStatus, RaidGroupState, RaidState, Records,
+    SocketableStockState,
 };
 use crate::push::{PushStatus, SubKeys, Subscription};
 use crate::replay::ReplayFrame;
@@ -160,6 +161,8 @@ fn generate() -> String {
         InventoryState,
         ItemStockState,
         SocketableStockState,
+        HeldEquipmentState,
+        ItemPlace,
         GearEffect,
         GearEffectKind,
         Socketable,

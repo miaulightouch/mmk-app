@@ -229,6 +229,7 @@ export function sampleProgress(now = Date.now() / 1000): Progress {
               { key: 900102, count: 1, effects: [] },
               { key: 900103, count: 2, effects: [] },
             ],
+            equipment: [],
           },
           // Product 1002 was bought once this week (twice: its limit), 2001 once today; 3001 was last week.
           barter: [
