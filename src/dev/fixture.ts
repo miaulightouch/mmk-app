@@ -146,6 +146,9 @@ export async function createFixture(): Promise<Backend> {
     latencyAvgMs: 0.04,
     latencyMaxMs: 0.2,
     inCombat: state === 'live',
+    // `?unidentified`: the game's traffic is read and whose account it is is not known yet.
+    profile: { known: !params.has('unidentified'), name: params.has('unidentified') ? '' : 'Tester' },
+    unidentified: params.has('unidentified'),
     usage,
   })
 
@@ -205,6 +208,7 @@ export async function createFixture(): Promise<Backend> {
       config = { ...config, prefs: prefs as Config['prefs'] }
     },
     status,
+    profile: () => status().profile,
     fights: history,
     fight: ({ id }) =>
       id === liveId && live ? live : fights.has(id as number) ? final(fight(id as number)).view : null,

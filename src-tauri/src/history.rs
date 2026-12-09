@@ -594,6 +594,10 @@ impl History {
         self.send(Job::Write { meta, snapshot, events, count, summary, part: Some(part) });
     }
 
+    /// A fight is being recorded (its `.part` file is open).
+    pub fn recording(&self) -> bool {
+        !self.live.lock().is_empty()
+    }
     /// Append the events of fights in progress to their `.part` files, when due.
     pub fn tick(&self) {
         for r in self.live.lock().values_mut() {
