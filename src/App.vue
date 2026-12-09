@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, useTemplateRef } from 'vue'
 import { useRoute } from 'vue-router'
 import HistoryDialog from '@/components/HistoryDialog.vue'
+import NotifyToasts from '@/components/NotifyToasts.vue'
 import ReplayBar from '@/components/ReplayBar.vue'
 import SideNav from '@/components/SideNav.vue'
 import TopBar from '@/components/TopBar.vue'
@@ -14,6 +15,7 @@ import { t } from '@/lib/i18n'
 import { inTauri } from '@/lib/backend'
 import { connect } from '@/lib/events'
 import { adopt, KeyRejected } from '@/lib/scanLink'
+import { useZoom } from '@/lib/zoom'
 import { useAppStore } from '@/stores/app'
 import { useUpdateStore } from '@/stores/update'
 
@@ -22,6 +24,8 @@ const history = useTemplateRef('history')
 const app = useAppStore()
 const route = useRoute()
 const update = useUpdateStore()
+// Ctrl + − 0 work with the menu closed too.
+useZoom()
 /** Opened without a working access key (a home-screen app starts with none): scan the host's QR code for one. */
 const scanning = ref(false)
 /** The keep-awake question waits while the scanner is up: two dialogs stacked, neither can be tapped. */
@@ -54,6 +58,7 @@ onMounted(async () => {
   <WebAccessDialog ref="web" />
   <ScanDialog v-model:open="scanning" @scanned="adopt" />
   <HistoryDialog ref="history" />
+  <NotifyToasts />
   <!-- Opened from another device: the screen stays on only from a tap (src/lib/awake.ts). -->
   <Modal v-model:open="askingAwake" narrow :title="t('恢復螢幕常亮')" :description="t('按「確定」保持螢幕不休眠')">
     <p text-sm text-muted>{{ t('按「確定」保持螢幕不休眠') }}</p>

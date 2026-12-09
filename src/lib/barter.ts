@@ -2,7 +2,7 @@
 // bought and when last; a purchase from before the cycle now running counts for nothing (the game does not
 // zero them), so what is left is the limit less those of this cycle. The cycle's start is worked out from the
 // character's reset time as the missions' (the shops' own is not known to be the same).
-import type { BarterProduct, BarterPurchaseState, BarterShop, CharacterProgress } from '@/types'
+import type { BarterProduct, BarterPurchaseState, BarterShop, CharacterProgress, InventoryState } from '@/types'
 
 const DAY = 86400
 
@@ -16,6 +16,9 @@ export type BarterRow = {
   priceItem: string
   priceIcon: string
   scope: BarterProduct['scope']
+  /** What is paid, as in `BarterProduct`: an item's key, or a money's (1-based) row; 0 for the other. */
+  priceKey: number
+  priceMoney: number
   conditional: boolean
   limit: number
   /** Times it can still be bought this cycle (`limit` if no limit is set: nothing to count). */
@@ -80,6 +83,8 @@ export function shopStock(
         priceItem: p.priceItem,
         priceIcon: p.priceIcon,
         scope: p.scope,
+        priceKey: p.priceKey,
+        priceMoney: p.priceMoney,
         conditional: p.conditional,
         limit: p.limit,
         left: p.limit > 0 ? Math.max(p.limit - used, 0) : 1,
@@ -125,4 +130,58 @@ export function byRegion<T extends { region: string; regionKey: string }>(list: 
     g.items.push(x)
   }
   return [...groups.filter((g) => g.regionKey), ...groups.filter((g) => !g.regionKey)]
+}
+
+/** What is wanted for the products still to buy, against what is held. */
+export type Need = {
+  /** `item:<key>` or `money:<row>`: tells what is paid. */
+  id: string
+  name: string
+  icon: string
+  /** All that is needed for every purchase still to make. */
+  need: number
+  /** Held in the bag, in the storages, and of money in the wallet; `null`: the amount held is not known. */
+  bag: number | null
+  storage: number | null
+  /** What is lacking (0: enough; `null`: not known). */
+  missing: number | null
+}
+
+/** What the products in `stocks` still to buy cost, by what is paid, against `inventory` (an item not in it is held
+    none; a money not in its wallet is not known). The ones with something lacking, or not known, come first. */
+export function needs(stocks: ShopStock[], inventory: InventoryState | null | undefined): Need[] {
+  const all = new Map<string, Need>()
+  for (const { rows } of stocks) {
+    for (const r of rows) {
+      const times = r.limit > 0 ? r.left : 1
+      if (times <= 0 || r.price <= 0 || (!r.priceKey && !r.priceMoney)) continue
+      const id = r.priceKey ? `item:${r.priceKey}` : `money:${r.priceMoney}`
+      const n = all.get(id) ?? {
+        id,
+        name: r.priceItem,
+        icon: r.priceIcon,
+        need: 0,
+        bag: null,
+        storage: null,
+        missing: null,
+      }
+      n.need += r.price * times
+      all.set(id, n)
+    }
+  }
+  for (const n of all.values()) {
+    if (!inventory) continue
+    if (n.id.startsWith('item:')) {
+      const it = inventory.items.find((x) => x.key === Number(n.id.slice(5)))
+      n.bag = it?.bag ?? 0
+      n.storage = (it?.accountStorage ?? 0) + (it?.characterStorage ?? 0)
+    } else {
+      const w = inventory.wallet.find((x) => x.money === Number(n.id.slice(6)))
+      if (w) n.bag = w.amount
+      n.storage = w ? 0 : null
+    }
+    if (n.bag !== null && n.storage !== null) n.missing = Math.max(n.need - n.bag - n.storage, 0)
+  }
+  const rank = (n: Need) => (n.missing === null ? 1 : n.missing > 0 ? 0 : 2)
+  return [...all.values()].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
 }

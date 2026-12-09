@@ -194,7 +194,7 @@ fn actor_view(r: &Roster, m: &Fight, id: u64, kind: Role, a: &ActorStats, total:
 /// Actors on our side of a fight, ranked, with their kind. Enemies are left out: whoever
 /// known players hit, whoever hits a known player or another ally, and NPCs that do not fight
 /// on our side.
-fn party<'a>(r: &Roster, m: &'a Fight) -> Vec<(u64, Role, &'a ActorStats)> {
+pub(crate) fn party<'a>(r: &Roster, m: &'a Fight) -> Vec<(u64, Role, &'a ActorStats)> {
     if personal_only(r, m) {
         return m
             .ranking()

@@ -28,6 +28,10 @@ pub const BOSS_WAIT: f64 = 10.0;
 const KILLED: u64 = 1 << v1::HitFlag::Killed as u64;
 /// Fights waiting for our character's name, at most (the oldest are left nameless).
 const MAX_UNNAMED: usize = 200;
+/// Fights kept while our own character was not known, to be judged again once it is (at most this many).
+const MAX_UNJUDGED: usize = 200;
+/// Seconds past the idle time that [`Fights::close_idle`] waits (the clock there is not the packets').
+const IDLE_GRACE: f64 = 0.5;
 
 /// What an event changed.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +78,11 @@ pub struct Fights {
     pub(crate) rec: Option<record::Recorder>,
     /// The fights closed last, oldest first, whose own character has no name yet.
     unnamed: Vec<u32>,
+    /// The fights kept (in `done`) while which character is ours was not known, oldest first: told once it is
+    /// (`rejudge`).
+    unjudged: Vec<u32>,
+    /// The current fight, when `close_idle` found it worth keeping (not asked again).
+    judged_idle: Option<u32>,
     /// Fights whose own character got its name only later, since last asked: (fight, name, job).
     named: Vec<(u32, String, Option<u32>)>,
     /// Corrections of hits no longer in the current fight (left as they were).
@@ -104,6 +113,8 @@ impl Fights {
             lead: vec![],
             rec: None,
             unnamed: vec![],
+            unjudged: vec![],
+            judged_idle: None,
             named: vec![],
             late: 0,
             effects: HashMap::new(),
@@ -129,10 +140,15 @@ impl Fights {
     /// in a zone not known (its start was not seen), where the one told as ours may be of the zone before.
     fn passing(&self, f: &Fight) -> bool {
         let r = &self.roster;
-        match f.zone.is_some() && !r.self_ids.is_empty() {
+        match self.self_known(f) {
             true => r.self_ids.iter().filter_map(|id| f.actors.get(id)).map(|a| a.hits).sum::<u32>() <= 1,
             false => view::shown_numbers(self, f).hits == 1,
         }
+    }
+
+    /// Whether which character is ours is known for `f`, closing now (see `passing`).
+    fn self_known(&self, f: &Fight) -> bool {
+        f.zone.is_some() && !self.roster.self_ids.is_empty()
     }
 
     /// Close the current fight (if it has hits) and start a fresh one. A fight not worth keeping (`passing`) is
@@ -157,6 +173,12 @@ impl Fights {
         }
         closed.roster = Some(self.roster.clone());
         closed.close();
+        if !self.self_known(&closed) {
+            if self.unjudged.len() >= MAX_UNJUDGED {
+                self.unjudged.remove(0);
+            }
+            self.unjudged.push(closed.id);
+        }
         if self.roster.self_ids.iter().any(|id| !self.roster.names.contains_key(id)) {
             if self.unnamed.len() >= MAX_UNNAMED {
                 self.unnamed.remove(0);
@@ -238,7 +260,10 @@ impl Fights {
             Some(Kind::SkillGrades(g)) => {
                 Arc::make_mut(&mut self.roster).grades.extend(g.grades.iter().map(|(k, v)| (*k, *v)));
             }
-            Some(Kind::SelfNamed(n)) => self.name_earlier(&n.name, n.job),
+            Some(Kind::SelfNamed(n)) => {
+                c.closed = self.rejudge(&n.name);
+                self.name_earlier(&n.name, n.job);
+            }
             Some(Kind::Cast(x)) => {
                 let f = &self.current;
                 if !f.is_empty() && x.t - f.last <= self.idle {
@@ -313,6 +338,54 @@ impl Fights {
         !f.is_empty() && t - f.last > self.idle && self.split()
     }
 
+    /// The current fight is over (no hit for the idle time as of `now`, the clock of the hits' times) and not
+    /// worth keeping (`passing`): drop it now, not when the next hit or zone comes. One worth keeping stays as
+    /// the current fight, as shown, until then. True if it was dropped. Live only: a history made again goes by
+    /// the times of its events, which give the same fights.
+    pub fn close_idle(&mut self, now: f64) -> bool {
+        let f = &self.current;
+        if f.is_empty() || now - IDLE_GRACE - f.last <= self.idle || self.judged_idle == Some(f.id) {
+            return false;
+        }
+        if self.passing(f) {
+            return self.split();
+        }
+        self.judged_idle = Some(f.id);
+        false
+    }
+
+    /// Our character's name is known now: the fights kept before, while it was not, that none of our side's
+    /// players was in (all of them named, none by this name) are dropped, their records too. True if any was.
+    fn rejudge(&mut self, name: &str) -> bool {
+        let gone: Vec<u32> = std::mem::take(&mut self.unjudged).into_iter().filter(|id| self.done.iter().find(|f| f.id == *id).is_some_and(|f| self.not_ours(f, name))).collect();
+        if gone.is_empty() {
+            return false;
+        }
+        self.forget(&gone);
+        if let Some(r) = &mut self.rec {
+            for id in gone {
+                r.discard(id);
+            }
+        }
+        true
+    }
+
+    /// Whether our side in `f` is known not to be `name`'s: it has players, each told by another name (a pet by
+    /// its owner's). One not named or not known stays in doubt, as ours may be that.
+    fn not_ours(&self, f: &Fight, name: &str) -> bool {
+        let r = self.roster_of(f);
+        let side = view::party(r, f);
+        !side.is_empty()
+            && side.iter().all(|(id, role, _)| {
+                let who = match role {
+                    view::Role::Player | view::Role::Me => Some(*id),
+                    view::Role::Pet => r.pets.get(id).map(|p| p.0),
+                    _ => None,
+                };
+                who.and_then(|w| r.names.get(&w)).is_some_and(|n| n != name)
+            })
+    }
+
     /// When the current fight is about to start, give it the skill uses just before.
     fn take_lead(&mut self, t: f64) {
         if self.current.is_empty() {
@@ -355,6 +428,7 @@ impl Fights {
     pub fn forget(&mut self, ids: &[u32]) {
         self.done.retain(|f| !ids.contains(&f.id));
         self.unnamed.retain(|id| !ids.contains(id));
+        self.unjudged.retain(|id| !ids.contains(id));
     }
 
     pub fn get(&self, id: u32) -> Option<&Fight> {

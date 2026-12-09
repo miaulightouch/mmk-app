@@ -58,6 +58,7 @@ input[type='number'] { appearance: textfield; }
 .seek:focus-visible { outline: none; }
 .seek:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--colors-accent); outline-offset: 2px; }
 /* As high as the replay bar's buttons; a larger handle for a finger. */
-@media (pointer: coarse), (max-width: 639.98px) { .seek { height: 32px; --track: 8px; --thumb: 22px; } }
+@media (pointer: coarse) { .seek { height: 32px; --track: 8px; --thumb: 22px; } }
+:root:not([data-bp~='sm']) .seek { height: 32px; --track: 8px; --thumb: 22px; }
 /* Sideways on a phone, clear of the notch. */
 :root.app-mode .replaybar { padding-left: max(calc(var(--spacing) * 2), env(safe-area-inset-left)); padding-right: max(calc(var(--spacing) * 2), env(safe-area-inset-right)); }

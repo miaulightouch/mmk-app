@@ -557,6 +557,10 @@ export type Config = {
    * The barter shops followed; None until the UI first saves it (then a device may bring what it remembered).
    */
   barter: BarterTrack | null
+  /**
+   * Which notifications are made, and when (src/notify.rs).
+   */
+  notify: NotifyConfig
 }
 
 /**
@@ -603,6 +607,10 @@ export type Prefs = {
    * Daily and weekly missions: those needing a membership the account lacks are left out.
    */
   hideMembershipMissions: boolean
+  /**
+   * The character page: moneys of the wallet not shown (`MoneyStockState.money`); one not listed is shown.
+   */
+  hiddenMoneys: Array<number>
 }
 
 /**
@@ -639,6 +647,122 @@ export type CloseAction = 'tray' | 'exit'
  * The language the UI is shown in; `auto` follows the system's, `region` the game's service (台版 正體中文, 日版 日本語).
  */
 export type Language = 'auto' | 'region' | 'zh-TW' | 'ja' | 'en'
+
+/**
+ * The host's notification settings: which notices are made, and when (kept in `Config`; a viewer with the admin key
+ * may change them too). What a device does with them is its own (`DevicePrefs`).
+ */
+export type NotifyConfig = {
+  enabled: boolean
+  altering: NotifyRule
+  daily: NotifyRule
+  weekly: NotifyRule
+  barter: NotifyRule
+  quest: NotifyRule
+  quiet: QuietHours
+}
+
+/**
+ * When one kind of notice is sent: where (none: not at all), and how long before its moment.
+ */
+export type NotifyRule = {
+  channels: Array<Channel>
+  /**
+   * Minutes before the moment (0: at it). Not used for barter: the stock is back at the shop's reset.
+   */
+  leadMins: number
+}
+
+/**
+ * Where a notice goes. Every notice sent is kept in the bell's list, wherever it goes; these say where it pops up.
+ */
+export type Channel = 'app' | 'remote' | 'native' | 'push'
+
+/**
+ * Hours in which notices are kept in the list without popping up (local time, minutes from midnight; `from` after
+ * `to` spans midnight).
+ */
+export type QuietHours = { on: boolean; from: number; to: number }
+
+/**
+ * The kinds of notice; each can be turned off (`NotifyConfig`), on the host and on a device.
+ */
+export type NoticeKind = 'altering' | 'daily' | 'weekly' | 'barter' | 'quest'
+
+/**
+ * A notice as a device shows it, in its language.
+ */
+export type Notification = {
+  /**
+   * 0 for one to come.
+   */
+  id: number
+  kind: NoticeKind
+  /**
+   * When it was (or is to be) sent (Unix seconds).
+   */
+  at: number
+  character: string
+  title: string
+  body: string
+  /**
+   * Sent in quiet hours: in the list, with no pop-up.
+   */
+  quiet: boolean
+  /**
+   * Where it pops up (none for one to come).
+   */
+  channels: Array<Channel>
+}
+
+/**
+ * The notices sent, newest first, and those to come, soonest first.
+ */
+export type NotifyList = { items: Array<Notification>; upcoming: Array<Notification> }
+
+/**
+ * What a device does with notices: its own, never the host's (`notify_device`).
+ */
+export type DevicePrefs = {
+  /**
+   * Pop up a notice as it comes (it is in the list either way).
+   */
+  toasts: boolean
+  /**
+   * Kinds this device does not pop up.
+   */
+  muted: Array<NoticeKind>
+}
+
+/**
+ * A browser's subscription (`PushSubscription.toJSON()`).
+ */
+export type Subscription = { endpoint: string; keys: SubKeys }
+
+export type SubKeys = {
+  /**
+   * The browser's public key (P-256, uncompressed, base64url).
+   */
+  p256dh: string
+  /**
+   * Its authentication secret (16 bytes, base64url).
+   */
+  auth: string
+}
+
+/**
+ * What a phone can ask about itself.
+ */
+export type PushStatus = {
+  /**
+   * The asking device is subscribed.
+   */
+  subscribed: boolean
+  /**
+   * How many devices are subscribed.
+   */
+  devices: number
+}
 
 export type WebAccess = {
   running: boolean
@@ -785,6 +909,34 @@ export type GameNames = {
    * The altering facilities' names as the game shows them, by `AlteringFacility` (missing: not known).
    */
   alteringFacilities: Partial<Record<AlteringFacility, string>>
+  /**
+   * The altering facilities' icons (`icon://localhost/facility/<name>.png`), by `AlteringFacility` (missing: none read).
+   */
+  alteringFacilityIcons: Partial<Record<AlteringFacility, string>>
+  /**
+   * Words in a quest's text as the game shows them, by marker (`world,<area>`, `fakeitem,<id>`).
+   */
+  questWords: { [key in string]: string }
+  /**
+   * The side quests' categories (`Epic`, `Guide`, …), by `QuestState.name`.
+   */
+  questCategories: { [key in string]: string }
+  /**
+   * Equipment names by item key.
+   */
+  equipment: { [key in number]: string }
+  /**
+   * Equipment icons (`IconKind::Item`) by item key; missing: none read.
+   */
+  equipmentIcons: { [key in number]: string }
+  /**
+   * Every consumable (`ItemStockState.key`): its name and icon.
+   */
+  items: { [key in number]: ItemInfo }
+  /**
+   * The moneys (`MoneyStockState.money`): name and icon.
+   */
+  moneys: { [key in number]: ItemInfo }
 }
 
 /**
@@ -979,6 +1131,12 @@ export type BarterProduct = {
   itemIcon: string
   priceIcon: string
   /**
+   * What is paid, to match with what is held: the item's key (0: not an item), or the money as its 1-based row
+   * (0: not money).
+   */
+  priceKey: number
+  priceMoney: number
+  /**
    * When it is on sale (Unix seconds; 0: no start or no end).
    */
   start: number
@@ -1001,6 +1159,21 @@ export type AlteringItem = {
    * Its icon (`IconKind::Item`; '': none).
    */
   icon: string
+}
+
+/**
+ * An item's or a money's name and icon.
+ */
+export type ItemInfo = {
+  /**
+   * As the game shows it ('': not known).
+   */
+  name: string
+  /**
+   * Its icon ('': none), of the kind `rune` says: a rune's (`IconKind::Rune`) or else an item's.
+   */
+  icon: string
+  rune: boolean
 }
 
 /**
@@ -1078,9 +1251,17 @@ export type Records = {
    */
   barter: Array<BarterPurchaseState> | null
   /**
+   * What the character holds, once told.
+   */
+  inventory: InventoryState | null
+  /**
    * What the altering (processing) facilities are making, once told.
    */
   altering: AlteringState | null
+  /**
+   * The quests the game's quest log lists (not the part-time jobs), once told.
+   */
+  quests: Array<QuestState> | null
 }
 
 export type AbyssSeasonState = {
@@ -1174,6 +1355,10 @@ export type ArbeitJobState = {
    * Who gives it (internal name; shown as `GameNames::npcs` names it).
    */
   npc: string
+  /**
+   * Its giver's portrait (`IconKind::Npc`; empty: none).
+   */
+  npcIcon: string
 }
 
 /**
@@ -1225,6 +1410,103 @@ export type AlteringWorkState = {
  * An altering facility, by what it works.
  */
 export type AlteringFacility = 'unknown' | 'metal' | 'wood' | 'cloth' | 'leather' | 'medicine' | 'food'
+
+/**
+ * What the character holds: items by kind, and money.
+ */
+export type InventoryState = { items: Array<ItemStockState>; wallet: Array<MoneyStockState> }
+
+/**
+ * How many of an item (`BarterProduct.price_key`) are in the bag and in the storages.
+ */
+export type ItemStockState = {
+  key: number
+  bag: number
+  /**
+   * The account's storage (the same for every character), and the character's own.
+   */
+  accountStorage: number
+  characterStorage: number
+}
+
+/**
+ * How much of a money (`BarterProduct.price_money`) is held.
+ */
+export type MoneyStockState = { money: number; amount: number }
+
+/**
+ * A quest of the character's, as the game told it (text may hold the game's own markers).
+ */
+export type QuestState = {
+  /**
+   * Its active quest.
+   */
+  instance: number
+  /**
+   * Its quest (the client's id).
+   */
+  quest: number
+  kind: QuestKind
+  /**
+   * The client's own name for it.
+   */
+  name: string
+  title: string
+  description: string
+  /**
+   * Who gives it (internal name; shown as `GameNames::npcs` names it).
+   */
+  npc: string
+  status: QuestStatus
+  /**
+   * When it was accepted (Unix seconds; 0: not yet).
+   */
+  accepted: number
+  /**
+   * When it must be done by (Unix seconds; 0: no limit or not accepted).
+   */
+  deadline: number
+  /**
+   * Its reward was taken.
+   */
+  rewarded: boolean
+  /**
+   * The step it is at (0-based; -1: not accepted) and its title.
+   */
+  step: number
+  stepTitle: string
+  /**
+   * What the step asks, with the progress.
+   */
+  objectives: Array<QuestObjectiveState>
+  /**
+   * It can be done again.
+   */
+  repeatable: boolean
+  /**
+   * Its giver's portrait (`IconKind::Npc`; empty: none).
+   */
+  npcIcon: string
+}
+
+export type QuestObjectiveState = {
+  text: string
+  count: number
+  /**
+   * What it takes (0: not known).
+   */
+  goal: number
+}
+
+/**
+ * The client's quest types (`main`, `side`, `lowMain`, `event`).
+ */
+export type QuestKind = 'unknown' | 'main' | 'side' | 'lowMain' | 'event'
+
+/**
+ * Where a quest is (`open`: not accepted).
+ */
+export type QuestStatus = 'open' | 'accepted' | 'done'
 
 /**
  * One line said in a guild channel.
@@ -1328,6 +1610,83 @@ export type ChatRegion = {
  * What a line heard live is told with: its game service and guild.
  */
 export type ChatHeard = { region: string; guild: string; name: string; lines: Array<ChatLine> }
+
+/**
+ * What our character is doing.
+ */
+export type Activity =
+  'unknown' | 'idle' | 'combat' | 'gathering' | 'fishing' | 'crafting' | 'riding' | 'resting' | 'down'
+
+/**
+ * Where a piece of equipment is worn.
+ */
+export type EquipSlot =
+  'other' | 'weapon' | 'head' | 'top' | 'bottom' | 'gloves' | 'shoes' | 'ring1' | 'ring2' | 'necklace' | 'emblem'
+
+/**
+ * How much is carried, and how much can be (either not known yet: None).
+ */
+export type Load = { weight: number | null; capacity: number | null }
+
+/**
+ * A piece of equipment worn.
+ */
+export type Gear = {
+  slot: EquipSlot
+  /**
+   * Its key (`GameNames.equipment`).
+   */
+  key: number
+  /**
+   * Enhanced to +N.
+   */
+  enhance: number
+  /**
+   * Its combat attribute, and before what raises it.
+   */
+  attribute: number
+  baseAttribute: number
+  durability: number | null
+  rune: boolean
+  /**
+   * Sockets it has, and how many hold something.
+   */
+  sockets: number
+  socketed: number
+  amplify: number
+  slotBonus: number
+  enchanted: boolean
+  /**
+   * Its dye, as the end of its icon's name (`<icon>.<dye>`: the icon as dyed so); '': not dyed, or not told.
+   */
+  dye: string
+}
+
+/**
+ * Our character now (`character` command, `character` web event).
+ */
+export type Character = {
+  name: string | null
+  /**
+   * Job key (`GameNames.jobs`).
+   */
+  job: number | null
+  level: number | null
+  combatScore: number | null
+  /**
+   * Zone key (`GameNames.zones`; 0: in a zone not known).
+   */
+  zone: number | null
+  activity: Activity
+  bag: Load | null
+  accountStorage: Load | null
+  characterStorage: Load | null
+  /**
+   * What it wears, once told (`equipment_known`): weapon first.
+   */
+  equipment: Array<Gear>
+  equipmentKnown: boolean
+}
 
 /**
  * What the last look for an update found. Kept here, so a window made again (from the tray) shows it
@@ -1521,8 +1880,17 @@ export type Command =
   | 'game_names'
   | 'icons_ready'
   | 'progress'
+  | 'character'
   | 'guild_chat'
   | 'guild_chat_guilds'
+  | 'notifications'
+  | 'notify_device'
+  | 'push_key'
+  | 'push_subscribe'
+  | 'push_unsubscribe'
+  | 'push_status'
+  | 'push_test'
+  | 'notify_try'
   | 'extensions'
   | 'ext_call'
   | 'ext_remove'
@@ -1587,4 +1955,32 @@ export const DEFAULT_CONFIG: Config = {
   },
   prefs: null,
   barter: null,
+  notify: {
+    enabled: true,
+    altering: {
+      channels: ['app', 'remote'],
+      leadMins: 0,
+    },
+    daily: {
+      channels: ['app', 'remote'],
+      leadMins: 60,
+    },
+    weekly: {
+      channels: ['app', 'remote'],
+      leadMins: 360,
+    },
+    barter: {
+      channels: ['app', 'remote'],
+      leadMins: 0,
+    },
+    quest: {
+      channels: ['app', 'remote'],
+      leadMins: 30,
+    },
+    quiet: {
+      on: false,
+      from: 1380,
+      to: 480,
+    },
+  },
 }

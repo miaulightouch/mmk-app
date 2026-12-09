@@ -3,18 +3,22 @@
 use std::path::PathBuf;
 use ts_rs::{Config, TS};
 
+use crate::character::{Activity, Character, EquipSlot, Gear, Load};
 use crate::chat::{ChatGuild, ChatGuilds, ChatHeard, ChatLine, ChatPage, ChatQuery, ChatRegion};
 use crate::dev::{DevRecording, DevReplayInfo};
 use crate::engine::{State, Status};
 use crate::ext::ExtEvent;
 use crate::game::{
     AbyssDifficulty, AbyssGroupInfo, AbyssSchedule, AbyssStageInfo, AlteringItem, ArbeitDifficulty, ArbeitInfo, ArbeitKind, BarterCycle, BarterProduct, BarterScope, BarterShop, DimensionHoleLimits,
-    GameNames, MissionInfo, RaidGroupInfo, RaidInfo, RaidSchedule,
+    GameNames, ItemInfo, MissionInfo, RaidGroupInfo, RaidInfo, RaidSchedule,
 };
+use crate::notify::{Channel, DevicePrefs, NoticeKind, Notification, NotifyConfig, NotifyList, NotifyRule, QuietHours};
 use crate::progress::{
     AbyssSeasonState, AbyssStageState, AlteringFacility, AlteringQueueState, AlteringState, AlteringWorkState, ArbeitBoardState, ArbeitJobState, ArbeitStatus, BarterPurchaseState, CharacterProgress,
-    DimensionState, MembershipState, MissionState, Progress, RaidGroupState, RaidState, Records,
+    DimensionState, InventoryState, ItemStockState, MembershipState, MissionState, MoneyStockState, Progress, QuestKind, QuestObjectiveState, QuestState, QuestStatus, RaidGroupState, RaidState,
+    Records,
 };
+use crate::push::{PushStatus, SubKeys, Subscription};
 use crate::replay::ReplayFrame;
 use crate::sysstat::Usage;
 use crate::update::UpdateState;
@@ -69,6 +73,17 @@ fn generate() -> String {
         LimitBy,
         CloseAction,
         Language,
+        NotifyConfig,
+        NotifyRule,
+        Channel,
+        QuietHours,
+        NoticeKind,
+        Notification,
+        NotifyList,
+        DevicePrefs,
+        Subscription,
+        SubKeys,
+        PushStatus,
         Access,
         AccessUrl,
         DeviceInfo,
@@ -90,6 +105,7 @@ fn generate() -> String {
         BarterScope,
         BarterProduct,
         AlteringItem,
+        ItemInfo,
         Progress,
         CharacterProgress,
         MissionState,
@@ -108,6 +124,13 @@ fn generate() -> String {
         AlteringQueueState,
         AlteringWorkState,
         AlteringFacility,
+        InventoryState,
+        ItemStockState,
+        MoneyStockState,
+        QuestState,
+        QuestObjectiveState,
+        QuestKind,
+        QuestStatus,
         ChatLine,
         ChatQuery,
         ChatPage,
@@ -115,6 +138,11 @@ fn generate() -> String {
         ChatGuilds,
         ChatRegion,
         ChatHeard,
+        Activity,
+        EquipSlot,
+        Load,
+        Gear,
+        Character,
         UpdateState,
         BuildInfo,
         DecoderBuild,

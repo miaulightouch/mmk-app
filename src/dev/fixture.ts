@@ -10,7 +10,9 @@
 // &oldui               the viewer's page is of an older build than its host
 // &captures            as if recordings were left in their folder
 // With no ?fixture (the dev server opened as it is): a few saved fights and a live one (DEFAULT).
+import { SAMPLE_EQUIPMENT_ICONS, SAMPLE_EQUIPMENT_NAMES, sampleCharacter } from '@/dev/character'
 import { queryChat, sampleChat, sampleGuilds } from '@/dev/chat'
+import { deviceLang, sampleNotices, TRY_WORDS } from '@/dev/notify'
 import { SAMPLE_BARTER_SHOPS, SAMPLE_MISSIONS, SAMPLE_RECORD_NAMES, sampleProgress } from '@/dev/progress'
 import type { Backend } from '@/lib/backend'
 import { UI_COMMIT } from '@/lib/build'
@@ -19,9 +21,14 @@ import type {
   AlteringState,
   BarterPurchaseState,
   BarterShop,
+  Character,
   ChatGuilds,
   ChatLine,
+  InventoryState,
   ChatQuery,
+  Language,
+  Notification,
+  Channel,
   Command,
   Config,
   FightSummary,
@@ -31,6 +38,7 @@ import type {
   Progress,
   ReplayFrame,
   Status,
+  Subscription,
   TimelineDetail,
 } from '@/types'
 
@@ -40,9 +48,18 @@ const local = import.meta.glob<{ default: unknown }>('./local/*.json', { eager: 
 const LOCAL_CHAT = local['./local/chat.json']?.default as { guilds: ChatGuilds; lines: Record<string, ChatLine[]> } | undefined
 const LOCAL_PROGRESS = local['./local/progress.json']?.default as Progress | undefined
 const LOCAL_NAMES = local['./local/names.json']?.default as Partial<GameNames> | undefined
+// Our character as an install saw it (src/dev/local/character.json): shown in place of the sample.
+const LOCAL_CHARACTER = local['./local/character.json']?.default as Character | undefined
 // Real barter shops and what a character bought (src/dev/local/barter.json): shown in place of the samples.
 const LOCAL_BARTER = local['./local/barter.json']?.default as
-  { shops: BarterShop[]; dailyReset: number; weeklyReset: number; purchases: BarterPurchaseState[] } | undefined
+  | {
+      shops: BarterShop[]
+      dailyReset: number
+      weeklyReset: number
+      purchases: BarterPurchaseState[]
+      inventory?: InventoryState
+    }
+  | undefined
 // Real altering queues as told at `t` (src/dev/local/altering.json, from mmk-cli altering --dump), with their names:
 // shown in place of the samples, moved in time so that `t` is now.
 const LOCAL_ALTERING = local['./local/altering.json']?.default as
@@ -98,7 +115,12 @@ export async function createFixture(): Promise<Backend> {
   }
 
   const handlers: Record<string, ((p: unknown) => void)[]> = {}
-  const emit = (name: string, payload: unknown) => (handlers[name] || []).forEach((h) => h(payload))
+  /** Notices sent since the page opened (kept, as the app keeps them, for the list asked for after). */
+  const sent: Notification[] = []
+  const emit = (name: string, payload: unknown) => {
+    if (name === 'notify') sent.unshift(payload as Notification)
+    ;(handlers[name] || []).forEach((h) => h(payload))
+  }
   // For the UI's tests: the host says something the page did not ask for (the service followed changed).
   ;(window as unknown as { __fixtureEmit: typeof emit }).__fixtureEmit = emit
   let config: Config = {
@@ -222,6 +244,8 @@ export async function createFixture(): Promise<Backend> {
       missions: SAMPLE_MISSIONS,
       barterShops: LOCAL_BARTER?.shops ?? SAMPLE_BARTER_SHOPS,
       ...SAMPLE_RECORD_NAMES,
+      equipment: SAMPLE_EQUIPMENT_NAMES,
+      equipmentIcons: SAMPLE_EQUIPMENT_ICONS,
       ...LOCAL_ALTERING?.names,
       ...LOCAL_NAMES,
     }),
@@ -235,7 +259,7 @@ export async function createFixture(): Promise<Backend> {
             ...c,
             dailyReset: b.dailyReset,
             weeklyReset: b.weeklyReset,
-            records: c.records && { ...c.records, barter: b.purchases },
+            records: c.records && { ...c.records, barter: b.purchases, inventory: b.inventory ?? c.records.inventory },
           })),
         }
       }
@@ -258,6 +282,7 @@ export async function createFixture(): Promise<Backend> {
       return queryChat(CHAT[g] ?? [], c, g)
     },
     guild_chat_guilds: () => LOCAL_CHAT?.guilds ?? sampleGuilds(),
+    character: () => LOCAL_CHARACTER ?? sampleCharacter(),
     icons_ready: () => true,
     region_info: () => ({ active: params.get('region') === 'jp' ? 'jp' : 'tw', setting: 'auto', running: [params.get('region') === 'jp' ? 'jp' : 'tw'] }),
     web_access: () => ({ running: false, error: null, urls: [] }),
@@ -271,7 +296,39 @@ export async function createFixture(): Promise<Backend> {
     update_state: () => ({ latest: null, checked: true, checking: false, error: null }),
     check_update: () => ({ latest: null, checked: true, checking: false, error: null }),
     install_update: () => false,
+    notifications: ({ device }) => {
+      const d = devices.get(String(device))
+      const l = sampleNotices(deviceLang(d?.lang, d?.browser ?? ''), Date.now() / 1000)
+      return { ...l, items: [...sent, ...l.items] }
+    },
+    notify_device: ({ id, lang, browser }) => {
+      devices.set(String(id), { lang: lang as Language, browser: String(browser ?? '') })
+    },
+    // The host's key (a made-up one: the e2e tests' browser has a fake push service), and the phones it sends to.
+    push_key: () => 'BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    push_subscribe: ({ id, subscription }) => {
+      pushed.set(String(id), subscription as Subscription)
+    },
+    push_unsubscribe: ({ id }) => {
+      pushed.delete(String(id))
+    },
+    push_status: ({ id }) => ({ subscribed: pushed.has(String(id)), devices: pushed.size }),
+    // What the page asked the host to send (__fixturePushTests): the e2e tests look at it.
+    push_test: ({ id }) => {
+      const w = window as unknown as { __fixturePushTests?: string[] }
+      ;(w.__fixturePushTests ||= []).push(String(id))
+    },
+    // As the app: shown, not kept.
+    notify_try: ({ channels }) => {
+      const [title, body] = TRY_WORDS[deviceLang(undefined, navigator.language)]
+      const n: Notification = { id: 0, kind: 'altering', at: Date.now() / 1000, character: '', title, body, quiet: false, channels: channels as Channel[] }
+      ;(handlers.notify || []).forEach((h) => h(n))
+    },
   }
+  /** What each device said (notify_device). A notice comes as the app sends it: `__fixtureEmit('notify', …)`. */
+  const devices = new Map<string, { lang: Language; browser: string }>()
+  /** The phones subscribed to Web Push, by device id (push_subscribe). */
+  const pushed = new Map<string, Subscription>()
 
   if (liveId !== null) setTimeout(play, 300)
   return {

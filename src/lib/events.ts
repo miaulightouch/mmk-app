@@ -3,12 +3,14 @@ import { api, listen, readOnly } from '@/lib/backend'
 import type { Tail } from '@/lib/tail'
 import { useAppStore } from '@/stores/app'
 import { useBarterStore } from '@/stores/barter'
+import { useCharacterStore } from '@/stores/character'
 import { useChatStore } from '@/stores/chat'
 import { useMeterStore } from '@/stores/meter'
 import { useNamesStore } from '@/stores/names'
+import { useNotifyStore } from '@/stores/notify'
 import { usePrefsStore } from '@/stores/prefs'
 import { useProgressStore } from '@/stores/progress'
-import type { BarterTrack, ChatHeard, FightSummary, MeterView, Prefs, Progress, Status } from '@/types'
+import type { BarterTrack, Character, ChatHeard, FightSummary, MeterView, Notification, Prefs, Progress, Status } from '@/types'
 
 export async function connect() {
   const app = useAppStore()
@@ -18,6 +20,8 @@ export async function connect() {
   const progress = useProgressStore()
   const chat = useChatStore()
   const barter = useBarterStore()
+  const character = useCharacterStore()
+  const notify = useNotifyStore()
 
   let pending: MeterView | null = null
   let frame = 0
@@ -57,10 +61,14 @@ export async function connect() {
     listen('icons', () => (names.iconsReady = true)),
     listen<Progress>('progress', (p) => (progress.progress = p)),
     listen<ChatHeard>('guild-chat', (h) => chat.hear(h)),
+    listen<Character>('character', (c) => (character.now = c)),
     // A viewer's display preferences are its own (its settings page); only the host's own characters carry over.
     listen<Prefs>('prefs', (p) => (readOnly() ? (prefs.selfNames = p.selfNames) : prefs.applyPrefs(p))),
     // The barter page's list is shared by every device, viewers too.
     listen<BarterTrack>('barter', (b) => barter.apply(b)),
+    // A notice, in this device's language; the list again after a reconnect (lib/web.ts).
+    listen<Notification>('notify', (n) => notify.hear(n)),
+    listen('notices', () => notify.load()),
     // Changed outside the settings page (`MMK.exe --web on|off`).
     listen('config', async () => (app.config = await api.getConfig())),
   ])
@@ -74,9 +82,11 @@ export async function connect() {
   } else if (app.config.prefs) prefs.applyPrefs(app.config.prefs)
   else void prefs.setPrefs({})
   barter.start(app.config.barter)
+  void notify.start()
   void names.load()
   names.iconsReady = await api.iconsReady()
   app.status = await api.status()
+  character.now = await api.character().catch(() => null)
   meter.history = await api.fights()
   const cur = meter.current
   if (cur) {

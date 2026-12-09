@@ -3,11 +3,14 @@
 // The form starts as a copy of the app's settings: their defaults live in the app only (src-tauri/src/lib.rs).
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import BuildRows from '@/components/BuildRows.vue'
 import ModeSwitch from '@/components/ModeSwitch.vue'
+import MoneyChoices from '@/components/MoneyChoices.vue'
 import SettingRow from '@/components/SettingRow.vue'
 import Icon from '@/components/Icon.vue'
 import NumberField from '@/components/ui/NumberField.vue'
+import MultiSelect from '@/components/ui/MultiSelect.vue'
 import Select from '@/components/ui/Select.vue'
 import Toggle from '@/components/ui/Toggle.vue'
 import { api, readOnly } from '@/lib/backend'
@@ -22,7 +25,8 @@ import { useAppStore } from '@/stores/app'
 import { useMeterStore } from '@/stores/meter'
 import { usePrefsStore } from '@/stores/prefs'
 import { useUpdateStore } from '@/stores/update'
-import type { Config, DeviceInfo } from '@/types'
+import { clockOf, deviceId, minutesOf } from '@/lib/notify'
+import type { Channel, Config, DeviceInfo } from '@/types'
 import { host, N, t, type LangPref } from '@/lib/i18n'
 import { useLanguage } from '@/lib/language'
 
@@ -43,6 +47,7 @@ const TABS = [
   { key: 'capture', text: N('擷取'), title: N('網路擷取') },
   { key: 'display', text: N('顯示'), title: N('顯示') },
   { key: 'window', text: N('視窗'), title: N('視窗與系統匣') },
+  { key: 'notify', text: N('通知'), title: N('通知') },
   { key: 'web', text: N('遠端檢視'), title: N('遠端檢視') },
   { key: 'ext', text: N('擴充元件'), title: N('擴充元件') },
   { key: 'dev', text: N('開發'), title: N('開發用') },
@@ -50,11 +55,14 @@ const TABS = [
 ] as const
 /** Tabs a viewer sees but cannot change: the app refuses it too (`Config::for_remote`). */
 const HOST_ONLY: string[] = ['web', 'ext', 'dev', 'about']
-const tab = ref<string>('capture')
+const route = useRoute()
+// Opened at a tab (the bell's 通知設定: ?tab=notify).
+const tab = ref<string>(typeof route.query.tab === 'string' && TABS.some((x) => x.key === route.query.tab) ? route.query.tab : 'capture')
 /** The dev tab in dev builds (where `dev` is known), and in others while recordings are left to find. */
 const tabs = computed(() => TABS.filter((x) => x.key !== 'dev' || dev.value || hasCaptures.value))
 // On a phone the tabs are a row on top: swipe sideways over the page to the next.
-useTabSwipe(root, () => tabs.value.map((x) => x.key), tab, narrow)
+const pane = ref<HTMLElement | null>(null)
+useTabSwipe(root, () => tabs.value.map((x) => x.key), tab, narrow, pane)
 
 /** Tailscale is installed here, so its integration can be turned on; asked when the 遠端檢視 tab opens. */
 const tailscale = ref(false)
@@ -68,7 +76,7 @@ watch(tab, (now) => {
 /** Under the Tailscale button. */
 const tailscaleHint = computed(() => {
   if (!tailscale.value && !form.value?.webTailscale) return t('這台電腦沒有安裝 Tailscale。')
-  return t('手機用 https 連線才能保持螢幕常亮；需在 Tailscale 管理後台開啟 HTTPS。')
+  return t('讓手機保持螢幕常亮；需在 Tailscale 管理後台開啟 HTTPS 憑證。')
 })
 
 // The app looks for updates at start and every few hours; again here if no look has got through yet.
@@ -293,6 +301,47 @@ const language = computed<LangPref>({
 })
 const LANG_OPTIONS = lang.options
 
+/** The notices made, each with how long before its moment (barter's stock is back at the shop's reset: no lead). */
+const NOTICE_ROWS = [
+  { key: 'altering', title: N('加工完成'), hint: N('加工設施做完一件時。設提前幾分鐘，會在完成前通知。') },
+  { key: 'daily', title: N('每日任務未完成'), hint: N('每日任務重置前，今天玩過的角色還有沒做完的任務時。') },
+  { key: 'weekly', title: N('每週任務未完成'), hint: N('每週任務重置前，本週玩過的角色還有沒做完的任務時。') },
+  { key: 'barter', title: N('以物易物可再買'), hint: N('商店庫存追蹤裡追蹤的商品這一輪買完了，在商店重置時。') },
+  { key: 'quest', title: N('任務快結束'), hint: N('進行中的任務或打工到期前。') },
+] as const
+/** Quiet hours, as the time fields show them. */
+const quietFrom = computed({
+  get: () => clockOf(form.value?.notify.quiet.from ?? 0),
+  set: (v: string) => form.value && (form.value.notify.quiet.from = minutesOf(v, form.value.notify.quiet.from)),
+})
+const quietTo = computed({
+  get: () => clockOf(form.value?.notify.quiet.to ?? 0),
+  set: (v: string) => form.value && (form.value.notify.quiet.to = minutesOf(v, form.value.notify.quiet.to)),
+})
+/** Where a notice can go; Web Push (to a phone, also with its page closed) is offered but not provided yet. */
+const CHANNELS = computed(() => [
+  { value: 'app' as Channel, text: t('MMK 視窗') },
+  { value: 'remote' as Channel, text: t('遠端檢視頁面') },
+  { value: 'native' as Channel, text: t('Windows 通知') },
+  { value: 'push' as Channel, text: t('手機推播'), note: pushDevices.value ? undefined : t('尚無手機啟用') },
+])
+/** Where the rules send notices now (as set here, saved or not): where a try goes. */
+const chosenChannels = computed(() => {
+  const n = form.value?.notify
+  if (!n) return []
+  const all = new Set(NOTICE_ROWS.flatMap((r) => n[r.key].channels))
+  return CHANNELS.value.map((c) => c.value).filter((c) => all.has(c))
+})
+// Web Push is turned on from each phone (its own settings page); here, how many phones the host sends to.
+const pushDevices = ref(0)
+watch(tab, (now) => now === 'notify' && void api.pushStatus(deviceId()).then((s) => (pushDevices.value = s.devices)).catch(() => {}), { immediate: true })
+const tried = ref(false)
+async function tryNotice() {
+  await api.notifyTry(chosenChannels.value).catch(() => {})
+  tried.value = true
+  setTimeout(() => (tried.value = false), 3000)
+}
+
 // Replaying a recording in place of capturing: dev builds only (devRecordings fails in others).
 /** What can be replayed; null in release builds, where the section is left out. */
 const dev = ref<DevReplayInfo | null>(null)
@@ -396,7 +445,7 @@ onMounted(async () => {
       </TabsTrigger>
     </TabsList>
     <form flex-1 flex flex-col min-w-0 min-h-0 @submit.prevent="save">
-      <div flex-1 min-h-0 overflow-auto px-6 py-4 max-sm:p-3>
+      <div ref="pane" flex-1 min-h-0 overflow-auto px-6 py-4 max-sm:p-3>
         <p v-if="remote && app.config && !app.admin" class="empty">
           {{ t('要用管理模式的連結開啟，才能修改主機設定。') }}
         </p>
@@ -456,11 +505,11 @@ onMounted(async () => {
                   :title="t('語言')"
                   :hint="
                     t(
-                      '「跟隨遊戲版本」：台版用正體中文、日版用日本語。',
+                      '「自動（遊戲版本）」：台版用正體中文、日版用日本語。',
                     )
                   "
                 >
-                  <Select v-model="language" :options="LANG_OPTIONS" :label="t('語言')" w-40 />
+                  <Select v-model="language" :options="LANG_OPTIONS" :label="t('語言')" min-w-40 w-max max-w-full />
                 </SettingRow>
                 <SettingRow :title="t('列出寵物')" toggle>
                   <Toggle v-model="form.showPets" />
@@ -504,6 +553,9 @@ onMounted(async () => {
                 >
                   <Toggle v-model="form.hideMembershipMissions" />
                 </SettingRow>
+                <SettingRow :title="t('角色資訊的貨幣')" below>
+                  <MoneyChoices grow />
+                </SettingRow>
                 <SettingRow :title="t('曲線平滑')" :hint="t('不會比「DPS 圖精細度」更細。')">
                   <Select v-model="form.smoothSecs" :options="SMOOTH" :label="t('曲線平滑')" w-40 />
                 </SettingRow>
@@ -528,6 +580,63 @@ onMounted(async () => {
                 </SettingRow>
                 <SettingRow :title="t('啟動時收進系統匣')" toggle>
                   <Toggle v-model="form.startInTray" />
+                </SettingRow>
+              </template>
+
+              <template v-else-if="tb.key === 'notify'">
+                <SettingRow
+                  :title="t('啟用通知')"
+                  :hint="t('每種通知可選送到哪裡，都不選就不通知。遠端檢視頁面要開著才收得到；手機推播需先在手機上啟用。')"
+                  toggle
+                >
+                  <Toggle v-model="form.notify.enabled" :label="t('啟用通知')" />
+                </SettingRow>
+                <SettingRow
+                  v-for="r in NOTICE_ROWS"
+                  :key="r.key"
+                  :title="t(r.title)"
+                  :hint="t(r.hint)"
+                  :off="!form.notify.enabled"
+                  wrap
+                >
+                  <NumberField
+                    v-if="r.key !== 'barter'"
+                    v-model="form.notify[r.key].leadMins"
+                    :unit="t('分')"
+                    :min="0"
+                    :max="10080"
+                    :label="t('{name}：提前幾分鐘', { name: t(r.title) })"
+                    :disabled="!form.notify[r.key].channels.length"
+                  />
+                  <MultiSelect
+                    v-model="form.notify[r.key].channels"
+                    :options="CHANNELS"
+                    :none="t('不通知')"
+                    :label="t('{name}：通知到哪裡', { name: t(r.title) })"
+                    :disabled="!form.notify.enabled"
+                    w-72
+                  />
+                </SettingRow>
+                <SettingRow :title="t('手機推播')" :hint="t('手機推播要在手機上啟用：用手機開啟遠端檢視頁面，到「設定」的「通知」按「在這支手機啟用推播」。目前有 {n} 支手機啟用。', { n: pushDevices })" />
+                <SettingRow
+                  :title="t('安靜時段')"
+                  :hint="t('這段時間的通知只記在鈴鐺的清單裡，不跳出，也不發 Windows 通知與手機推播。依這台電腦的時間。')"
+                  :off="!form.notify.enabled"
+                  wrap
+                >
+                  <input v-model="quietFrom" class="field" w-34 font-mono type="time" :aria-label="t('安靜時段開始')" :disabled="!form.notify.quiet.on" />
+                  <span text-muted>–</span>
+                  <input v-model="quietTo" class="field" w-34 font-mono type="time" :aria-label="t('安靜時段結束')" :disabled="!form.notify.quiet.on" />
+                  <Toggle v-model="form.notify.quiet.on" :label="t('安靜時段')" />
+                </SettingRow>
+                <SettingRow
+                  :title="t('試發一則通知')"
+                  :hint="t('發一則試用通知，不記在鈴鐺清單。')"
+                  :off="!form.notify.enabled || !chosenChannels.length"
+                  wrap
+                >
+                  <span v-if="tried" text-xs text-muted role="status">{{ t('已發出') }}</span>
+                  <button type="button" class="btn" :disabled="!form.notify.enabled || !chosenChannels.length" @click="tryNotice">{{ t('試發') }}</button>
                 </SettingRow>
               </template>
 

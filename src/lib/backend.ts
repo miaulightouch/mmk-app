@@ -4,23 +4,30 @@ import type { Tail } from '@/lib/tail'
 import type {
   BarterTrack,
   BuildInfo,
+  Character,
   ChatGuilds,
   ChatPage,
   ChatQuery,
   Command,
   Config,
   DeviceInfo,
+  DevicePrefs,
   DevReplayInfo,
   FightSummary,
   ExtensionInfo,
   GameNames,
   HitLog,
+  Language,
   MeterView,
+  NotifyList,
+  Channel,
   Prefs,
   Progress,
+  PushStatus,
   RegionInfo,
   ReplayFrame,
   Status,
+  Subscription,
   TimelineDetail,
   UpdateState,
   WebAccess,
@@ -30,7 +37,7 @@ export interface Backend {
   invoke<T>(cmd: Command, args?: Record<string, unknown>): Promise<T>
   listen<T>(event: string, cb: (payload: T) => void): Promise<() => void>
   /** URL of a cached game icon. */
-  icon(kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field' | 'item' | 'npc' | 'buff' | 'rune', name: string): string
+  icon(kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field' | 'item' | 'npc' | 'buff' | 'rune' | 'facility', name: string): string
   /** URL of a file of an extension's page (lib/extensions.ts). */
   ext(id: string, path: string): string
   /** Viewing only: no settings, no starting or stopping the capture. */
@@ -66,7 +73,7 @@ export function useIconsVersion(v: string) {
 }
 // Icons are kept a day: another client (the other service, or this one updated) may hold another image under the
 // same name, so its URLs differ.
-export const iconUrl = (kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field' | 'item' | 'npc' | 'buff' | 'rune', name: string) => {
+export const iconUrl = (kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field' | 'item' | 'npc' | 'buff' | 'rune' | 'facility', name: string) => {
   const url = backend.icon(kind, name)
   return iconsVersion ? `${url}${url.includes('?') ? '&' : '?'}v=${encodeURIComponent(iconsVersion)}` : url
 }
@@ -101,11 +108,29 @@ export const api = {
   iconsReady: () => call<boolean>('icons_ready'),
   /** Our characters' daily and weekly missions as last heard (changes: `progress` events). */
   progress: () => call<Progress>('progress'),
+  /** Our character now (changes: `character` events). */
+  character: () => call<Character>('character'),
   /** The guild channel's lines heard (new ones come as `guild-chat` events). */
   guildChat: (q: Partial<ChatQuery>) =>
     call<ChatPage>('guild_chat', { q: { region: null, guild: null, limit: null, before: null, search: null, fromMs: null, toMs: null, ...q } }),
   /** The guilds whose lines are kept, by game service. */
   guildChatGuilds: () => call<ChatGuilds>('guild_chat_guilds'),
+  /** The notices sent and to come, in the language of this device (`device`: the id it keeps; new ones come as `notify` events). */
+  notifications: (device: string) => call<NotifyList>('notifications', { device }),
+  /** Tell the host this device's language (its setting, and its browser's) and what it does with notices. */
+  notifyDevice: (id: string, lang: Language, browser: string, prefs: DevicePrefs) =>
+    call<void>('notify_device', { id, lang, browser, prefs }),
+  /** Show what a notice looks like where `channels` say (the settings' 試發): not kept. */
+  notifyTry: (channels: Channel[]) => call<void>('notify_try', { channels }),
+  /** The key this phone subscribes to Web Push against (the host's own). */
+  pushKey: () => call<string>('push_key'),
+  /** This phone's Web Push subscription, kept by the id of the device (the page's own: any viewer). */
+  pushSubscribe: (id: string, subscription: Subscription) => call<void>('push_subscribe', { id, subscription }),
+  pushUnsubscribe: (id: string) => call<void>('push_unsubscribe', { id }),
+  /** Whether this device is subscribed, and how many devices are. */
+  pushStatus: (id: string) => call<PushStatus>('push_status', { id }),
+  /** A test message to this device, from the host (through the browser's push service, as a real notice goes). */
+  pushTest: (id: string) => call<void>('push_test', { id }),
   /** The extensions found, loaded or not (none while they are off in the settings). */
   extensions: () => call<ExtensionInfo[]>('extensions'),
   /** Remove an extension's file or folder (the window only); takes effect at the next start. */

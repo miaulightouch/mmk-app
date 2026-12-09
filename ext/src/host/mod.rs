@@ -80,6 +80,7 @@ pub const EVENT_KINDS: &[&str] = &[
     "records",
     "capture_ended",
     "guild_chat",
+    "character",
 ];
 
 /// A fact's kind, as named in a manifest. A kind added to mmk.proto has to be named here (and in
@@ -103,6 +104,7 @@ pub fn kind_name(k: &Kind) -> &'static str {
         Kind::Records(_) => "records",
         Kind::CaptureEnded(_) => "capture_ended",
         Kind::GuildChat(_) => "guild_chat",
+        Kind::Character(_) => "character",
     }
 }
 

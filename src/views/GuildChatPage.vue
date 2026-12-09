@@ -3,6 +3,7 @@
 // asking, narrowed by a word (sender or text) or by a day. A viewer sees the same.
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import Icon from '@/components/Icon.vue'
+import PageMeta from '@/components/PageMeta.vue'
 import { api } from '@/lib/backend'
 import { dayRange, guildLabel, join, nameHue, pick, rows } from '@/lib/chat'
 import { lang, t } from '@/lib/i18n'
@@ -20,8 +21,12 @@ const want = usePersisted<{ region: string; guild: string } | null>('mmk.chat.gu
 const region = ref('')
 const guild = ref('')
 const regionName = (x: string) => (x === 'tw' ? t('台版') : x === 'jp' ? t('日版') : x)
-const guildsOf = computed(() => guilds.value.regions.find((r) => r.region === region.value)?.guilds ?? [])
-const label = (g: { id: string; name: string }) => guildLabel(g, t('未知公會'))
+/** Every guild kept, one list: a game version and a guild id make one choice, shown as "台版・name". */
+const choices = computed(() =>
+  guilds.value.regions.flatMap((r) =>
+    r.guilds.map((g) => ({ key: chatKey(r.region, g.id), region: r.region, guild: g.id, text: `${regionName(r.region)}・${guildLabel(g, t('未知公會'))}` })),
+  ),
+)
 const key = computed(() => chatKey(region.value, guild.value))
 
 const lines = ref<ChatLine[]>([])
@@ -98,11 +103,12 @@ async function older() {
 
 onMounted(reload)
 let timer = 0
-/** Another service: its guild heard last. */
-function chooseRegion(r: string) {
-  const g = guilds.value.regions.find((x) => x.region === r)?.guilds[0]
-  region.value = r
-  guild.value = g?.id ?? ''
+/** One of `choices`. */
+function choose(k: string) {
+  const c = choices.value.find((x) => x.key === k)
+  if (!c) return
+  region.value = c.region
+  guild.value = c.guild
   chosen()
 }
 function chosen() {
@@ -156,19 +162,18 @@ const clear = () => ((search.value = ''), (day.value = ''))
   <main class="page" min-h-0 flex flex-col>
     <div flex flex-wrap items-center gap-2 p-2 border-b border-line data-tools>
       <select
-        v-if="guilds.regions.length"
-        :value="region"
+        v-if="choices.length"
+        :value="key"
         class="field"
-        :aria-label="t('遊戲版本')"
-        data-region
-        @change="chooseRegion(($event.target as HTMLSelectElement).value)"
+        flex-1 min-w-0
+        :aria-label="t('公會')"
+        data-guild
+        @change="choose(($event.target as HTMLSelectElement).value)"
       >
-        <option v-for="r in guilds.regions" :key="r.region" :value="r.region">{{ regionName(r.region) }}</option>
+        <option v-for="c in choices" :key="c.key" :value="c.key">{{ c.text }}</option>
       </select>
-      <select v-if="guildsOf.length" v-model="guild" class="field" :aria-label="t('公會')" data-guild @change="chosen">
-        <option v-for="g in guildsOf" :key="g.id" :value="g.id">{{ label(g) }}</option>
-      </select>
-      <label class="field" flex items-center gap-1.5 flex-1 min-w-40>
+      <input v-model="day" type="date" class="field" :aria-label="t('日期')" data-day />
+      <label class="field" flex items-center gap-1.5 basis-full sm:basis-0 sm:flex-1 sm:min-w-40 order-last sm:order-none>
         <Icon name="search" :size="14" />
         <input
           v-model="search"
@@ -179,7 +184,6 @@ const clear = () => ((search.value = ''), (day.value = ''))
           data-search
         />
       </label>
-      <input v-model="day" type="date" class="field" :aria-label="t('日期')" data-day />
       <button v-if="filtered" type="button" class="btn" data-clear @click="clear">{{ t('清除') }}</button>
     </div>
 
@@ -211,8 +215,6 @@ const clear = () => ((search.value = ''), (day.value = ''))
       </template>
     </div>
 
-    <footer v-if="loaded" class="hint" px-3 py-1.5 border-t border-line text-xs data-total>
-      {{ t('已保存 {n} 則', { n: total.toLocaleString() }) }}
-    </footer>
+    <PageMeta v-if="loaded" data-total>{{ t('已保存 {n} 則', { n: total.toLocaleString() }) }}</PageMeta>
   </main>
 </template>

@@ -23,9 +23,16 @@ const SPECS = {
   'e2e/i18n.spec.ts': ['src/views/MeterPage.vue', 'src/views/ViewerSettingsPage.vue'],
   'e2e/personal-only.spec.ts': ['src/views/MeterPage.vue', 'src/views/AnalysisPage.vue'],
   'e2e/progress.spec.ts': ['src/views/MeterPage.vue', 'src/views/ProgressPage.vue'],
+  'e2e/quests.spec.ts': ['src/views/MeterPage.vue', 'src/views/QuestsPage.vue'],
   'e2e/shops.spec.ts': ['src/views/MeterPage.vue', 'src/views/BarterPage.vue'],
   'e2e/altering.spec.ts': ['src/views/MeterPage.vue', 'src/views/AlteringPage.vue'],
   'e2e/guild-chat.spec.ts': ['src/views/MeterPage.vue', 'src/views/GuildChatPage.vue'],
+  'e2e/page-meta.spec.ts': [
+    'src/views/MeterPage.vue',
+    'src/views/ProgressPage.vue',
+    'src/views/AlteringPage.vue',
+    'src/views/GuildChatPage.vue',
+  ],
   'e2e/tab-swipe.spec.ts': [
     'src/views/MeterPage.vue',
     'src/views/ProgressPage.vue',
@@ -33,6 +40,7 @@ const SPECS = {
     'src/views/SettingsPage.vue',
     'src/views/ViewerSettingsPage.vue',
   ],
+  'e2e/character.spec.ts': ['src/views/MeterPage.vue', 'src/views/CharacterPage.vue'],
   'e2e/settings.spec.ts': ['src/views/MeterPage.vue', 'src/views/SettingsPage.vue'],
   'e2e/about.spec.ts': ['src/views/MeterPage.vue', 'src/views/ViewerSettingsPage.vue', 'src/views/SettingsPage.vue'],
   'e2e/viewer-host-settings.spec.ts': [
@@ -41,6 +49,9 @@ const SPECS = {
     'src/views/SettingsPage.vue',
   ],
   'e2e/viewer-settings.spec.ts': ['src/views/MeterPage.vue', 'src/views/ViewerSettingsPage.vue'],
+  'e2e/notify.spec.ts': ['src/views/MeterPage.vue', 'src/views/SettingsPage.vue', 'src/views/ViewerSettingsPage.vue'],
+  'e2e/push.spec.ts': ['src/views/SettingsPage.vue', 'src/views/ViewerSettingsPage.vue', 'src/lib/push.ts', 'public/sw.js'],
+  'e2e/zoom.spec.ts': ['src/views/MeterPage.vue'],
   'e2e/smoothing.spec.ts': ['src/views/MeterPage.vue', 'src/views/ViewerSettingsPage.vue'],
 }
 /** Changes to these reach every page, or the tests themselves: all specs run. UnoCSS makes one style sheet out of

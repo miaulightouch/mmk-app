@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // The UI's icons, all SVG. `label` names it for screen readers; without one it is decoration.
 const props = defineProps<{ name: IconName; size?: number; label?: string }>()
+// In rem: the icons scale with the page zoom (lib/zoom.ts), as the text beside them does.
+const rem = `${(props.size ?? 16) / 16}rem`
 </script>
 
 <script lang="ts">
@@ -30,9 +32,12 @@ export type IconName =
   | 'pin'
   | 'shop'
   | 'plus'
+  | 'minus'
   | 'chat'
   | 'globe'
   | 'hammer'
+  | 'person'
+  | 'bell'
 type Part =
   | { d: string; stroke?: number; opacity?: number }
   | { ellipse: [number, number, number, number] }
@@ -99,18 +104,21 @@ const ICONS = {
     },
   ],
   plus: [{ d: 'M12 5v14M5 12h14', stroke: 2.5 }],
+  minus: [{ d: 'M5 12h14', stroke: 2.5 }],
   chat: [{ d: 'M4 5h16v11H11l-4.5 4v-4H4Z', stroke: 1.9 }],
   globe: [{ d: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9S9.5 5.5 12 3Z', stroke: 1.8 }],
   hammer: [
     { d: 'M13 4.5h5l2 2-2 2-1.5-1.5-6 6M9.5 9.5l-5.6 5.6a2 2 0 0 0 2.8 2.8l5.6-5.6M11 4.5l5.5 5.5', stroke: 1.9 },
   ],
+  person: [{ circle: [12, 8, 3.6] }, { d: 'M4.5 20c.8-4 3.8-6 7.5-6s6.7 2 7.5 6', stroke: 1.9 }],
+  bell: [{ d: 'M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15ZM10 21a2.2 2.2 0 0 0 4 0', stroke: 1.9 }],
 } satisfies Record<IconName, Part[]>
 </script>
 
 <template>
   <svg
     class="shrink-0"
-    :style="{ minWidth: `${props.size ?? 16}px` }"
+    :style="{ width: rem, height: rem, minWidth: rem }"
     viewBox="0 0 24 24"
     :width="props.size ?? 16"
     :height="props.size ?? 16"
