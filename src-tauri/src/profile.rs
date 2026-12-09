@@ -89,16 +89,23 @@ fn touched(dir: &Path) -> std::time::SystemTime {
     [world(dir), progress(dir), fights(dir).join("index.json"), dir.join(META)].iter().filter_map(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok()).max().unwrap_or(std::time::UNIX_EPOCH)
 }
 
-/// The world kept last for `region` by any of its profiles: a run taking over a connection the last one knew learns
-/// from it whose it is (Resume.self_identity), so it is taken whatever profile kept it.
-pub fn latest_world(root: &Path, region: &str) -> Option<PathBuf> {
-    of_region(root, region)
+/// Every world kept for `region` (by the account profiles, unknown and the one waiting) with when it was written,
+/// newest first: a run taking over a connection the last one knew learns from it whose it is (Resume.self_identity),
+/// whatever profile kept it.
+pub fn worlds(root: &Path, region: &str) -> Vec<(std::time::SystemTime, PathBuf)> {
+    let mut v: Vec<(std::time::SystemTime, PathBuf)> = of_region(root, region)
         .into_iter()
         .chain(std::iter::once(root.join(format!("{region}-{PENDING}"))))
         .map(|d| world(&d))
         .filter_map(|w| Some((std::fs::metadata(&w).and_then(|m| m.modified()).ok()?, w)))
-        .max_by(|a, b| a.0.cmp(&b.0))
-        .map(|(_, w)| w)
+        .collect();
+    v.sort_by(|a, b| b.0.cmp(&a.0));
+    v
+}
+
+/// Whether `dir` is an account's profile (not the unknown one, nor the one waiting).
+pub fn is_account(dir: &Path) -> bool {
+    dir.file_name().and_then(|n| n.to_str()).is_some_and(|n| !n.ends_with(&format!("-{UNKNOWN}")) && !n.ends_with(&format!("-{PENDING}")))
 }
 
 /// The largest fight id in a fights folder's index.
@@ -492,7 +499,7 @@ mod tests {
             let f = std::fs::File::create(world(d)).unwrap();
             f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(age)).unwrap();
         }
-        assert_eq!(latest_world(t.path(), "tw"), Some(world(&b)));
+        assert_eq!(worlds(t.path(), "tw").into_iter().map(|(_, w)| w).collect::<Vec<_>>(), [world(&b), world(&a)]);
         assert_eq!(of_region(t.path(), "tw"), [b.clone(), a.clone()]);
     }
 

@@ -122,6 +122,29 @@ pub struct Engine {
 /// Older saved worlds are not resumed.
 pub(crate) const WORLD_MAX_AGE: Duration = Duration::from_secs(12 * 3600);
 
+/// What the last run left of who is who, to take over: the newest world of the service (while it is recent
+/// enough). A run that did not know whose game it was leaves one without the account (the unknown profile, or the
+/// one waiting): the connection it carries goes on in this run, and no message of the game will tell whose it is
+/// until the player changes zone, so the account is taken from an account profile's world that has it and has a
+/// connection in common (the same connection is the same player; the core applies it only once that connection is
+/// seen again, `try_resume`).
+fn resume_of(root: &Path, region: &str) -> Option<v1::Resume> {
+    let recent = |t: &SystemTime| t.elapsed().is_ok_and(|a| a < WORLD_MAX_AGE);
+    let read = |p: &Path| std::fs::read(p).ok().and_then(|b| v1::Resume::decode(&b[..]).ok());
+    let worlds = crate::profile::worlds(root, region);
+    let (first, rest) = worlds.split_first().filter(|(f, _)| recent(&f.0))?;
+    let mut resume = read(&first.1)?;
+    if resume.self_identity.is_none() {
+        resume.self_identity = rest
+            .iter()
+            .filter(|(t, p)| recent(t) && p.parent().is_some_and(crate::profile::is_account))
+            .filter_map(|(_, p)| read(p))
+            .find(|w| w.self_identity.is_some() && w.flows.iter().any(|f| resume.flows.contains(f)))
+            .and_then(|w| w.self_identity);
+    }
+    Some(resume)
+}
+
 /// Write `w` to `path` whole or not at all: a run killed while writing leaves the one before.
 fn save_world(path: &std::path::Path, w: &v1::Resume) {
     if let Err(e) = crate::fs::write_atomic(path, &w.encode_to_vec()) {
@@ -171,9 +194,7 @@ impl Engine {
         tracker.fights.number_from(store.first_id());
         tracker.fights.set_recording(true);
         // Who is who as any profile of the service kept it last: the connection it names tells whose it is again.
-        let world = crate::profile::latest_world(store.root(), store.region());
-        let fresh = world.as_ref().and_then(|w| std::fs::metadata(w).and_then(|m| m.modified()).ok()).is_some_and(|t| t.elapsed().is_ok_and(|a| a < WORLD_MAX_AGE));
-        let resume = world.filter(|_| fresh).and_then(|w| std::fs::read(w).ok()).and_then(|b| v1::Resume::decode(&b[..]).ok());
+        let resume = resume_of(store.root(), store.region());
         Self {
             store: Arc::new(Mutex::new(store)),
             resume: Arc::new(Mutex::new(resume)),
@@ -556,6 +577,11 @@ impl Ctx {
             };
             if moved {
                 history_dirty = true;
+                // Whose game it is, kept with the world at once: a run ending in any way before the next save
+                // would otherwise leave a world without it, and the next run could not tell whose game it is.
+                if let Some(w) = dec.resume_state() {
+                    save_world(&self.store.lock().world(), &w);
+                }
                 crate::profile_changed(&self.app);
             }
             let News { status, raw, ended } = news;
@@ -597,7 +623,7 @@ impl Ctx {
             if let Some(ts) = applied.last_t {
                 let c = applied.change;
                 dirty |= c.updated;
-                if let Some(w) = (c.world || c.closed || moved).then(|| dec.resume_state()).flatten() {
+                if let Some(w) = (c.world || c.closed).then(|| dec.resume_state()).flatten() {
                     save_world(&self.store.lock().world(), &w);
                 }
                 if let Some(p) = applied.progress.take() {
@@ -696,6 +722,9 @@ fn in_combat(current: &mmk_meter::Fight, idle: f64, now: f64) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use mmk_proto::{Message, v1};
+    use std::time::{Duration, SystemTime};
+
     #[test]
     fn a_fight_goes_on_until_the_idle_time_after_its_last_hit() {
         let mut f = mmk_meter::Fight::new(1, None);
@@ -705,6 +734,142 @@ mod tests {
         assert!(!super::in_combat(&f, 20.0, 125.0));
     }
 
+    fn flow(client_port: u32) -> v1::Flow {
+        let ep = |ip, port| Some(v1::Endpoint { ip, port });
+        v1::Flow { server: ep(0x0a00_0001, 16000), client: ep(0x0a00_0002, client_port) }
+    }
+
+    /// A world written `age` seconds ago at `<root>/<dir>/world.pb`.
+    fn keep(root: &std::path::Path, dir: &str, age: u64, flows: Vec<v1::Flow>, who: Option<u64>) {
+        let w = v1::Resume { zone: Some(7), flows, self_identity: who.map(|c| v1::SelfIdentity { t: 0.0, character_id: c, realm: 3 }), ..Default::default() };
+        keep_world(root, dir, age, &w);
+    }
+
+    fn keep_world(root: &std::path::Path, dir: &str, age: u64, w: &v1::Resume) {
+        let d = root.join(dir);
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("world.pb");
+        std::fs::write(&p, w.encode_to_vec()).unwrap();
+        std::fs::File::options().write(true).open(&p).unwrap().set_modified(SystemTime::now() - Duration::from_secs(age)).unwrap();
+    }
+
+    #[test]
+    fn a_world_without_the_account_takes_it_from_an_account_profile_on_the_same_connection() {
+        let t = tempfile::tempdir().unwrap();
+        // The run that did not know the account (the unknown profile) is the newest; the account's world is older.
+        keep(t.path(), "tw-unknown", 10, vec![flow(50001)], None);
+        keep(t.path(), "tw-abc", 1000, vec![flow(50001)], Some(0xabc_0001));
+        let r = super::resume_of(t.path(), "tw").unwrap();
+        assert_eq!(r.self_identity.map(|s| (s.character_id, s.realm)), Some((0xabc_0001, 3)));
+        // Its own state is the newest world's.
+        assert_eq!(r.flows, vec![flow(50001)]);
+    }
+
+    #[test]
+    fn the_account_of_another_connection_is_not_taken() {
+        let t = tempfile::tempdir().unwrap();
+        keep(t.path(), "tw-pending", 10, vec![flow(50001)], None);
+        keep(t.path(), "tw-abc", 1000, vec![flow(50002)], Some(0xabc_0001));
+        assert_eq!(super::resume_of(t.path(), "tw").unwrap().self_identity, None);
+        // Nor from a profile that is not an account's, nor from one too old to resume.
+        keep(t.path(), "tw-unknown", 500, vec![flow(50001)], Some(0xdef_0000));
+        keep(t.path(), "tw-old", 13 * 3600, vec![flow(50001)], Some(0x123_0000));
+        assert_eq!(super::resume_of(t.path(), "tw").unwrap().self_identity, None);
+    }
+
+    #[test]
+    fn a_world_that_has_the_account_is_taken_as_it_is_and_an_old_one_is_not_resumed() {
+        let t = tempfile::tempdir().unwrap();
+        keep(t.path(), "tw-abc", 100, vec![flow(50001)], Some(0xabc_0001));
+        keep(t.path(), "tw-def", 1000, vec![flow(50001)], Some(0xdef_0000));
+        assert_eq!(super::resume_of(t.path(), "tw").unwrap().self_identity.map(|s| s.character_id), Some(0xabc_0001));
+        // Another service's worlds are not looked at.
+        assert!(super::resume_of(t.path(), "jp").is_none());
+        let t = tempfile::tempdir().unwrap();
+        keep(t.path(), "tw-abc", 13 * 3600, vec![flow(50001)], Some(0xabc_0001));
+        assert!(super::resume_of(t.path(), "tw").is_none());
+    }
+
+    /// With the real core (MMK_CORE_DLL) and a recording (MMK_TEST_PCAP) in which the player is identified at
+    /// the start: a run begun on a connection that is already open, with only the world the last run left, knows
+    /// whose game it is as soon as that connection is seen, when the newest world is one without the account.
+    /// `cargo test -- --ignored resume_alone`
+    #[test]
+    #[ignore]
+    fn resume_alone_tells_whose_game_it_is_on_a_connection_already_open() {
+        use crate::mmk_core::Core;
+        use v1::request::Kind;
+        let (Some(dll), Some(pcap)) = (std::env::var_os("MMK_CORE_DLL"), std::env::var_os("MMK_TEST_PCAP")) else { return };
+        let mut files = crate::pcap::Files::new([std::path::PathBuf::from(pcap)]).unwrap();
+        let mut packets = vec![];
+        while let Some(p) = files.next_packet().unwrap() {
+            packets.push(p);
+        }
+        let start = |resume: v1::Resume| {
+            // SAFETY: the core the test was given.
+            let core = unsafe { Core::load(std::path::Path::new(&dll)) }.unwrap();
+            let (tx, rx) = std::sync::mpsc::channel();
+            core.set_sink(Some(tx));
+            core.ask(Kind::SetOptions(v1::SetOptions { tap: false, rewrite: vec![], raw: vec![] })).unwrap();
+            core.ask(Kind::Resume(resume)).unwrap();
+            (core, rx)
+        };
+        let events = |rx: &std::sync::mpsc::Receiver<v1::Events>| rx.try_iter().flat_map(|b| b.events).filter_map(|e| e.kind).collect::<Vec<_>>();
+        // (Another key than the recording's own, to tell what the world said from what the game does.)
+        const FAKE: u64 = 0x999_0001;
+        // The next run's start, as the app makes it from what is on disk: the newest world is the unknown profile's,
+        // without the account; the account's is older. `world` is what the last run left, `rest` the packets after it.
+        let next = |world: &v1::Resume, with_account: bool| {
+            let t = tempfile::tempdir().unwrap();
+            let id = |c| Some(v1::SelfIdentity { t: 0.0, character_id: c, realm: 3 });
+            keep_world(t.path(), "tw-abc", 1000, &v1::Resume { self_identity: id(FAKE), ..world.clone() });
+            keep_world(t.path(), "tw-unknown", 10, &v1::Resume { self_identity: None, ..world.clone() });
+            let resume = super::resume_of(t.path(), "tw").unwrap();
+            assert_eq!(resume.self_identity.is_some(), true, "the account is taken from the account's world");
+            if with_account { resume } else { v1::Resume { self_identity: None, ..resume } }
+        };
+        // Run 1: the recording from its start; every so often, the world as it would be left if the run ended there,
+        // and the first packet after that tried: the connection in the world is the one it is on (a recording
+        // has several; a run that ends on one and begins on another has nothing to take over).
+        let (core, rx) = start(v1::Resume::default());
+        let mut told = false;
+        let mut at = None;
+        for (i, (ts, data, first)) in packets.iter().enumerate() {
+            core.feed(*ts, data.clone(), *first, 16000).unwrap();
+            told |= events(&rx).iter().any(|k| matches!(k, v1::event::Kind::SelfIdentity(_)));
+            if !told || i % 20 != 0 || i + 1 >= packets.len() {
+                continue;
+            }
+            let Some(world) = core.resume_state().filter(|w| w.self_identity.is_some() && !w.flows.is_empty()) else { continue };
+            let (c2, rx2) = start(next(&world, true));
+            c2.feed(packets[i + 1].0, packets[i + 1].1.clone(), true, 16000).unwrap();
+            let on = events(&rx2).into_iter().any(|k| matches!(k, v1::event::Kind::Joined(f) if world.flows.contains(&f)));
+            if on {
+                at = Some((i, world));
+                break;
+            }
+        }
+        let (at, world) = at.expect("some point of the recording where the next packet is on the connection the world has");
+        let rest = &packets[at + 1..];
+        let first_told = |r: v1::Resume| {
+            let (core, rx) = start(r);
+            for (i, (ts, data, _)) in rest.iter().take(3000).enumerate() {
+                core.feed(*ts, data.clone(), i == 0, 16000).unwrap();
+                if let Some(k) = events(&rx).into_iter().find_map(|k| match k {
+                    v1::event::Kind::SelfIdentity(s) => Some(s.character_id),
+                    _ => None,
+                }) {
+                    return Some((i, k));
+                }
+            }
+            None
+        };
+        let with = first_told(next(&world, true));
+        let control = first_told(next(&world, false));
+        println!("world left after packet {at}; with the account in the world: {with:?}; without it: {control:?}");
+        assert_eq!(with.map(|w| w.1), Some(FAKE), "what the world said is told first, before the game says anything");
+        assert!(control.is_none_or(|c| c.1 != FAKE), "without the account in the world nothing is told from it");
+    }
     #[test]
     fn the_world_is_replaced_whole() {
         use mmk_proto::{Message, v1};
