@@ -19,10 +19,10 @@ const cards = computed<StatCard[]>(() => {
       label: t('爆擊率'),
       text: s.hits ? pct(s.crit) : '—',
       sub: s.powerful !== null && s.rapid !== null ? t('強擊 {a}・連擊 {b}', { a: pct(s.powerful), b: pct(s.rapid) }) : t('命中 {n}', { n: fmt(s.hits) }),
-      note: t('命中 {n}。強擊／連擊率為本人命中中的占比（不含召喚物與NPC），選了範圍時不顯示', { n: fmt(s.hits) }),
+      note: t('命中 {n}。強擊／連擊占本人命中（不含召喚物與NPC）', { n: fmt(s.hits) }),
     },
     s.maxHit === null
-      ? { label: t('最高一擊'), text: '—', sub: t('只算整場'), note: t('只有整場的數字，選了範圍時不顯示') }
+      ? { label: t('最高一擊'), text: '—', sub: t('只算整場') }
       : { label: t('最高一擊'), text: compact(s.maxHit), full: fmt(s.maxHit), sub: s.maxSkill || '—', note: s.maxWho || undefined },
     s.best
       ? { label: t('最強{n}秒', { n: BEST_SECS }), text: compact(s.best.dps), full: `${fmt(s.best.dps)}/s`, sub: t('{time} 起・每秒', { time: dur(s.best.from) }) }
