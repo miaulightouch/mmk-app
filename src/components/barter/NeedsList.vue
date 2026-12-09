@@ -4,8 +4,11 @@
 import { ref } from 'vue'
 import GameIcon from '@/components/barter/GameIcon.vue'
 import Icon from '@/components/Icon.vue'
+import Toggle from '@/components/ui/Toggle.vue'
 import type { Need } from '@/lib/barter'
 import { t } from '@/lib/i18n'
+
+type Made = { key: number; name: string; icon: string; times: number; amount: number; ways: number; pick: number }
 
 const props = defineProps<{
   /** The lacking ones, in order. */
@@ -17,8 +20,14 @@ const props = defineProps<{
   arranging?: boolean
   /** Without its own card and title (a tab already names it). */
   bare?: boolean
+  /** The game data has recipes to take the materials apart with. */
+  canExpand?: boolean
+  /** The items made on the way when taken apart (empty when not). */
+  made?: Made[]
 }>()
-const emit = defineEmits<{ reorder: [ids: string[]] }>()
+/** Taken apart: the switch (on: the materials are shown as base ones). */
+const expanding = defineModel<boolean>('expanding', { default: false })
+const emit = defineEmits<{ reorder: [ids: string[]]; nextRecipe: [key: number] }>()
 
 const drag = ref<{ id: string; over: string } | null>(null)
 function down(e: PointerEvent, id: string) {
@@ -53,6 +62,10 @@ function up() {
         lacking.length
       }}</span>
     </h2>
+    <label v-if="canExpand && hasInventory" flex items-center gap-2 text-sm data-needs-expand>
+      <Toggle v-model="expanding" :label="t('拆成基礎材料')" />
+      {{ t('拆成基礎材料') }}
+    </label>
     <p v-if="!hasInventory" class="hint">{{ t('還沒有背包資料，換區域或傳送後出現。') }}</p>
     <p v-else-if="!lacking.length" class="hint">{{ t('材料都夠了') }}</p>
     <ul v-else flex flex-col gap-2>
@@ -92,6 +105,25 @@ function up() {
         </span>
       </li>
     </ul>
+    <div v-if="expanding && made?.length" flex flex-col gap-1 data-needs-made>
+      <h3 class="hint">{{ t('要合成') }}</h3>
+      <ul flex flex-col gap-1>
+        <li v-for="m in made" :key="m.key" flex items-center gap-2 min-w-0>
+          <GameIcon kind="item" :name="m.icon" :size="24" />
+          <span flex-1 min-w-0 break-words text-sm>{{ m.name }} ×{{ m.amount }}</span>
+          <button
+            v-if="m.ways > 1"
+            type="button"
+            class="hint underline"
+            shrink-0
+            :title="t('換一條配方')"
+            @click="emit('nextRecipe', m.key)"
+          >
+            {{ t('換一條配方') }} {{ m.pick + 1 }}/{{ m.ways }}
+          </button>
+        </li>
+      </ul>
+    </div>
     <p v-if="hasInventory && unknown.length" class="hint">
       {{ t('還不知道持有量：{names}', { names: unknown.map((n) => n.name).join('、') }) }}
     </p>

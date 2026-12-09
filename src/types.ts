@@ -964,6 +964,10 @@ export type GameNames = {
    * The client's own words for the app's labels, by term id (`GameData.ui_terms`).
    */
   uiTerms: { [key in string]: string }
+  /**
+   * How each item is made (`GameData.recipes`), by the item's key: the ways to make it (missing: not made).
+   */
+  recipes: { [key in number]: Array<Recipe> }
 }
 
 /**
@@ -1202,6 +1206,30 @@ export type ItemInfo = {
   icon: string
   rune: boolean
 }
+
+/**
+ * One way to make an item: what it takes, and how many it gives.
+ */
+export type Recipe = {
+  /**
+   * What it takes: item key and amount.
+   */
+  ingredients: Array<RecipeIngredient>
+  /**
+   * How many one making gives.
+   */
+  amount: number
+  /**
+   * The altering facility (`AlteringFacility` number) it is made at; 0: crafting.
+   */
+  facility: number
+  /**
+   * Seconds since 1970 it can be made from (0: always).
+   */
+  start: number
+}
+
+export type RecipeIngredient = { key: number; amount: number }
 
 /**
  * Every character's, the one told of last first.

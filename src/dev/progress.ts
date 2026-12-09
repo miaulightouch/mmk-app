@@ -318,6 +318,44 @@ export const SAMPLE_RECORD_NAMES = {
     1: { name: '錠塊甲', icon: '', rune: false },
     2: { name: '錠塊乙', icon: '', rune: false },
     3: { name: '無圖道具', icon: 'sample_missing', rune: false },
+    // What the made ones below are made of.
+    4: { name: '米', icon: '', rune: false },
+    11: { name: '合金粉', icon: '', rune: false },
+    12: { name: '木炭', icon: '', rune: false },
+    13: { name: '鐵礦石', icon: '', rune: false },
+    14: { name: '銅礦石', icon: '', rune: false },
+  },
+  // How the paid-in items are made: item 1 of alloy powder (made of ore) and charcoal; items 2 and 4 either of ore alone or of
+  // charcoal and copper ore (the second takes fewer base materials, so it is the one to start with); 4 of ore or of copper ore.
+  recipes: {
+    1: [
+      {
+        ingredients: [
+          { key: 11, amount: 2 },
+          { key: 12, amount: 1 },
+        ],
+        amount: 1,
+        facility: 0,
+        start: 0,
+      },
+    ],
+    11: [{ ingredients: [{ key: 13, amount: 3 }], amount: 2, facility: 0, start: 0 }],
+    2: [
+      { ingredients: [{ key: 13, amount: 5 }], amount: 1, facility: 0, start: 0 },
+      {
+        ingredients: [
+          { key: 12, amount: 1 },
+          { key: 14, amount: 1 },
+        ],
+        amount: 1,
+        facility: 0,
+        start: 0,
+      },
+    ],
+    4: [
+      { ingredients: [{ key: 13, amount: 1 }], amount: 5, facility: 0, start: 0 },
+      { ingredients: [{ key: 14, amount: 3 }], amount: 5, facility: 0, start: 0 },
+    ],
   },
   moneys: { 99: { name: '代幣甲', icon: '', rune: false } },
 }
