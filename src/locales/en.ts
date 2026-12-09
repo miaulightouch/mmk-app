@@ -551,7 +551,6 @@ export default {
   缺少的材料: 'Materials short',
   材料都夠了: 'You have enough of everything',
   '還沒有背包資料：這個角色換一次區域後就會出現。': 'No bag data yet: it shows once this character changes zones.',
-  '需要 {n}': 'Need {n}',
   '背包 {n}': 'Bag {n}',
   '保管箱 {n}': 'Storage {n}',
   '缺 {n}': 'Short {n}',
