@@ -4,7 +4,7 @@
 //
 // Game text (skills, monsters, quests: stores/names.ts) comes from the selected game client's data and is not run
 // through here.
-import { computed, ref, watchEffect } from 'vue'
+import { computed, ref, shallowRef, watchEffect } from 'vue'
 import en, { host as enHost } from '@/locales/en'
 import ja, { host as jaHost } from '@/locales/ja'
 
@@ -112,9 +112,16 @@ function fill(s: string, p?: Params): string {
   })
 }
 
-/** `text` in the UI's language. Reads the language, so what calls it while rendering follows a change. */
+/** The client's own words for labels (lib/gameTerms.ts), by the label's source text. */
+const gameWords = shallowRef<Record<string, string>>({})
+export const setGameWords = (w: Record<string, string>) => (gameWords.value = w)
+
+/** `text` in the UI's language. Reads the language, so what calls it while rendering follows a change. Where the UI
+ * is in the language of the game client the data comes from, a label the client has its own word for is shown as
+ * the client says it (not our translation: that stays for the other languages, and for a client not read). */
 export function t(text: string, p?: Params): string {
-  return fill(TABLES[lang.value][text] ?? text, p)
+  const own = gameRegion.value && langOfRegion(gameRegion.value) === lang.value ? gameWords.value[text] : undefined
+  return fill(own ?? TABLES[lang.value][text] ?? text, p)
 }
 
 /** Marks a text to be translated later, where it is kept (a constant) and shown with `t()` (a render). */
