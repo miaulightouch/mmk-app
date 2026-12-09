@@ -347,12 +347,58 @@ impl From<&v1::Records> for Records {
     fn from(r: &v1::Records) -> Self {
         Records {
             updated: r.t,
-            abyss_seasons: r.abyss_seasons.iter().map(|x| AbyssSeasonState { key: x.key, cycle_start: x.cycle_start, rewards_taken: x.rewards_taken }).collect(),
-            abyss_dungeons: r.abyss_dungeons.iter().map(|x| AbyssStageState { key: x.key, clears: x.clears, cycle_clears: x.cycle_clears, cycle_entered: x.cycle_entered }).collect(),
-            raid_groups: r.raid_groups.iter().map(|x| RaidGroupState { key: x.key, extra_rewards: x.extra_rewards, extra_reward_increments: x.extra_reward_increments }).collect(),
-            raids: r.raids.iter().map(|x| RaidState { key: x.key, clears: x.clears, rewards_taken: x.rewards_taken }).collect(),
-            memberships: r.memberships.iter().map(|m| MembershipState { key: m.key, start: m.start, expire: m.expire }).collect(),
-            dimension: r.dimension.map(|d| DimensionState { available_today: d.available_today, available_total: d.available_total, daily: d.daily, weekly: d.weekly }),
+            abyss_seasons: r
+                .abyss_seasons
+                .iter()
+                .map(|x| AbyssSeasonState {
+                    key: x.key,
+                    cycle_start: x.cycle_start,
+                    rewards_taken: x.rewards_taken,
+                })
+                .collect(),
+            abyss_dungeons: r
+                .abyss_dungeons
+                .iter()
+                .map(|x| AbyssStageState {
+                    key: x.key,
+                    clears: x.clears,
+                    cycle_clears: x.cycle_clears,
+                    cycle_entered: x.cycle_entered,
+                })
+                .collect(),
+            raid_groups: r
+                .raid_groups
+                .iter()
+                .map(|x| RaidGroupState {
+                    key: x.key,
+                    extra_rewards: x.extra_rewards,
+                    extra_reward_increments: x.extra_reward_increments,
+                })
+                .collect(),
+            raids: r
+                .raids
+                .iter()
+                .map(|x| RaidState {
+                    key: x.key,
+                    clears: x.clears,
+                    rewards_taken: x.rewards_taken,
+                })
+                .collect(),
+            memberships: r
+                .memberships
+                .iter()
+                .map(|m| MembershipState {
+                    key: m.key,
+                    start: m.start,
+                    expire: m.expire,
+                })
+                .collect(),
+            dimension: r.dimension.map(|d| DimensionState {
+                available_today: d.available_today,
+                available_total: d.available_total,
+                daily: d.daily,
+                weekly: d.weekly,
+            }),
             summon_circle_rewards: r.summon_circle_rewards,
             arbeit: r.arbeit.as_ref().map(|b| ArbeitBoardState {
                 jobs: b
@@ -364,7 +410,9 @@ impl From<&v1::Records> for Records {
                         status: match j.status() {
                             v1::ArbeitStatus::Accepted => ArbeitStatus::Accepted,
                             v1::ArbeitStatus::Done => ArbeitStatus::Done,
-                            v1::ArbeitStatus::Open | v1::ArbeitStatus::Unspecified => ArbeitStatus::Open,
+                            v1::ArbeitStatus::Open | v1::ArbeitStatus::Unspecified => {
+                                ArbeitStatus::Open
+                            }
                         },
                         accepted: j.accepted,
                         deadline: j.deadline,
@@ -396,22 +444,57 @@ impl From<&v1::Records> for Records {
                         status: match q.status() {
                             v1::QuestStatus::Accepted => QuestStatus::Accepted,
                             v1::QuestStatus::Done => QuestStatus::Done,
-                            v1::QuestStatus::Open | v1::QuestStatus::Unspecified => QuestStatus::Open,
+                            v1::QuestStatus::Open | v1::QuestStatus::Unspecified => {
+                                QuestStatus::Open
+                            }
                         },
                         accepted: q.accepted,
                         deadline: q.deadline,
                         rewarded: q.rewarded,
                         step: q.step,
                         step_title: q.step_title.clone(),
-                        objectives: q.objectives.iter().map(|o| QuestObjectiveState { text: o.text.clone(), count: o.count, goal: o.goal }).collect(),
+                        objectives: q
+                            .objectives
+                            .iter()
+                            .map(|o| QuestObjectiveState {
+                                text: o.text.clone(),
+                                count: o.count,
+                                goal: o.goal,
+                            })
+                            .collect(),
                         repeatable: q.repeatable,
                     })
                     .collect()
             }),
-            barter: r.barter.as_ref().map(|b| b.purchases.iter().map(|p| BarterPurchaseState { product: p.product, last_buy: p.last_buy, count: p.count }).collect()),
+            barter: r.barter.as_ref().map(|b| {
+                b.purchases
+                    .iter()
+                    .map(|p| BarterPurchaseState {
+                        product: p.product,
+                        last_buy: p.last_buy,
+                        count: p.count,
+                    })
+                    .collect()
+            }),
             inventory: r.inventory.as_ref().map(|i| InventoryState {
-                items: i.items.iter().map(|x| ItemStockState { key: x.key, bag: x.bag, account_storage: x.account_storage, character_storage: x.character_storage }).collect(),
-                wallet: i.wallet.iter().map(|m| MoneyStockState { money: m.money, amount: m.amount }).collect(),
+                items: i
+                    .items
+                    .iter()
+                    .map(|x| ItemStockState {
+                        key: x.key,
+                        bag: x.bag,
+                        account_storage: x.account_storage,
+                        character_storage: x.character_storage,
+                    })
+                    .collect(),
+                wallet: i
+                    .wallet
+                    .iter()
+                    .map(|m| MoneyStockState {
+                        money: m.money,
+                        amount: m.amount,
+                    })
+                    .collect(),
             }),
             altering: r.altering.as_ref().map(|a| AlteringState {
                 queues: a
@@ -419,7 +502,15 @@ impl From<&v1::Records> for Records {
                     .iter()
                     .map(|q| AlteringQueueState {
                         facility: AlteringFacility::from_proto(q.facility()),
-                        works: q.works.iter().map(|w| AlteringWorkState { item: w.item, start: w.start, end: w.end }).collect(),
+                        works: q
+                            .works
+                            .iter()
+                            .map(|w| AlteringWorkState {
+                                item: w.item,
+                                start: w.start,
+                                end: w.end,
+                            })
+                            .collect(),
                     })
                     .collect(),
             }),
@@ -447,7 +538,10 @@ pub struct Book {
 
 impl Book {
     pub fn new(progress: Progress) -> Self {
-        Self { progress, ..Default::default() }
+        Self {
+            progress,
+            ..Default::default()
+        }
     }
 
     /// What another profile keeps, in place of what is kept (what is waiting for our character's name stays).
@@ -487,7 +581,9 @@ impl Book {
                     }
                 }
             }
-            Some(Kind::Actor(a)) if a.kind == ActorKind::Self_ as i32 => a.name.as_deref().is_some_and(|n| self.named(n)),
+            Some(Kind::Actor(a)) if a.kind == ActorKind::Self_ as i32 => {
+                a.name.as_deref().is_some_and(|n| self.named(n))
+            }
             Some(Kind::SelfNamed(n)) => self.named(&n.name),
             _ => false,
         }
@@ -496,14 +592,24 @@ impl Book {
     fn named(&mut self, name: &str) -> bool {
         self.me = Some(name.to_string());
         let missions = self.pending.take().is_some_and(|m| self.put(name, &m));
-        let records = self.pending_records.take().is_some_and(|r| self.put_records(name, &r));
+        let records = self
+            .pending_records
+            .take()
+            .is_some_and(|r| self.put_records(name, &r));
         missions || records
     }
 
     /// `name`'s entry, moved first (made if new).
     fn character(&mut self, name: &str) -> &mut CharacterProgress {
         let v = &mut self.progress.characters;
-        let c = v.iter().position(|x| x.name == name).map(|i| v.remove(i)).unwrap_or_else(|| CharacterProgress { name: name.to_string(), ..Default::default() });
+        let c = v
+            .iter()
+            .position(|x| x.name == name)
+            .map(|i| v.remove(i))
+            .unwrap_or_else(|| CharacterProgress {
+                name: name.to_string(),
+                ..Default::default()
+            });
         v.insert(0, c);
         &mut v[0]
     }
@@ -513,12 +619,31 @@ impl Book {
         let c = self.character(name);
         let old = c.records.replace(new.clone());
         // Told again unchanged on each new connection: not worth saving again.
-        old.is_none_or(|o| Records { updated: new.updated, ..o.clone() } != new || o.updated + 3600.0 < new.updated)
+        old.is_none_or(|o| {
+            Records {
+                updated: new.updated,
+                ..o.clone()
+            } != new
+                || o.updated + 3600.0 < new.updated
+        })
     }
 
     fn put(&mut self, name: &str, m: &v1::Missions) -> bool {
-        let list = |v: &[v1::Mission]| v.iter().map(|x| MissionState { key: x.key, count: x.count, rewarded: x.rewarded }).collect();
-        let records = self.progress.characters.iter().find(|x| x.name == name).and_then(|x| x.records.clone());
+        let list = |v: &[v1::Mission]| {
+            v.iter()
+                .map(|x| MissionState {
+                    key: x.key,
+                    count: x.count,
+                    rewarded: x.rewarded,
+                })
+                .collect()
+        };
+        let records = self
+            .progress
+            .characters
+            .iter()
+            .find(|x| x.name == name)
+            .and_then(|x| x.records.clone());
         let c = CharacterProgress {
             records,
             name: name.to_string(),
@@ -533,7 +658,12 @@ impl Book {
         let v = &mut self.progress.characters;
         let old = v.iter().position(|x| x.name == name).map(|i| v.remove(i));
         // Told again unchanged on each new connection: not worth saving again.
-        let changed = old.as_ref().is_none_or(|o| CharacterProgress { updated: c.updated, ..o.clone() } != c);
+        let changed = old.as_ref().is_none_or(|o| {
+            CharacterProgress {
+                updated: c.updated,
+                ..o.clone()
+            } != c
+        });
         v.insert(0, c);
         changed || old.is_some_and(|o| o.updated + 3600.0 < m.t)
     }
@@ -541,7 +671,10 @@ impl Book {
 
 /// Read what an earlier run kept (nothing if there is none or it does not read).
 pub fn load(path: &Path) -> Progress {
-    std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    std::fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
 }
 
 /// Write `p` whole or not at all.
@@ -561,15 +694,34 @@ mod tests {
     }
 
     fn missions(t: f64, snapshot: bool, count: u32) -> v1::Event {
-        ev(Kind::Missions(v1::Missions { t, snapshot, daily: vec![v1::Mission { key: 7, count, rewarded: false }], daily_reset: 100.0, ..Default::default() }))
+        ev(Kind::Missions(v1::Missions {
+            t,
+            snapshot,
+            daily: vec![v1::Mission {
+                key: 7,
+                count,
+                rewarded: false,
+            }],
+            daily_reset: 100.0,
+            ..Default::default()
+        }))
     }
 
     fn me(name: &str) -> v1::Event {
-        ev(Kind::Actor(v1::Actor { id: 1, kind: ActorKind::Self_ as i32, name: Some(name.into()), ..Default::default() }))
+        ev(Kind::Actor(v1::Actor {
+            id: 1,
+            kind: ActorKind::Self_ as i32,
+            name: Some(name.into()),
+            ..Default::default()
+        }))
     }
 
     fn counts(b: &Book) -> Vec<(String, u32)> {
-        b.progress.characters.iter().map(|c| (c.name.clone(), c.daily[0].count)).collect()
+        b.progress
+            .characters
+            .iter()
+            .map(|c| (c.name.clone(), c.daily[0].count))
+            .collect()
     }
 
     #[test]
@@ -593,13 +745,30 @@ mod tests {
     fn a_change_before_the_character_is_named_waits_too() {
         let mut b = Book::default();
         assert!(!b.event(&missions(1.0, false, 2)));
-        assert!(b.event(&ev(Kind::SelfNamed(v1::SelfNamed { t: 1.5, name: "甲".into(), job: None }))));
+        assert!(b.event(&ev(Kind::SelfNamed(v1::SelfNamed {
+            t: 1.5,
+            name: "甲".into(),
+            job: None
+        }))));
         assert_eq!(counts(&b), [("甲".into(), 2)]);
     }
 
     fn records(t: f64, snapshot: bool, today: u32) -> v1::Event {
-        let dimension = Some(v1::DimensionCounts { available_today: today, ..Default::default() });
-        ev(Kind::Records(v1::Records { t, snapshot, raids: vec![v1::RaidRecord { key: 3, clears: 1, rewards_taken: 1 }], dimension, ..Default::default() }))
+        let dimension = Some(v1::DimensionCounts {
+            available_today: today,
+            ..Default::default()
+        });
+        ev(Kind::Records(v1::Records {
+            t,
+            snapshot,
+            raids: vec![v1::RaidRecord {
+                key: 3,
+                clears: 1,
+                rewards_taken: 1,
+            }],
+            dimension,
+            ..Default::default()
+        }))
     }
 
     #[test]
@@ -615,7 +784,13 @@ mod tests {
         let c = &b.progress.characters[0];
         assert_eq!((c.name.as_str(), c.daily[0].count), ("甲", 1));
         let r = c.records.as_ref().unwrap();
-        assert_eq!((r.dimension.as_ref().unwrap().available_today, r.raids[0].rewards_taken), (2, 1));
+        assert_eq!(
+            (
+                r.dimension.as_ref().unwrap().available_today,
+                r.raids[0].rewards_taken
+            ),
+            (2, 1)
+        );
     }
 
     #[test]

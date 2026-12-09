@@ -19,9 +19,16 @@ struct Log {
 static LOG: Mutex<Option<Log>> = Mutex::new(None);
 
 fn open(path: &Path) -> std::io::Result<Log> {
-    let file = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
     let len = file.metadata()?.len();
-    Ok(Log { path: path.to_path_buf(), file, len })
+    Ok(Log {
+        path: path.to_path_buf(),
+        file,
+        len,
+    })
 }
 
 /// Log to `dir/mmk.log` from now on; a panic is logged too before the program ends.
@@ -41,11 +48,18 @@ pub fn init(dir: &Path) {
         default(p);
     }));
     info(format_args!("MMK {} started", env!("CARGO_PKG_VERSION")));
-    info(format_args!("build: commit {}, pid {}", crate::COMMIT, std::process::id()));
+    info(format_args!(
+        "build: commit {}, pid {}",
+        crate::COMMIT,
+        std::process::id()
+    ));
 }
 
 fn write(level: &str, msg: Arguments) {
-    let line = format!("{} {level} {msg}\n", crate::engine::local_time(mmk_meter::view::unix_now()));
+    let line = format!(
+        "{} {level} {msg}\n",
+        crate::engine::local_time(mmk_meter::view::unix_now())
+    );
     if cfg!(debug_assertions) {
         eprint!("{line}");
     }

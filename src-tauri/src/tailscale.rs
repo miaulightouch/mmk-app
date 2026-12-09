@@ -12,15 +12,25 @@ use tokio_rustls::rustls;
 #[derive(Clone)]
 pub enum Https {
     /// `<machine>.<tailnet>.ts.net`, and the TLS settings with its certificate.
-    Ready { domain: String, config: Arc<rustls::ServerConfig> },
+    Ready {
+        domain: String,
+        config: Arc<rustls::ServerConfig>,
+    },
     /// Why not, to show.
     Off(String),
 }
 
 /// Tailscale's command line, where its installer puts it, or on the path.
 fn exe() -> Option<PathBuf> {
-    let installed = std::env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join("Tailscale").join("tailscale.exe"));
-    installed.filter(|p| p.is_file()).or_else(|| std::env::var_os("PATH").and_then(|path| std::env::split_paths(&path).map(|d| d.join("tailscale.exe")).find(|p| p.is_file())))
+    let installed = std::env::var_os("ProgramFiles")
+        .map(|p| PathBuf::from(p).join("Tailscale").join("tailscale.exe"));
+    installed.filter(|p| p.is_file()).or_else(|| {
+        std::env::var_os("PATH").and_then(|path| {
+            std::env::split_paths(&path)
+                .map(|d| d.join("tailscale.exe"))
+                .find(|p| p.is_file())
+        })
+    })
 }
 
 /// Tailscale is installed on this PC.
@@ -38,7 +48,11 @@ fn run(exe: &Path, args: &[&str]) -> Result<String, String> {
         cmd.creation_flags(0x0800_0000);
     }
     let out = cmd.output().map_err(|e| e.to_string())?;
-    if out.status.success() { Ok(String::from_utf8_lossy(&out.stdout).into_owned()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
 }
 
 /// This PC's name on its tailnet, from `tailscale status --json`; or why there is none.
@@ -48,10 +62,20 @@ fn domain(exe: &Path) -> Result<String, String> {
     if v["BackendState"].as_str() != Some("Running") {
         return Err("Tailscale 沒有登入或沒有連線".into());
     }
-    let name = v["Self"]["DNSName"].as_str().unwrap_or("").trim_end_matches('.').to_string();
-    let domains: Vec<&str> = v["CertDomains"].as_array().map(|a| a.iter().filter_map(|d| d.as_str()).collect()).unwrap_or_default();
+    let name = v["Self"]["DNSName"]
+        .as_str()
+        .unwrap_or("")
+        .trim_end_matches('.')
+        .to_string();
+    let domains: Vec<&str> = v["CertDomains"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|d| d.as_str()).collect())
+        .unwrap_or_default();
     if name.is_empty() || !domains.contains(&name.as_str()) {
-        return Err("這個 tailnet 沒有開啟 HTTPS：到 Tailscale 管理後台的 DNS 頁開啟「HTTPS Certificates」".into());
+        return Err(
+            "這個 tailnet 沒有開啟 HTTPS：到 Tailscale 管理後台的 DNS 頁開啟「HTTPS Certificates」"
+                .into(),
+        );
     }
     Ok(name)
 }
@@ -63,9 +87,16 @@ fn certificate(exe: &Path, dir: &Path, domain: &str) -> Result<Arc<rustls::Serve
     use rustls_pki_types::{CertificateDer, PrivateKeyDer};
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let (cert, key) = (dir.join("cert.pem"), dir.join("key.pem"));
-    let (c, k) = (cert.to_string_lossy().into_owned(), key.to_string_lossy().into_owned());
-    run(exe, &["cert", "--cert-file", &c, "--key-file", &k, domain]).map_err(|e| format!("無法取得 Tailscale 憑證：{e}"))?;
-    let chain = CertificateDer::pem_file_iter(&cert).map_err(|e| e.to_string())?.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+    let (c, k) = (
+        cert.to_string_lossy().into_owned(),
+        key.to_string_lossy().into_owned(),
+    );
+    run(exe, &["cert", "--cert-file", &c, "--key-file", &k, domain])
+        .map_err(|e| format!("無法取得 Tailscale 憑證：{e}"))?;
+    let chain = CertificateDer::pem_file_iter(&cert)
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
     let key = PrivateKeyDer::from_pem_file(&key).map_err(|e| e.to_string())?;
     // ring rather than aws-lc-rs (which needs CMake and NASM to build); without post-quantum key exchange.
     #[allow(deprecated)]
@@ -90,9 +121,14 @@ pub fn current_domain() -> Result<String, String> {
 /// HTTPS for `domain` (from [`current_domain`]), with its certificate kept in `dir` (a folder of its own in the
 /// data folder). Blocks (the first certificate can take half a minute).
 pub fn https_for(dir: &Path, domain: &str) -> Https {
-    let Some(exe) = exe() else { return Https::Off("沒有安裝 Tailscale".into()) };
+    let Some(exe) = exe() else {
+        return Https::Off("沒有安裝 Tailscale".into());
+    };
     match certificate(&exe, dir, domain) {
-        Ok(config) => Https::Ready { domain: domain.to_string(), config },
+        Ok(config) => Https::Ready {
+            domain: domain.to_string(),
+            config,
+        },
         Err(why) => Https::Off(why),
     }
 }
