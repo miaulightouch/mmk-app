@@ -38,11 +38,11 @@ async function frame() {
 }
 function fit() {
   const el = root.value
-  if (el) void api.overlayFit(el.offsetWidth, el.offsetHeight)
+  if (el) void api.overlayFit('notice', el.offsetWidth, el.offsetHeight)
 }
 function pin(v: boolean) {
   pinned.value = v
-  void api.overlayPin(v)
+  void api.overlayPin('notice', v)
 }
 
 watch(
@@ -61,7 +61,7 @@ onMounted(async () => {
   stops.push(await listen('overlay', () => void frame()))
   await frame()
   // What came while this page was loading.
-  for (const j of await api.overlayTake()) {
+  for (const j of await api.overlayTake('notice')) {
     try {
       pop(JSON.parse(j) as Notification)
     } catch {

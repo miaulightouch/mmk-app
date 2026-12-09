@@ -53,6 +53,7 @@ const TABS = [
   { key: 'progress', text: N('進度'), title: N('進度') },
   { key: 'character', text: N('角色'), title: N('角色') },
   { key: 'notify', text: N('通知'), title: N('通知') },
+  { key: 'overlay', text: N('懸浮窗'), title: N('懸浮窗') },
   { key: 'web', text: N('遠端檢視'), title: N('遠端檢視') },
   { key: 'ext', text: N('擴充元件'), title: N('擴充元件') },
   { key: 'dev', text: N('開發'), title: N('開發用') },
@@ -66,7 +67,7 @@ const tab = ref<string>(
   typeof route.query.tab === 'string' && TABS.some((x) => x.key === route.query.tab) ? route.query.tab : 'capture',
 )
 /** The dev tab in dev builds (where `dev` is known), and in others while recordings are left to find. */
-const tabs = computed(() => TABS.filter((x) => x.key !== 'dev' || dev.value || hasCaptures.value))
+const tabs = computed(() => TABS.filter((x) => (x.key !== 'dev' || dev.value || hasCaptures.value) && (x.key !== 'overlay' || !remote)))
 // On a phone the tabs are a row on top: swipe sideways over the page to the next.
 const pane = ref<HTMLElement | null>(null)
 useTabSwipe(root, () => tabs.value.map((x) => x.key), tab, narrow, pane)
@@ -617,17 +618,6 @@ onMounted(async () => {
                   />
                 </SettingRow>
                 <SettingRow :title="t('手機推播')" :hint="t('在手機的遠端檢視設定裡啟用。已啟用 {n} 支。', { n: pushDevices })" />
-                <template v-if="!remote">
-                  <SettingRow :title="t('懸浮窗位置')">
-                    <button type="button" class="btn" @click="api.overlayEdit()">{{ t('調整位置') }}</button>
-                  </SettingRow>
-                  <SettingRow :title="t('懸浮窗通知停留')" :off="!form.notify.enabled">
-                    <NumberField v-model="form.overlay.noticeSecs" :unit="t('秒')" :min="0" :max="300" :label="t('懸浮窗通知停留')" />
-                  </SettingRow>
-                  <SettingRow :title="t('懸浮窗大小')">
-                    <NumberField v-model="form.overlay.notice.scale" unit="%" :min="50" :max="300" :label="t('懸浮窗大小')" />
-                  </SettingRow>
-                </template>
                 <SettingRow
                   :title="t('安靜時段')"
                   :hint="t('這段時間只記在鈴鐺清單，不跳出、不推播。')"
@@ -693,6 +683,39 @@ onMounted(async () => {
                   />
                   <p v-else-if="app.config?.extensions" class="empty">{{ t('沒有擴充元件。') }}</p>
                 </fieldset>
+              </template>
+
+              <template v-else-if="tb.key === 'overlay'">
+                <SettingRow :title="t('通知懸浮窗位置')">
+                  <button type="button" class="btn" @click="api.overlayEdit('notice')">{{ t('調整位置') }}</button>
+                </SettingRow>
+                <SettingRow :title="t('通知停留')">
+                  <NumberField v-model="form.overlay.noticeSecs" :unit="t('秒')" :min="0" :max="300" :label="t('通知停留')" />
+                </SettingRow>
+                <SettingRow :title="t('通知懸浮窗大小')">
+                  <NumberField v-model="form.overlay.notice.scale" unit="%" :min="50" :max="300" :label="t('通知懸浮窗大小')" />
+                </SettingRow>
+                <SettingRow :title="t('小地圖')" :hint="t('疊在遊戲的小地圖上：拖到同一位置、調成同樣大小後按「固定」。')" toggle>
+                  <Toggle v-model="form.overlay.minimap.on" :label="t('小地圖')" />
+                </SettingRow>
+                <SettingRow :title="t('小地圖位置')" :off="!form.overlay.minimap.on">
+                  <button type="button" class="btn" :disabled="!form.overlay.minimap.on" @click="api.overlayEdit('minimap')">{{ t('調整位置') }}</button>
+                </SettingRow>
+                <SettingRow :title="t('小地圖大小')" :off="!form.overlay.minimap.on">
+                  <NumberField v-model="form.overlay.minimap.frame.scale" unit="%" :min="50" :max="300" :label="t('小地圖大小')" :disabled="!form.overlay.minimap.on" />
+                </SettingRow>
+                <SettingRow :title="t('小地圖範圍')" :off="!form.overlay.minimap.on">
+                  <NumberField v-model="form.overlay.minimap.radius" unit="m" :min="10" :max="100" :label="t('小地圖範圍')" :disabled="!form.overlay.minimap.on" />
+                </SettingRow>
+                <SettingRow :title="t('標示隊友')" :off="!form.overlay.minimap.on" toggle>
+                  <Toggle v-model="form.overlay.minimap.party" :label="t('標示隊友')" :disabled="!form.overlay.minimap.on" />
+                </SettingRow>
+                <SettingRow :title="t('標示寶箱')" :off="!form.overlay.minimap.on" toggle>
+                  <Toggle v-model="form.overlay.minimap.chests" :label="t('標示寶箱')" :disabled="!form.overlay.minimap.on" />
+                </SettingRow>
+                <SettingRow :title="t('標示小珠子')" :off="!form.overlay.minimap.on" toggle>
+                  <Toggle v-model="form.overlay.minimap.orbs" :label="t('標示小珠子')" :disabled="!form.overlay.minimap.on" />
+                </SettingRow>
               </template>
 
               <template v-else-if="tb.key === 'web'">

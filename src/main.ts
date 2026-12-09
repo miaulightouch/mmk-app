@@ -37,7 +37,10 @@ if (!inTauri && (matchMedia('(display-mode: standalone), (display-mode: fullscre
 
 if (overlay) {
   document.documentElement.classList.add('overlay')
-  createApp((await import('./overlay/OverlayApp.vue')).default).mount('#app')
+  const page = location.hash.startsWith('#/overlay/minimap')
+    ? (await import('./overlay/MinimapApp.vue')).default
+    : (await import('./overlay/OverlayApp.vue')).default
+  createApp(page).mount('#app')
 } else {
   const app = createApp(App)
 

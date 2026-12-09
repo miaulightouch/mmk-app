@@ -29,6 +29,8 @@ pub struct Change {
     pub chat: bool,
     /// Our character as the character page shows it.
     pub character: bool,
+    /// What the minimap shows.
+    pub map: bool,
 }
 
 impl Change {
@@ -65,6 +67,8 @@ pub struct Applied {
     pub chat: Vec<crate::chat::Fresh>,
     /// Our character, when what is shown of it changed.
     pub character: Option<crate::character::Character>,
+    /// The minimap's view, when it changed.
+    pub map: Option<crate::map::MapView>,
     /// What extensions' backends published, for the UI.
     pub published: Vec<Published>,
     pending: Option<Pending>,
@@ -100,6 +104,8 @@ pub struct Tracker {
     pub chat: crate::chat::ChatBook,
     /// Our character now.
     pub character: crate::character::Book,
+    /// Where we and our party are.
+    pub map: crate::map::Book,
     /// Whose game it is, as the core last told (character key, realm), until taken (`take_identity`). Not given to
     /// extensions, nor kept in fights.
     identity: Option<(u64, u32)>,
@@ -112,6 +118,7 @@ impl Tracker {
             progress: Default::default(),
             chat: Default::default(),
             character: Default::default(),
+            map: Default::default(),
             ext: mmk_ext::host::Host::none(),
             identity: None,
         }
@@ -219,6 +226,7 @@ impl Tracker {
         let mut a = Applied::default();
         let mut progress = false;
         let mut character = false;
+        let mut map = false;
         for mut b in batches {
             b.events.retain_mut(|e| match &mut e.kind {
                 Some(Kind::Status(s)) => {
@@ -245,12 +253,14 @@ impl Tracker {
             a.change.world |= c.world;
             progress |= c.progress;
             character |= c.character;
+            map |= c.map;
         }
         if let Some(now) = now {
             a.change.closed |= self.fights.close_idle(now);
         }
         a.change.progress = progress;
         a.change.character = character;
+        a.map = map.then(|| self.map.view());
         a.character = character.then(|| self.character.now.clone());
         a.progress = progress.then(|| self.progress.progress.clone());
         a.chat = self.chat.take_new();
@@ -310,6 +320,7 @@ impl Tracker {
             c.progress |= self.progress.event(&e);
             c.chat |= self.chat.event(&e);
             c.character |= self.character.event(&e);
+            c.map |= self.map.event(&e);
             self.ext.event(&e);
         }
         c

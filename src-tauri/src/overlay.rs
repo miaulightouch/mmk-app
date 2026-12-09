@@ -5,7 +5,8 @@
 //! mouse) or pinned (no handle, the mouse goes through it to the game). A pinned window is open only while it has
 //! something to show.
 //!
-//! The first window is the notices' (`Channel::Overlay`): the `Sink` here hands each notice to it.
+//! Two windows so far: the notices' (`Channel::Overlay`: the `Sink` here hands each notice to it) and the minimap's
+//! (drawn over the game's own, from where we and our party are: map.rs).
 use crate::notify::{Channel, Device, Notice, Sink};
 use crate::{App, save_config};
 use parking_lot::Mutex;
@@ -16,12 +17,46 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
 
-/// The notices' window.
-pub const NOTICE: &str = "ov-notice";
-/// Where it is first: this far (logical pixels) from the corner of the screen.
+/// Where a window is first: this far (logical pixels) from the corner of the screen.
 const MARGIN: f64 = 24.0;
-/// Its size before the page says what it needs (logical pixels, at the scale of 100).
-const START_SIZE: (f64, f64) = (340.0, 120.0);
+
+/// The floating windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Widget {
+    Notice,
+    Minimap,
+}
+
+impl Widget {
+    const ALL: [Widget; 2] = [Widget::Notice, Widget::Minimap];
+
+    fn index(self) -> usize {
+        self as usize
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Widget::Notice => "ov-notice",
+            Widget::Minimap => "ov-minimap",
+        }
+    }
+
+    fn page(self) -> &'static str {
+        match self {
+            Widget::Notice => "index.html#/overlay/notice",
+            Widget::Minimap => "index.html#/overlay/minimap",
+        }
+    }
+
+    /// Its size before the page says what it needs (logical pixels, at the scale of 100).
+    fn start_size(self) -> (f64, f64) {
+        match self {
+            Widget::Notice => (340.0, 120.0),
+            Widget::Minimap => (200.0, 232.0),
+        }
+    }
+}
 
 /// Where a floating window is and how it is held.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -63,6 +98,7 @@ pub struct OverlayConfig {
     pub notice: OverlayFrame,
     /// Seconds a notice stays (0: until closed).
     pub notice_secs: u32,
+    pub minimap: MinimapConfig,
 }
 
 impl Default for OverlayConfig {
@@ -70,6 +106,7 @@ impl Default for OverlayConfig {
         Self {
             notice: OverlayFrame::default(),
             notice_secs: 8,
+            minimap: MinimapConfig::default(),
         }
     }
 }
@@ -78,16 +115,62 @@ impl OverlayConfig {
     pub fn clamped(mut self) -> Self {
         self.notice = self.notice.clamped();
         self.notice_secs = self.notice_secs.min(300);
+        self.minimap.frame = self.minimap.frame.clamped();
+        self.minimap.radius = self.minimap.radius.clamp(10, 100);
         self
+    }
+
+    fn frame(&self, w: Widget) -> &OverlayFrame {
+        match w {
+            Widget::Notice => &self.notice,
+            Widget::Minimap => &self.minimap.frame,
+        }
+    }
+
+    fn frame_mut(&mut self, w: Widget) -> &mut OverlayFrame {
+        match w {
+            Widget::Notice => &mut self.notice,
+            Widget::Minimap => &mut self.minimap.frame,
+        }
     }
 }
 
-/// What the windows hold in the running app.
+/// The minimap drawn over the game's own.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase", default)]
+pub struct MinimapConfig {
+    pub on: bool,
+    pub frame: OverlayFrame,
+    /// How far the map reaches from us, metres (the game's own minimap reaches about 28).
+    pub radius: u32,
+    /// Mark our party.
+    pub party: bool,
+    /// Mark chests in view.
+    pub chests: bool,
+    /// Mark the orbs of quests in view.
+    pub orbs: bool,
+}
+
+impl Default for MinimapConfig {
+    fn default() -> Self {
+        Self {
+            on: false,
+            frame: OverlayFrame::default(),
+            radius: 28,
+            party: true,
+            chests: false,
+            orbs: false,
+        }
+    }
+}
+
+/// What one window holds in the running app.
 #[derive(Default)]
-pub struct Overlay {
-    /// The notices' page is listening (it asked for what came before: `overlay_take`).
+struct Slot {
+    /// Its page is listening (it asked for what came before: `overlay_take`).
     ready: AtomicBool,
-    /// Notices (as the page takes them) that came while it was not.
+    /// What came while it was not: notices (each), or the latest of the minimap (one).
     pending: Mutex<Vec<String>>,
     /// The latest move of the window; only its own save goes through.
     moved: AtomicU64,
@@ -95,8 +178,20 @@ pub struct Overlay {
     opening: AtomicBool,
 }
 
-fn frame(app: &AppHandle) -> OverlayFrame {
-    app.state::<App>().config.lock().overlay.notice.clone()
+/// What the windows hold in the running app.
+#[derive(Default)]
+pub struct Overlay {
+    slots: [Slot; 2],
+}
+
+impl Overlay {
+    fn of(&self, w: Widget) -> &Slot {
+        &self.slots[w.index()]
+    }
+}
+
+fn frame(app: &AppHandle, w: Widget) -> OverlayFrame {
+    app.state::<App>().config.lock().overlay.frame(w).clone()
 }
 
 fn save(app: &AppHandle) {
@@ -106,44 +201,51 @@ fn save(app: &AppHandle) {
     }
 }
 
-/// Where the window goes when it has no place yet: the bottom right of the main screen.
-fn start_position(app: &AppHandle, size: (f64, f64), scale: f64) -> Option<PhysicalPosition<i32>> {
+/// Where a window goes when it has no place yet: the bottom right of the main screen (the minimap, a little higher up
+/// the right edge).
+fn start_position(app: &AppHandle, w: Widget, scale: f64) -> Option<PhysicalPosition<i32>> {
+    let size = w.start_size();
     let m = app.primary_monitor().ok()??;
     let f = m.scale_factor();
-    let (w, h) = ((size.0 * scale * f) as i32, (size.1 * scale * f) as i32);
+    let (pw, ph) = ((size.0 * scale * f) as i32, (size.1 * scale * f) as i32);
     let (mw, mh) = (m.size().width as i32, m.size().height as i32);
     let margin = (MARGIN * f) as i32;
-    Some(PhysicalPosition::new(
-        m.position().x + mw - w - margin,
-        m.position().y + mh - h - margin * 2,
-    ))
+    let y = match w {
+        Widget::Notice => m.position().y + mh - ph - margin * 2,
+        Widget::Minimap => m.position().y + margin * 2,
+    };
+    Some(PhysicalPosition::new(m.position().x + mw - pw - margin, y))
 }
 
-/// Make the notices' window, in another thread (a window made inside a command of the window's own can hang).
-fn open(app: &AppHandle) {
+/// Make the window, in another thread (a window made inside a command of the window's own can hang).
+fn open(app: &AppHandle, w: Widget) {
     let st = app.state::<Overlay>();
-    if st.opening.swap(true, Ordering::SeqCst) {
+    if st.of(w).opening.swap(true, Ordering::SeqCst) {
         return;
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        if let Err(e) = build(&app) {
+        if let Err(e) = build(&app, w) {
             crate::log::warn(format_args!("overlay: window: {e}"));
         }
         app.state::<Overlay>()
+            .of(w)
             .opening
             .store(false, Ordering::SeqCst);
     });
 }
 
-fn build(app: &AppHandle) -> tauri::Result<()> {
-    if app.get_webview_window(NOTICE).is_some() {
+fn build(app: &AppHandle, w: Widget) -> tauri::Result<()> {
+    if app.get_webview_window(w.label()).is_some() {
         return Ok(());
     }
-    let st = app.state::<Overlay>();
-    st.ready.store(false, Ordering::SeqCst);
-    let f = frame(app);
+    app.state::<Overlay>()
+        .of(w)
+        .ready
+        .store(false, Ordering::SeqCst);
+    let f = frame(app, w);
     let scale = f64::from(f.scale) / 100.0;
+    let size = w.start_size();
     let gpu = app.state::<App>().gpu;
     // The same arguments as the main window's: windows of one app must be made alike.
     let base = app
@@ -151,43 +253,40 @@ fn build(app: &AppHandle) -> tauri::Result<()> {
         .app
         .windows
         .iter()
-        .find(|w| w.label == crate::web::MAIN_WINDOW)
-        .and_then(|w| w.additional_browser_args.clone())
+        .find(|x| x.label == crate::web::MAIN_WINDOW)
+        .and_then(|x| x.additional_browser_args.clone())
         .unwrap_or_default();
-    let w = WebviewWindowBuilder::new(
-        app,
-        NOTICE,
-        WebviewUrl::App("index.html#/overlay/notice".into()),
-    )
-    .title("MMK")
-    .decorations(false)
-    .transparent(true)
-    .shadow(false)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .resizable(false)
-    .focused(false)
-    .inner_size(START_SIZE.0 * scale, START_SIZE.1 * scale)
-    .additional_browser_args(&crate::browser_args(&base, gpu))
-    .build()?;
-    let _ = w.set_zoom(scale);
+    let win = WebviewWindowBuilder::new(app, w.label(), WebviewUrl::App(w.page().into()))
+        .title("MMK")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .focused(false)
+        .inner_size(size.0 * scale, size.1 * scale)
+        .additional_browser_args(&crate::browser_args(&base, gpu))
+        .build()?;
+    let _ = win.set_zoom(scale);
     let at = match (f.x, f.y) {
         (Some(x), Some(y)) => Some(PhysicalPosition::new(x, y)),
-        _ => start_position(app, START_SIZE, scale),
+        _ => start_position(app, w, scale),
     };
     if let Some(p) = at {
-        let _ = w.set_position(p);
+        let _ = win.set_position(p);
     }
-    let _ = w.set_ignore_cursor_events(f.pinned);
+    let _ = win.set_ignore_cursor_events(f.pinned);
     let handle = app.clone();
-    w.on_window_event(move |e| match e {
-        WindowEvent::Moved(p) => moved(&handle, p.x, p.y),
+    win.on_window_event(move |e| match e {
+        WindowEvent::Moved(p) => moved(&handle, w, p.x, p.y),
         WindowEvent::Destroyed => {
-            let st = handle.state::<Overlay>();
-            st.ready.store(false, Ordering::SeqCst);
+            let slot = handle.state::<Overlay>();
+            let slot = slot.of(w);
+            slot.ready.store(false, Ordering::SeqCst);
             // A notice came as the window went: it needs a new one.
-            if !st.pending.lock().is_empty() {
-                open(&handle);
+            if w == Widget::Notice && !slot.pending.lock().is_empty() {
+                open(&handle, w);
             }
         }
         _ => {}
@@ -196,21 +295,27 @@ fn build(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// The window was moved (by hand, while it is not pinned): remember where, once it stops.
-fn moved(app: &AppHandle, x: i32, y: i32) {
+fn moved(app: &AppHandle, w: Widget, x: i32, y: i32) {
     {
         let st = app.state::<App>();
         let mut c = st.config.lock();
-        if c.overlay.notice.pinned {
+        let f = c.overlay.frame_mut(w);
+        if f.pinned {
             return;
         }
-        c.overlay.notice.x = Some(x);
-        c.overlay.notice.y = Some(y);
+        f.x = Some(x);
+        f.y = Some(y);
     }
-    let n = app.state::<Overlay>().moved.fetch_add(1, Ordering::SeqCst) + 1;
+    let n = app
+        .state::<Overlay>()
+        .of(w)
+        .moved
+        .fetch_add(1, Ordering::SeqCst)
+        + 1;
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(1));
-        if app.state::<Overlay>().moved.load(Ordering::SeqCst) == n {
+        if app.state::<Overlay>().of(w).moved.load(Ordering::SeqCst) == n {
             save(&app);
         }
     });
@@ -218,15 +323,32 @@ fn moved(app: &AppHandle, x: i32, y: i32) {
 
 /// A notice (`shown`: as the page takes it) goes to the window, making it first if it is not there.
 pub fn show(app: &AppHandle, shown: String) {
-    let st = app.state::<Overlay>();
-    if app.get_webview_window(NOTICE).is_some() && st.ready.load(Ordering::SeqCst) {
+    let w = Widget::Notice;
+    let slot = app.state::<Overlay>();
+    let slot = slot.of(w);
+    if app.get_webview_window(w.label()).is_some() && slot.ready.load(Ordering::SeqCst) {
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&shown) {
-            let _ = app.emit_to(NOTICE, "notify", v);
+            let _ = app.emit_to(w.label(), "notify", v);
         }
         return;
     }
-    st.pending.lock().push(shown);
-    open(app);
+    slot.pending.lock().push(shown);
+    open(app, w);
+}
+
+/// What the minimap shows now (map.rs), to its window if there is one.
+pub fn minimap(app: &AppHandle, view: &crate::map::MapView) {
+    let w = Widget::Minimap;
+    if !app.state::<App>().config.lock().overlay.minimap.on {
+        return;
+    }
+    let slot = app.state::<Overlay>();
+    let slot = slot.of(w);
+    if slot.ready.load(Ordering::SeqCst) {
+        let _ = app.emit_to(w.label(), "minimap", view);
+    } else if let Ok(j) = serde_json::to_string(view) {
+        *slot.pending.lock() = vec![j];
+    }
 }
 
 /// Notices for the window, by `Channel::Overlay`; none in quiet hours.
@@ -244,66 +366,98 @@ impl Sink for Notices {
     }
 }
 
-/// The settings changed: the window takes the scale.
+/// The windows the settings ask for are there, the others are not; the scale is taken. At start, and as the settings
+/// change.
 pub fn apply(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window(NOTICE) {
-        let _ = w.set_zoom(f64::from(frame(app).scale) / 100.0);
-        let _ = app.emit_to(NOTICE, "overlay", ());
+    for w in Widget::ALL {
+        let open_now = app.get_webview_window(w.label());
+        let wanted = match w {
+            Widget::Notice => open_now.is_some(),
+            Widget::Minimap => app.state::<App>().config.lock().overlay.minimap.on,
+        };
+        match (open_now, wanted) {
+            (Some(win), true) => {
+                let _ = win.set_zoom(f64::from(frame(app, w).scale) / 100.0);
+                let _ = app.emit_to(w.label(), "overlay", ());
+            }
+            (Some(win), false) => {
+                let _ = win.destroy();
+            }
+            (None, true) => open(app, w),
+            (None, false) => {}
+        }
     }
 }
 
-/// The page is up and listening: what came before it was, and later notices come as events.
+/// The page is up and listening: what came before it was, and later ones come as events.
 #[tauri::command]
-pub fn overlay_take(app: AppHandle) -> Vec<String> {
+pub fn overlay_take(app: AppHandle, widget: Widget) -> Vec<String> {
     let st = app.state::<Overlay>();
-    let mut p = st.pending.lock();
-    st.ready.store(true, Ordering::SeqCst);
+    let slot = st.of(widget);
+    let mut p = slot.pending.lock();
+    slot.ready.store(true, Ordering::SeqCst);
     std::mem::take(&mut *p)
 }
 
 /// Open the window to place it: not pinned, with its handle.
 #[tauri::command]
-pub fn overlay_edit(app: AppHandle) {
-    app.state::<App>().config.lock().overlay.notice.pinned = false;
+pub fn overlay_edit(app: AppHandle, widget: Widget) {
+    {
+        let st = app.state::<App>();
+        let mut c = st.config.lock();
+        if widget == Widget::Minimap && !c.overlay.minimap.on {
+            return;
+        }
+        c.overlay.frame_mut(widget).pinned = false;
+    }
     save(&app);
-    if let Some(w) = app.get_webview_window(NOTICE) {
-        let _ = w.set_ignore_cursor_events(false);
-        let _ = w.show();
-        let _ = app.emit_to(NOTICE, "overlay", ());
+    if let Some(win) = app.get_webview_window(widget.label()) {
+        let _ = win.set_ignore_cursor_events(false);
+        let _ = win.show();
+        let _ = app.emit_to(widget.label(), "overlay", ());
     } else {
-        open(&app);
+        open(&app, widget);
     }
 }
 
 /// Pin the window where it is (`pinned`), or let it be moved again.
 #[tauri::command]
-pub fn overlay_pin(app: AppHandle, pinned: bool) {
-    app.state::<App>().config.lock().overlay.notice.pinned = pinned;
+pub fn overlay_pin(app: AppHandle, widget: Widget, pinned: bool) {
+    app.state::<App>()
+        .config
+        .lock()
+        .overlay
+        .frame_mut(widget)
+        .pinned = pinned;
     save(&app);
-    if let Some(w) = app.get_webview_window(NOTICE) {
-        let _ = w.set_ignore_cursor_events(pinned);
-        let _ = app.emit_to(NOTICE, "overlay", ());
+    if let Some(win) = app.get_webview_window(widget.label()) {
+        let _ = win.set_ignore_cursor_events(pinned);
+        let _ = app.emit_to(widget.label(), "overlay", ());
     }
 }
 
 /// The window's page needs this much room (css pixels, before the scale).
 #[tauri::command]
-pub fn overlay_fit(app: AppHandle, width: f64, height: f64) {
-    if let Some(w) = app.get_webview_window(NOTICE) {
-        let s = f64::from(frame(&app).scale) / 100.0;
+pub fn overlay_fit(app: AppHandle, widget: Widget, width: f64, height: f64) {
+    if let Some(win) = app.get_webview_window(widget.label()) {
+        let s = f64::from(frame(&app, widget).scale) / 100.0;
         let (width, height) = (width.clamp(40.0, 1200.0), height.clamp(20.0, 1600.0));
-        let _ = w.set_size(tauri::LogicalSize::new(width * s, height * s));
+        let _ = win.set_size(tauri::LogicalSize::new(width * s, height * s));
     }
 }
 
-/// A pinned window with nothing to show goes (it comes back with the next notice).
+/// A pinned notice window with nothing to show goes (it comes back with the next notice).
 #[tauri::command]
 pub fn overlay_idle(app: AppHandle) {
-    if frame(&app).pinned
-        && let Some(w) = app.get_webview_window(NOTICE)
+    let w = Widget::Notice;
+    if frame(&app, w).pinned
+        && let Some(win) = app.get_webview_window(w.label())
     {
-        app.state::<Overlay>().ready.store(false, Ordering::SeqCst);
-        let _ = w.destroy();
+        app.state::<Overlay>()
+            .of(w)
+            .ready
+            .store(false, Ordering::SeqCst);
+        let _ = win.destroy();
     }
 }
 

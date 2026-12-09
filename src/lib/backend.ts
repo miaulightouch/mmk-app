@@ -34,6 +34,9 @@ import type {
   PlaceSpot,
 } from '@/types'
 
+/** The floating windows over the game (src/overlay/). */
+export type OverlayWidget = 'notice' | 'minimap'
+
 export interface Backend {
   invoke<T>(cmd: Command, args?: Record<string, unknown>): Promise<T>
   listen<T>(event: string, cb: (payload: T) => void): Promise<() => void>
@@ -125,13 +128,13 @@ export const api = {
   /** Show what a notice looks like where `channels` say (the settings' 試發): not kept. */
   notifyTry: (channels: Channel[]) => call<void>('notify_try', { channels }),
   /** The floating notice window (the app's own): the notices that came before its page listened. */
-  overlayTake: () => call<string[]>('overlay_take'),
+  overlayTake: (widget: OverlayWidget) => call<string[]>('overlay_take', { widget }),
   /** Open it to be placed: not pinned, with its handle. */
-  overlayEdit: () => call<void>('overlay_edit'),
+  overlayEdit: (widget: OverlayWidget) => call<void>('overlay_edit', { widget }),
   /** Pin it where it is (the mouse goes through it), or let it be moved. */
-  overlayPin: (pinned: boolean) => call<void>('overlay_pin', { pinned }),
+  overlayPin: (widget: OverlayWidget, pinned: boolean) => call<void>('overlay_pin', { widget, pinned }),
   /** The page needs this much room (css pixels, before the scale). */
-  overlayFit: (width: number, height: number) => call<void>('overlay_fit', { width, height }),
+  overlayFit: (widget: OverlayWidget, width: number, height: number) => call<void>('overlay_fit', { widget, width, height }),
   /** Pinned with nothing to show: the window goes until the next notice. */
   overlayIdle: () => call<void>('overlay_idle'),
   /** The key this phone subscribes to Web Push against (the host's own). */
