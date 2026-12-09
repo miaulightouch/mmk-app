@@ -1,5 +1,5 @@
 //! Our character as it is now, for the character page: who (name, job, level, combat score), where, what it is
-//! doing, how much it carries and what it wears. Made from the decoder's facts as they come; not kept between runs.
+//! doing, how much it carries and what it wears. Made from the core's facts as they come; not kept between runs.
 
 use mmk_proto::v1::{self, ActorKind, event::Kind};
 use serde::Serialize;

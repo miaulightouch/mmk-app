@@ -16,7 +16,7 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
-# Dependencies for size; our crates (and what they run per event) for speed. The decoder is a DLL of its own.
+# Dependencies for size; our crates (and what they run per event) for speed. The core is a DLL of its own.
 [profile.release.package."*"]
 opt-level = "s"
 

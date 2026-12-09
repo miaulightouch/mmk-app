@@ -3,7 +3,7 @@ name = "mmk-meter"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Fights from the decoder's facts: splitting, per-actor and per-skill numbers, timelines, breaks, who was who"
+description = "Fights from the core's facts: splitting, per-actor and per-skill numbers, timelines, breaks, who was who"
 
 [dependencies]
 mmk-proto = { path = "../proto" }

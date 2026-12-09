@@ -4,7 +4,7 @@
 //! - `<data>/profiles/<region>-<account>/` (fights, world, progress, guild lines, barter shops followed)
 //! - `<cache>/<region>/game` (the game data and icons read from that service's client)
 //!
-//! Settings, the log, the decoder, extensions and recordings (`<data>/captures`, unless the settings name a folder)
+//! Settings, the log, the core, extensions and recordings (`<data>/captures`, unless the settings name a folder)
 //! are shared. Which service: the setting (`Config::region`), or
 //! with it on auto, the one whose client runs (the client folder says which: [`of_folder`]), else the one
 //! followed last.

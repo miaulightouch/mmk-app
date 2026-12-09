@@ -1,4 +1,4 @@
-//! Who is who in a zone, as the decoder tells it (`Actor` events).
+//! Who is who in a zone, as the core tells it (`Actor` events).
 
 use mmk_proto::v1::{self, ActorKind};
 use std::collections::{HashMap, HashSet};
@@ -29,7 +29,7 @@ pub struct Roster {
 }
 
 impl Roster {
-    /// What the decoder now knows about an entity: all it knows, so what it leaves out is not known.
+    /// What the core now knows about an entity: all it knows, so what it leaves out is not known.
     pub(crate) fn learn(&mut self, a: &v1::Actor) {
         if a.kind == ActorKind::Self_ as i32 {
             self.self_ids.insert(a.id);
@@ -95,7 +95,7 @@ impl Roster {
         }
     }
 
-    /// Entity `old` goes on as `new` (the decoder tells what `new` is right after): pets it owned are `new`'s.
+    /// Entity `old` goes on as `new` (the core tells what `new` is right after): pets it owned are `new`'s.
     pub(crate) fn rename(&mut self, old: u64, new: u64) {
         for p in self.pets.values_mut() {
             if p.0 == old {

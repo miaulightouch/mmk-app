@@ -1,13 +1,13 @@
-// The contract between MMK (the app) and its decoder.
+// The contract between MMK (the app) and its core.
 //
-// The app sends a Request and gets one Response back; the decoder sends Events as they happen. Everything the
-// decoder hands over is a fact the app can use without knowing the game's protocol: who hit whom, with which
+// The app sends a Request and gets one Response back; the core sends Events as they happen. Everything the
+// core hands over is a fact the app can use without knowing the game's protocol: who hit whom, with which
 // skill, for how much, and who is who. What the app makes of them (fights, totals, timelines, the breakdown of
 // a hit) is the app's own.
 //
 // Versioning (CONTRACT_MAJOR / CONTRACT_MINOR in src/lib.rs): a minor version only adds fields, messages and
 // oneof cases, which an older reader skips. Anything else (removing, renumbering, changing a meaning) is a new
-// major version, and the app loads only a decoder of its own major version.
+// major version, and the app loads only a core of its own major version.
 //
 // Times are packet times in Unix seconds. Entity ids are the game's, and hold only within one zone (a new
 // Zone event starts them over).
@@ -37,7 +37,7 @@ message Request {
   }
 }
 
-// First call after loading the decoder: the app's contract version.
+// First call after loading the core: the app's contract version.
 message Hello {
   uint32 major = 1;
   uint32 minor = 2;
@@ -62,7 +62,7 @@ message StartCapture {
 
 message StopCapture {}
 
-// Raw link-layer packets to decode as if captured (development: playing a recording). The decoder reads no
+// Raw link-layer packets to decode as if captured (development: playing a recording). The core reads no
 // files; the app reads the recording and feeds it.
 message FeedPackets {
   repeated RawPacket packets = 1;
@@ -76,8 +76,8 @@ message FeedPackets {
 message SetOptions {
   // Also send every captured packet as a RawPacket event (recording).
   bool tap = 1;
-  // Kinds of game message the app rewrites before the decoder reads them (extensions' preprocessors): each one
-  // of these kinds goes to the host's rewrite callback (see src/abi.rs), and the decoder reads what comes back
+  // Kinds of game message the app rewrites before the core reads them (extensions' preprocessors): each one
+  // of these kinds goes to the host's rewrite callback (see src/abi.rs), and the core reads what comes back
   // instead. Since contract 1.4.
   repeated uint32 rewrite = 2;
   // Kinds of game message the app gets whole, in the Events of the facts read from them (extensions' hooks that
@@ -105,7 +105,7 @@ message LoadGameData {
   // GameData with only version, icons_version and unchanged set (and the app hands its copy over with
   // UseGameData). Since contract 1.4.
   string known_version = 2;
-  // Not sent since contract 1.10: the decoder resolves what damage receipts need (CalcRules). Since contract 1.5.
+  // Not sent since contract 1.10: the core resolves what damage receipts need (CalcRules). Since contract 1.5.
   CalcKeys calc_keys = 3;
   // The service whose client to read ("tw", "jp"; Client.region) when client_root is empty; empty: the client
   // running, else one installed. Since contract 1.8.
@@ -129,7 +129,7 @@ message Client {
   bool running = 3;
 }
 
-// Not sent by the app since contract 1.10: the decoder resolves what it needs from its tables (CalcRules).
+// Not sent by the app since contract 1.10: the core resolves what it needs from its tables (CalcRules).
 message CalcKeys {
   repeated uint32 skill_args = 1;
   repeated uint32 skill_effects = 2;
@@ -137,7 +137,7 @@ message CalcKeys {
   repeated uint32 effect_rows = 4;
 }
 
-// Game data the app kept from an earlier LoadGameData, for the decoder to use as if it had read it again. Since
+// Game data the app kept from an earlier LoadGameData, for the core to use as if it had read it again. Since
 // contract 1.4.
 message UseGameData {
   GameData game = 1;
@@ -252,7 +252,7 @@ message GameData {
   map<uint32, RaidGroupInfo> raid_groups = 16;
   // Raids (a boss at one difficulty) by raid key.
   map<uint32, RaidInfo> raids = 17;
-  // Changes whenever the client's data is updated, or the decoder reads it differently. Since contract 1.4.
+  // Changes whenever the client's data is updated, or the core reads it differently. Since contract 1.4.
   string version = 18;
   // Changes whenever the client's icons do (GetIcon). Since contract 1.4.
   string icons_version = 19;
@@ -311,7 +311,7 @@ message GameData {
   // Repeat, Hidden, Normal), by the quest's UniqueName (QuestState.name). Since contract 1.20.
   map<string, string> quest_categories = 44;
   // The NPCs' portraits (icon names, `IconKind::Npc`) by the key the client gives an NPC: the key an internal name
-  // makes (the same as of items; see the decoder), so a quest's or job's giver finds its portrait. Since contract 1.20.
+  // makes (the same as of items; see the core), so a quest's or job's giver finds its portrait. Since contract 1.20.
   map<uint32, string> npc_icons = 45;
   // Equipment names by table key (EquippedItem.key). Since contract 1.20.
   map<uint32, string> equipment = 46;
@@ -515,11 +515,11 @@ message CalcTables {
   map<uint32, BuffParams> buffs = 1;
   // A skill that puts each of those effects on, by status effect key.
   map<uint32, uint32> buff_skills = 2;
-  // Attack coefficients by skill key: the effective ones, as the decoder resolved them.
+  // Attack coefficients by skill key: the effective ones, as the core resolved them.
   map<uint32, Numbers> coefs = 3;
   // Coefficient multiplier by enhancement grade, by skill key.
   map<uint32, GradeTable> enhance = 4;
-  // Not read by the app since contract 1.10 (the decoder resolves them into `coefs` and `rules`).
+  // Not read by the app since contract 1.10 (the core resolves them into `coefs` and `rules`).
   map<uint32, double> skill_effects = 5;
   map<uint32, Strings> magic_args = 6;
   map<uint32, string> skill_args = 7;
@@ -531,11 +531,11 @@ message CalcTables {
   // A monster's defence by level.
   map<uint32, double> armor_scale = 12;
   map<uint32, EffectRows> effect_rows = 13;
-  // What the decoder knows about hits beyond the tables. Absent: none. Since contract 1.10.
+  // What the core knows about hits beyond the tables. Absent: none. Since contract 1.10.
   CalcRules rules = 14;
 }
 
-// What the decoder tells the app about hits, for its damage receipts. Since contract 1.10.
+// What the core tells the app about hits, for its damage receipts. Since contract 1.10.
 message CalcRules {
   // Multipliers of hit kinds (0: not known: no step).
   double crit = 1;
@@ -607,7 +607,7 @@ message BuffParam {
   string parameter = 1;
   // Per stack.
   double value = 2;
-  // What it does to a hit, as the decoder classified it; unspecified: nothing the receipt counts. Since contract 1.10.
+  // What it does to a hit, as the core classified it; unspecified: nothing the receipt counts. Since contract 1.10.
   BuffEffect effect = 3;
   // Of the effects of one kind on a hit that have this set, only the largest counts. Since contract 1.10.
   bool largest_only = 4;
@@ -751,7 +751,7 @@ enum EquipSlot {
   EQUIP_SLOT_RING_2 = 8;
   EQUIP_SLOT_NECKLACE = 9;
   EQUIP_SLOT_EMBLEM = 10;
-  // A slot the decoder does not know yet.
+  // A slot the core does not know yet.
   EQUIP_SLOT_OTHER = 11;
 }
 
@@ -798,7 +798,7 @@ message GuildChat {
   string guild_name = 7;
 }
 
-// What the decoder hands the app at once (the host's events callback, see src/abi.rs): the facts read from one
+// What the core hands the app at once (the host's events callback, see src/abi.rs): the facts read from one
 // game message, those of a connection found already open, a captured packet (tap), a status. Since contract 1.4.
 message Events {
   // Packet time.
@@ -842,7 +842,7 @@ message Status {
   // Capture → decoded, milliseconds.
   double latency_avg_ms = 7;
   double latency_max_ms = 8;
-  // Messages of known kinds that could not be read: rising after a game update means the decoder needs one too.
+  // Messages of known kinds that could not be read: rising after a game update means the core needs one too.
   uint64 unreadable = 9;
 }
 
@@ -898,7 +898,7 @@ message IdChanged {
 
 // One hit.
 message Hit {
-  // Rises by one with each hit for as long as the decoder runs; HitCorrected names a hit by it.
+  // Rises by one with each hit for as long as the core runs; HitCorrected names a hit by it.
   uint64 seq = 1;
   double t = 2;
   uint64 src = 3;

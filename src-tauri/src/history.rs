@@ -1,6 +1,6 @@
 //! Fights saved to disk, listed and shown across runs.
 //!
-//! Each fight is one record file (`<start>_<id>.mmkr`): what the fight's numbers are made from, the decoder's
+//! Each fight is one record file (`<start>_<id>.mmkr`): what the fight's numbers are made from, the core's
 //! facts (see `mmk_meter::record`), so views are worked out when a fight is shown, by the rules of the version
 //! showing it. What the UI lists comes from the summaries in `index.json`, so starting up reads one
 //! small file; the index can be made again from the files.
@@ -852,7 +852,7 @@ mod tests {
     use mmk_proto::v1::{self, event::Kind};
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    /// What the decoder tells, made by hand (as it would tell it of messages with no flow).
+    /// What the core tells, made by hand (as it would tell it of messages with no flow).
     enum Msg {
         /// A player came into view.
         Player(u64, &'static str, Option<u32>),
@@ -866,7 +866,7 @@ mod tests {
             src: u64,
             skill: u32,
         },
-        /// Hit points told: the decoder makes nothing of them alone.
+        /// Hit points told: the core makes nothing of them alone.
         Hp,
     }
 

@@ -26,9 +26,9 @@ tempfile = "3"
 ts-rs = "12"
 
 [dependencies]
-# Fights, views and records made from the decoder's facts (../meter).
+# Fights, views and records made from the core's facts (../meter).
 mmk-meter = { path = "../meter" }
-# The contract with the decoder (../proto), which is loaded at run time (src/decoder.rs, src/core_dl.rs).
+# The contract with the core (../proto), which is loaded at run time (src/mmk_core.rs, src/core_dl.rs).
 mmk-proto = { path = "../proto" }
 libloading = "0.9"
 # Extensions (src/ext.rs, ../ext).

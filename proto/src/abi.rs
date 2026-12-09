@@ -1,4 +1,4 @@
-//! The C functions the decoder (`mmk_core.dll`) exports, and how bytes cross between it and MMK.
+//! The C functions the core (`mmk_core.dll`) exports, and how bytes cross between it and MMK.
 //!
 //! Every message is protobuf (`proto/mmk.proto`), handed over as a pointer and a length.
 //!
@@ -11,16 +11,16 @@
 //! ```
 //!
 //! `mmk_core_call` returns [`OK`] with a `Response` in `out` (an `Error` response when the request failed), or
-//! [`PANICKED`] with the reason (UTF-8) in `out`. What the decoder returns is in a [`Buf`] it allocated; MMK gives
-//! it back to `mmk_core_free`. Calls may come from any thread; the decoder takes them one at a time.
+//! [`PANICKED`] with the reason (UTF-8) in `out`. What the core returns is in a [`Buf`] it allocated; MMK gives
+//! it back to `mmk_core_free`. Calls may come from any thread; the core takes them one at a time.
 //!
-//! The decoder calls the [`Host`] back: `events` with each `Events` it has (on the thread that decoded them: the
+//! The core calls the [`Host`] back: `events` with each `Events` it has (on the thread that decoded them: the
 //! capture's own, or the one feeding packets), and `rewrite` with each `GameMessage` of a kind `SetOptions.rewrite`
-//! names. The host must not call the decoder from a callback, nor wait there on a thread that is calling it.
+//! names. The host must not call the core from a callback, nor wait there on a thread that is calling it.
 
 use core::ffi::c_void;
 
-/// The ABI version; MMK loads only a decoder of its own.
+/// The ABI version; MMK loads only a core of its own.
 pub const VERSION: u32 = 1;
 
 pub const OK: i32 = 0;
@@ -43,10 +43,10 @@ pub type EventsFn = unsafe extern "C" fn(*mut c_void, *const u8, usize);
 /// `rewrite(ctx, GameMessage bytes, put, out)`: the host answers by calling `put(out, GameMessages bytes)` once
 /// and returning 0; anything else leaves the message as it was.
 pub type RewriteFn = unsafe extern "C" fn(*mut c_void, *const u8, usize, PutFn, *mut c_void) -> i32;
-/// Copies the bytes given into `out` (the decoder's).
+/// Copies the bytes given into `out` (the core's).
 pub type PutFn = unsafe extern "C" fn(*mut c_void, *const u8, usize);
 
-/// What the decoder calls back. Copied by `mmk_core_open`; `ctx` must stay valid until `mmk_core_close`.
+/// What the core calls back. Copied by `mmk_core_open`; `ctx` must stay valid until `mmk_core_close`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Host {
@@ -55,7 +55,7 @@ pub struct Host {
     pub rewrite: RewriteFn,
 }
 
-/// Bytes the decoder allocated (a Rust `Vec<u8>` taken apart).
+/// Bytes the core allocated (a Rust `Vec<u8>` taken apart).
 #[repr(C)]
 #[derive(Debug)]
 pub struct Buf {

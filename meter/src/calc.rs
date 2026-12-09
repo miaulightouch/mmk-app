@@ -2,7 +2,7 @@
 //! kind of bonus (effects on the attacker and on the target), then what the hit's flags add. Values within
 //! one kind add up (factor = 1 + Σ); kinds multiply.
 //!
-//! The table values come from the game client, through the decoder ([v1::CalcTables]). The constants in [`inferred`]
+//! The table values come from the game client, through the core ([v1::CalcTables]). The constants in [`inferred`]
 //! do not: they were fitted to captured fights and are marked so wherever they are used.
 
 use mmk_proto::v1;
@@ -36,11 +36,11 @@ pub struct CalcData {
     pub level_cap: u32,
     /// A monster's defence by level.
     pub armor_scale: HashMap<u32, f64>,
-    /// What the decoder knows about hits beyond the tables.
+    /// What the core knows about hits beyond the tables.
     pub rules: Rules,
 }
 
-/// What the decoder says about hits beyond the tables ([v1::CalcRules]); empty without it, and each rule then
+/// What the core says about hits beyond the tables ([v1::CalcRules]); empty without it, and each rule then
 /// does not apply.
 #[derive(Default, Debug, Clone, PartialEq)]
 pub struct Rules {
@@ -305,7 +305,7 @@ pub(crate) fn work_out(d: &CalcData, h: &HitIn, actual: u64) -> Option<HitCalc> 
     let attack = h.attack? as f64;
     let mut missing: Vec<String> = vec![];
     let execute = h.flags & flag::KILLED != 0 && d.rules.ignores_defence_on_kill.contains(&h.skill);
-    // The coefficient as the decoder resolved it (it may combine rows of the tables).
+    // The coefficient as the core resolved it (it may combine rows of the tables).
     let by_flags = d.rules.coef_by_flags.get(&h.skill).and_then(|c| c.iter().find(|(f, _)| h.flags & f == *f));
     let coef = match by_flags {
         Some(&(_, c)) => c,
@@ -601,7 +601,7 @@ mod tests {
     const KILLER: u32 = 21;
 
     #[test]
-    fn the_decoders_rules_apply_to_the_skills_they_name() {
+    fn the_cores_rules_apply_to_the_skills_they_name() {
         let mut d = data();
         d.coefs.insert(KILLER, vec![0.75]);
         d.coefs.insert(8, vec![1.0]);
@@ -610,7 +610,7 @@ mod tests {
         d.rules.flag_notes = vec![(flag::KILLED.trailing_zeros(), "note K".into())];
         let (none, no_slots) = (HashMap::new(), HashMap::new());
         let hit = |skill, flags| HitIn { skill, flags, attack: Some(1000), defence: None, grades: &none, slots: &no_slots, on_self: &[], on_target: &[], fresh: &[] };
-        // The coefficient is the one the decoder resolved, as it is.
+        // The coefficient is the one the core resolved, as it is.
         let plain = work_out(&d, &hit(KILLER, 0), 9000).unwrap();
         assert_eq!((plain.coef, plain.missing.as_slice()), (0.75, &["note A".to_string()][..]));
         // A killing hit of a listed skill: the standard defence factor is taken back out; the killing flag's note
@@ -638,7 +638,7 @@ mod tests {
     }
 
     #[test]
-    fn without_the_decoders_rules_no_rule_applies() {
+    fn without_the_cores_rules_no_rule_applies() {
         let mut d = data();
         d.rules = Rules::default();
         let (none, no_slots) = (HashMap::new(), HashMap::new());
@@ -689,7 +689,7 @@ mod tests {
     }
 
     #[test]
-    fn a_skill_takes_the_enhancement_of_the_one_the_decoder_names() {
+    fn a_skill_takes_the_enhancement_of_the_one_the_core_names() {
         let (field, parent) = (30, 31);
         let mut d = data();
         d.coefs.insert(field, vec![1.0]);

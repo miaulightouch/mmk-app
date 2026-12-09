@@ -1,7 +1,7 @@
 //! Daily and weekly missions of each of our characters, and their abyss, raid and dimension hole records,
 //! as last told, kept between runs.
 //!
-//! The decoder tells each whole when a connection opens, before our character is known on it, and whole
+//! The core tells each whole when a connection opens, before our character is known on it, and whole
 //! again after each change. Those told on opening are held until our character is named on that
 //! connection; changes after it are our character's of the moment.
 

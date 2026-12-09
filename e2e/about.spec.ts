@@ -1,9 +1,9 @@
-// The about page lists the build the host runs: its version, commit and decoder. A viewer is shown the host's, on
+// The about page lists the build the host runs: its version, commit and core. A viewer is shown the host's, on
 // its own settings page (whatever its key) and in the host's settings page where it has the admin key, and says so
 // when its own page is of an older build.
 import { expect, open, test } from './lib'
 
-test('the host lists its version, commit and decoder', async ({ page }) => {
+test('the host lists its version, commit and core', async ({ page }) => {
   await open(page)
   test.skip(await page.evaluate(() => new URLSearchParams(location.search).has('viewer')), 'a viewer is the next test')
   await page.evaluate(() => (location.hash = '#/settings'))
