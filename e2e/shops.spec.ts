@@ -1,7 +1,7 @@
 // The shop stock page on made-up shops (src/dev/progress.ts): empty at first with the way in; the dialog lists the
 // shops by area, folding, searchable; what is picked shows with what is left of it, by area or in the player's order,
 // and is still there on opening the page again.
-import { expect, isPhone, open, test } from './lib'
+import { expect, open, test } from './lib'
 
 test('shop stock: pick what to follow, then see what is left', async ({ page }) => {
   await open(page)
@@ -81,7 +81,7 @@ test('shop stock: the materials still to buy, taken apart into base ones', async
   )
   await open(page)
   await page.evaluate(() => (location.hash = '#/shops'))
-  if (isPhone(page)) await page.getByRole('tab', { name: /缺少的材料/ }).click()
+  // The page keeps the two tabs only below 768px (BarterPage wide); wider, the materials are a column.\n  if ((page.viewportSize()?.width ?? 0) < 768) await page.getByRole('tab', { name: /缺少的材料/ }).click()
   const lack = page.locator('[data-lack]')
   await expect(lack.first()).toBeVisible()
   const before = await lack.count()
