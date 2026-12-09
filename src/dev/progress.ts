@@ -294,6 +294,15 @@ export const SAMPLE_RECORD_NAMES = {
     3: { name: '皮革甲', icon: '' },
     4: { name: '木板甲', icon: '' },
   },
+  // The altering facilities' icons as the game names them (the leather one's is …_cloth, the cloth one's
+  // …_fabric); food's left out, to show a facility with none.
+  alteringFacilityIcons: {
+    metal: 'facility_altering_metal',
+    wood: 'facility_altering_wood',
+    cloth: 'facility_altering_fabric',
+    leather: 'facility_altering_cloth',
+    medicine: 'facility_altering_herb',
+  },
   // The character page's items and wallet (no icons: the fixture has none).
   items: { 1: { name: '錠塊甲', icon: '', rune: false }, 2: { name: '錠塊乙', icon: '', rune: false } },
   moneys: { 99: { name: '代幣甲', icon: '', rune: false } },

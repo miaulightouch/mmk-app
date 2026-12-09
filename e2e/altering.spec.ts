@@ -24,7 +24,30 @@ test('altering: each work with how far it is and the time it has left', async ({
   await expect(leather.locator('[data-percent]')).toHaveText(['100%', '100%', '100%', '45%', '0%', '0%'])
   await expect(leather.locator('[data-total]')).toContainText(/全部完成 10:53:\d\d/)
   const idle = page.locator('[data-facility][data-idle]')
-  await expect(idle.locator('header b')).toHaveText(['布料加工設備', '藥品加工設備', '食材加工設備'])
+  await expect(idle.locator('header b')).toHaveText(['布料加工', '藥品加工', '食材加工'])
+  // Each facility's own icon before its name, as the game data names it; none where it names none (food).
+  await expect(facilities.locator('header b')).toHaveText([
+    '金屬加工',
+    '木材加工',
+    '布料加工',
+    '皮革加工',
+    '藥品加工',
+    '食材加工',
+  ])
+  const icons = await facilities.evaluateAll((fs) =>
+    fs.map((f) => {
+      const i = f.querySelector<HTMLImageElement>('header [data-facility-icon]')
+      return i && i.nextElementSibling?.tagName === 'B' ? new URL(i.src).pathname.split('/').slice(-2).join('/') : ''
+    }),
+  )
+  expect(icons).toEqual([
+    'facility/facility_altering_metal.png',
+    'facility/facility_altering_wood.png',
+    'facility/facility_altering_fabric.png',
+    'facility/facility_altering_cloth.png',
+    'facility/facility_altering_herb.png',
+    '',
+  ])
   await expect(idle).toContainText(['目前沒有加工中的項目。', '目前沒有加工中的項目。', '目前沒有加工中的項目。'])
   await expect(idle.locator('[data-count], [data-total], [data-work]')).toHaveCount(0)
 

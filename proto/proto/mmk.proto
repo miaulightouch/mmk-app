@@ -172,6 +172,8 @@ enum IconKind {
   ICON_KIND_BUFF = 8;
   // Rune icons (names as in GameData.rune_icons). Since contract 1.18.
   ICON_KIND_RUNE = 9;
+  // The altering facilities' icons (names as in GameData.altering_facility_icons). Since contract 1.21.
+  ICON_KIND_FACILITY = 10;
 }
 
 // ---------- responses ----------
@@ -293,8 +295,8 @@ message GameData {
   map<uint32, string> rune_icons = 37;
   // What the altering facilities make, by AlteringWork.item: its name and icon. Since contract 1.18.
   map<uint32, AlteringItem> altering_items = 40;
-  // The altering facilities' names as the game shows them, by AlteringFacility (absent: not known). Since
-  // contract 1.18.
+  // The altering facilities' names as the game shows them, by AlteringFacility (absent: not known); since contract
+  // 1.21 their titles (金屬加工, not 金屬加工設備). Since contract 1.18.
   map<uint32, string> altering_facilities = 41;
   // When each raid rotation runs, a week at a time, earliest first, and the raid groups open in it. Since contract
   // 1.20.
@@ -317,6 +319,9 @@ message GameData {
   map<uint32, ItemInfo> items = 48;
   // The moneys (what MoneyStock.money names), by that number: name and icon. Since contract 1.20.
   map<uint32, ItemInfo> moneys = 49;
+  // The altering facilities' icons (IconKind::Facility names), by AlteringFacility (absent: none read). Since
+  // contract 1.21.
+  map<uint32, string> altering_facility_icons = 50;
 }
 
 // An item's or a money's name and icon. Since contract 1.20.

@@ -8,6 +8,7 @@ import AlteringSlot from '@/components/altering/AlteringSlot.vue'
 import PageMeta from '@/components/PageMeta.vue'
 import Icon from '@/components/Icon.vue'
 import { clock, FACILITY_NAME, facilities } from '@/lib/altering'
+import { iconUrl } from '@/lib/backend'
 import { t } from '@/lib/i18n'
 import { useNamesStore } from '@/stores/names'
 import { useProgressStore } from '@/stores/progress'
@@ -26,6 +27,12 @@ const altering = computed(() => char.value?.records?.altering ?? null)
 const board = computed(() => altering.value && facilities(altering.value, names.names, now.value))
 
 const facilityName = (f: AlteringFacility) => names.names.alteringFacilities?.[f] || t(FACILITY_NAME[f])
+// The facility's own icon, where the game data names one and it loads; none else (no stand-in).
+const failed = ref(new Set<AlteringFacility>())
+const facilityIcon = (f: AlteringFacility) => {
+  const n = names.names.alteringFacilityIcons?.[f]
+  return names.iconsReady && n && !failed.value.has(f) ? iconUrl('facility', n) : ''
+}
 const updated = computed(() => {
   const s = char.value?.records?.updated
   return s
@@ -84,6 +91,17 @@ const updated = computed(() => {
             :data-idle="f.works.length ? undefined : true"
           >
             <header flex items-center gap-2 px-3 pt-2 pb-1>
+              <img
+                v-if="facilityIcon(f.facility)"
+                :src="facilityIcon(f.facility)"
+                alt=""
+                size-6
+                shrink-0
+                object-contain
+                class="-my-0.5"
+                data-facility-icon
+                @error="failed = new Set(failed).add(f.facility)"
+              />
               <b flex-1 min-w-0 truncate text-sm>{{ facilityName(f.facility) }}</b>
               <span
                 v-if="f.works.length"
