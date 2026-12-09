@@ -196,19 +196,25 @@ const title = (p: BarterProduct) => (p.item || t('（名稱未知）')) + (p.amo
                 >
                   <GameIcon kind="item" :name="p.itemIcon" :size="32" />
                   <span flex-1 min-w-0>
-                    <span block truncate text-sm
-                      ><template v-for="(x, i) in parts(title(p))" :key="i"
-                        ><mark v-if="x.hit" class="bg-accent/90 text-on-accent rounded-sm px-0.5">{{ x.text }}</mark
-                        ><template v-else>{{ x.text }}</template></template
+                    <span flex items-center gap-1.5 min-w-0 text-sm
+                      ><span truncate
+                        ><template v-for="(x, i) in parts(title(p))" :key="i"
+                          ><mark v-if="x.hit" class="bg-accent/90 text-on-accent rounded-sm px-0.5">{{ x.text }}</mark
+                          ><template v-else>{{ x.text }}</template></template
+                        ></span
+                      ><span
+                        v-if="p.scope === 'account'"
+                        class="shrink-0 rounded-full border border-line bg-raised px-1.5 text-xs leading-4 text-muted"
+                        >{{ t('帳號共用') }}</span
                       ></span
                     >
                     <span flex items-center gap-1 class="hint"
                       ><GameIcon kind="item" :name="p.priceIcon" :size="14" /><span
-                        >{{ p.price }}
-                        <template v-for="(x, i) in parts(p.priceItem)" :key="i"
+                        ><template v-for="(x, i) in parts(p.priceItem)" :key="i"
                           ><mark v-if="x.hit" class="bg-accent/90 text-on-accent rounded-sm px-0.5">{{ x.text }}</mark
                           ><template v-else>{{ x.text }}</template></template
-                        ></span
+                        >
+                        ×{{ p.price }}</span
                       ></span
                     >
                   </span>

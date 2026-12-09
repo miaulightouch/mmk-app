@@ -108,7 +108,7 @@ function hint(r: BarterRow) {
     : r.scope === 'account'
       ? t('每個帳號限購 {n} 次', { n: r.limit })
       : t('每個角色限購 {n} 次', { n: r.limit })
-  return [`${r.price} ${r.priceItem}`, limit, r.conditional ? t('需符合購買條件') : ''].filter(Boolean).join('・')
+  return [`${r.priceItem} ×${r.price}`, limit, r.conditional ? t('需符合購買條件') : ''].filter(Boolean).join('・')
 }
 const cycle = (x: ShopStock) => (x.shop.cycle === 'weekly' ? t('每週') : t('每日'))
 const untrack = (key: number) => (tracked.value = tracked.value.filter((k) => k !== key))
@@ -302,11 +302,18 @@ function step(shown: number[], i: number, by: -1 | 1) {
                     >
                       <GameIcon kind="item" :name="r.itemIcon" :size="32" />
                       <span flex-1 min-w-0>
-                        <span block truncate text-sm>{{ title(r) }}</span>
+                        <span flex items-center gap-1.5 min-w-0 text-sm>
+                          <span truncate>{{ title(r) }}</span>
+                          <span
+                            v-if="r.scope === 'account'"
+                            class="shrink-0 rounded-full border border-line bg-raised px-1.5 text-xs leading-4 text-muted"
+                            data-account
+                            >{{ t('帳號共用') }}</span
+                          >
+                        </span>
                         <span flex items-center gap-1 class="hint"
-                          ><GameIcon kind="item" :name="r.priceIcon" :size="14" />{{ r.price }} {{ r.priceItem
-                          }}<template v-if="r.scope === 'account'">・{{ t('帳號共用') }}</template
-                          ><template v-if="r.conditional">・{{ t('有條件') }}</template></span
+                          ><GameIcon kind="item" :name="r.priceIcon" :size="14" />{{ r.priceItem }} ×{{ r.price
+                          }}<template v-if="r.conditional">・{{ t('有條件') }}</template></span
                         >
                       </span>
                       <span
