@@ -27,6 +27,8 @@ const projects: PlaywrightTestConfig['projects'] = ENGINES.flatMap((engine) =>
 
 export default defineConfig({
   testDir: 'e2e',
+  // The dev server's first look at every module, before the first test (e2e/warm-up.ts).
+  globalSetup: './e2e/warm-up.ts',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: 0,
