@@ -23,8 +23,9 @@ import { useSideNav, type NavMode } from '@/lib/sidenav'
 import { useChartViewStore } from '@/stores/chartView'
 import { usePrefsStore } from '@/stores/prefs'
 import { useLanguage } from '@/lib/language'
-import { N, t } from '@/lib/i18n'
+import { host, N, t } from '@/lib/i18n'
 import { KINDS } from '@/lib/notify'
+import { usePush } from '@/lib/push'
 import { useNotifyStore } from '@/stores/notify'
 import type { NoticeKind } from '@/types'
 
@@ -73,6 +74,23 @@ function setPops(k: NoticeKind, on: boolean) {
   const muted = notify.prefs.muted.filter((x) => x !== k)
   notify.prefs = { ...notify.prefs, muted: on ? muted : [...muted, k] }
 }
+// Web Push to this phone, with its page closed (needs the browser's push and an https page: lib/push.ts).
+const push = usePush()
+void push.refresh()
+const pushHint = computed(() => {
+  switch (push.state.value) {
+    case 'on':
+      return t('這支手機已啟用推播。')
+    case 'install':
+      return t('iPhone 要先用 Safari 的「分享」→「加入主畫面」，再從主畫面的 MMK 開啟這一頁（需要 iOS 16.4 以上）。')
+    case 'denied':
+      return t('這支手機拒絕了通知權限。請到手機的設定裡允許 MMK 的通知，再回來啟用。')
+    case 'unsupported':
+      return t('這個瀏覽器或連線不支援推播。需要 HTTPS 連線（例如 Tailscale 的網址）。')
+    default:
+      return t('在這支手機啟用推播，關掉頁面也收得到通知。')
+  }
+})
 const TABS = [
   { key: 'display', text: N('顯示'), title: N('顯示') },
   { key: 'notify', text: N('通知'), title: N('通知') },
@@ -217,6 +235,15 @@ const scanning = ref(false)
               </SettingRow>
               <SettingRow v-for="k in KINDS" :key="k.kind" :title="t(k.text)" :off="!toasts" toggle>
                 <Toggle :model-value="popsHere(k.kind)" :label="t(k.text)" :disabled="!toasts" @update:model-value="setPops(k.kind, !!$event)" />
+              </SettingRow>
+              <SettingRow :title="t('手機推播')" :hint="pushHint" wrap>
+                <span v-if="push.error.value" text-xs text-bad role="alert">{{ host(push.error.value) }}</span>
+                <span v-else-if="push.tested.value" text-xs text-muted role="status">{{ t('已發出') }}</span>
+                <button v-if="push.state.value === 'off'" type="button" class="btn" :disabled="push.busy.value" @click="push.enable">{{ t('在這支手機啟用推播') }}</button>
+                <template v-else-if="push.state.value === 'on'">
+                  <button type="button" class="btn" :disabled="push.busy.value" @click="push.test">{{ t('測試推播') }}</button>
+                  <button type="button" class="btn" :disabled="push.busy.value" @click="push.disable">{{ t('關閉推播') }}</button>
+                </template>
               </SettingRow>
             </template>
             <template v-else-if="tb.key === 'awake'">

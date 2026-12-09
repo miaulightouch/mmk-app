@@ -717,15 +717,28 @@ export default {
   '只決定這台裝置要不要跳出；有哪些通知、何時通知由主機的設定決定。通知會用這台裝置的語言。':
     'Only whether this device pops them up; which notifications come, and when, is set on the host. They come in this device’s language.',
   跳出通知: 'Pop-ups',
-  '依角色的進度預先排好通知；MMK 重新開啟後依保存的進度重新排程。每種通知可選擇送到哪裡，一個都不選就不通知；送出的通知都會記在鈴鐺的清單裡。遠端檢視頁面要開著才收得到；手機推播（關掉頁面也收得到）尚未提供。':
-    'Scheduled ahead from your characters’ progress; after MMK restarts, they are scheduled again from the saved progress. Choose where each kind goes; with none chosen, it is not sent. Every notification sent is kept in the bell’s list. A remote-view page gets them only while it is open; phone push (also with the page closed) is not available yet.',
-  '這段時間的通知只記在鈴鐺的清單裡，不跳出，也不發 Windows 通知。依這台電腦的時間。':
-    'Notifications in these hours only go to the bell’s list: no pop-ups and no Windows notifications. By this PC’s clock.',
+  '依角色的進度預先排好通知；MMK 重新開啟後依保存的進度重新排程。每種通知可選擇送到哪裡，一個都不選就不通知；送出的通知都會記在鈴鐺的清單裡。遠端檢視頁面要開著才收得到；手機推播（關掉頁面也收得到）需先在手機上啟用。':
+    'Scheduled ahead from your characters’ progress; after MMK restarts, they are scheduled again from the saved progress. Choose where each kind goes; with none chosen, it is not sent. Every notification sent is kept in the bell’s list. A remote-view page gets them only while it is open; phone push (also with the page closed) has to be turned on from the phone first.',
+  '這段時間的通知只記在鈴鐺的清單裡，不跳出，也不發 Windows 通知與手機推播。依這台電腦的時間。':
+    'Notifications in these hours only go to the bell’s list: no pop-ups, no Windows notifications and no phone push. By this PC’s clock.',
   'MMK 視窗': 'MMK window',
   遠端檢視頁面: 'Remote-view pages',
   'Windows 通知': 'Windows notifications',
   手機推播: 'Phone push',
-  尚未提供: 'Not available yet',
+  尚無手機啟用: 'No phone yet',
+  '手機推播要在手機上啟用：用手機開啟遠端檢視頁面，到「設定」的「通知」按「在這支手機啟用推播」。目前有 {n} 支手機啟用。':
+    'Phone push is turned on from the phone: open the remote-view page on it, Turn“Turn on push on this phone”. {n} phone(s) have it on now.',
+  '這支手機已啟用推播。': 'Push is on for this phone.',
+  'iPhone 要先用 Safari 的「分享」→「加入主畫面」，再從主畫面的 MMK 開啟這一頁（需要 iOS 16.4 以上）。':
+    'On an iPhone, first use Safari’s Share → Add to Home Screen, then open this page from the MMK icon on the Home Screen (iOS 16.4 or later).',
+  '這支手機拒絕了通知權限。請到手機的設定裡允許 MMK 的通知，再回來啟用。':
+    'This phone refused the notification permission. Allow MMK’s notifications in the phone’s settings, then turn it on again.',
+  '這個瀏覽器或連線不支援推播。需要 HTTPS 連線（例如 Tailscale 的網址）。':
+    'This browser or connection has no push. It needs an HTTPS connection (for example Tailscale’s address).',
+  '在這支手機啟用推播，關掉頁面也收得到通知。': 'Turn on push on this phone to get notifications with the page closed.',
+  在這支手機啟用推播: 'Turn on push on this phone',
+  測試推播: 'Test push',
+  關閉推播: 'Turn off push',
   不通知: 'Off',
   '{name}：通知到哪裡': '{name}: where to send',
   試發一則通知: 'Send a test notification',
@@ -739,6 +752,11 @@ export default {
 
 /** Texts the app's backend writes (errors, status); `{e}` stands for a part that varies. */
 export const host: Record<string, string> = {
+  這個推播訂閱不能用: 'This push subscription cannot be used',
+  這個裝置還沒有啟用推播: 'This device has not turned on push',
+  '手機的推播已失效，請重新啟用': 'The phone’s push no longer works; turn it on again',
+  推播服務沒有收下這則通知: 'The push service did not accept the message',
+  推播尚未就緒: 'Push is not ready yet',
   '執行中的是日版遊戲，MMK 目前跟隨台版': 'The Japan client is running, but MMK is following Taiwan',
   '執行中的是台版遊戲，MMK 目前跟隨日版': 'The Taiwan client is running, but MMK is following Japan',
   等待遊戲啟動: 'Waiting for the game to start',

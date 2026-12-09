@@ -65,13 +65,13 @@ pub enum Channel {
     Remote,
     /// The desktop's own notifications (Windows).
     Native,
-    /// Web Push to a phone, also with its page closed. Not provided yet: never kept (`NotifyConfig::clamped`).
+    /// Web Push to a phone, also with its page closed (src/push.rs).
     Push,
 }
 
 impl Channel {
     /// Those that can be chosen in this version.
-    pub const PROVIDED: [Channel; 3] = [Channel::App, Channel::Remote, Channel::Native];
+    pub const PROVIDED: [Channel; 4] = [Channel::App, Channel::Remote, Channel::Native, Channel::Push];
 }
 
 /// When one kind of notice is sent: where (none: not at all), and how long before its moment.
@@ -994,10 +994,10 @@ mod tests {
         use Channel::{App, Native, Push, Remote};
         // By default: the app's window and remote-view pages.
         assert_eq!(NotifyConfig::default().altering.channels, [App, Remote]);
-        // Each once, those provided only (Web Push is not yet), in order.
+        // Each once, those provided only, in order.
         let mut c = NotifyConfig::default();
         c.daily.channels = vec![Native, Push, App, Native];
-        assert_eq!(c.clamped().daily.channels, [App, Native]);
+        assert_eq!(c.clamped().daily.channels, [App, Native, Push]);
         // None: not made at all, nor listed as to come.
         let altering = AlteringState { queues: vec![AlteringQueueState { facility: AlteringFacility::Metal, works: vec![AlteringWorkState { item: 5, start: NOW - 60.0, end: NOW + 600.0 }] }] };
         let p = Progress { characters: vec![with_records(character("甲"), Records { altering: Some(altering), ..Default::default() })] };

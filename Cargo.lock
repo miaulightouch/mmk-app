@@ -2308,6 +2308,7 @@ dependencies = [
  "mmk-proto",
  "parking_lot",
  "qrcode",
+ "ring",
  "rustls-pki-types",
  "serde",
  "serde_json",

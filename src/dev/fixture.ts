@@ -38,6 +38,7 @@ import type {
   Progress,
   ReplayFrame,
   Status,
+  Subscription,
   TimelineDetail,
 } from '@/types'
 
@@ -283,6 +284,20 @@ export async function createFixture(): Promise<Backend> {
     notify_device: ({ id, lang, browser }) => {
       devices.set(String(id), { lang: lang as Language, browser: String(browser ?? '') })
     },
+    // The host's key (a made-up one: the e2e tests' browser has a fake push service), and the phones it sends to.
+    push_key: () => 'BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    push_subscribe: ({ id, subscription }) => {
+      pushed.set(String(id), subscription as Subscription)
+    },
+    push_unsubscribe: ({ id }) => {
+      pushed.delete(String(id))
+    },
+    push_status: ({ id }) => ({ subscribed: pushed.has(String(id)), devices: pushed.size }),
+    // What the page asked the host to send (__fixturePushTests): the e2e tests look at it.
+    push_test: ({ id }) => {
+      const w = window as unknown as { __fixturePushTests?: string[] }
+      ;(w.__fixturePushTests ||= []).push(String(id))
+    },
     // As the app: shown, not kept.
     notify_try: ({ channels }) => {
       const [title, body] = TRY_WORDS[deviceLang(undefined, navigator.language)]
@@ -292,6 +307,8 @@ export async function createFixture(): Promise<Backend> {
   }
   /** What each device said (notify_device). A notice comes as the app sends it: `__fixtureEmit('notify', …)`. */
   const devices = new Map<string, { lang: Language; browser: string }>()
+  /** The phones subscribed to Web Push, by device id (push_subscribe). */
+  const pushed = new Map<string, Subscription>()
 
   if (liveId !== null) setTimeout(play, 300)
   return {

@@ -25,7 +25,7 @@ import { useAppStore } from '@/stores/app'
 import { useMeterStore } from '@/stores/meter'
 import { usePrefsStore } from '@/stores/prefs'
 import { useUpdateStore } from '@/stores/update'
-import { clockOf, minutesOf } from '@/lib/notify'
+import { clockOf, deviceId, minutesOf } from '@/lib/notify'
 import type { Channel, Config, DeviceInfo } from '@/types'
 import { host, N, t, type LangPref } from '@/lib/i18n'
 import { useLanguage } from '@/lib/language'
@@ -316,7 +316,7 @@ const CHANNELS = computed(() => [
   { value: 'app' as Channel, text: t('MMK 視窗') },
   { value: 'remote' as Channel, text: t('遠端檢視頁面') },
   { value: 'native' as Channel, text: t('Windows 通知') },
-  { value: 'push' as Channel, text: t('手機推播'), disabled: true, note: t('尚未提供') },
+  { value: 'push' as Channel, text: t('手機推播'), note: pushDevices.value ? undefined : t('尚無手機啟用') },
 ])
 /** Where the rules send notices now (as set here, saved or not): where a try goes. */
 const chosenChannels = computed(() => {
@@ -325,6 +325,9 @@ const chosenChannels = computed(() => {
   const all = new Set(NOTICE_ROWS.flatMap((r) => n[r.key].channels))
   return CHANNELS.value.map((c) => c.value).filter((c) => all.has(c))
 })
+// Web Push is turned on from each phone (its own settings page); here, how many phones the host sends to.
+const pushDevices = ref(0)
+watch(tab, (now) => now === 'notify' && void api.pushStatus(deviceId()).then((s) => (pushDevices.value = s.devices)).catch(() => {}), { immediate: true })
 const tried = ref(false)
 async function tryNotice() {
   await api.notifyTry(chosenChannels.value).catch(() => {})
@@ -582,7 +585,7 @@ onMounted(async () => {
               <template v-else-if="tb.key === 'notify'">
                 <SettingRow
                   :title="t('啟用通知')"
-                  :hint="t('依角色的進度預先排好通知；MMK 重新開啟後依保存的進度重新排程。每種通知可選擇送到哪裡，一個都不選就不通知；送出的通知都會記在鈴鐺的清單裡。遠端檢視頁面要開著才收得到；手機推播（關掉頁面也收得到）尚未提供。')"
+                  :hint="t('依角色的進度預先排好通知；MMK 重新開啟後依保存的進度重新排程。每種通知可選擇送到哪裡，一個都不選就不通知；送出的通知都會記在鈴鐺的清單裡。遠端檢視頁面要開著才收得到；手機推播（關掉頁面也收得到）需先在手機上啟用。')"
                   toggle
                 >
                   <Toggle v-model="form.notify.enabled" :label="t('啟用通知')" />
@@ -613,9 +616,10 @@ onMounted(async () => {
                     w-72
                   />
                 </SettingRow>
+                <SettingRow :title="t('手機推播')" :hint="t('手機推播要在手機上啟用：用手機開啟遠端檢視頁面，到「設定」的「通知」按「在這支手機啟用推播」。目前有 {n} 支手機啟用。', { n: pushDevices })" />
                 <SettingRow
                   :title="t('安靜時段')"
-                  :hint="t('這段時間的通知只記在鈴鐺的清單裡，不跳出，也不發 Windows 通知。依這台電腦的時間。')"
+                  :hint="t('這段時間的通知只記在鈴鐺的清單裡，不跳出，也不發 Windows 通知與手機推播。依這台電腦的時間。')"
                   :off="!form.notify.enabled"
                   wrap
                 >

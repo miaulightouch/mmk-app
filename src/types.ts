@@ -734,6 +734,36 @@ export type DevicePrefs = {
   muted: Array<NoticeKind>
 }
 
+/**
+ * A browser's subscription (`PushSubscription.toJSON()`).
+ */
+export type Subscription = { endpoint: string; keys: SubKeys }
+
+export type SubKeys = {
+  /**
+   * The browser's public key (P-256, uncompressed, base64url).
+   */
+  p256dh: string
+  /**
+   * Its authentication secret (16 bytes, base64url).
+   */
+  auth: string
+}
+
+/**
+ * What a phone can ask about itself.
+ */
+export type PushStatus = {
+  /**
+   * The asking device is subscribed.
+   */
+  subscribed: boolean
+  /**
+   * How many devices are subscribed.
+   */
+  devices: number
+}
+
 export type WebAccess = {
   running: boolean
   error: string | null
@@ -1855,6 +1885,11 @@ export type Command =
   | 'guild_chat_guilds'
   | 'notifications'
   | 'notify_device'
+  | 'push_key'
+  | 'push_subscribe'
+  | 'push_unsubscribe'
+  | 'push_status'
+  | 'push_test'
   | 'notify_try'
   | 'extensions'
   | 'ext_call'
