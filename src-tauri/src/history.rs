@@ -201,13 +201,13 @@ pub fn parse(b: &[u8]) -> Result<Parsed, String> {
 /// [parse], unpacking max bytes of events at most.
 fn parse_within(b: &[u8], max: usize) -> Result<Parsed, String> {
     let mut pos = 0;
-    let bad = || "不是 MMK 戰鬥紀錄檔，或已損毀".to_string();
+    let bad = || "不是 MMK 戰鬥回放，或已損毀".to_string();
     if take(b, &mut pos, 4) != Some(MAGIC) {
         return Err(bad());
     }
     let v = take(b, &mut pos, 2).map(|s| u16::from_le_bytes([s[0], s[1]])).ok_or_else(bad)?;
     if v > CONTAINER_VERSION {
-        return Err("較新版本 MMK 的紀錄檔".into());
+        return Err("較新版本 MMK 的戰鬥回放".into());
     }
     let codec = take(b, &mut pos, 2).map(|s| u16::from_le_bytes([s[0], s[1]])).ok_or_else(bad)?;
     let n = take_u32(b, &mut pos).ok_or_else(bad)? as usize;
@@ -273,8 +273,8 @@ fn replay(p: &Parsed) -> Result<Fights, String> {
 fn readable(p: &Parsed) -> Result<(), String> {
     match p.codec {
         CODEC_VERSION => Ok(()),
-        c if c > CODEC_VERSION => Err("較新版本 MMK 的紀錄檔".into()),
-        _ => Err("舊版 MMK 的紀錄檔，這個版本讀不了".into()),
+        c if c > CODEC_VERSION => Err("較新版本 MMK 的戰鬥回放".into()),
+        _ => Err("舊版 MMK 的戰鬥回放，這個版本讀不了".into()),
     }
 }
 

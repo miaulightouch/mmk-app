@@ -1,10 +1,9 @@
 <script setup lang="ts" generic="T extends string">
 // Where a notice goes, as a row of icon buttons: lit = it goes there, dim = it does not. A button is a switch
-// (`aria-pressed`) named by the place and its state; with `text` (room to spare) the place's name is beside its icon,
+// (`aria-pressed`) named by the place; with `text` (room to spare) the place's name is beside its icon,
 // else the icon alone, which the legend above the rows explains. A place offered with a `note` (nobody has it yet) can
 // still be chosen; the note is in the name and the tooltip.
 import Icon, { type IconName } from '@/components/Icon.vue'
-import { t } from '@/lib/i18n'
 import { toggled } from '@/lib/notify'
 
 const model = defineModel<T[]>({ required: true })
@@ -16,8 +15,8 @@ const props = defineProps<{
   disabled?: boolean
 }>()
 
-const name = (o: (typeof props.options)[number]) =>
-  t('{name}目前{state}', { name: o.text, state: model.value.includes(o.value) ? t('已開啟') : t('已關閉') }) + (o.note ? `（${o.note}）` : '')
+// The place's name; `aria-pressed` says whether it is on.
+const name = (o: (typeof props.options)[number]) => o.text + (o.note ? `（${o.note}）` : '')
 const flip = (v: T) => (model.value = toggled(props.options.map((o) => o.value), model.value, v))
 </script>
 

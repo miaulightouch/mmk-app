@@ -775,8 +775,6 @@ struct BuildInfo {
 struct CoreBuild {
     /// The core's own version (semver).
     version: String,
-    /// The contract it speaks, as `major.minor`.
-    contract: String,
 }
 
 fn build_info_of(core: Option<&v1::CoreInfo>) -> BuildInfo {
@@ -784,7 +782,7 @@ fn build_info_of(core: Option<&v1::CoreInfo>) -> BuildInfo {
         version: env!("CARGO_PKG_VERSION").into(),
         commit: COMMIT.into(),
         dev: cfg!(feature = "dev"),
-        core: core.map(|i| CoreBuild { version: i.core_version.clone(), contract: format!("{}.{}", i.major, i.minor) }),
+        core: core.map(|i| CoreBuild { version: i.core_version.clone() }),
     }
 }
 
