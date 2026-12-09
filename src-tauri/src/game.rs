@@ -340,7 +340,7 @@ fn socketable_icon_kind(x: &v1::Socketable) -> v1::IconKind {
 }
 
 /// What a gem's, a rune's or an enchantment's effect does to damage, where that is worked out.
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub enum GearEffectKind {
@@ -375,7 +375,7 @@ impl From<v1::GearEffectKind> for GearEffectKind {
 }
 
 /// One effect, as the game words it, and what it does to damage where known.
-#[derive(Default, Debug, Clone, PartialEq, serde::Serialize)]
+#[derive(Default, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct GearEffect {

@@ -225,9 +225,9 @@ export function sampleProgress(now = Date.now() / 1000): Progress {
             ],
             wallet: [{ money: 99, amount: 12345 }],
             socketables: [
-              { key: 900101, count: 3 },
-              { key: 900102, count: 1 },
-              { key: 900103, count: 2 },
+              { key: 900101, count: 3, effects: [] },
+              { key: 900102, count: 1, effects: [] },
+              { key: 900103, count: 2, effects: [] },
             ],
           },
           // Product 1002 was bought once this week (twice: its limit), 2001 once today; 3001 was last week.
