@@ -33,6 +33,8 @@ export const usePrefsStore = defineStore('prefs', () => {
   const hideSmall = usePersisted('mmk.hideSmall', true)
   /** Daily and weekly missions: those needing a membership the account lacks left out. */
   const hideMembershipMissions = usePersisted('mmk.hideMembershipMissions', false)
+  /** The character page: wallet moneys not shown (a money not listed is shown). */
+  const hiddenMoneys = usePersisted<number[]>('mmk.hiddenMoneys', [])
 
   /** This device only: summary cards for our own character instead of our whole side. */
   const personal = usePersisted('mmk.personalCards', false)
@@ -45,6 +47,7 @@ export const usePrefsStore = defineStore('prefs', () => {
     foldPets: foldPets.value,
     hideSmall: hideSmall.value,
     hideMembershipMissions: hideMembershipMissions.value,
+    hiddenMoneys: hiddenMoneys.value,
   })
   function applyPrefs(p: Prefs) {
     showPets.value = p.showPets
@@ -53,6 +56,7 @@ export const usePrefsStore = defineStore('prefs', () => {
     foldPets.value = p.foldPets
     hideSmall.value = p.hideSmall
     hideMembershipMissions.value = !!p.hideMembershipMissions
+    hiddenMoneys.value = p.hiddenMoneys ?? []
     // A change of units is a choice; carrying the language's own along is not.
     const next = p.units === 'en' ? 'en' : 'cjk'
     if (chosen() || next !== units.value) storedUnits.value = next
@@ -80,6 +84,7 @@ export const usePrefsStore = defineStore('prefs', () => {
     foldPets,
     hideSmall,
     hideMembershipMissions,
+    hiddenMoneys,
     units,
     personal,
     prefs,

@@ -11,6 +11,8 @@ const product = (key: number, limit: number, extra: Partial<BarterProduct> = {})
   price: 1,
   priceItem: 'p',
   priceIcon: '',
+  priceKey: 0,
+  priceMoney: 0,
   limit,
   scope: 'character',
   start: 0,

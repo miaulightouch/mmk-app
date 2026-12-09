@@ -25,7 +25,7 @@ const name = () => props.work.name || t('（名稱未知）')
     :data-done="work.done || undefined"
     data-work
   >
-    <div relative shrink-0 class="size-13 sm:size-17">
+    <div relative shrink-0 w-full aspect-square class="max-w-13 sm:max-w-17">
       <GameIcon kind="item" :name="work.icon" round class="absolute inset-[17.6%] !size-auto" />
       <svg viewBox="0 0 52 52" absolute inset-0 size-full class="-rotate-90" aria-hidden="true">
         <circle cx="26" cy="26" :r="R" fill="none" stroke-width="3.5" class="stroke-raised" />
@@ -59,13 +59,13 @@ const name = () => props.work.name || t('（名稱未知）')
         >{{ percent(work) }}%</span
       >
     </div>
-    <span block w-full mt-1 truncate text-xs>{{ name() }}</span>
+    <span class="work-name" block w-full mt-1 text-xs leading-4 data-name>{{ name() }}</span>
     <span
       block
       w-full
       tabular-nums
       whitespace-nowrap
-      class="text-[11px] leading-4 sm:text-xs"
+      class="text-[11px] sm:text-xs"
       :class="work.done ? 'text-good font-semibold' : work.making ? 'text-muted' : 'text-muted opacity-70'"
       :data-making="work.making || undefined"
       data-left
@@ -73,3 +73,18 @@ const name = () => props.work.name || t('（名稱未知）')
     >
   </li>
 </template>
+
+<style scoped>
+/* The name takes up to two lines, the characters shared evenly between them (a short one stays on one), and always two
+   lines of height, so the ring, percent and time of the works in a row sit alike; more than two lines ends in an
+   ellipsis. */
+.work-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  min-height: 2rem;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+</style>

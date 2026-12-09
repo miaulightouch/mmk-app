@@ -53,6 +53,11 @@ impl Recorder {
         }
     }
 
+    /// Fight `id`, closed and kept before, is not to be: what was saved of it is thrown away.
+    pub(crate) fn discard(&mut self, id: u32) {
+        self.out.push(Out::Discard { id });
+    }
+
     pub(crate) fn is_open(&self, id: u32) -> bool {
         self.open.as_ref().is_some_and(|o| o.0 == id)
     }

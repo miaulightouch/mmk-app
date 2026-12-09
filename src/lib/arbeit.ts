@@ -7,7 +7,11 @@ export type ArbeitRow = {
   quest: number
   title: string
   npc: string
+  /** Its giver's portrait (`IconKind::Npc`; empty: none). */
+  npcIcon: string
   place: string
+  /** What it is about, as the game shows it (empty for some). */
+  reward: string
   kind: ArbeitKind
   difficulty: ArbeitDifficulty
   status: ArbeitStatus
@@ -73,7 +77,9 @@ export function arbeitBoard(
         quest: j.quest,
         title: shownTitle(info?.title || j.title, names.npcs),
         npc: names.npcs[j.npc] || info?.npc || '',
+        npcIcon: j.npcIcon,
         place: info?.place ?? '',
+        reward: info?.reward ?? '',
         kind: info?.kind ?? 'unknown',
         difficulty: info?.difficulty ?? 'unknown',
         status: j.status,

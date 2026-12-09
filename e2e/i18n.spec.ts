@@ -98,7 +98,7 @@ test('a viewer can choose “follow game version” on its settings page, and ke
   await page.evaluate(() => (location.hash = '#/settings'))
   // The side menu's (a wide window) comes first; this page's is the last.
   await page.getByRole('combobox', { name: '語言' }).last().click()
-  await page.getByRole('option', { name: '自動（跟隨遊戲版本）' }).click()
+  await page.getByRole('option', { name: '自動（遊戲版本）' }).click()
   await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
   expect(await page.evaluate(() => localStorage.getItem('mmk.lang'))).toBe('"region"')
 })
@@ -129,4 +129,35 @@ test('in the app’s window the side menu sets the app’s language, and saving 
   // Saving the form (opened before or after) does not bring back an older choice.
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
+})
+
+test('the language menu shows its choice whole (nothing cut short with …) in every language, here and in the side menu', async ({ browser }, info) => {
+  const { width, height } = info.project.use.viewport!
+  const cases = [
+    { locale: 'zh-TW', pref: 'auto', region: 'tw' },
+    { locale: 'ja-JP', pref: 'auto', region: 'tw' },
+    { locale: 'en-US', pref: 'auto', region: 'tw' },
+    { locale: 'en-US', pref: 'region', region: 'tw' },
+    { locale: 'en-US', pref: 'region', region: 'jp' },
+  ] as const
+  for (const c of cases) {
+    const ctx = await browser.newContext({ ...info.project.use, locale: c.locale, viewport: { width, height } })
+    const page = await ctx.newPage()
+    await page.addInitScript((p) => localStorage.setItem('mmk.lang', JSON.stringify(p)), c.pref)
+    await open(page, { viewer: true, region: c.region })
+    await page.evaluate(() => (location.hash = '#/settings'))
+    if (width < 900) await page.getByRole('button', { name: /^(選單|メニュー|Menu)$/ }).click().catch(() => {})
+    // Every visible language menu: its text must fit its field.
+    const cut = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('button[role="combobox"]')]
+        .filter((b) => b.offsetWidth > 60 && /語言|言語|Language/.test(b.getAttribute('aria-label') ?? ''))
+        .map((b) => {
+          const s = [...b.querySelectorAll<HTMLElement>('span')].find((x) => x.scrollWidth > 0)
+          return { text: b.textContent, cut: !!s && s.scrollWidth > s.clientWidth }
+        })
+        .filter((x) => x.cut),
+    )
+    expect(cut, JSON.stringify(c)).toEqual([])
+    await ctx.close()
+  }
 })

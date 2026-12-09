@@ -27,6 +27,8 @@ pub struct Change {
     pub progress: bool,
     /// Lines said in the guild channel, new to the log.
     pub chat: bool,
+    /// Our character as the character page shows it.
+    pub character: bool,
 }
 
 impl Change {
@@ -58,6 +60,8 @@ pub struct Applied {
     pub progress: Option<crate::progress::Progress>,
     /// Guild channel lines new to the log (to keep and show).
     pub chat: Vec<crate::chat::Fresh>,
+    /// Our character, when what is shown of it changed.
+    pub character: Option<crate::character::Character>,
     /// What extensions' backends published, for the UI.
     pub published: Vec<Published>,
     pending: Option<Pending>,
@@ -91,11 +95,13 @@ pub struct Tracker {
     pub progress: crate::progress::Book,
     /// The guild channel's lines heard.
     pub chat: crate::chat::ChatBook,
+    /// Our character now.
+    pub character: crate::character::Book,
 }
 
 impl Tracker {
     pub fn new(idle: f64) -> Self {
-        Self { fights: Fights::new(idle), progress: Default::default(), chat: Default::default(), ext: mmk_ext::host::Host::none() }
+        Self { fights: Fights::new(idle), progress: Default::default(), chat: Default::default(), character: Default::default(), ext: mmk_ext::host::Host::none() }
     }
 
     /// What the decoder read from one game message (or of a connection already open): extensions' middleware gets
@@ -140,8 +146,15 @@ impl Tracker {
     /// What the decoder sent, in order: its facts counted, the records of the fights they open, grow or close
     /// made ready to save, and its other news set aside.
     pub fn apply(&mut self, batches: impl IntoIterator<Item = v1::Events>, news: &mut News) -> Applied {
+        self.apply_at(batches, news, None)
+    }
+
+    /// [`Tracker::apply`], and with `now` (live only: the clock of the packets' times) the fight going on closes
+    /// once it was idle that long, as it would when the next hit came.
+    pub fn apply_at(&mut self, batches: impl IntoIterator<Item = v1::Events>, news: &mut News, now: Option<f64>) -> Applied {
         let mut a = Applied::default();
         let mut progress = false;
+        let mut character = false;
         for mut b in batches {
             b.events.retain_mut(|e| match &mut e.kind {
                 Some(Kind::Status(s)) => {
@@ -167,8 +180,14 @@ impl Tracker {
             a.change.closed |= c.closed;
             a.change.world |= c.world;
             progress |= c.progress;
+            character |= c.character;
+        }
+        if let Some(now) = now {
+            a.change.closed |= self.fights.close_idle(now);
         }
         a.change.progress = progress;
+        a.change.character = character;
+        a.character = character.then(|| self.character.now.clone());
         a.progress = progress.then(|| self.progress.progress.clone());
         a.chat = self.chat.take_new();
         a.named = self.fights.take_named();
@@ -216,6 +235,7 @@ impl Tracker {
             c.add(&e, x);
             c.progress |= self.progress.event(&e);
             c.chat |= self.chat.event(&e);
+            c.character |= self.character.event(&e);
             self.ext.event(&e);
         }
         c

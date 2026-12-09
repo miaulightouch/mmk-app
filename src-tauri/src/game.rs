@@ -74,9 +74,11 @@ pub fn icon_dir(dir: &Path) -> PathBuf {
 pub fn extract_icons(dec: &Decoder, game: &v1::GameData, dir: &Path) -> Result<usize, String> {
     let dir = icon_dir(dir);
     let stamp = dir.join("stamp");
-    if game.icons_version.is_empty() || std::fs::read_to_string(&stamp).is_ok_and(|s| s == game.icons_version) {
+    if game.icons_version.is_empty() {
         return Ok(0);
     }
+    // The givers of quests and jobs: every portrait the client has for an NPC.
+    let portraits: Vec<&str> = game.npc_icons.values().map(String::as_str).collect();
     let mut names: Vec<(v1::IconKind, &str)> = game.skill_icons.values().map(|n| (v1::IconKind::Skill, n.as_str())).collect();
     names.extend(game.job_icons.values().map(|n| (v1::IconKind::Job, n.as_str())));
     names.extend(game.buff_icons.values().map(|n| (v1::IconKind::Buff, n.as_str())));
@@ -88,9 +90,19 @@ pub fn extract_icons(dec: &Decoder, game: &v1::GameData, dir: &Path) -> Result<u
         names.push((v1::IconKind::Npc, s.npc_icon.as_str()));
         names.extend(s.products.iter().flat_map(|p| [&p.item_icon, &p.price_icon]).map(|n| (v1::IconKind::Item, n.as_str())));
     }
+    names.extend(portraits.iter().map(|n| (v1::IconKind::Npc, *n)));
     names.extend(game.altering_items.values().map(|x| (v1::IconKind::Item, x.icon.as_str())));
+    names.extend(game.altering_facility_icons.values().map(|n| (v1::IconKind::Facility, n.as_str())));
+    // The character page: what is worn, held and in the wallet.
+    names.extend(game.equipment_icons.values().map(|n| (v1::IconKind::Item, n.as_str())));
+    names.extend(game.items.values().chain(game.moneys.values()).map(|x| (item_icon_kind(x), x.icon.as_str())));
     names.sort_unstable();
     names.dedup();
+    // Current when the client's icons are the same and so are those asked for (a newer app asks for more).
+    let want = format!("{}:{}", game.icons_version, names.len());
+    if std::fs::read_to_string(&stamp).is_ok_and(|s| s == want) {
+        return Ok(0);
+    }
     let mut n = 0;
     for (kind, name) in names {
         let sub = match kind {
@@ -102,19 +114,20 @@ pub fn extract_icons(dec: &Decoder, game: &v1::GameData, dir: &Path) -> Result<u
             v1::IconKind::Npc => "npc",
             v1::IconKind::Buff => "buff",
             v1::IconKind::Rune => "rune",
+            v1::IconKind::Facility => "facility",
             _ => "job",
         };
         // Only names a file can have (they come from the client).
         if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.') || name.contains("..") {
             continue;
         }
-        if let Ok(response::Kind::Png(p)) = dec.call(request::Kind::GetIcon(v1::GetIcon { kind: kind as i32, name: name.into() })) {
+        if let Ok(response::Kind::Png(p)) = dec.call(request::Kind::GetIcon(v1::GetIcon { kind: kind as i32, name: name.into(), ..Default::default() })) {
             std::fs::create_dir_all(dir.join(sub)).map_err(|e| e.to_string())?;
             std::fs::write(dir.join(sub).join(format!("{name}.png")), p.data).map_err(|e| e.to_string())?;
             n += 1;
         }
     }
-    std::fs::write(&stamp, &game.icons_version).map_err(|e| e.to_string())?;
+    std::fs::write(&stamp, &want).map_err(|e| e.to_string())?;
     Ok(n)
 }
 
@@ -184,6 +197,44 @@ pub struct GameNames {
     /// The altering facilities' names as the game shows them, by `AlteringFacility` (missing: not known).
     #[cfg_attr(test, ts(type = "Partial<Record<AlteringFacility, string>>"))]
     pub altering_facilities: HashMap<AlteringFacility, String>,
+    /// The altering facilities' icons (`icon://localhost/facility/<name>.png`), by `AlteringFacility` (missing: none read).
+    #[cfg_attr(test, ts(type = "Partial<Record<AlteringFacility, string>>"))]
+    pub altering_facility_icons: HashMap<AlteringFacility, String>,
+    /// Words in a quest's text as the game shows them, by marker (`world,<area>`, `fakeitem,<id>`).
+    pub quest_words: HashMap<String, String>,
+    /// The side quests' categories (`Epic`, `Guide`, …), by `QuestState.name`.
+    pub quest_categories: HashMap<String, String>,
+    /// Equipment names by item key.
+    pub equipment: HashMap<u32, String>,
+    /// Equipment icons (`IconKind::Item`) by item key; missing: none read.
+    pub equipment_icons: HashMap<u32, String>,
+    /// Every consumable (`ItemStockState.key`): its name and icon.
+    pub items: HashMap<u32, ItemInfo>,
+    /// The moneys (`MoneyStockState.money`): name and icon.
+    pub moneys: HashMap<u32, ItemInfo>,
+}
+
+/// An item's or a money's name and icon.
+#[derive(Default, Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ItemInfo {
+    /// As the game shows it ('': not known).
+    pub name: String,
+    /// Its icon ('': none), of the kind `rune` says: a rune's (`IconKind::Rune`) or else an item's.
+    pub icon: String,
+    pub rune: bool,
+}
+
+impl From<&v1::ItemInfo> for ItemInfo {
+    fn from(x: &v1::ItemInfo) -> Self {
+        Self { name: x.name.clone(), icon: x.icon.clone(), rune: item_icon_kind(x) == v1::IconKind::Rune }
+    }
+}
+
+/// Where an item's icon is kept: with the runes, or the items.
+fn item_icon_kind(x: &v1::ItemInfo) -> v1::IconKind {
+    if x.icon_kind() == v1::IconKind::Rune { v1::IconKind::Rune } else { v1::IconKind::Item }
 }
 
 /// What an altering facility makes.
@@ -255,6 +306,10 @@ pub struct BarterProduct {
     /// Icon names (`IconKind::Item`) of what is got and what is paid.
     pub item_icon: String,
     pub price_icon: String,
+    /// What is paid, to match with what is held: the item's key (0: not an item), or the money as its 1-based row
+    /// (0: not money).
+    pub price_key: u32,
+    pub price_money: u32,
     /// When it is on sale (Unix seconds; 0: no start or no end).
     pub start: f64,
     pub end: f64,
@@ -456,6 +511,10 @@ impl From<&v1::GameData> for GameNames {
             npcs: g.npcs.clone(),
             buff_icons: m(&g.buff_icons),
             rune_icons: m(&g.rune_icons),
+            equipment: m(&g.equipment),
+            equipment_icons: m(&g.equipment_icons),
+            items: g.items.iter().map(|(k, x)| (*k, ItemInfo::from(x))).collect(),
+            moneys: g.moneys.iter().map(|(k, x)| (*k, ItemInfo::from(x))).collect(),
             barter_shops: g
                 .barter_shops
                 .iter()
@@ -488,6 +547,8 @@ impl From<&v1::GameData> for GameNames {
                             },
                             item_icon: p.item_icon.clone(),
                             price_icon: p.price_icon.clone(),
+                            price_key: p.price_key,
+                            price_money: p.price_money,
                             start: p.start,
                             end: p.end,
                             conditional: p.conditional,
@@ -497,14 +558,17 @@ impl From<&v1::GameData> for GameNames {
                 .collect(),
             icons_version: g.icons_version.clone(),
             altering_items: g.altering_items.iter().map(|(k, x)| (*k, AlteringItem { name: x.name.clone(), icon: x.icon.clone() })).collect(),
-            altering_facilities: g
-                .altering_facilities
-                .iter()
-                .filter_map(|(k, v)| Some((AlteringFacility::from_proto(v1::AlteringFacility::try_from(*k as i32).ok()?), v.clone())))
-                .filter(|(f, _)| *f != AlteringFacility::Unknown)
-                .collect(),
+            altering_facilities: by_facility(&g.altering_facilities),
+            altering_facility_icons: by_facility(&g.altering_facility_icons),
+            quest_words: g.quest_words.clone(),
+            quest_categories: g.quest_categories.clone(),
         }
     }
+}
+
+/// A map by 1::AlteringFacility number as one by AlteringFacility, those not known left out.
+fn by_facility(m: &HashMap<u32, String>) -> HashMap<AlteringFacility, String> {
+    m.iter().filter_map(|(k, v)| Some((AlteringFacility::from_proto(v1::AlteringFacility::try_from(*k as i32).ok()?), v.clone()))).filter(|(f, _)| *f != AlteringFacility::Unknown).collect()
 }
 
 impl From<&v1::ArbeitInfo> for ArbeitInfo {
@@ -568,14 +632,30 @@ pub(crate) fn load_game(app: AppHandle, slot: Arc<OnceLock<Arc<Game>>>, dir: Pat
 /// Where the game data is cached, icons included ([`game`]); set once at start.
 pub(crate) static GAME_DIR: OnceLock<PathBuf> = OnceLock::new();
 
-/// `<skill|job|abyss|raid|field|item|npc|buff|rune>/<name>.png` from the icon cache.
+/// `<skill|job|abyss|raid|field|item|npc|buff|rune|facility>/<name>.png` from the icon cache.
 pub(crate) fn icon_bytes(path: &str) -> Option<Vec<u8>> {
     let path = path.trim_start_matches('/');
     let ok = path.split('/').count() == 2 && path.bytes().all(|c| c.is_ascii_alphanumeric() || b"_/.".contains(&c)) && !path.contains("..");
-    ok.then(|| std::fs::read(icon_dir(GAME_DIR.get()?).join(path)).ok()).flatten()
+    if !ok {
+        return None;
+    }
+    let file = icon_dir(GAME_DIR.get()?).join(path);
+    std::fs::read(&file).ok().or_else(|| dyed_icon(path, &file))
 }
 
-/// icon://localhost/<skill|job|abyss|raid|field|item|npc|buff|rune>/<name>.png, from the icon cache.
+/// An item's icon as dyed (`item/<icon>.<dye>.png`, see [`crate::character::dye_name`]): made by the decoder when first
+/// asked for, then kept with the others.
+fn dyed_icon(path: &str, file: &Path) -> Option<Vec<u8>> {
+    let stem = path.strip_prefix("item/")?.strip_suffix(".png")?;
+    let (name, dye) = stem.rsplit_once('.')?;
+    let dye = crate::character::dye_of(dye)?;
+    let dec = crate::decoder::get()?;
+    let response::Kind::Png(p) = dec.call(request::Kind::GetIcon(v1::GetIcon { kind: v1::IconKind::Item as i32, name: name.into(), dye })).ok()? else { return None };
+    let _ = std::fs::create_dir_all(file.parent()?).and_then(|_| std::fs::write(file, &p.data));
+    Some(p.data)
+}
+
+/// icon://localhost/<skill|job|abyss|raid|field|item|npc|buff|rune|facility>/<name>.png, from the icon cache.
 pub(crate) fn icon_response(path: &str) -> tauri::http::Response<Vec<u8>> {
     match icon_bytes(path) {
         Some(body) => tauri::http::Response::builder().header("Content-Type", "image/png").header("Cache-Control", "max-age=86400").body(body).unwrap(),

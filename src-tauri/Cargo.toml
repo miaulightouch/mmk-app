@@ -56,15 +56,20 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_Memory",
   "Win32_System_ProcessStatus",
+  "Win32_System_Registry",
   "Win32_System_Threading",
   "Win32_System_Time",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
 tauri-plugin-window-state = "2.5.1"
+# Notices as the desktop's own notifications (notify_native.rs).
+tauri-plugin-notification = "2"
 parking_lot = "0.12"
 miniz_oxide = "0.8"
 # HTTPS for the web view with Tailscale's certificate (src/tailscale.rs): rustls on ring, and hyper to serve a TLS stream.
+# Web Push (src/push.rs): the keys, the key agreement and the encryption, from the TLS stack's own crypto library.
+ring = "0.17"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 rustls-pki-types = { version = "1.12", features = ["std"] }
 hyper = { version = "1", features = ["server", "http1"] }

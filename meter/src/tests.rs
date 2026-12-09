@@ -422,3 +422,49 @@ fn in_a_zone_not_known_the_one_told_as_ours_is_not_counted_on() {
     run(&mut f, &[zone(0.0, 0), me, hit(1, 1.0, 5, 9, 5, 10, 0), hit(2, 2.0, 5, 9, 5, 10, 0), zone(10.0, 7)]);
     assert_eq!(f.done.iter().map(|d| (d.id, d.zone)).collect::<Vec<_>>(), [(1, None)]);
 }
+
+#[test]
+fn a_fight_not_worth_keeping_is_dropped_when_its_idle_time_is_up() {
+    let me = ev(Kind::Actor(actor(1, ActorKind::Self_, Some("me"))));
+    let other = |seq, t| hit(seq, t, 2, 9, 5, 10, 0);
+    let mut f = Fights::new(20.0);
+    f.set_recording(true);
+    run(&mut f, &[zone(0.0, 7), me, other(1, 1.0), other(2, 2.0), hit(3, 3.0, 1, 9, 5, 10, 0)]);
+    // Not over yet.
+    assert!(!f.close_idle(22.0));
+    assert!(!f.current.is_empty());
+    // Over, and ours was one hit: dropped, its record too.
+    assert!(f.close_idle(24.0));
+    assert!(f.current.is_empty() && f.done.is_empty());
+    assert!(f.take_records().iter().any(|o| matches!(o, record::Out::Discard { .. })));
+    assert!(!f.close_idle(100.0));
+    // A fight worth keeping stays as the current one, until the next hit or zone.
+    run(&mut f, &[hit(4, 30.0, 1, 9, 5, 10, 0), hit(5, 31.0, 1, 9, 5, 10, 0)]);
+    assert!(!f.close_idle(100.0));
+    assert_eq!(f.current.hit_count(), 2);
+    run(&mut f, &[hit(6, 200.0, 1, 9, 5, 10, 0)]);
+    assert_eq!(f.done.len(), 1);
+}
+
+#[test]
+fn our_name_told_later_drops_the_fights_kept_while_we_were_not_known() {
+    let named = |id, n| ev(Kind::Actor(actor(id, ActorKind::Player, Some(n))));
+    let mut f = Fights::new(20.0);
+    f.set_recording(true);
+    let hits = |from: u64, t: f64, src| [hit(from, t, src, 9, 5, 10, 0), hit(from + 1, t + 1.0, src, 9, 5, 10, 0), hit(from + 2, t + 2.0, src, 9, 5, 10, 0)];
+    // Which one is ours is not known: a fight of another player (named), one of an unnamed one, and one of ours.
+    run(&mut f, &[zone(0.0, 7), named(2, "other"), named(3, "me")]);
+    run(&mut f, &hits(1, 1.0, 2));
+    run(&mut f, &[zone(10.0, 7)]);
+    run(&mut f, &hits(10, 11.0, 4));
+    run(&mut f, &[zone(20.0, 7), named(3, "me")]);
+    run(&mut f, &hits(20, 21.0, 3));
+    run(&mut f, &[zone(30.0, 7)]);
+    assert_eq!(f.done.iter().map(|d| d.id).collect::<Vec<_>>(), [1, 2, 3]);
+    f.take_records();
+    run(&mut f, &[ev(Kind::SelfNamed(v1::SelfNamed { t: 31.0, name: "me".into(), job: None }))]);
+    // Only the one of the other, named player is dropped; the unnamed one may be ours.
+    assert_eq!(f.done.iter().map(|d| d.id).collect::<Vec<_>>(), [2, 3]);
+    let outs = f.take_records();
+    assert_eq!(outs, [record::Out::Discard { id: 1 }]);
+}

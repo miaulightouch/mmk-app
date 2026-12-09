@@ -47,9 +47,9 @@ export const SAMPLE_MISSIONS: Record<number, MissionInfo> = Object.fromEntries(
   ]),
 )
 
-/** A queue of item 3 from `start`, each work `secs` long, one after another. */
-function queue(start: number, secs: number[]) {
-  return secs.map((s) => ({ item: 3, start, end: (start += s) }))
+/** A queue of `item` from `start`, each work `secs` long, one after another. */
+function queue(start: number, secs: number[], item: number | number[] = 3) {
+  return secs.map((s, i) => ({ item: Array.isArray(item) ? item[i % item.length]! : item, start, end: (start += s) }))
 }
 
 /** Two characters: one heard just now, one last played before the reset. */
@@ -100,7 +100,131 @@ export function sampleProgress(now = Date.now() / 1000): Progress {
           dimension: { availableToday: 8, availableTotal: 14, daily: 0, weekly: 0 },
           memberships: [],
           summonCircleRewards: 7,
-          arbeit: null,
+          // Two jobs on the board: one taken and due in two hours, one open; one done.
+          arbeit: {
+            renewed: now - 3600,
+            jobs: [
+              {
+                quest: 1,
+                title: '兼職甲',
+                status: 'accepted',
+                accepted: now - 1800,
+                deadline: now + 7200,
+                rewarded: false,
+                npc: 'NpcA',
+                npcIcon: 'npca',
+              },
+              {
+                quest: 2,
+                title: '兼職乙',
+                status: 'open',
+                accepted: 0,
+                deadline: 0,
+                rewarded: false,
+                npc: 'NpcA',
+                npcIcon: 'npca',
+              },
+              {
+                quest: 3,
+                title: '兼職丙',
+                status: 'done',
+                accepted: now - 7200,
+                deadline: 0,
+                rewarded: true,
+                npc: 'NpcA',
+                npcIcon: 'npca',
+              },
+            ],
+          },
+          // As the game's quest log would: two in progress (one with two things to do, one due soon), one not
+          // accepted, one done. The titles are made up.
+          quests: [
+            {
+              instance: 11,
+              quest: 1101,
+              kind: 'main',
+              name: 'Main_Test',
+              title: '主線任務甲',
+              description: '向%npc,NpcA%打聽消息。',
+              npc: 'NpcA',
+              npcIcon: 'npca',
+              status: 'accepted',
+              accepted: now - 3600,
+              deadline: 0,
+              rewarded: false,
+              step: 0,
+              stepTitle: '第一步',
+              objectives: [
+                { text: '收集素材', count: 3, goal: 5 },
+                { text: '與%npc,NpcA%對話', count: 0, goal: 1 },
+              ],
+              repeatable: false,
+            },
+            {
+              instance: 12,
+              quest: 1102,
+              kind: 'side',
+              name: 'Side_Test',
+              title: '支線任務乙',
+              description: '',
+              npc: 'NpcA',
+              npcIcon: 'npca',
+              status: 'accepted',
+              accepted: now - 600,
+              deadline: now + 3 * 3600,
+              rewarded: false,
+              step: 0,
+              stepTitle: '',
+              objectives: [{ text: '擊敗怪物', count: 5, goal: 5 }],
+              repeatable: true,
+            },
+            {
+              instance: 13,
+              quest: 1103,
+              kind: 'side',
+              name: 'Side_Open',
+              title: '支線任務丙',
+              description: '聽%npc,NpcA%的故事',
+              npc: 'NpcA',
+              npcIcon: 'npca',
+              status: 'open',
+              accepted: 0,
+              deadline: 0,
+              rewarded: false,
+              step: -1,
+              stepTitle: '',
+              objectives: [],
+              repeatable: false,
+            },
+            {
+              instance: 14,
+              quest: 1104,
+              kind: 'lowMain',
+              name: 'LowMain_Done',
+              title: '每週目標丁',
+              description: '',
+              npc: '',
+              status: 'done',
+              accepted: now - day,
+              deadline: 0,
+              rewarded: true,
+              step: 2147483647,
+              stepTitle: '',
+              objectives: [],
+              repeatable: false,
+              npcIcon: '',
+            },
+          ],
+          // 2 of the paid-in item 1 (one in the bag, one in the account storage), 3 of item 2.
+          inventory: {
+            items: [
+              { key: 1, bag: 1, accountStorage: 1, characterStorage: 0 },
+              { key: 2, bag: 3, accountStorage: 0, characterStorage: 0 },
+              // One the client has no picture of (the fixture's icon route answers it 404).
+              { key: 3, bag: 2, accountStorage: 0, characterStorage: 0 },
+            ],
+            wallet: [{ money: 99, amount: 12345 }],
+          },
           // Product 1002 was bought once this week (twice: its limit), 2001 once today; 3001 was last week.
           barter: [
             { product: 1002, lastBuy: week - 3 * day, count: 2 },
@@ -120,9 +244,16 @@ export function sampleProgress(now = Date.now() / 1000): Progress {
                   { item: 2, start: now + 3600, end: now + 10800 },
                 ],
               },
-              { facility: 'wood', works: [] },
+              // Wood: the most a queue holds (7, at level 6), one waiting work of the longest time shown.
+              {
+                facility: 'wood',
+                works: queue(now - 1000, [3_600, 39_233, 1_800, 1_800, 1_800, 1_800, 1_800], 4),
+              },
               { facility: 'cloth', works: [] },
-              { facility: 'leather', works: queue(now - 90_667, [28_800, 28_800, 22_800, 22_800, 22_800, 3_900]) },
+              {
+                facility: 'leather',
+                works: queue(now - 90_667, [28_800, 28_800, 22_800, 22_800, 22_800, 3_900], [3, 5, 6, 3, 7, 4]),
+              },
               { facility: 'medicine', works: [] },
               { facility: 'food', works: [] },
             ],
@@ -153,16 +284,46 @@ export const SAMPLE_RECORD_NAMES = {
     12: { group: 1, difficulty: '難度乙' },
     21: { group: 2, difficulty: '普通' },
   },
+  npcs: { NpcA: '商人甲' },
+  arbeitRenewMinutes: 720,
+  // Side_Test is a guide quest, Side_Open a repeating one (the client's QuestSideCategory); the others are not side quests.
+  questCategories: { Side_Test: 'Guide', Side_Open: 'Repeat' },
+  arbeits: {
+    1: { title: '兼職甲', npc: '', place: '村莊', kind: 'basic', difficulty: 'easy', reward: '' },
+    2: { title: '兼職乙', npc: '', place: '城市', kind: 'basic', difficulty: 'hard', reward: '' },
+    3: { title: '兼職丙', npc: '', place: '村莊', kind: 'special', difficulty: 'normal', reward: '' },
+  },
   alteringItems: {
     1: { name: '錠塊甲', icon: '' },
     2: { name: '錠塊乙', icon: '' },
     3: { name: '皮革甲', icon: '' },
+    4: { name: '木板甲', icon: '' },
+    // Longer ones, to see names share two lines on a phone: six and seven characters, and one past two lines.
+    5: { name: '特級皮革甲+', icon: '' },
+    6: { name: '稀有合成孢子乙', icon: '' },
+    7: { name: '特級精煉礦石合金甲乙丙', icon: '' },
   },
+  // The altering facilities' icons as the game names them (the leather one's is …_cloth, the cloth one's
+  // …_fabric); food's left out, to show a facility with none.
+  alteringFacilityIcons: {
+    metal: 'facility_altering_metal',
+    wood: 'facility_altering_wood',
+    cloth: 'facility_altering_fabric',
+    leather: 'facility_altering_cloth',
+    medicine: 'facility_altering_herb',
+  },
+  // The character page's items and wallet (no icons: the fixture has none).
+  items: {
+    1: { name: '錠塊甲', icon: '', rune: false },
+    2: { name: '錠塊乙', icon: '', rune: false },
+    3: { name: '無圖道具', icon: 'sample_missing', rune: false },
+  },
+  moneys: { 99: { name: '代幣甲', icon: '', rune: false } },
 }
 
 /** Made-up barter shops: two with weekly stock, one daily; one product of each kind of limit. */
 type RawShop = Omit<BarterShop, 'key' | 'region' | 'regionKey' | 'npcIcon' | 'products'> & {
-  products: Omit<BarterProduct, 'itemIcon' | 'priceIcon'>[]
+  products: Omit<BarterProduct, 'itemIcon' | 'priceIcon' | 'priceKey' | 'priceMoney'>[]
 }
 const SAMPLE_RAW: RawShop[] = [
   {
@@ -271,11 +432,20 @@ const SAMPLE_RAW: RawShop[] = [
     ],
   },
 ]
+/** The keys of what the made-up products are paid in. */
+const PAID: Record<string, number> = { 湯: 1, 飯: 2, 石: 3, 米: 4 }
+
 export const SAMPLE_BARTER_SHOPS: BarterShop[] = SAMPLE_RAW.map((x, i) => ({
   ...x,
   key: 900 + i,
   region: i < 2 ? '地區甲' : '',
   regionKey: i < 2 ? 'a' : '',
   npcIcon: '',
-  products: x.products.map((p) => ({ ...p, itemIcon: '', priceIcon: '' })),
+  products: x.products.map((p) => ({
+    ...p,
+    itemIcon: '',
+    priceIcon: '',
+    priceKey: PAID[p.priceItem] ?? 0,
+    priceMoney: 0,
+  })),
 }))

@@ -80,6 +80,8 @@ pub struct Config {
     pub prefs: Option<Prefs>,
     /// The barter shops followed; None until the UI first saves it (then a device may bring what it remembered).
     pub barter: Option<BarterTrack>,
+    /// Which notifications are made, and when (src/notify.rs).
+    pub notify: crate::notify::NotifyConfig,
 }
 
 /// The barter shop stock page's own choices, kept here so every device shows the same (any viewer may change them).
@@ -121,11 +123,13 @@ pub struct Prefs {
     pub hide_small: bool,
     /// Daily and weekly missions: those needing a membership the account lacks are left out.
     pub hide_membership_missions: bool,
+    /// The character page: moneys of the wallet not shown (`MoneyStockState.money`); one not listed is shown.
+    pub hidden_moneys: Vec<u32>,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { show_pets: true, smooth_secs: 1.0, units: "cjk".into(), self_names: vec![], fold_pets: true, hide_small: true, hide_membership_missions: false }
+        Self { show_pets: true, smooth_secs: 1.0, units: "cjk".into(), self_names: vec![], fold_pets: true, hide_small: true, hide_membership_missions: false, hidden_moneys: vec![] }
     }
 }
 
@@ -224,6 +228,7 @@ impl Default for Config {
             extension_order: Default::default(),
             prefs: None,
             barter: None,
+            notify: Default::default(),
         }
     }
 }
@@ -253,6 +258,7 @@ impl Config {
         if !Path::new(&self.capture_dir).is_absolute() {
             self.capture_dir.clear();
         }
+        self.notify = self.notify.clamped();
         self
     }
 

@@ -33,12 +33,19 @@ const EMPTY: GameNames = {
   arbeitRenewMinutes: 0,
   npcs: {},
   barterShops: [],
+  equipment: {},
+  equipmentIcons: {},
+  items: {},
+  moneys: {},
   summonCircleMaxRewards: 0,
   iconsVersion: '',
   buffIcons: {},
   runeIcons: {},
   alteringItems: {},
   alteringFacilities: {},
+  alteringFacilityIcons: {},
+  questWords: {},
+  questCategories: {},
 }
 
 export const useNamesStore = defineStore('names', () => {
