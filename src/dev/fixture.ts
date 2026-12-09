@@ -130,6 +130,10 @@ export async function createFixture(): Promise<Backend> {
     saveCaptures: false,
     webAdmin: params.has('hostSettings'),
     extensions: true,
+    // The minimap window (#/overlay/minimap) with everything it can mark.
+    overlay: params.has('minimapAll')
+      ? { ...DEFAULT_CONFIG.overlay, minimap: { ...DEFAULT_CONFIG.overlay.minimap, on: true, chests: true, orbs: true } }
+      : DEFAULT_CONFIG.overlay,
   }
   const usage = { appCpu: 0.1, webviewCpu: 0.4, appMb: 9, webviewMb: 70, webviewProcs: 4 }
   let state: Status['state'] = liveId === null ? 'idle' : 'live'

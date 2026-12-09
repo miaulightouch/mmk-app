@@ -717,6 +717,78 @@ export type OverlayConfig = {
    * Seconds a notice stays (0: until closed).
    */
   noticeSecs: number
+  minimap: MinimapConfig
+}
+
+/**
+ * The minimap drawn over the game's own.
+ */
+export type MinimapConfig = {
+  on: boolean
+  frame: OverlayFrame
+  /**
+   * How far the map reaches from us, metres (the game's own minimap reaches about 28).
+   */
+  radius: number
+  /**
+   * Mark our party.
+   */
+  party: boolean
+  /**
+   * Mark chests in view.
+   */
+  chests: boolean
+  /**
+   * Mark the orbs of quests in view.
+   */
+  orbs: boolean
+}
+
+/**
+ * What the minimap shows (`minimap` event).
+ */
+export type MapView = {
+  /**
+   * Where we are; none until the game tells (a few seconds into a zone).
+   */
+  me: Spot | null
+  party: Array<Mate>
+  props: Array<Prop>
+}
+
+/**
+ * A party member in view.
+ */
+export type Mate = {
+  name: string
+  at: Spot
+}
+
+/**
+ * A prop of the map in view.
+ */
+export type Prop = {
+  kind: PropKind
+  /**
+   * Its row key in the client's tables (`GameData.map_objects`).
+   */
+  key: number
+  x: number
+  y: number
+}
+
+export type PropKind = 'chest' | 'questOrb'
+
+/**
+ * Where one entity stands.
+ */
+export type Spot = {
+  x: number
+  y: number
+  /**
+   * Radians clockwise from north (0: north, π/2: east); none: not told.
+   */
+  heading: number | null
 }
 
 /**
@@ -2127,5 +2199,18 @@ export const DEFAULT_CONFIG: Config = {
       scale: 100,
     },
     noticeSecs: 8,
+    minimap: {
+      on: false,
+      frame: {
+        pinned: false,
+        x: null,
+        y: null,
+        scale: 100,
+      },
+      radius: 28,
+      party: true,
+      chests: false,
+      orbs: false,
+    },
   },
 }

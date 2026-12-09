@@ -14,11 +14,12 @@ use crate::game::{
     DimensionHoleLimits, GameNames, GearEffect, GearEffectKind, ItemInfo, MissionInfo,
     RaidGroupInfo, RaidInfo, RaidSchedule, Rarity, Socketable,
 };
+use crate::map::{MapView, Mate, Prop, PropKind, Spot};
 use crate::notify::{
     Channel, DevicePrefs, NoticeKind, Notification, NotifyConfig, NotifyList, NotifyRule,
     QuietHours,
 };
-use crate::overlay::{OverlayConfig, OverlayFrame};
+use crate::overlay::{MinimapConfig, OverlayConfig, OverlayFrame};
 use crate::profile::ProfileInfo;
 use crate::progress::{
     AbyssSeasonState, AbyssStageState, AlteringFacility, AlteringQueueState, AlteringState,
@@ -93,6 +94,12 @@ fn generate() -> String {
         NotifyConfig,
         OverlayFrame,
         OverlayConfig,
+        MinimapConfig,
+        MapView,
+        Mate,
+        Prop,
+        PropKind,
+        Spot,
         NotifyRule,
         Channel,
         QuietHours,

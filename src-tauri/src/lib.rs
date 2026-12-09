@@ -11,6 +11,7 @@ mod fs;
 mod game;
 mod history;
 mod log;
+mod map;
 mod mmk_core;
 mod notify;
 mod notify_native;
@@ -230,9 +231,13 @@ fn set_config(app: AppHandle, state: State<'_, App>, config: Config) -> Result<(
     config.barter = state.config.lock().barter.clone();
     // Where the floating window is and whether it is pinned are changed by the window itself (src/overlay.rs).
     {
-        let now = state.config.lock().overlay.notice.clone();
-        let f = &mut config.overlay.notice;
-        (f.x, f.y, f.pinned) = (now.x, now.y, now.pinned);
+        let now = state.config.lock().overlay.clone();
+        for (f, n) in [
+            (&mut config.overlay.notice, &now.notice),
+            (&mut config.overlay.minimap.frame, &now.minimap.frame),
+        ] {
+            (f.x, f.y, f.pinned) = (n.x, n.y, n.pinned);
+        }
     }
     if config.web_key.is_empty() {
         config.web_key = state.config.lock().web_key.clone();
@@ -1288,6 +1293,7 @@ pub fn run() {
             watch_game(app.handle().clone());
             update::watch(app.handle().clone());
             watch_notices(app.handle().clone());
+            overlay::apply(app.handle());
             Ok(())
         })
         // Also in: web.rs `call` (the read-only ones, for other devices), src/lib/backend.ts `api`, src/dev/mock.ts.

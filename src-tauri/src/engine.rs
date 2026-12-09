@@ -744,6 +744,9 @@ impl Ctx {
                 if let Some(c) = applied.character.take() {
                     crate::web::emit(&self.app, "character", c);
                 }
+                if let Some(m) = applied.map.take() {
+                    crate::overlay::minimap(&self.app, &m);
+                }
                 // Kernel timestamp → now.
                 let lat = (unix_now() - src.arrived(ts)) * 1000.0;
                 lat_sum += lat;
