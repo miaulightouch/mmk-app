@@ -6,6 +6,10 @@ import { expect, open, test } from './lib'
 
 test('character: gear, who and where, what it carries', async ({ page }, info) => {
   await open(page)
+  // The client's picture of item 3 does not load (a 404 would log a console error): its name stands in, not a broken image.
+  await page.route('**/__e2e_icon/item/sample_missing.png', (route) =>
+    route.fulfill({ contentType: 'image/png', body: 'not a picture' }),
+  )
   await page.evaluate(() => (location.hash = '#/character'))
   await expect(page.locator('[data-slot]')).toHaveCount(10)
   await expect(page.locator('[data-column=left] [data-slot]').first()).toHaveAttribute('data-name', 'weapon')
@@ -33,7 +37,10 @@ test('character: gear, who and where, what it carries', async ({ page }, info) =
   // The quest it is on: the first accepted one still to be done, the main story first (src/dev/progress.ts).
   await expect(page.locator('[data-quest]')).toContainText('第一步：收集素材 3/5')
   // What is in the bag, most first; then in the account's storage.
-  await expect(page.locator('[data-item]')).toHaveCount(2)
+  await expect(page.locator('[data-item]')).toHaveCount(3)
+  const missing = page.locator('[data-item][data-key="3"]')
+  await expect(missing.locator('img')).toHaveCount(0)
+  await expect(missing).toContainText('無圖')
   await expect(page.locator('[data-item]').first()).toHaveAttribute('data-key', '2')
   await expect(page.locator('[data-item]').first()).toHaveAttribute('title', '錠塊乙 ×3')
   await page.locator('[data-place=accountStorage]').click()
