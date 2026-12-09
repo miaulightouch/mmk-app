@@ -32,7 +32,7 @@ test('the bell counts what is new, and opening it lists what was sent and what i
   await bell(page).click()
   const list = page.locator('[data-notify-list]')
   await expect(list.getByText('加工完成：精鐵錠')).toBeVisible()
-  await expect(list.getByText('即將通知')).toBeVisible()
+  await expect(list.getByText('未來通知')).toBeVisible()
   await expect(list.getByText('每週任務還沒完成')).toBeVisible()
   // Limited per account: told for the account, not a character, sent and to come.
   await expect(list.getByText('帳號共用：高級治療藥水、精鐵礦 ×5')).toBeVisible()
