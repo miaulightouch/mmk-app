@@ -25,9 +25,9 @@ const stateTitle = computed(() => stateText.value + (detail.value ? `：${detail
 const DOT: Record<EngineState, string> = { idle: 'bg-muted', waiting: 'bg-warn', live: 'bg-good ring-3 ring-good/20', error: 'bg-bad' }
 
 const LOSS_TEXT = computed(() => t('擷取驅動丟掉的封包 / 因漏包而跳過的資料段'))
-const LATENCY_TEXT = computed(() => t('網卡收到封包到解碼完成（平均 / 最大）'))
-const cpuText = computed(() => u.value && t('MMK 主程式 {app}% + 介面 {ui}%', { app: u.value.appCpu.toFixed(1), ui: u.value.webviewCpu.toFixed(1) }))
-const ramText = computed(() => u.value && t('私有記憶體：MMK 主程式 {app} MB + 介面 {ui} MB', { app: u.value.appMb.toFixed(0), ui: u.value.webviewMb.toFixed(0) }))
+const LATENCY_TEXT = computed(() => t('收到封包到解碼完成（平均 / 最大）'))
+const cpuText = computed(() => u.value && t('主程式 {app}% + 介面 {ui}%', { app: u.value.appCpu.toFixed(1), ui: u.value.webviewCpu.toFixed(1) }))
+const ramText = computed(() => u.value && t('主程式 {app} MB + 介面 {ui} MB', { app: u.value.appMb.toFixed(0), ui: u.value.webviewMb.toFixed(0) }))
 /** What the details list: each number and what it means. */
 const rows = computed(() => {
   const out: [string, string][] = [[t('狀態'), stateTitle.value]]

@@ -49,7 +49,7 @@ const TABS = [
   { key: 'window', text: N('視窗'), title: N('視窗與系統匣') },
   { key: 'notify', text: N('通知'), title: N('通知') },
   { key: 'web', text: N('遠端檢視'), title: N('遠端檢視') },
-  { key: 'ext', text: N('擴充'), title: N('擴充') },
+  { key: 'ext', text: N('擴充元件'), title: N('擴充元件') },
   { key: 'dev', text: N('開發'), title: N('開發用') },
   { key: 'about', text: N('關於'), title: N('關於 MMK') },
 ] as const
@@ -76,9 +76,7 @@ watch(tab, (now) => {
 /** Under the Tailscale button. */
 const tailscaleHint = computed(() => {
   if (!tailscale.value && !form.value?.webTailscale) return t('這台電腦沒有安裝 Tailscale。')
-  return form.value?.webTailscale
-    ? t('已啟用：從 Tailscale 網路以安全連線（https）開啟，手機可以保持螢幕常亮。需要在 Tailscale 管理後台開啟 HTTPS。')
-    : t('啟用後，從 Tailscale 網路以安全連線（https）開啟，手機可以保持螢幕常亮。需要在 Tailscale 管理後台開啟 HTTPS。')
+  return t('讓手機保持螢幕常亮；需在 Tailscale 管理後台開啟 HTTPS 憑證。')
 })
 
 // The app looks for updates at start and every few hours; again here if no look has got through yet.
@@ -88,12 +86,12 @@ watch(tab, (now) => {
 })
 /** Where the update stands, under 更新. */
 const updateText = computed(() => {
-  if (update.reopen) return t('已更新到 v{v}，但無法自動重新啟動：請關閉後重新開啟 MMK。', { v: update.latest ?? '' })
+  if (update.reopen) return t('已更新到 v{v}，請關閉後重新開啟 MMK。', { v: update.latest ?? '' })
   if (update.installing)
     return update.progress === null ? t('下載中…') : t('下載中 {n}%', { n: Math.round(update.progress * 100) })
   if (update.error) return host(update.error)
   if (update.checking) return t('檢查中…')
-  if (update.latest) return t('有新版本 v{v}，會下載並替換這個 MMK.exe，再重新啟動。', { v: update.latest })
+  if (update.latest) return t('有新版本 v{v}。', { v: update.latest })
   return update.checked ? t('已是最新版本。') : ''
 })
 
@@ -108,11 +106,11 @@ const REGIONS = computed(() => [
 /** Under 遊戲版本. */
 const regionHint = computed(() => {
   const r = region.value
-  if (!r) return t('自動：跟隨執行中的遊戲。各版本的戰鬥紀錄與遊戲資料分開存放。')
+  if (!r) return t('自動：跟隨執行中的遊戲。')
   const running = r.running.length ? t('（執行中：{names}）', { names: r.running.map(regionName).join(t('、')) }) : ''
   const change =
-    form.value && form.value.region !== r.setting ? t('儲存後 MMK 會重新啟動。') : t('切換版本時 MMK 會重新啟動。')
-  return t('目前跟隨{name}{running}。各版本的戰鬥紀錄與遊戲資料分開存放；{change}', {
+    form.value && form.value.region !== r.setting ? t('儲存後會重新啟動。') : t('切換會重新啟動。')
+  return t('目前跟隨{name}{running}。{change}', {
     name: regionName(r.active),
     running,
     change,
@@ -256,7 +254,16 @@ async function openCaptures() {
   try {
     await api.openCapturesDir()
   } catch (e) {
-    error.value = t('無法開啟錄檔資料夾：{e}', { e: host(String(e)) })
+    error.value = t('無法開啟戰鬥回放資料夾：{e}', { e: host(String(e)) })
+  }
+}
+
+async function openExtensions() {
+  error.value = ''
+  try {
+    await api.extOpenDir()
+  } catch (e) {
+    error.value = t('無法開啟擴充元件資料夾：{e}', { e: host(String(e)) })
   }
 }
 
@@ -453,7 +460,7 @@ onMounted(async () => {
                 <SettingRow :title="t('遊戲版本')" :hint="regionHint">
                   <Select v-model="form.region" :options="REGIONS" :label="t('遊戲版本')" w-40 />
                 </SettingRow>
-                <SettingRow :title="t('網路卡')" :hint="remote ? t('只能在主機上修改。') : msg()" one-line wrap>
+                <SettingRow :title="t('網路卡')" :hint="remote ? '' : msg()" one-line wrap>
                   <button type="button" class="btn" :disabled="remote" @click="detect">{{ t('測試') }}</button>
                   <Select
                     v-model="form.device"
@@ -464,7 +471,7 @@ onMounted(async () => {
                     max-sm:flex-1
                   />
                 </SettingRow>
-                <SettingRow :title="t('伺服器連接埠')" :hint="t('遊戲伺服器使用的 TCP 連接埠。')">
+                <SettingRow :title="t('伺服器連接埠')">
                   <input
                     v-model.number="form.port"
                     class="field"
@@ -477,10 +484,10 @@ onMounted(async () => {
                     :aria-label="t('伺服器連接埠')"
                   />
                 </SettingRow>
-                <SettingRow :title="t('分成新戰鬥')" :hint="t('沒有傷害多久後，下一擊算新的一場。')">
+                <SettingRow :title="t('分成新戰鬥')" :hint="t('經過多久沒有戰鬥就計到下一場。')">
                   <NumberField v-model="form.idleSecs" :unit="t('秒')" :min="1" :max="600" :label="t('分成新戰鬥')" />
                 </SettingRow>
-                <SettingRow :title="t('戰鬥紀錄保留')" :hint="t('更早的紀錄會自動刪除。')">
+                <SettingRow :title="t('戰鬥紀錄保留')">
                   <NumberField
                     v-model="form.historyDays"
                     :unit="t('天')"
@@ -499,16 +506,16 @@ onMounted(async () => {
                   :title="t('語言')"
                   :hint="
                     t(
-                      '介面與系統匣選單的語言；「自動（遊戲版本）」是台版用正體中文、日版用日本語。遊戲內的名稱（技能、怪物等）依遊戲客戶端而定，不會翻譯。遠端檢視的裝置可以在自己的設定頁選擇。',
+                      '「自動（遊戲版本）」：台版用正體中文、日版用日本語。',
                     )
                   "
                 >
                   <Select v-model="language" :options="LANG_OPTIONS" :label="t('語言')" min-w-40 w-max max-w-full />
                 </SettingRow>
-                <SettingRow :title="t('列出寵物')" :hint="t('在輸出排行與 DPS 圖中顯示寵物。')" toggle>
+                <SettingRow :title="t('列出寵物')" toggle>
                   <Toggle v-model="form.showPets" />
                 </SettingRow>
-                <SettingRow :title="t('限制更新頻率')" :hint="t('每秒最多約 10 次，減輕大型戰鬥時的負擔。')" toggle>
+                <SettingRow :title="t('限制更新頻率')" :hint="t('每秒最多更新 10 次，降低系統負擔。')" toggle>
                   <Toggle v-model="form.throttleUi" />
                 </SettingRow>
                 <SettingRow :title="t('DPS 圖精細度')" :hint="t('越細越耗資源。')">
@@ -517,7 +524,7 @@ onMounted(async () => {
                 <SettingRow
                   :title="t('DPS 圖畫幾名')"
                   :hint="
-                    t('即時 DPS 圖只畫輸出前幾名，其餘不畫；戰鬥分析的全體圖把其餘合成一層「其他」。自己一定會畫。')
+                    t('只畫前幾名，自己一定會畫。')
                   "
                 >
                   <NumberField
@@ -530,39 +537,33 @@ onMounted(async () => {
                 </SettingRow>
                 <SettingRow
                   :title="t('召喚物併入主人')"
-                  :hint="t('戰鬥分析的名單把寵物與NPC算進主人那一列。')"
                   toggle
                 >
                   <Toggle v-model="form.foldPets" />
                 </SettingRow>
                 <SettingRow
                   :title="t('隱藏 <1%')"
-                  :hint="t('戰鬥分析的名單超過 12 列時，占比不到 1% 的先不列出，名單底下可點開。')"
+                  :hint="t('名單超過 12 列時，先隱藏占比不到 1% 的。')"
                   toggle
                 >
                   <Toggle v-model="form.hideSmall" />
                 </SettingRow>
                 <SettingRow
                   :title="t('隱藏會員任務')"
-                  :hint="t('帳號沒有任務所需的會籍時，每日／每週不列出這些任務。每日／每週頁上的開關是同一個設定。')"
                   toggle
                 >
                   <Toggle v-model="form.hideMembershipMissions" />
                 </SettingRow>
-                <SettingRow
-                  :title="t('角色資訊的貨幣')"
-                  :hint="t('角色資訊頁要顯示錢包裡的哪些貨幣。角色資訊頁點貨幣列是同一個設定。')"
-                  below
-                >
+                <SettingRow :title="t('角色資訊的貨幣')" below>
                   <MoneyChoices grow />
                 </SettingRow>
-                <SettingRow :title="t('曲線平滑')" :hint="t('取最近幾秒的平均。短於 DPS 圖一點的時間，曲線不會更細（見「DPS 圖精細度」）。')">
+                <SettingRow :title="t('曲線平滑')" :hint="t('不會比「DPS 圖精細度」更細。')">
                   <Select v-model="form.smoothSecs" :options="SMOOTH" :label="t('曲線平滑')" w-40 />
                 </SettingRow>
-                <SettingRow :title="t('數字單位')" :hint="t('顯示設定也會套用到遠端檢視。')">
+                <SettingRow :title="t('數字單位')">
                   <Select v-model="form.units" :options="UNITS" :label="t('數字單位')" w-40 />
                 </SettingRow>
-                <SettingRow :title="t('GPU 加速')" :hint="t('讓介面用顯示卡繪圖。重新啟動 MMK 後生效。')" toggle>
+                <SettingRow :title="t('GPU 加速')" :hint="t('重新啟動 MMK 後生效。')" toggle>
                   <Toggle v-model="form.gpuAcceleration" />
                 </SettingRow>
               </template>
@@ -572,13 +573,13 @@ onMounted(async () => {
                   :title="t('關閉視窗時')"
                   :hint="
                     t(
-                      '預設收進系統匣：按 X 不會結束 MMK，仍會擷取、記錄戰鬥並提供遠端檢視，關閉的視窗不佔資源。點系統匣圖示叫回視窗；要結束請用系統匣選單的「結束」。',
+                      '按 X 收進系統匣，仍會擷取與記錄；要結束請用系統匣選單的「結束」。',
                     )
                   "
                 >
                   <Select v-model="form.closeAction" :options="CLOSE_ACTIONS" :label="t('關閉視窗時')" w-40 />
                 </SettingRow>
-                <SettingRow :title="t('啟動時收進系統匣')" :hint="t('開啟 MMK 時不顯示視窗。')" toggle>
+                <SettingRow :title="t('啟動時收進系統匣')" toggle>
                   <Toggle v-model="form.startInTray" />
                 </SettingRow>
               </template>
@@ -586,7 +587,7 @@ onMounted(async () => {
               <template v-else-if="tb.key === 'notify'">
                 <SettingRow
                   :title="t('啟用通知')"
-                  :hint="t('依角色的進度預先排好通知；MMK 重新開啟後依保存的進度重新排程。每種通知可選擇送到哪裡，一個都不選就不通知；送出的通知都會記在鈴鐺的清單裡。遠端檢視頁面要開著才收得到；手機推播（關掉頁面也收得到）需先在手機上啟用。')"
+                  :hint="t('每種通知可選送到哪裡，都不選就不通知。遠端檢視頁面要開著才收得到；手機推播需先在手機上啟用。')"
                   toggle
                 >
                   <Toggle v-model="form.notify.enabled" :label="t('啟用通知')" />
@@ -631,7 +632,7 @@ onMounted(async () => {
                 </SettingRow>
                 <SettingRow
                   :title="t('試發一則通知')"
-                  :hint="t('依上面選的地方發一則試用的通知，不記在鈴鐺的清單裡。')"
+                  :hint="t('發一則試用通知，不記在鈴鐺清單。')"
                   :off="!form.notify.enabled || !chosenChannels.length"
                   wrap
                 >
@@ -643,15 +644,14 @@ onMounted(async () => {
               <template v-else-if="tb.key === 'ext'">
                 <fieldset class="contents" :disabled="remote">
                   <SettingRow
-                    :title="t('載入擴充')"
-                    :hint="
-                      t(
-                        '啟動時載入資料夾 %LOCALAPPDATA%\\net.lightouch.mmk\\extensions 內的擴充（.zip 或資料夾）。擴充的程式在 MMK 裡執行，能讀到擷取的資料：只放你信任的擴充。重新啟動 MMK 後生效。',
-                      )
-                    "
+                    :title="t('載入擴充元件')"
+                    :hint="t('擴充元件能讀到擷取的資料，只放信任的。重新啟動後生效。')"
                     toggle
                   >
                     <Toggle v-model="form.extensions" />
+                  </SettingRow>
+                  <SettingRow v-if="!remote" :title="t('擴充元件資料夾')">
+                    <button type="button" class="btn" @click="openExtensions">{{ t('開啟') }}</button>
                   </SettingRow>
                   <ExtensionSettings
                     v-if="extensions.length"
@@ -660,7 +660,7 @@ onMounted(async () => {
                     :list="extensions"
                     @removed="(id) => (extensions = extensions.filter((e) => e.id !== id))"
                   />
-                  <p v-else-if="app.config?.extensions" class="empty">{{ t('extensions 資料夾裡沒有擴充。') }}</p>
+                  <p v-else-if="app.config?.extensions" class="empty">{{ t('extensions 資料夾裡沒有擴充元件。') }}</p>
                 </fieldset>
               </template>
 
@@ -668,14 +668,14 @@ onMounted(async () => {
                 <fieldset class="contents" :disabled="remote">
                   <SettingRow
                     :title="t('讓其他裝置查看')"
-                    :hint="t('用手機瀏覽器開啟，唯讀。開啟後按標題列的 QR 按鈕取得連結。')"
+                    :hint="t('按側邊選單的「用手機開啟」取得連結。')"
                     toggle
                   >
                     <Toggle v-model="form.webEnabled" />
                   </SettingRow>
                   <SettingRow
                     :title="t('連接埠')"
-                    :hint="t('第一次開啟時 Windows 防火牆會詢問，請允許。')"
+                    :hint="t('Windows 防火牆詢問時請允許。')"
                     :off="!form.webEnabled"
                   >
                     <input
@@ -695,7 +695,7 @@ onMounted(async () => {
                     :title="t('管理模式')"
                     :hint="
                       t(
-                        '用管理模式的連結開啟的裝置，也能修改 MMK 的設定。遠端檢視本身（開關、連接埠、密鑰、Tailscale）、網路卡、錄檔與擴充只能在這台電腦上修改。關閉時所有遠端裝置都只能看。',
+                        '管理模式的連結也能改設定；遠端檢視、網路卡、戰鬥回放、擴充元件只能在這台電腦改。',
                       )
                     "
                     :off="!form.webEnabled"
@@ -731,7 +731,7 @@ onMounted(async () => {
                       </button>
                       <!-- The certificate is public: its name goes into the Certificate Transparency logs for good. -->
                       <small v-if="tailscale || form.webTailscale" max-w-60 text-right text-xs leading-snug text-warn>{{
-                        t('啟用後，這台電腦在 Tailscale 的名稱會出現在公開的憑證紀錄，而且無法撤回。')
+                        t('啟用後，這台電腦的 Tailscale 名稱會出現在公開憑證紀錄，無法撤回。')
                       }}</small>
                     </div>
                   </SettingRow>
@@ -743,21 +743,20 @@ onMounted(async () => {
                   <!-- Raw packets are kept by dev builds only. -->
                   <template v-if="dev">
                     <SettingRow
-                      :title="t('保存封包錄檔')"
-                      :hint="t('擷取時自動保存原始封包。錄檔含帳號資料，只存在本機，請勿外流。')"
+                      :title="t('保存戰鬥回放')"
+                      :hint="t('戰鬥回放含帳號資料，請勿外流。')"
                       toggle
                     >
                       <Toggle v-model="form.saveCaptures" />
                     </SettingRow>
                     <SettingRow
-                      :title="t('錄檔保留')"
-                      :hint="t('更早的錄檔會在下次開始擷取時刪除。')"
+                      :title="t('戰鬥回放保留')"
                       :off="!form.saveCaptures"
                     >
                       <Select
                         v-model="form.captureLimitBy"
                         :options="LIMIT_BY"
-                        :label="t('錄檔保留方式')"
+                        :label="t('戰鬥回放保留方式')"
                         :disabled="!form.saveCaptures"
                         w-32
                       />
@@ -781,10 +780,10 @@ onMounted(async () => {
                       />
                     </SettingRow>
                     <SettingRow
-                      :title="t('錄檔存放位置')"
+                      :title="t('戰鬥回放存放位置')"
                       :hint="
                         t(
-                          '完整路徑；留空存在資料夾內的 captures。資料夾內超出保留範圍的 .pcap 會被刪除，請用專用資料夾。',
+                          '留空則存在資料夾內的 captures。超出保留的 .pcap 會被刪除，請用專用資料夾。',
                         )
                       "
                       :off="!form.saveCaptures"
@@ -800,26 +799,22 @@ onMounted(async () => {
                         spellcheck="false"
                         :placeholder="t('（預設）')"
                         :disabled="!form.saveCaptures"
-                        :aria-label="t('錄檔存放位置')"
+                        :aria-label="t('戰鬥回放存放位置')"
                       />
                     </SettingRow>
                   </template>
-                  <SettingRow
-                    v-if="dev || hasCaptures"
-                    :title="t('錄檔資料夾')"
-                    :hint="dev ? '' : t('先前保存的封包錄檔，含帳號資料；不需要可以開啟資料夾刪除。')"
-                  >
+                  <SettingRow v-if="dev || hasCaptures" :title="t('戰鬥回放資料夾')">
                     <button type="button" class="btn" @click="openCaptures">{{ t('開啟') }}</button>
                   </SettingRow>
                   <!-- Dev builds only. -->
                   <SettingRow
                     v-if="dev"
-                    :title="t('重播錄檔')"
+                    :title="t('重播戰鬥回放')"
                     :hint="
                       replayMsg ||
                       (dev.dataDir
-                        ? t('資料存在 {dir}，不影響正式的設定與紀錄。', { dir: dev.dataDir })
-                        : t('需要以 MMK_DATA_DIR 指定獨立資料夾啟動 MMK 才能重播。'))
+                        ? t('資料存在 {dir}。', { dir: dev.dataDir })
+                        : t('需以 MMK_DATA_DIR 指定獨立資料夾才能重播。'))
                     "
                     :error="replayFailed"
                     below
@@ -827,7 +822,7 @@ onMounted(async () => {
                     <Select
                       v-model="recording"
                       :options="recordingOptions"
-                      :label="t('錄檔')"
+                      :label="t('戰鬥回放')"
                       :disabled="!recordingOptions.length"
                       w-56
                       max-sm:basis-full

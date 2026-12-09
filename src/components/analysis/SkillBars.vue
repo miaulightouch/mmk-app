@@ -84,7 +84,7 @@ const items = computed(() => {
           </td>
           <td v-for="(x, i) in r.cells" :key="i" :class="[TD, NUM, COLS[i]!.hide]">
             <!-- Damage without uses: set off by something else. -->
-            <span v-if="i === 0 && r.auto" font-sans text-muted :title="t('這場沒有施放紀錄，傷害來自被動、持續效果或其他技能觸發')">{{ t('自動') }}</span>
+            <span v-if="i === 0 && r.auto" font-sans text-muted :title="t('沒有施放紀錄：來自被動、持續效果或其他技能觸發')">{{ t('自動') }}</span>
             <template v-else>{{ x }}</template>
           </td>
         </tr>

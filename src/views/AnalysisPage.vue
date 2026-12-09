@@ -375,7 +375,7 @@ const empty = computed(() => (!meter.view?.hits ? t('還沒有戰鬥') : detail.
               <button v-if="view" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="unzoom">{{ t('還原縮放') }}</button>
             </div>
             <Rotation v-if="lanes.length" :fight="fight" :lanes="lanes" :color="who.color" :gaps="numbers?.gaps ?? []" :range="range" :view="view" @view="(v) => (view = v)" />
-            <p v-else class="empty">{{ t('{name} 沒有施放紀錄（只有即時圖表上的前幾名有）', { name: who.name }) }}</p>
+            <p v-else class="empty">{{ t('{name} 沒有施放紀錄（只記即時圖表前幾名）', { name: who.name }) }}</p>
           </TabsContent>
         </div>
       </TabsRoot>

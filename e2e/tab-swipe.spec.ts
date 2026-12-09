@@ -87,6 +87,9 @@ test('analysis: swipe changes the tab, but not over a chart', async ({ page }) =
 })
 
 test('a new tab starts at its top, and the tabs stay in view while scrolling', async ({ page }) => {
+  // Short, so the display tab (now without its long hints) is longer than the screen at every size.
+  const { width, height } = page.viewportSize()!
+  await page.setViewportSize({ width, height: Math.min(height, 420) })
   await open(page)
   await page.evaluate(() => (location.hash = '#/settings'))
   await expect(page.getByRole('tab', { name: '顯示' })).toHaveAttribute('aria-selected', 'true')

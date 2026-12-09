@@ -67,12 +67,41 @@ function drop(kind: Exclude<HookKind, 'listen'>) {
 
 <template>
   <ul flex flex-col px-4 py-1 data-extension-list>
-    <li v-for="e in list" :key="e.source" flex items-start gap-3 py-2 text-sm :data-extension-row="e.id">
-      <div flex-1 min-w-0 flex flex-col gap-0.5 :class="{ 'opacity-60': !e.enabled }">
-        <span>
-          {{ e.name }} <span v-if="e.version" text-muted>v{{ e.version }}</span>
-        </span>
-        <span v-if="e.error" text-xs text-bad>{{ t('未載入：{e}', { e: host(e.error) }) }}</span>
+    <li
+      v-for="e in list"
+      :key="e.source"
+      grid
+      items-start
+      gap-x-3
+      gap-y-1
+      py-2
+      text-sm
+      class="grid-cols-[minmax(0,1fr)_auto]"
+      :data-extension-row="e.id"
+    >
+      <span min-w-0 break-words :class="{ 'opacity-60': !e.enabled }">
+        {{ e.name }} <span v-if="e.version" text-muted>v{{ e.version }}</span>
+      </span>
+      <div flex items-center gap-2>
+        <button
+          type="button"
+          class="btn"
+          text-xs
+          :data-extension-remove="e.id"
+          @click="remove(e)"
+          @blur="removing === e.id && (removing = null)"
+        >
+          {{ removing === e.id ? t('確定移除') : t('移除') }}
+        </button>
+        <Toggle
+          v-if="switchable(e)"
+          :model-value="!off.includes(e.id)"
+          :label="t('啟用 {name}', { name: e.name })"
+          @update:model-value="(v) => setOn(e.id, !!v)"
+        />
+      </div>
+      <div col-span-full min-w-0 flex flex-col gap-0.5 :class="{ 'opacity-60': !e.enabled }">
+        <span v-if="e.error" text-xs text-bad class="[overflow-wrap:anywhere]">{{ t('未載入：{e}', { e: host(e.error) }) }}</span>
         <span v-else-if="!e.enabled" class="hint">{{ t('已關閉') }}</span>
         <span v-else-if="e.description" class="hint">{{ e.description }}</span>
         <span v-for="h in e.hooks" :key="h.key" class="hint" data-extension-hook>
@@ -80,32 +109,13 @@ function drop(kind: Exclude<HookKind, 'listen'>) {
         </span>
         <span class="hint" font-mono break-all>{{ e.source }}</span>
       </div>
-      <button
-        type="button"
-        class="btn"
-        mt-0.5
-        text-xs
-        :data-extension-remove="e.id"
-        @click="remove(e)"
-        @blur="removing === e.id && (removing = null)"
-      >
-        {{ removing === e.id ? t('確定移除') : t('移除') }}
-      </button>
-      <Toggle
-        v-if="switchable(e)"
-        :model-value="!off.includes(e.id)"
-        :label="t('啟用 {name}', { name: e.name })"
-        mt-0.5
-        @update:model-value="(v) => setOn(e.id, !!v)"
-      />
     </li>
   </ul>
-  <p px-4 pb-2 class="hint">{{ t('個別開關與移除在重新啟動 MMK 後生效。') }}</p>
   <p v-if="removeError" px-4 pb-2 text-xs text-bad>{{ t('無法移除：{e}', { e: removeError }) }}</p>
 
   <section v-for="c in chains" :key="c.kind" px-4 py-3 border-t border-line :data-hook-chain="c.kind">
     <b font-medium text-sm>{{ t(c.title) }}</b>
-    <p class="hint" mb-2>{{ t('{hint}可拖曳或用箭頭調整，跨擴充也可以交錯；儲存後立即生效。', { hint: t(c.hint) }) }}</p>
+    <p class="hint" mb-2>{{ t('{hint}可拖曳或用箭頭排序。', { hint: t(c.hint) }) }}</p>
     <ol flex flex-col gap-1 @dragover.prevent @drop.prevent="drop(c.kind)">
       <li
         v-for="(x, i) in c.entries"
@@ -113,7 +123,7 @@ function drop(kind: Exclude<HookKind, 'listen'>) {
         draggable="true"
         flex
         items-center
-        gap-2
+        gap-1.5
         px-2
         py-1.5
         rounded
@@ -128,14 +138,15 @@ function drop(kind: Exclude<HookKind, 'listen'>) {
         @dragenter="drag && drag.kind === c.kind && (drag.over = i)"
         @dragend="drag = null"
       >
-        <Icon name="grip" text-muted />
-        <span text-muted tabular-nums w-5 text-right>{{ i + 1 }}</span>
-        <span flex-1 min-w-0 truncate :title="x.hook.description || undefined">
-          {{ x.hook.name }} <span text-muted>・{{ x.ext.name }}</span>
+        <Icon name="grip" text-muted shrink-0 />
+        <span text-muted tabular-nums w-4 text-right shrink-0>{{ i + 1 }}</span>
+        <span flex-1 min-w-0 flex flex-col :title="x.hook.description || undefined">
+          <span break-words>{{ x.hook.name }}</span>
+          <span text-xs text-muted break-words>{{ x.ext.name }}</span>
         </span>
         <button
           type="button"
-          class="btn-icon"
+          class="btn-icon !px-1 !min-w-7"
           :disabled="i === 0"
           :aria-label="t('{name} 往上', { name: x.hook.name })"
           disabled:opacity-30
@@ -145,7 +156,7 @@ function drop(kind: Exclude<HookKind, 'listen'>) {
         </button>
         <button
           type="button"
-          class="btn-icon"
+          class="btn-icon !px-1 !min-w-7"
           :disabled="i === c.entries.length - 1"
           :aria-label="t('{name} 往下', { name: x.hook.name })"
           disabled:opacity-30

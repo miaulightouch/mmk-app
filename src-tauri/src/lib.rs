@@ -658,6 +658,8 @@ commands::commands! {
     ext::ext_call,
     // Removing an extension: the app's own window only.
     ext::ext_remove,
+    // Opening the folder: the app's own window only.
+    ext::ext_open_dir,
     open_captures_dir,
     has_captures,
     web_access,

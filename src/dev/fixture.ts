@@ -129,6 +129,7 @@ export async function createFixture(): Promise<Backend> {
     deviceDescription: 'Fixture',
     saveCaptures: false,
     webAdmin: params.has('hostSettings'),
+    extensions: true,
   }
   const usage = { appCpu: 0.1, webviewCpu: 0.4, appMb: 9, webviewMb: 70, webviewProcs: 4 }
   let state: Status['state'] = liveId === null ? 'idle' : 'live'
@@ -175,6 +176,24 @@ export async function createFixture(): Promise<Backend> {
   const commands: Partial<Record<Command, (args: Record<string, unknown>) => unknown>> = {
     get_config: () => config,
     web_role: () => params.has('hostSettings'),
+    // One made-up extension, for the settings' extension tab.
+    extensions: () => [
+      {
+        id: 'sample-ext',
+        name: 'Sample Extension',
+        version: '0.1.1',
+        description: 'Sample Extension: provides extra features for MMK',
+        source: 'C:\\Users\\player\\AppData\\Local\\net.lightouch.mmk\\extensions\\sample-ext.zip',
+        ui: null,
+        enabled: true,
+        hooks: [
+          { key: 'sample-ext/a1', kind: 'preprocessor', name: 'Sample handler 1', description: 'Sample handler for event 1' },
+          { key: 'sample-ext/a2', kind: 'preprocessor', name: 'Sample handler 2 with a longer name', description: '' },
+          { key: 'sample-ext/m1', kind: 'middleware', name: 'Sample middleware', description: '' },
+        ],
+        error: null,
+      },
+    ],
     set_config: ({ config: c }) => {
       config = c as Config
     },
@@ -217,6 +236,7 @@ export async function createFixture(): Promise<Backend> {
     detect_devices: () => [{ name: 'fixture', description: 'Fixture' }],
     start_live: () => {},
     ext_remove: () => {},
+    ext_open_dir: () => {},
     open_captures_dir: () => {},
     has_captures: () => params.has('captures'),
     game_names: () => ({

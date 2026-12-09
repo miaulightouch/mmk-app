@@ -38,7 +38,7 @@ async function start() {
   const mine = ++seq
   error.value = ''
   if (!navigator.mediaDevices?.getUserMedia) {
-    error.value = t('這個頁面無法使用相機（需要 https）。可改貼上連結。')
+    error.value = t('相機需要 https，請改貼上連結。')
     return
   }
   try {
@@ -49,7 +49,7 @@ async function start() {
     if (mine !== seq) return s.getTracks().forEach((tr) => tr.stop())
     stream = s
   } catch {
-    if (mine === seq) error.value = t('無法開啟相機。請在系統設定允許相機，或改貼上連結。')
+    if (mine === seq) error.value = t('無法開啟相機，請允許相機權限或改貼上連結。')
     return
   }
   // The dialog's content mounts a tick after it opens.
@@ -94,7 +94,7 @@ function usePasted() {
 <template>
   <Modal v-model:open="open" :title="t('重新掃描 QR code')">
     <p text-xs text-muted>
-      {{ t('在主機的「用手機開啟」視窗掃描 QR code；管理模式的 QR code 會讓這台裝置成為管理模式。') }}
+      {{ t('掃描主機「用手機開啟」的 QR code。') }}
     </p>
     <video ref="video" playsinline muted class="aspect-square w-full rounded-lg bg-black object-cover"></video>
     <p v-if="error" role="alert" text-sm class="text-red-500">{{ error }}</p>

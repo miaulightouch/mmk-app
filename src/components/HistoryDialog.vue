@@ -110,7 +110,7 @@ const BOX = 'size-5 shrink-0 grid place-items-center rounded border border-line-
 </script>
 
 <template>
-  <Modal v-model:open="open" :title="t('戰鬥紀錄')" :description="viewer ? t('點一場戰鬥來檢視，用下方的重播控制列從頭播放（只在這個頁面，不影響其他畫面）。') : t('點一場戰鬥來檢視，用下方的重播控制列從頭播放；勾選要刪除的戰鬥，或把數據匯出成 JSON。')">
+  <Modal v-model:open="open" :title="t('戰鬥紀錄')" :description="viewer ? t('點一場戰鬥，用下方的播放列從頭重播。') : t('點一場戰鬥重播；勾選可刪除或匯出 JSON。')">
     <div v-if="!items.length" class="empty">{{ t('還沒有戰鬥。') }}</div>
     <template v-else>
       <label v-if="!viewer" flex items-center gap-3 px-2 text-sm text-muted cursor-pointer>

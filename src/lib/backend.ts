@@ -135,6 +135,7 @@ export const api = {
   extensions: () => call<ExtensionInfo[]>('extensions'),
   /** Remove an extension's file or folder (the window only); takes effect at the next start. */
   extRemove: (id: string) => call<void>('ext_remove', { id }),
+  extOpenDir: () => call<void>('ext_open_dir'),
   /** An extension's page asks its backend something (the app's window only). */
   extCall: (id: string, method: string, args?: unknown) =>
     call<unknown>('ext_call', { id, method, args: args ?? null }),

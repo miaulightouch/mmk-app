@@ -19,7 +19,7 @@ const cards = computed<StatCard[]>(() => {
       label: t('爆擊率'),
       text: s.hits ? pct(s.crit) : '—',
       sub: s.powerful !== null && s.rapid !== null ? t('強擊 {a}・連擊 {b}', { a: pct(s.powerful), b: pct(s.rapid) }) : t('命中 {n}', { n: fmt(s.hits) }),
-      note: t('命中 {n}。強擊率、連擊率是帶該旗標的命中佔玩家本人命中的比例（召喚物與NPC不算），只算整場，選了範圍時不顯示', { n: fmt(s.hits) }),
+      note: t('命中 {n}。強擊／連擊率為本人命中中的占比（不含召喚物與NPC），選了範圍時不顯示', { n: fmt(s.hits) }),
     },
     s.maxHit === null
       ? { label: t('最高一擊'), text: '—', sub: t('只算整場'), note: t('只有整場的數字，選了範圍時不顯示') }
