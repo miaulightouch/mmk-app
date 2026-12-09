@@ -82,7 +82,7 @@ function settings() {
             </li>
           </ul>
           <template v-if="notify.upcoming.length">
-            <h4 px-3 pt-3 pb-1 text-xs font-semibold text-muted tracking-wide>{{ t('即將通知') }}</h4>
+            <h4 px-3 pt-3 pb-1 text-xs font-semibold text-muted tracking-wide>{{ t('未來通知') }}</h4>
             <ul pb-1>
               <li v-for="(n, i) in notify.upcoming" :key="i" flex items-baseline gap-2 px-3 py-1 text-xs>
                 <time w-20 shrink-0 font-mono text-muted>{{ upcomingAt(n.at, now) }}</time>

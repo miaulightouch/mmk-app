@@ -629,7 +629,7 @@ export default {
   通知設定: 'Settings',
   還沒有通知: 'No notifications yet',
   '（安靜時段）': ' (quiet hours)',
-  即將通知: 'Coming up',
+  未來通知: 'Upcoming notifications',
   加工完成: 'Processing done',
   每日任務未完成: 'Daily missions unfinished',
   每週任務未完成: 'Weekly missions unfinished',
