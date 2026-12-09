@@ -15,9 +15,12 @@ export const KINDS: { kind: NoticeKind; text: string }[] = [
 
 export const DEFAULT_PREFS: DevicePrefs = { toasts: true, muted: [] }
 
-/** Whether `n` pops up on this device: not one of quiet hours, nor of a kind it does not pop up. */
-export function popsUp(n: Notification, prefs: DevicePrefs): boolean {
-  return prefs.toasts && !n.quiet && !prefs.muted.includes(n.kind)
+/**
+ * Whether `n` pops up on this device: sent to where it is (`remote`: a page opened from another device, else the app's
+ * window), not one of quiet hours, nor of a kind it does not pop up.
+ */
+export function popsUp(n: Notification, prefs: DevicePrefs, remote: boolean): boolean {
+  return n.channels.includes(remote ? 'remote' : 'app') && prefs.toasts && !n.quiet && !prefs.muted.includes(n.kind)
 }
 
 /** How many of `items` came after the last one seen (`seen`: its id). */

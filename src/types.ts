@@ -663,15 +663,20 @@ export type NotifyConfig = {
 }
 
 /**
- * When one kind of notice is sent: on or off, and how long before its moment.
+ * When one kind of notice is sent: where (none: not at all), and how long before its moment.
  */
 export type NotifyRule = {
-  on: boolean
+  channels: Array<Channel>
   /**
    * Minutes before the moment (0: at it). Not used for barter: the stock is back at the shop's reset.
    */
   leadMins: number
 }
+
+/**
+ * Where a notice goes. Every notice sent is kept in the bell's list, wherever it goes; these say where it pops up.
+ */
+export type Channel = 'app' | 'remote' | 'native' | 'push'
 
 /**
  * Hours in which notices are kept in the list without popping up (local time, minutes from midnight; `from` after
@@ -704,6 +709,10 @@ export type Notification = {
    * Sent in quiet hours: in the list, with no pop-up.
    */
   quiet: boolean
+  /**
+   * Where it pops up (none for one to come).
+   */
+  channels: Array<Channel>
 }
 
 /**
@@ -1846,6 +1855,7 @@ export type Command =
   | 'guild_chat_guilds'
   | 'notifications'
   | 'notify_device'
+  | 'notify_try'
   | 'extensions'
   | 'ext_call'
   | 'ext_remove'
@@ -1912,23 +1922,23 @@ export const DEFAULT_CONFIG: Config = {
   notify: {
     enabled: true,
     altering: {
-      on: true,
+      channels: ['app', 'remote'],
       leadMins: 0,
     },
     daily: {
-      on: true,
+      channels: ['app', 'remote'],
       leadMins: 60,
     },
     weekly: {
-      on: true,
+      channels: ['app', 'remote'],
       leadMins: 360,
     },
     barter: {
-      on: true,
+      channels: ['app', 'remote'],
       leadMins: 0,
     },
     quest: {
-      on: true,
+      channels: ['app', 'remote'],
       leadMins: 30,
     },
     quiet: {

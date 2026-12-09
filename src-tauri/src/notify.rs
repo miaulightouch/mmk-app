@@ -54,19 +54,45 @@ pub enum NoticeKind {
     Quest,
 }
 
-/// When one kind of notice is sent: on or off, and how long before its moment.
+/// Where a notice goes. Every notice sent is kept in the bell's list, wherever it goes; these say where it pops up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum Channel {
+    /// In the app's own window.
+    App,
+    /// In pages opened from other devices (remote view), while they are open; each device may still turn them off.
+    Remote,
+    /// The desktop's own notifications (Windows).
+    Native,
+    /// Web Push to a phone, also with its page closed. Not provided yet: never kept (`NotifyConfig::clamped`).
+    Push,
+}
+
+impl Channel {
+    /// Those that can be chosen in this version.
+    pub const PROVIDED: [Channel; 3] = [Channel::App, Channel::Remote, Channel::Native];
+}
+
+/// When one kind of notice is sent: where (none: not at all), and how long before its moment.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", default)]
 pub struct NotifyRule {
-    pub on: bool,
+    pub channels: Vec<Channel>,
     /// Minutes before the moment (0: at it). Not used for barter: the stock is back at the shop's reset.
     pub lead_mins: u32,
 }
 
+impl NotifyRule {
+    fn new(lead_mins: u32) -> Self {
+        Self { lead_mins, ..Self::default() }
+    }
+}
+
 impl Default for NotifyRule {
     fn default() -> Self {
-        Self { on: true, lead_mins: 0 }
+        Self { channels: vec![Channel::App, Channel::Remote], lead_mins: 0 }
     }
 }
 
@@ -116,28 +142,31 @@ impl Default for NotifyConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            altering: NotifyRule { on: true, lead_mins: 0 },
-            daily: NotifyRule { on: true, lead_mins: 60 },
-            weekly: NotifyRule { on: true, lead_mins: 360 },
-            barter: NotifyRule { on: true, lead_mins: 0 },
-            quest: NotifyRule { on: true, lead_mins: 30 },
+            altering: NotifyRule::new(0),
+            daily: NotifyRule::new(60),
+            weekly: NotifyRule::new(360),
+            barter: NotifyRule::new(0),
+            quest: NotifyRule::new(30),
             quiet: QuietHours::default(),
         }
     }
 }
 
 impl NotifyConfig {
-    /// Lead times within a week.
+    /// Lead times within a week; channels each once, those provided only.
     pub fn clamped(mut self) -> Self {
         for r in [&mut self.altering, &mut self.daily, &mut self.weekly, &mut self.barter, &mut self.quest] {
             r.lead_mins = r.lead_mins.min(7 * 24 * 60);
+            r.channels.retain(|c| Channel::PROVIDED.contains(c));
+            r.channels.sort();
+            r.channels.dedup();
         }
         self.quiet.from %= 24 * 60;
         self.quiet.to %= 24 * 60;
         self
     }
 
-    fn rule(&self, k: NoticeKind) -> &NotifyRule {
+    pub fn rule(&self, k: NoticeKind) -> &NotifyRule {
         match k {
             NoticeKind::Altering => &self.altering,
             NoticeKind::Daily => &self.daily,
@@ -147,10 +176,10 @@ impl NotifyConfig {
         }
     }
 
-    /// The rule of `k` when notices are on and it is; its lead in seconds.
+    /// The rule of `k` when notices are on and it goes somewhere; its lead in seconds.
     fn lead(&self, k: NoticeKind) -> Option<f64> {
         let r = self.rule(k);
-        (self.enabled && r.on).then_some(r.lead_mins as f64 * 60.0)
+        (self.enabled && !r.channels.is_empty()).then_some(r.lead_mins as f64 * 60.0)
     }
 }
 
@@ -158,17 +187,35 @@ impl NotifyConfig {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Subject {
-    Altering { item: String, facility: String, end: f64 },
-    Daily { left: u32, reset: f64 },
-    Weekly { left: u32, reset: f64 },
-    Barter { items: Vec<String> },
-    Quest { title: String, deadline: f64, job: bool },
+    Altering {
+        item: String,
+        facility: String,
+        end: f64,
+    },
+    Daily {
+        left: u32,
+        reset: f64,
+    },
+    Weekly {
+        left: u32,
+        reset: f64,
+    },
+    Barter {
+        items: Vec<String>,
+    },
+    Quest {
+        title: String,
+        deadline: f64,
+        job: bool,
+    },
+    /// What notices look like, asked for from the settings (`Notifier::try_out`); shown as a processing one.
+    Test,
 }
 
 impl Subject {
     pub fn kind(&self) -> NoticeKind {
         match self {
-            Self::Altering { .. } => NoticeKind::Altering,
+            Self::Altering { .. } | Self::Test => NoticeKind::Altering,
             Self::Daily { .. } => NoticeKind::Daily,
             Self::Weekly { .. } => NoticeKind::Weekly,
             Self::Barter { .. } => NoticeKind::Barter,
@@ -199,6 +246,9 @@ pub struct Notice {
     pub subject: Subject,
     /// Due in quiet hours: in the list, with no pop-up.
     pub quiet: bool,
+    /// Where it pops up (the rule's of its kind when it was sent).
+    #[serde(default)]
+    pub channels: Vec<Channel>,
 }
 
 /// The reset after `now` that `told` (one of the character's, past or coming) leads to; 0 when not known.
@@ -499,6 +549,8 @@ pub struct Notification {
     pub body: String,
     /// Sent in quiet hours: in the list, with no pop-up.
     pub quiet: bool,
+    /// Where it pops up (none for one to come).
+    pub channels: Vec<Channel>,
 }
 
 /// The notices sent, newest first, and those to come, soonest first.
@@ -605,20 +657,25 @@ pub fn words(s: &Subject, character: &str, at: f64, lang: Language) -> (String, 
                 (_, true) => (format!("打工快結束：{title}"), format!("{who}：{when}後到期")),
             }
         }
+        Subject::Test => match lang {
+            Ja => ("MMK の通知".into(), "通知はこのように表示されます。".into()),
+            En => ("MMK notification".into(), "Notifications look like this.".into()),
+            _ => ("MMK 通知".into(), "通知會像這樣顯示。".into()),
+        },
     }
 }
 
 impl Notice {
     pub fn shown(&self, lang: Language) -> Notification {
         let (title, body) = words(&self.subject, &self.character, self.at, lang);
-        Notification { id: self.id, kind: self.subject.kind(), at: self.at, character: self.character.clone(), title, body, quiet: self.quiet }
+        Notification { id: self.id, kind: self.subject.kind(), at: self.at, character: self.character.clone(), title, body, quiet: self.quiet, channels: self.channels.clone() }
     }
 }
 
 impl Planned {
     pub fn shown(&self, lang: Language) -> Notification {
         let (title, body) = words(&self.subject, &self.character, self.at, lang);
-        Notification { id: 0, kind: self.subject.kind(), at: self.at, character: self.character.clone(), title, body, quiet: false }
+        Notification { id: 0, kind: self.subject.kind(), at: self.at, character: self.character.clone(), title, body, quiet: false, channels: vec![] }
     }
 }
 
@@ -639,8 +696,9 @@ pub struct Store {
 }
 
 impl Store {
-    /// The notices of `plan` due at `now` and not sent yet, now marked sent and kept; `quiet`: in quiet hours.
-    pub fn due(&mut self, plan: &[Planned], now: f64, quiet: bool) -> Vec<Notice> {
+    /// The notices of `plan` due at `now` and not sent yet, now marked sent and kept, going where `rules` say;
+    /// `quiet`: in quiet hours.
+    pub fn due(&mut self, plan: &[Planned], rules: &NotifyConfig, now: f64, quiet: bool) -> Vec<Notice> {
         if self.since <= 0.0 {
             self.since = now;
         }
@@ -652,7 +710,7 @@ impl Store {
             }
             self.sent.insert(p.key.clone(), p.until);
             self.next_id += 1;
-            out.push(Notice { id: self.next_id, at: p.at, character: p.character.clone(), subject: p.subject.clone(), quiet });
+            out.push(Notice { id: self.next_id, at: p.at, character: p.character.clone(), subject: p.subject.clone(), quiet, channels: rules.rule(p.subject.kind()).channels.clone() });
         }
         self.log.extend(out.iter().cloned());
         let over = self.log.len().saturating_sub(LOG_MAX);
@@ -715,22 +773,32 @@ impl Notifier {
     }
 
     /// Look at `plan` at `now`: send what is due to every sink.
-    pub fn tick(&self, plan: &[Planned], now: f64, quiet: bool) -> usize {
+    pub fn tick(&self, plan: &[Planned], rules: &NotifyConfig, now: f64, quiet: bool) -> usize {
         let (fresh, devices) = {
             let mut s = self.store.lock();
             let had = s.since;
-            let fresh = s.due(plan, now, quiet);
+            let fresh = s.due(plan, rules, now, quiet);
             if !fresh.is_empty() || had != s.since {
                 save(&self.path, &s);
             }
             (fresh, s.devices.clone())
         };
         for n in &fresh {
-            for sink in &self.sinks {
-                sink.deliver(n, &devices);
-            }
+            self.deliver(n, &devices);
         }
         fresh.len()
+    }
+
+    fn deliver(&self, n: &Notice, devices: &HashMap<String, Device>) {
+        for sink in &self.sinks {
+            sink.deliver(n, devices);
+        }
+    }
+
+    /// Show what a notice looks like where `channels` say, now: not kept, and not in the list.
+    pub fn try_out(&self, channels: Vec<Channel>, now: f64) {
+        let devices = self.store.lock().devices.clone();
+        self.deliver(&Notice { id: 0, at: now, character: String::new(), subject: Subject::Test, quiet: false, channels }, &devices);
     }
 
     /// A device said what it is; false if its id is not one a device may keep.
@@ -797,13 +865,14 @@ mod tests {
     fn a_processing_job_is_told_when_it_is_done() {
         let altering = AlteringState { queues: vec![AlteringQueueState { facility: AlteringFacility::Metal, works: vec![AlteringWorkState { item: 5, start: NOW - 60.0, end: NOW + 600.0 }] }] };
         let p = Progress { characters: vec![with_records(character("甲"), Records { altering: Some(altering), ..Default::default() })] };
-        let rules = NotifyConfig { daily: NotifyRule { on: false, lead_mins: 0 }, weekly: NotifyRule { on: false, lead_mins: 0 }, ..Default::default() };
+        let off = NotifyRule { channels: vec![], lead_mins: 0 };
+        let rules = NotifyConfig { daily: off.clone(), weekly: off, ..Default::default() };
         let plan = plan(&p, &names(), None, &rules, NOW);
         assert_eq!(keys(&plan), ["altering:甲:Metal:5:1800000600"]);
         assert_eq!(plan[0].at, NOW + 600.0);
         assert_eq!(words(&plan[0].subject, "甲", plan[0].at, Language::ZhTw), ("加工完成：鐵錠".into(), "甲・金屬加工".into()));
         // Told ten minutes ahead.
-        let early = NotifyConfig { altering: NotifyRule { on: true, lead_mins: 10 }, ..rules.clone() };
+        let early = NotifyConfig { altering: NotifyRule::new(10), ..rules.clone() };
         let plan = super::plan(&p, &names(), None, &early, NOW);
         assert_eq!(plan[0].at, NOW);
         assert_eq!(words(&plan[0].subject, "甲", plan[0].at, Language::En).0, "Processing almost done: 鐵錠");
@@ -894,21 +963,62 @@ mod tests {
     fn each_is_sent_once_when_due_and_not_from_before_the_first_run() {
         let mut s = Store::default();
         let plan = vec![planned("old", NOW - 10.0, NOW + 100.0), planned("a", NOW + 5.0, NOW + 100.0), planned("b", NOW + 50.0, NOW + 60.0)];
-        assert!(s.due(&plan, NOW, false).is_empty(), "before the first run: not sent");
-        let sent = s.due(&plan, NOW + 6.0, false);
+        assert!(s.due(&plan, &NotifyConfig::default(), NOW, false).is_empty(), "before the first run: not sent");
+        let sent = s.due(&plan, &NotifyConfig::default(), NOW + 6.0, false);
         assert_eq!(sent.iter().map(|n| n.id).collect::<Vec<_>>(), [1]);
-        assert!(s.due(&plan, NOW + 7.0, false).is_empty(), "once");
+        assert!(s.due(&plan, &NotifyConfig::default(), NOW + 7.0, false).is_empty(), "once");
         // Its moment passed while not running: past `until`, never.
-        assert!(s.due(&plan, NOW + 61.0, true).is_empty());
+        assert!(s.due(&plan, &NotifyConfig::default(), NOW + 61.0, true).is_empty());
         assert_eq!(s.log.len(), 1);
         // Forgotten once past `until`.
-        s.due(&plan, NOW + 200.0, false);
+        s.due(&plan, &NotifyConfig::default(), NOW + 200.0, false);
         assert!(s.sent.is_empty());
         // Kept between runs.
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("notify.json");
         save(&path, &s);
         assert_eq!(load(&path), s);
+    }
+
+    /// A sink that keeps what it was given.
+    struct Kept(std::sync::Arc<Mutex<Vec<Notice>>>);
+
+    impl Sink for Kept {
+        fn deliver(&self, n: &Notice, _devices: &HashMap<String, Device>) {
+            self.0.lock().push(n.clone());
+        }
+    }
+
+    #[test]
+    fn each_kind_goes_where_its_rule_says() {
+        use Channel::{App, Native, Push, Remote};
+        // By default: the app's window and remote-view pages.
+        assert_eq!(NotifyConfig::default().altering.channels, [App, Remote]);
+        // Each once, those provided only (Web Push is not yet), in order.
+        let mut c = NotifyConfig::default();
+        c.daily.channels = vec![Native, Push, App, Native];
+        assert_eq!(c.clamped().daily.channels, [App, Native]);
+        // None: not made at all, nor listed as to come.
+        let altering = AlteringState { queues: vec![AlteringQueueState { facility: AlteringFacility::Metal, works: vec![AlteringWorkState { item: 5, start: NOW - 60.0, end: NOW + 600.0 }] }] };
+        let p = Progress { characters: vec![with_records(character("甲"), Records { altering: Some(altering), ..Default::default() })] };
+        let mut rules = NotifyConfig::default();
+        rules.altering.channels = vec![];
+        assert!(plan(&p, &names(), None, &rules, NOW).iter().all(|x| x.subject.kind() != NoticeKind::Altering));
+        // Sent with the channels of its kind, for the sinks to pick theirs.
+        rules.altering.channels = vec![App, Native];
+        let tmp = tempfile::tempdir().unwrap();
+        let kept = std::sync::Arc::new(Mutex::new(vec![]));
+        let n = Notifier::new(tmp.path().join("notify.json"), vec![Box::new(Kept(kept.clone()))]);
+        let plan = plan(&p, &names(), None, &rules, NOW);
+        n.tick(&plan, &rules, NOW - 1.0, false);
+        assert_eq!(n.tick(&plan, &rules, NOW + 600.0, false), 1);
+        assert_eq!(kept.lock()[0].channels, [App, Native]);
+        // A try goes where asked, and is not kept.
+        n.try_out(vec![Native], NOW);
+        let tried = kept.lock()[1].clone();
+        assert_eq!((tried.id, tried.channels), (0, vec![Native]));
+        assert_eq!(n.store.lock().log.len(), 1);
+        assert_eq!(words(&Subject::Test, "", NOW, Language::En).0, "MMK notification");
     }
 
     #[test]

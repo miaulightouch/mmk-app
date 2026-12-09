@@ -13,6 +13,7 @@ mod game;
 mod history;
 mod log;
 mod notify;
+mod notify_native;
 mod pcap;
 mod progress;
 mod rebuild;
@@ -498,6 +499,12 @@ fn notify_device(app: AppHandle, id: String, lang: Language, browser: String, pr
     if app.state::<notify::Notifier>().device(&id, d, notify::unix_now()) { Ok(()) } else { Err("裝置代號不對".into()) }
 }
 
+/// Show what a notice looks like where `channels` say (from the settings: the host's, or a viewer with the admin key).
+#[tauri::command]
+fn notify_try(app: AppHandle, channels: Vec<notify::Channel>) {
+    app.state::<notify::Notifier>().try_out(channels, notify::unix_now());
+}
+
 /// Look for notices due every `notify::TICK`, from what is known then (so the plan is made again after a restart, from
 /// what was kept), and send them.
 fn watch_notices(app: AppHandle) {
@@ -505,8 +512,9 @@ fn watch_notices(app: AppHandle) {
         loop {
             let now = notify::unix_now();
             if let Some(plan) = notice_plan(&app, now) {
-                let quiet = app.state::<App>().config.lock().notify.quiet.contains(engine::local_minute(now));
-                app.state::<notify::Notifier>().tick(&plan, now, quiet);
+                let rules = app.state::<App>().config.lock().notify.clone();
+                let quiet = rules.quiet.contains(engine::local_minute(now));
+                app.state::<notify::Notifier>().tick(&plan, &rules, now, quiet);
             }
             std::thread::sleep(notify::TICK);
         }
@@ -596,6 +604,11 @@ commands::commands! {
     // This device's own: any viewer.
     notify_device => |app, args| {
         notify_device(app, args.get("id")?, args.get("lang")?, args.get("browser")?, args.get("prefs")?).map_err(commands::Refused::Args)?;
+        commands::ok(())
+    },
+    notify_try => |app, args| {
+        admin_only(&args)?;
+        notify_try(app.clone(), args.get("channels")?);
         commands::ok(())
     },
     ext::extensions => |app, args| commands::ok(ext::extensions(app.state())),
@@ -827,6 +840,7 @@ pub fn run() {
         }))
         // Open where and as big as it was last closed.
         .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(WINDOW_STATE).build())
+        .plugin(tauri_plugin_notification::init())
         .register_uri_scheme_protocol("icon", |_, req| game::icon_response(req.uri().path()))
         .register_uri_scheme_protocol("ext", |ctx, req| ext::response(ctx.app_handle(), req.uri().path()))
         .setup(|app| {
@@ -884,7 +898,7 @@ pub fn run() {
             }
             let gpu = config.gpu_acceleration;
             let in_tray = config.start_in_tray;
-            app.manage(notify::Notifier::new(dirs.world().with_file_name("notify.json"), vec![Box::new(web::InApp(app.handle().clone()))]));
+            app.manage(notify::Notifier::new(dirs.world().with_file_name("notify.json"), vec![Box::new(web::InApp(app.handle().clone())), Box::new(notify_native::Native(app.handle().clone()))]));
             let st = App { engine, region: dirs, default_captures_dir, game, icons, config: Mutex::new(config), config_path, gpu, replays: Default::default(), ext_ui };
             app.manage(st);
             // Only now: requests from pages left open (the app restarting) use the state above.

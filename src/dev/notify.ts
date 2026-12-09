@@ -32,6 +32,13 @@ const WORDS: Record<Lang, Words> = {
   },
 }
 
+/** The test notice (`notify_try`) in `lang`. */
+export const TRY_WORDS: Record<Lang, [string, string]> = {
+  'zh-TW': ['MMK 通知', '通知會像這樣顯示。'],
+  ja: ['MMK の通知', '通知はこのように表示されます。'],
+  en: ['MMK notification', 'Notifications look like this.'],
+}
+
 /** The language of a device that said `lang` (its setting) and `browser` (its browser's tag). */
 export function deviceLang(lang: Language | undefined, browser: string): Lang {
   if (lang === 'zh-TW' || lang === 'ja' || lang === 'en') return lang
@@ -48,7 +55,7 @@ const note = (
   key: NoticeKind | 'soon' = kind,
 ): Notification => {
   const [title, body] = WORDS[lang][key](who)
-  return { id, kind, at, character: who, title, body, quiet: false }
+  return { id, kind, at, character: who, title, body, quiet: false, channels: id ? ['app', 'remote'] : [] }
 }
 
 /** A list as the app answers it at `now`: a few sent, newest first, and a few to come. */

@@ -11,6 +11,7 @@ const n = (id: number, over: Partial<Notification> = {}): Notification => ({
   title: 't',
   body: 'b',
   quiet: false,
+  channels: ['app', 'remote'],
   ...over,
 })
 
@@ -19,10 +20,21 @@ describe('notify', () => {
 
   it('pops up only what this device wants, and nothing of quiet hours', () => {
     const prefs = { toasts: true, muted: ['daily' as const] }
-    expect(popsUp(n(1), prefs)).toBe(true)
-    expect(popsUp(n(1, { kind: 'daily' }), prefs)).toBe(false)
-    expect(popsUp(n(1, { quiet: true }), prefs)).toBe(false)
-    expect(popsUp(n(1), { toasts: false, muted: [] })).toBe(false)
+    expect(popsUp(n(1), prefs, false)).toBe(true)
+    expect(popsUp(n(1, { kind: 'daily' }), prefs, true)).toBe(false)
+    expect(popsUp(n(1, { quiet: true }), prefs, false)).toBe(false)
+    expect(popsUp(n(1), { toasts: false, muted: [] }, true)).toBe(false)
+  })
+
+  it('pops up where the host sends it: the app’s window, or pages opened from other devices', () => {
+    const prefs = { toasts: true, muted: [] }
+    const appOnly = n(1, { channels: ['app', 'native'] })
+    expect(popsUp(appOnly, prefs, false)).toBe(true)
+    expect(popsUp(appOnly, prefs, true)).toBe(false)
+    const remoteOnly = n(2, { channels: ['remote'] })
+    expect(popsUp(remoteOnly, prefs, false)).toBe(false)
+    expect(popsUp(remoteOnly, prefs, true)).toBe(true)
+    expect(popsUp(n(3, { channels: [] }), prefs, false)).toBe(false)
   })
 
   it('counts those after the last seen, and takes each notice once', () => {

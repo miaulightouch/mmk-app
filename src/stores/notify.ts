@@ -2,7 +2,7 @@
 // now, and what this device does with them (its own: lib/notify.ts).
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { api } from '@/lib/backend'
+import { api, readOnly } from '@/lib/backend'
 import { lang, langPref } from '@/lib/i18n'
 import { browserTag, DEFAULT_PREFS, deviceId, popsUp, unreadCount, withNotice } from '@/lib/notify'
 import { usePersisted } from '@/lib/persisted'
@@ -46,9 +46,14 @@ export const useNotifyStore = defineStore('notify', () => {
   /** A notice just sent. */
   function hear(n: Notification | null) {
     if (!n) return
+    // A try (the settings' 試發): popped up only, not in the list.
+    if (n.id === 0) {
+      if (popsUp(n, prefs.value, readOnly())) pop(n)
+      return
+    }
     const had = items.value.some((x) => x.id === n.id)
     items.value = withNotice(items.value, n)
-    if (!had && popsUp(n, prefs.value)) pop(n)
+    if (!had && popsUp(n, prefs.value, readOnly())) pop(n)
     // What is to come changed with it.
     void load()
   }

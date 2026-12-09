@@ -10,6 +10,7 @@ import MoneyChoices from '@/components/MoneyChoices.vue'
 import SettingRow from '@/components/SettingRow.vue'
 import Icon from '@/components/Icon.vue'
 import NumberField from '@/components/ui/NumberField.vue'
+import MultiSelect from '@/components/ui/MultiSelect.vue'
 import Select from '@/components/ui/Select.vue'
 import Toggle from '@/components/ui/Toggle.vue'
 import { api, readOnly } from '@/lib/backend'
@@ -23,10 +24,9 @@ import { useBack, useEscape } from '@/lib/nav'
 import { useAppStore } from '@/stores/app'
 import { useMeterStore } from '@/stores/meter'
 import { usePrefsStore } from '@/stores/prefs'
-import { useNotifyStore } from '@/stores/notify'
 import { useUpdateStore } from '@/stores/update'
 import { clockOf, minutesOf } from '@/lib/notify'
-import type { Config, DeviceInfo } from '@/types'
+import type { Channel, Config, DeviceInfo } from '@/types'
 import { host, N, t, type LangPref } from '@/lib/i18n'
 import { useLanguage } from '@/lib/language'
 
@@ -34,7 +34,6 @@ const app = useAppStore()
 const meter = useMeterStore()
 const prefs = usePrefsStore()
 const update = useUpdateStore()
-const notify = useNotifyStore()
 const back = useBack()
 useEscape(back)
 const narrow = useNarrow()
@@ -312,11 +311,26 @@ const quietTo = computed({
   get: () => clockOf(form.value?.notify.quiet.to ?? 0),
   set: (v: string) => form.value && (form.value.notify.quiet.to = minutesOf(v, form.value.notify.quiet.to)),
 })
-/** This window's own: whether notices pop up here (kept at once, not with the form). */
-const toastsHere = computed({
-  get: () => notify.prefs.toasts,
-  set: (v: boolean) => (notify.prefs = { ...notify.prefs, toasts: v }),
+/** Where a notice can go; Web Push (to a phone, also with its page closed) is offered but not provided yet. */
+const CHANNELS = computed(() => [
+  { value: 'app' as Channel, text: t('MMK 視窗') },
+  { value: 'remote' as Channel, text: t('遠端檢視頁面') },
+  { value: 'native' as Channel, text: t('Windows 通知') },
+  { value: 'push' as Channel, text: t('手機推播'), disabled: true, note: t('尚未提供') },
+])
+/** Where the rules send notices now (as set here, saved or not): where a try goes. */
+const chosenChannels = computed(() => {
+  const n = form.value?.notify
+  if (!n) return []
+  const all = new Set(NOTICE_ROWS.flatMap((r) => n[r.key].channels))
+  return CHANNELS.value.map((c) => c.value).filter((c) => all.has(c))
 })
+const tried = ref(false)
+async function tryNotice() {
+  await api.notifyTry(chosenChannels.value).catch(() => {})
+  tried.value = true
+  setTimeout(() => (tried.value = false), 3000)
+}
 
 // Replaying a recording in place of capturing: dev builds only (devRecordings fails in others).
 /** What can be replayed; null in release builds, where the section is left out. */
@@ -568,7 +582,7 @@ onMounted(async () => {
               <template v-else-if="tb.key === 'notify'">
                 <SettingRow
                   :title="t('啟用通知')"
-                  :hint="t('依角色的進度預先排好通知，在這台電腦與遠端檢視的裝置上顯示；MMK 重新開啟後依保存的進度重新排程。')"
+                  :hint="t('依角色的進度預先排好通知；MMK 重新開啟後依保存的進度重新排程。每種通知可選擇送到哪裡，一個都不選就不通知；送出的通知都會記在鈴鐺的清單裡。遠端檢視頁面要開著才收得到；手機推播（關掉頁面也收得到）尚未提供。')"
                   toggle
                 >
                   <Toggle v-model="form.notify.enabled" :label="t('啟用通知')" />
@@ -588,13 +602,20 @@ onMounted(async () => {
                     :min="0"
                     :max="10080"
                     :label="t('{name}：提前幾分鐘', { name: t(r.title) })"
-                    :disabled="!form.notify[r.key].on"
+                    :disabled="!form.notify[r.key].channels.length"
                   />
-                  <Toggle v-model="form.notify[r.key].on" :label="t(r.title)" />
+                  <MultiSelect
+                    v-model="form.notify[r.key].channels"
+                    :options="CHANNELS"
+                    :none="t('不通知')"
+                    :label="t('{name}：通知到哪裡', { name: t(r.title) })"
+                    :disabled="!form.notify.enabled"
+                    w-52
+                  />
                 </SettingRow>
                 <SettingRow
                   :title="t('安靜時段')"
-                  :hint="t('這段時間的通知只記在鈴鐺的清單裡，不跳出。依這台電腦的時間。')"
+                  :hint="t('這段時間的通知只記在鈴鐺的清單裡，不跳出，也不發 Windows 通知。依這台電腦的時間。')"
                   :off="!form.notify.enabled"
                   wrap
                 >
@@ -604,12 +625,13 @@ onMounted(async () => {
                   <Toggle v-model="form.notify.quiet.on" :label="t('安靜時段')" />
                 </SettingRow>
                 <SettingRow
-                  v-if="!remote"
-                  :title="t('在這個視窗跳出通知')"
-                  :hint="t('只影響這個視窗，馬上生效。遠端檢視的裝置在自己的設定頁選擇。')"
-                  toggle
+                  :title="t('試發一則通知')"
+                  :hint="t('依上面選的地方發一則試用的通知，不記在鈴鐺的清單裡。')"
+                  :off="!form.notify.enabled || !chosenChannels.length"
+                  wrap
                 >
-                  <Toggle v-model="toastsHere" :label="t('在這個視窗跳出通知')" />
+                  <span v-if="tried" text-xs text-muted role="status">{{ t('已發出') }}</span>
+                  <button type="button" class="btn" :disabled="!form.notify.enabled || !chosenChannels.length" @click="tryNotice">{{ t('試發') }}</button>
                 </SettingRow>
               </template>
 

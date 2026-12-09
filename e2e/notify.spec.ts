@@ -19,6 +19,7 @@ async function send(page: Page, n: Partial<Notification> = {}) {
       title: '加工完成：皮革',
       body: '冒險家・皮革加工',
       quiet: false,
+      channels: ['app', 'remote'],
       ...n,
     }
     ;(window as unknown as { __fixtureEmit: (k: string, p: unknown) => void }).__fixtureEmit('notify', notice)
@@ -86,7 +87,32 @@ test('the host sets which notices are made, and when', async ({ page }) => {
   await expect(page.getByRole('switch', { name: '啟用通知' })).toHaveAttribute('aria-checked', 'true')
   await expect(page.getByRole('spinbutton', { name: '每日任務未完成：提前幾分鐘' })).toHaveValue('60')
   await expect(page.getByRole('switch', { name: '安靜時段' })).toHaveAttribute('aria-checked', 'false')
-  await expect(page.getByRole('switch', { name: '在這個視窗跳出通知' })).toBeVisible()
+  // Where each kind goes: several at once; phone push is offered but not there yet.
+  const where = page.getByRole('button', { name: '加工完成：通知到哪裡' })
+  await expect(where).toHaveText('MMK 視窗、遠端檢視頁面')
+  await where.click()
+  await expect(page.getByRole('menuitemcheckbox', { name: /手機推播/ })).toHaveAttribute('aria-disabled', 'true')
+  await page.getByRole('menuitemcheckbox', { name: 'Windows 通知' }).click()
+  await page.getByRole('menuitemcheckbox', { name: '遠端檢視頁面' }).click()
+  await page.keyboard.press('Escape')
+  await expect(where).toHaveText('MMK 視窗、Windows 通知')
+  // A try pops up here (the app's window), and is not kept in the list (all were seen on opening it).
+  await page.getByRole('button', { name: '試發' }).click()
+  await expect(page.locator('[data-notify-toast]')).toContainText('通知會像這樣顯示。')
+  await expect(bell(page)).toHaveAccessibleName('通知')
+  // None: the kind is off, and so is its lead time.
+  await where.click()
+  for (const name of ['MMK 視窗', 'Windows 通知']) await page.getByRole('menuitemcheckbox', { name }).click()
+  await page.keyboard.press('Escape')
+  await expect(where).toHaveText('不通知')
+  await expect(page.getByRole('spinbutton', { name: '加工完成：提前幾分鐘' })).toBeDisabled()
+})
+
+test('a notice sent only to the app’s window does not pop up on a remote-view page', async ({ page }) => {
+  await open(page, { viewer: true })
+  await send(page, { channels: ['app', 'native'] })
+  await expect(bell(page)).toHaveAccessibleName('通知（5 則未讀）')
+  await expect(page.locator('[data-notify-toast]')).toHaveCount(0)
 })
 
 test('notices come in the device’s own language', async ({ page }) => {

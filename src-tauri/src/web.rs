@@ -106,7 +106,8 @@ pub fn emit<S: Serialize + Clone>(app: &AppHandle, name: &str, payload: S) {
 const NOTICE: &str = "notify";
 
 /// Notices to the app's window and to pages opened from other devices, as UI events (`notify`): the sink every run
-/// has (notify.rs).
+/// has (notify.rs). Every notice goes, for the bell's list; each page pops up those of its channel (`Channel::App` in the
+/// window, `Channel::Remote` elsewhere).
 pub struct InApp(pub AppHandle);
 
 impl crate::notify::Sink for InApp {

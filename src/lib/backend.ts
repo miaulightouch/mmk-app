@@ -20,6 +20,7 @@ import type {
   Language,
   MeterView,
   NotifyList,
+  Channel,
   Prefs,
   Progress,
   RegionInfo,
@@ -117,6 +118,8 @@ export const api = {
   /** Tell the host this device's language (its setting, and its browser's) and what it does with notices. */
   notifyDevice: (id: string, lang: Language, browser: string, prefs: DevicePrefs) =>
     call<void>('notify_device', { id, lang, browser, prefs }),
+  /** Show what a notice looks like where `channels` say (the settings' 試發): not kept. */
+  notifyTry: (channels: Channel[]) => call<void>('notify_try', { channels }),
   /** The extensions found, loaded or not (none while they are off in the settings). */
   extensions: () => call<ExtensionInfo[]>('extensions'),
   /** Remove an extension's file or folder (the window only); takes effect at the next start. */

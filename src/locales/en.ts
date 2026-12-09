@@ -699,26 +699,42 @@ export default {
   剛剛: 'just now',
   '{n} 分鐘前': '{n} min ago',
   '{n} 小時前': '{n} h ago',
-  '加工設施做完一件時。設提前幾分鐘，會在完成前通知。': 'When a processing facility finishes an item. With a lead time, you are told that long before.',
-  '每日任務重置前，今天玩過的角色還有沒做完的任務時。': 'Before daily missions reset, when a character played today has some left.',
-  '每週任務重置前，本週玩過的角色還有沒做完的任務時。': 'Before weekly missions reset, when a character played this week has some left.',
-  '商店庫存追蹤裡追蹤的商品這一輪買完了，在商店重置時。': 'At the shop’s reset, when products followed in Shop stock were bought out this cycle.',
+  '加工設施做完一件時。設提前幾分鐘，會在完成前通知。':
+    'When a processing facility finishes an item. With a lead time, you are told that long before.',
+  '每日任務重置前，今天玩過的角色還有沒做完的任務時。':
+    'Before daily missions reset, when a character played today has some left.',
+  '每週任務重置前，本週玩過的角色還有沒做完的任務時。':
+    'Before weekly missions reset, when a character played this week has some left.',
+  '商店庫存追蹤裡追蹤的商品這一輪買完了，在商店重置時。':
+    'At the shop’s reset, when products followed in Shop stock were bought out this cycle.',
   '進行中的任務或打工到期前。': 'Before a quest or part-time job in progress runs out.',
   啟用通知: 'Notifications',
-  '依角色的進度預先排好通知，在這台電腦與遠端檢視的裝置上顯示；MMK 重新開啟後依保存的進度重新排程。':
-    'Scheduled ahead from your characters’ progress and shown on this PC and on remote-view devices; after MMK restarts, they are scheduled again from the saved progress.',
   分: 'min',
   '{name}：提前幾分鐘': '{name}: minutes ahead',
   安靜時段: 'Quiet hours',
-  '這段時間的通知只記在鈴鐺的清單裡，不跳出。依這台電腦的時間。': 'Notifications in these hours only go to the bell’s list, without popping up. By this PC’s clock.',
   安靜時段開始: 'Quiet hours start',
   安靜時段結束: 'Quiet hours end',
-  在這個視窗跳出通知: 'Pop up in this window',
-  '只影響這個視窗，馬上生效。遠端檢視的裝置在自己的設定頁選擇。': 'This window only, at once. Remote-view devices choose on their own settings page.',
   '只決定這台裝置要不要跳出；有哪些通知、何時通知由主機的設定決定。通知會用這台裝置的語言。':
     'Only whether this device pops them up; which notifications come, and when, is set on the host. They come in this device’s language.',
   跳出通知: 'Pop-ups',
-  '通知來時在畫面上跳出。不論開關，通知都會記在右上角鈴鐺的清單裡。': 'Pop up notifications as they come. Either way, they are kept in the bell’s list at the top right.',
+  '依角色的進度預先排好通知；MMK 重新開啟後依保存的進度重新排程。每種通知可選擇送到哪裡，一個都不選就不通知；送出的通知都會記在鈴鐺的清單裡。遠端檢視頁面要開著才收得到；手機推播（關掉頁面也收得到）尚未提供。':
+    'Scheduled ahead from your characters’ progress; after MMK restarts, they are scheduled again from the saved progress. Choose where each kind goes; with none chosen, it is not sent. Every notification sent is kept in the bell’s list. A remote-view page gets them only while it is open; phone push (also with the page closed) is not available yet.',
+  '這段時間的通知只記在鈴鐺的清單裡，不跳出，也不發 Windows 通知。依這台電腦的時間。':
+    'Notifications in these hours only go to the bell’s list: no pop-ups and no Windows notifications. By this PC’s clock.',
+  'MMK 視窗': 'MMK window',
+  遠端檢視頁面: 'Remote-view pages',
+  'Windows 通知': 'Windows notifications',
+  手機推播: 'Phone push',
+  尚未提供: 'Not available yet',
+  不通知: 'Off',
+  '{name}：通知到哪裡': '{name}: where to send',
+  試發一則通知: 'Send a test notification',
+  '依上面選的地方發一則試用的通知，不記在鈴鐺的清單裡。':
+    'Sends a test notification to the places chosen above. It is not kept in the bell’s list.',
+  已發出: 'Sent',
+  試發: 'Send test',
+  '通知來時在畫面上跳出。不論開關，通知都會記在右上角鈴鐺的清單裡。':
+    'Pop up notifications as they come. Either way, they are kept in the bell’s list at the top right.',
 } as Record<string, string>
 
 /** Texts the app's backend writes (errors, status); `{e}` stands for a part that varies. */

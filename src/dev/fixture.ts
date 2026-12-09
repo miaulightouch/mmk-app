@@ -12,7 +12,7 @@
 // With no ?fixture (the dev server opened as it is): a few saved fights and a live one (DEFAULT).
 import { SAMPLE_EQUIPMENT_ICONS, SAMPLE_EQUIPMENT_NAMES, sampleCharacter } from '@/dev/character'
 import { queryChat, sampleChat, sampleGuilds } from '@/dev/chat'
-import { deviceLang, sampleNotices } from '@/dev/notify'
+import { deviceLang, sampleNotices, TRY_WORDS } from '@/dev/notify'
 import { SAMPLE_BARTER_SHOPS, SAMPLE_MISSIONS, SAMPLE_RECORD_NAMES, sampleProgress } from '@/dev/progress'
 import type { Backend } from '@/lib/backend'
 import { UI_COMMIT } from '@/lib/build'
@@ -28,6 +28,7 @@ import type {
   ChatQuery,
   Language,
   Notification,
+  Channel,
   Command,
   Config,
   FightSummary,
@@ -281,6 +282,12 @@ export async function createFixture(): Promise<Backend> {
     },
     notify_device: ({ id, lang, browser }) => {
       devices.set(String(id), { lang: lang as Language, browser: String(browser ?? '') })
+    },
+    // As the app: shown, not kept.
+    notify_try: ({ channels }) => {
+      const [title, body] = TRY_WORDS[deviceLang(undefined, navigator.language)]
+      const n: Notification = { id: 0, kind: 'altering', at: Date.now() / 1000, character: '', title, body, quiet: false, channels: channels as Channel[] }
+      ;(handlers.notify || []).forEach((h) => h(n))
     },
   }
   /** What each device said (notify_device). A notice comes as the app sends it: `__fixtureEmit('notify', …)`. */
