@@ -122,6 +122,16 @@ export const api = {
     call<void>('notify_device', { id, lang, browser, prefs }),
   /** Show what a notice looks like where `channels` say (the settings' 試發): not kept. */
   notifyTry: (channels: Channel[]) => call<void>('notify_try', { channels }),
+  /** The floating notice window (the app's own): the notices that came before its page listened. */
+  overlayTake: () => call<string[]>('overlay_take'),
+  /** Open it to be placed: not pinned, with its handle. */
+  overlayEdit: () => call<void>('overlay_edit'),
+  /** Pin it where it is (the mouse goes through it), or let it be moved. */
+  overlayPin: (pinned: boolean) => call<void>('overlay_pin', { pinned }),
+  /** The page needs this much room (css pixels, before the scale). */
+  overlayFit: (width: number, height: number) => call<void>('overlay_fit', { width, height }),
+  /** Pinned with nothing to show: the window goes until the next notice. */
+  overlayIdle: () => call<void>('overlay_idle'),
   /** The key this phone subscribes to Web Push against (the host's own). */
   pushKey: () => call<string>('push_key'),
   /** This phone's Web Push subscription, kept by the id of the device (the page's own: any viewer). */

@@ -322,6 +322,12 @@ export async function createFixture(): Promise<Backend> {
       const w = window as unknown as { __fixturePushTests?: string[] }
       ;(w.__fixturePushTests ||= []).push(String(id))
     },
+    // The floating notice window: the page opened by itself (#/overlay/notice) shows what `notify` events bring.
+    overlay_take: () => [],
+    overlay_edit: () => {},
+    overlay_pin: () => {},
+    overlay_fit: () => {},
+    overlay_idle: () => {},
     // As the app: shown, not kept.
     notify_try: ({ channels }) => {
       const [title, body] = TRY_WORDS[deviceLang(undefined, navigator.language)]

@@ -14,6 +14,7 @@ mod log;
 mod mmk_core;
 mod notify;
 mod notify_native;
+mod overlay;
 mod pcap;
 mod profile;
 mod progress;
@@ -227,6 +228,12 @@ fn set_config(app: AppHandle, state: State<'_, App>, config: Config) -> Result<(
     config.prefs = state.config.lock().prefs.clone();
     // Likewise through set_barter.
     config.barter = state.config.lock().barter.clone();
+    // Where the floating window is and whether it is pinned are changed by the window itself (src/overlay.rs).
+    {
+        let now = state.config.lock().overlay.notice.clone();
+        let f = &mut config.overlay.notice;
+        (f.x, f.y, f.pinned) = (now.x, now.y, now.pinned);
+    }
     if config.web_key.is_empty() {
         config.web_key = state.config.lock().web_key.clone();
     }
@@ -247,6 +254,7 @@ fn set_config(app: AppHandle, state: State<'_, App>, config: Config) -> Result<(
     );
     *state.config.lock() = config;
     save_config(&state)?;
+    overlay::apply(&app);
     tray::refresh(&app);
     // Another service: its fights and game data are opened at start.
     if follow != state.region.region {
@@ -870,6 +878,12 @@ commands::commands! {
     },
     push_status => |app, args| commands::ok(push_status(app, args.get("id")?)),
     push_test => |app, args| commands::ok(push_test(app, args.get("id")?).map_err(commands::Refused::Failed)?),
+    // The floating windows are the host's own.
+    overlay::overlay_take,
+    overlay::overlay_edit,
+    overlay::overlay_pin,
+    overlay::overlay_fit,
+    overlay::overlay_idle,
     notify_try => |app, args| {
         admin_only(&args)?;
         notify_try(app.clone(), args.get("channels")?);
@@ -1239,11 +1253,13 @@ pub fn run() {
             // Web Push's key and subscriptions, and the notices' list and devices, are the host's and the devices' (not a game
             // account's): the data folder itself.
             app.manage(push::Push::load(data_dir.join("push.json")));
+            app.manage(overlay::Overlay::default());
             app.manage(notify::Notifier::new(
                 data_dir.join("notify.json"),
                 vec![
                     Box::new(web::InApp(app.handle().clone())),
                     Box::new(notify_native::Native(app.handle().clone())),
+                    Box::new(overlay::Notices(app.handle().clone())),
                     Box::new(push::WebPush(app.handle().clone())),
                 ],
             ));

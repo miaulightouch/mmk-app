@@ -378,14 +378,14 @@ message ItemInfo {
   // Its icon (empty: none), for GetIcon with `icon_kind` (unspecified: ICON_KIND_ITEM).
   string icon = 2;
   IconKind icon_kind = 3;
-  // Its rarity, as the client's item table gives it (a consumable's or a jewel's; UNSPECIFIED: not known, which is every
-  // equipment, socketable, ridable and companion item: their tables hold no rarity the core could confirm). Since
-  // contract 1.21.
+  // Its rarity, as the client's item table gives it (a consumable's; UNSPECIFIED: not known, which is every equipment,
+  // socketable, ridable and companion item: no field of their tables is confirmed to hold it). Since contract 1.21.
   ItemRarity rarity = 4;
 }
 
-// An item's rarity. COMMON up to LEGENDARY rank in this order (read from the client's names for them); where MYTHIC and
-// UNIQUE rank among them is not known. Since contract 1.21.
+// An item's rarity, in rank order, lowest first: COMMON, UNCOMMON, RARE, ELITE, EPIC, LEGENDARY, MYTHIC, UNIQUE (the
+// order of the game's own filter buttons, CONFIRMED on its screens; the client's words: 一般, 高級, 稀有, 菁英, 史詩, 傳說,
+// 神話, 獨特). Since contract 1.21.
 enum ItemRarity {
   ITEM_RARITY_UNSPECIFIED = 0;
   ITEM_RARITY_COMMON = 1;
