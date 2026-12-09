@@ -15,6 +15,7 @@ use crate::BarterTrack;
 use crate::config::Language;
 use crate::game::GameNames;
 use crate::progress::{ArbeitStatus, CharacterProgress, Progress, QuestStatus};
+use crate::texts::text;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -837,47 +838,34 @@ pub struct NotifyList {
 fn duration(secs: f64, lang: Language) -> String {
     let m = (secs.max(0.0) / 60.0).round() as u64;
     let (d, h, m) = (m / 1440, m % 1440 / 60, m % 60);
-    match lang {
-        Language::Ja => match (d, h) {
-            (0, 0) => format!("{m}分"),
-            (0, _) if m > 0 => format!("{h}時間{m}分"),
-            (0, _) => format!("{h}時間"),
-            _ if h > 0 => format!("{d}日{h}時間"),
-            _ => format!("{d}日"),
-        },
-        Language::En => match (d, h) {
-            (0, 0) => format!("{m} min"),
-            (0, _) if m > 0 => format!("{h} h {m} min"),
-            (0, _) => format!("{h} h"),
-            _ if h > 0 => format!("{d} d {h} h"),
-            _ => format!("{d} d"),
-        },
-        _ => match (d, h) {
-            (0, 0) => format!("{m} 分"),
-            (0, _) if m > 0 => format!("{h} 小時 {m} 分"),
-            (0, _) => format!("{h} 小時"),
-            _ if h > 0 => format!("{d} 天 {h} 小時"),
-            _ => format!("{d} 天"),
-        },
-    }
+    let key = match (d, h) {
+        (0, 0) => "notice.duration.m",
+        (0, _) if m > 0 => "notice.duration.hm",
+        (0, _) => "notice.duration.h",
+        _ if h > 0 => "notice.duration.dh",
+        _ => "notice.duration.d",
+    };
+    let (d, h, m) = (d.to_string(), h.to_string(), m.to_string());
+    text(lang, key, &[("d", &d), ("h", &h), ("m", &m)])
 }
 
 /// The items of a list, the first three named and the rest counted.
 fn some_of(items: &[String], lang: Language) -> String {
-    let sep = if lang == Language::En { ", " } else { "、" };
-    let shown = items.iter().take(3).cloned().collect::<Vec<_>>().join(sep);
-    let more = items.len().saturating_sub(3);
-    match (more, lang) {
-        (0, _) => shown,
-        (n, Language::Ja) => format!("{shown}ほか{n}件"),
-        (n, Language::En) => format!("{shown} and {n} more"),
-        (n, _) => format!("{shown}等 {n} 項"),
+    let sep = text(lang, "notice.list.separator", &[]);
+    let shown = items.iter().take(3).cloned().collect::<Vec<_>>().join(&sep);
+    match items.len().saturating_sub(3) {
+        0 => shown,
+        n => text(
+            lang,
+            "notice.list.more",
+            &[("shown", &shown), ("n", &n.to_string())],
+        ),
     }
 }
 
 /// Title and body of `s`, sent for `character` at `at`, in `lang` (`Auto` and `Region` must be resolved first).
+/// The texts are `notice.…` in src/locales.
 pub fn words(s: &Subject, character: &str, at: f64, lang: Language) -> (String, String) {
-    use Language::{En, Ja};
     let who = character;
     match s {
         Subject::Altering {
@@ -889,28 +877,25 @@ pub fn words(s: &Subject, character: &str, at: f64, lang: Language) -> (String, 
             let place = if facility.is_empty() {
                 who.to_string()
             } else {
-                format!("{who}・{facility}")
+                text(
+                    lang,
+                    "notice.altering.place",
+                    &[("who", who), ("facility", facility)],
+                )
             };
-            let left = duration(*end - at, lang);
-            match (lang, soon) {
-                (Ja, false) => (format!("加工完了：{item}"), place),
-                (Ja, true) => (
-                    format!("まもなく加工完了：{item}"),
-                    format!("{place}・{left}後"),
-                ),
-                (En, false) => (
-                    format!("Processing done: {item}"),
-                    place.replace('・', " · "),
-                ),
-                (En, true) => (
-                    format!("Processing almost done: {item}"),
-                    format!("{} · in {left}", place.replace('・', " · ")),
-                ),
-                (_, false) => (format!("加工完成：{item}"), place),
-                (_, true) => (
-                    format!("加工即將完成：{item}"),
-                    format!("{place}・{left}後"),
-                ),
+            let item = [("item", item.as_str())];
+            if soon {
+                let left = duration(*end - at, lang);
+                (
+                    text(lang, "notice.altering.soon", &item),
+                    text(
+                        lang,
+                        "notice.altering.soonBody",
+                        &[("place", &place), ("left", &left)],
+                    ),
+                )
+            } else {
+                (text(lang, "notice.altering.done", &item), place)
             }
         }
         Subject::AlteringAll {
@@ -920,82 +905,62 @@ pub fn words(s: &Subject, character: &str, at: f64, lang: Language) -> (String, 
             end,
         } => {
             let soon = *end - at >= 60.0;
-            let left = duration(*end - at, lang);
             // The facility's name leads (the queue); without it, the last item stands for it.
             let what = if facility.is_empty() { item } else { facility };
-            let detail = match lang {
-                Ja => format!("{who}・全{count}件、最後は{item}"),
-                En => format!("{who} · {count} in all, the last {item}"),
-                _ => format!("{who}・共 {count} 件，最後是{item}"),
-            };
-            match (lang, soon) {
-                (Ja, false) => (format!("加工すべて完了：{what}"), detail),
-                (Ja, true) => (
-                    format!("まもなく加工すべて完了：{what}"),
-                    format!("{detail}・{left}後"),
-                ),
-                (En, false) => (format!("All processing done: {what}"), detail),
-                (En, true) => (
-                    format!("All processing almost done: {what}"),
-                    format!("{detail} · in {left}"),
-                ),
-                (_, false) => (format!("加工全部完成：{what}"), detail),
-                (_, true) => (
-                    format!("加工即將全部完成：{what}"),
-                    format!("{detail}・{left}後"),
-                ),
+            let detail = text(
+                lang,
+                "notice.alteringAll.detail",
+                &[("who", who), ("count", &count.to_string()), ("item", item)],
+            );
+            if soon {
+                let left = duration(*end - at, lang);
+                (
+                    text(lang, "notice.alteringAll.soon", &[("what", what)]),
+                    text(
+                        lang,
+                        "notice.alteringAll.soonBody",
+                        &[("detail", &detail), ("left", &left)],
+                    ),
+                )
+            } else {
+                (
+                    text(lang, "notice.alteringAll.done", &[("what", what)]),
+                    detail,
+                )
             }
         }
         Subject::Daily { left, reset } | Subject::Weekly { left, reset } => {
-            let daily = matches!(s, Subject::Daily { .. });
+            let title = if matches!(s, Subject::Daily { .. }) {
+                "notice.daily.title"
+            } else {
+                "notice.weekly.title"
+            };
             let when = duration(*reset - at, lang);
-            match lang {
-                Ja => (
-                    if daily {
-                        "デイリーミッション未完了"
-                    } else {
-                        "ウィークリーミッション未完了"
-                    }
-                    .into(),
-                    format!("{who}：残り{left}件、{when}後にリセット"),
+            (
+                text(lang, title, &[]),
+                text(
+                    lang,
+                    "notice.missions.body",
+                    &[("who", who), ("left", &left.to_string()), ("when", &when)],
                 ),
-                En => (
-                    if daily {
-                        "Daily missions unfinished"
-                    } else {
-                        "Weekly missions unfinished"
-                    }
-                    .into(),
-                    format!("{who}: {left} left, resets in {when}"),
-                ),
-                _ => (
-                    if daily {
-                        "每日任務還沒完成"
-                    } else {
-                        "每週任務還沒完成"
-                    }
-                    .into(),
-                    format!("{who}：還有 {left} 項，{when}後重置"),
-                ),
-            }
+            )
         }
         Subject::Barter { items } => {
             let list = some_of(items, lang);
             // Limited per account: for whichever character is played.
-            let who = match (who.is_empty(), lang) {
-                (false, _) => who,
-                (true, Ja) => "アカウント共有",
-                (true, En) => "Account-wide",
-                (true, _) => "帳號共用",
+            let who = if who.is_empty() {
+                text(lang, "notice.barter.accountWide", &[])
+            } else {
+                who.to_string()
             };
-            match lang {
-                Ja => (
-                    "物々交換：再び購入できます".into(),
-                    format!("{who}：{list}"),
+            (
+                text(lang, "notice.barter.title", &[]),
+                text(
+                    lang,
+                    "notice.barter.body",
+                    &[("who", &who), ("list", &list)],
                 ),
-                En => ("Barter: back in stock".into(), format!("{who}: {list}")),
-                _ => ("以物易物：可以再買了".into(), format!("{who}：{list}")),
-            }
+            )
         }
         Subject::Quest {
             title,
@@ -1003,41 +968,23 @@ pub fn words(s: &Subject, character: &str, at: f64, lang: Language) -> (String, 
             job,
         } => {
             let when = duration(*deadline - at, lang);
-            match (lang, job) {
-                (Ja, false) => (
-                    format!("クエスト期限間近：{title}"),
-                    format!("{who}：{when}後に期限"),
+            (
+                text(
+                    lang,
+                    if *job {
+                        "notice.job.title"
+                    } else {
+                        "notice.quest.title"
+                    },
+                    &[("title", title)],
                 ),
-                (Ja, true) => (
-                    format!("アルバイト期限間近：{title}"),
-                    format!("{who}：{when}後に期限"),
-                ),
-                (En, false) => (
-                    format!("Quest ending soon: {title}"),
-                    format!("{who}: ends in {when}"),
-                ),
-                (En, true) => (
-                    format!("Part-time job ending soon: {title}"),
-                    format!("{who}: ends in {when}"),
-                ),
-                (_, false) => (
-                    format!("任務快結束：{title}"),
-                    format!("{who}：{when}後到期"),
-                ),
-                (_, true) => (
-                    format!("打工快結束：{title}"),
-                    format!("{who}：{when}後到期"),
-                ),
-            }
+                text(lang, "notice.endsIn.body", &[("who", who), ("when", &when)]),
+            )
         }
-        Subject::Test => match lang {
-            Ja => ("MMK の通知".into(), "通知はこのように表示されます。".into()),
-            En => (
-                "MMK notification".into(),
-                "Notifications look like this.".into(),
-            ),
-            _ => ("MMK 通知".into(), "通知會像這樣顯示。".into()),
-        },
+        Subject::Test => (
+            text(lang, "notice.test.title", &[]),
+            text(lang, "notice.test.body", &[]),
+        ),
     }
 }
 

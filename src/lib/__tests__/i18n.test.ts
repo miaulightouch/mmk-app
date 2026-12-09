@@ -37,18 +37,20 @@ describe('i18n', () => {
     ).toEqual([])
   })
 
-  it('has every key the backend sends', () => {
+  it('has every key the backend sends or writes itself', () => {
     const zh = table('zh-TW') as Record<string, string>
     const sent = new Set<string>()
     for (const p of sources(TAURI, /\.rs$/))
-      for (const m of readFileSync(p, 'utf8').matchAll(/"((?:err|status)(?:\.[A-Za-z0-9]+)+)[" ]/g)) sent.add(m[1]!)
+      for (const m of readFileSync(p, 'utf8').matchAll(/"((?:err|status|notice|tray)(?:\.[A-Za-z0-9]+)+)[" ]/g))
+        sent.add(m[1]!)
     expect([...sent].filter((k) => !(k in zh))).toEqual([])
   })
 
   it('keeps the placeholders of the zh-TW text', () => {
     const names = (s: string) => [...new Set([...s.matchAll(/\{(\w+)[|}]/g)].map((m) => m[1]))].sort()
     for (const lang of ['ja', 'en'] as const)
-      for (const [k, v] of Object.entries(table(lang))) expect(names(v), `${lang}: ${k}`).toEqual(names(table('zh-TW')[k as never]))
+      for (const [k, v] of Object.entries(table(lang)))
+        expect(names(v), `${lang}: ${k}`).toEqual(names(table('zh-TW')[k as never]))
   })
 
   it('picks the language of the first tag we have', () => {
