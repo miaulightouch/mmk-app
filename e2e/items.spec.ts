@@ -2,7 +2,14 @@
 // (bars, or rings where the window is tall), the bag and the storages with each item's name under it, the wallet and
 // the choice of moneys shown (from the page or the settings page), and the fourth tab, the materials still to buy.
 // A wide window gives the page its whole height and the items scroll by themselves; a phone scrolls the page.
+import type { Page } from '@playwright/test'
 import { expect, open, test } from './lib'
+
+/** How many lines the weights stand on (their tops, rounded). */
+const rowsOf = (page: Page, kind: 'bars' | 'rings') =>
+  page
+    .locator(`[data-${kind}] [data-load]`)
+    .evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().top))).size)
 
 test('items: weights, what is held, the wallet', async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 900 })
@@ -72,17 +79,11 @@ test('items: bars side by side in a low window, rings in a tall one', async ({ p
   await open(page)
   await page.evaluate(() => (location.hash = '#/items'))
   await expect(page.locator('[data-bars] [data-load]')).toHaveCount(3)
-  const ys = await page
-    .locator('[data-bars] [data-load]')
-    .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top))
-  expect(new Set(ys.map(Math.round)).size, 'in one row').toBe(1)
+  await expect.poll(() => rowsOf(page, 'bars'), { message: 'in one row' }).toBe(1)
   await page.setViewportSize({ width: 1280, height: 900 })
   await expect(page.locator('[data-rings] [data-load]')).toHaveCount(3)
   await expect(page.locator('[data-bars]')).toHaveCount(0)
-  const ys2 = await page
-    .locator('[data-rings] [data-load]')
-    .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top))
-  expect(new Set(ys2.map(Math.round)).size, 'in one row').toBe(1)
+  await expect.poll(() => rowsOf(page, 'rings'), { message: 'in one row' }).toBe(1)
 })
 
 test('items: the fourth tab is the materials still to buy', async ({ page }) => {
