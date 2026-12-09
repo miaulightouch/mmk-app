@@ -129,6 +129,8 @@ test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the c
   // The first time the target's 25 stacks go: the hit right after the drop.
   const boom = log.hits.find((h) => Math.abs(h.t - 12.687) < 0.001 && h.amount === 120123)!
   const c = page.locator('main [role=tabpanel][data-state=active] canvas')
+  // The canvas can be measured before it has its height (CI, chromium 375: 357×0, then 160): wait for the height.
+  await expect.poll(async () => (await c.boundingBox())?.height ?? 0).toBeGreaterThan(0)
   const b = (await c.boundingBox())!
   // The chart's padding: 48 px left, 10 right, 10 top, 22 under.
   const at = (t: number, amount: number) => ({ x: b.x + 48 + (t / end) * (b.width - 58), y: b.y + 10 + (b.height - 32) * (1 - amount / ymax) })
