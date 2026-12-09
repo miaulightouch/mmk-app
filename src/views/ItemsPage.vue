@@ -229,7 +229,7 @@ const compact = useRingFit(page, area, () => loads.value.length)
                 {{ x.count.toLocaleString() }}
               </b>
             </span>
-            <span block truncate text-center text-xs text-muted data-item-name>{{ itemName(x) }}</span>
+            <span block text-center text-xs text-muted break-words data-item-name>{{ itemName(x) }}</span>
           </li>
         </ul>
         <p v-else class="hint" data-items-empty>

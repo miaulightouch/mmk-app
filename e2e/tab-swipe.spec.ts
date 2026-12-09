@@ -96,10 +96,11 @@ test('a new tab starts at its top, and the tabs stay in view while scrolling', a
   await page.getByRole('tab', { name: '戰鬥' }).click()
   // The page's own scroller (the settings' list under their tab row) scrolled down; a tapped tab starts at the top.
   const scrolled = () =>
-    page.evaluate(() =>
-      [...document.querySelectorAll<HTMLElement>('main *')].filter(
-        (n) => /auto|scroll/.test(getComputedStyle(n).overflowY) && n.scrollTop > 0,
-      ).length,
+    page.evaluate(
+      () =>
+        [...document.querySelectorAll<HTMLElement>('main *')].filter(
+          (n) => /auto|scroll/.test(getComputedStyle(n).overflowY) && n.scrollTop > 0,
+        ).length,
     )
   await page.evaluate(() => {
     for (const n of document.querySelectorAll<HTMLElement>('main *'))
@@ -149,7 +150,10 @@ async function finger(page: Page, sel: string) {
 const step = async (page: Page, how: 'move' | 'end', dx: number) => {
   // Slowly, as a finger goes: a quick one is a flick, which turns the page at any length.
   await page.waitForTimeout(150)
-  await page.evaluate(([how, dx]) => (window as unknown as { __f: Record<string, (n: number) => void> }).__f[how]!(dx as number), [how, dx] as const)
+  await page.evaluate(
+    ([how, dx]) => (window as unknown as { __f: Record<string, (n: number) => void> }).__f[how]!(dx as number),
+    [how, dx] as const,
+  )
 }
 const offset = (page: Page, sel: string) =>
   page.evaluate((sel) => new DOMMatrix(getComputedStyle(document.querySelector(sel)!).transform).m41, sel)

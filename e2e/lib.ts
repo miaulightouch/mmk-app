@@ -139,7 +139,15 @@ export async function open(
     await new Promise((r) => setTimeout(r, 150))
     await route.fulfill({ contentType: 'image/png', body: ICON })
   })
-  await page.goto('/?' + q.toString().replace('viewer=', 'viewer').replace('hostSettings=', 'hostSettings').replace('oldui=', 'oldui').replace('unidentified=', 'unidentified'))
+  await page.goto(
+    '/?' +
+      q
+        .toString()
+        .replace('viewer=', 'viewer')
+        .replace('hostSettings=', 'hostSettings')
+        .replace('oldui=', 'oldui')
+        .replace('unidentified=', 'unidentified'),
+  )
   // The dev server's first page waits for Vite to bundle the dependencies (and may reload once).
   await page.waitForFunction(() => !!document.querySelector('#app')?.children.length, null, { timeout: 45_000 })
   if (opts.font) {
@@ -491,4 +499,42 @@ export function sweep() {
     .slice(0, 3)
     .map((e) => `${e.tagName} "${e.textContent!.trim().slice(0, 12)}"`)
   return { cut, wrapped, over, icons, pageOver, outside }
+}
+
+/** An item's name is never cut: given a name too long for its place (no spaces, so it can only break between
+ * characters), what the page shows is every character of it, in as many lines as it takes, and nothing wider than the
+ * window. `selector` is where the name is shown; the first one found is made the long name. A window just resized has
+ * its page laid out again over the next frames, so what is wider than the window is looked at until it settles. */
+export async function expectLongNameWhole(page: Page, selector: string, what: string) {
+  const long = '特級精煉礦石合金甲乙丙'.repeat(3) + 'Supercalifragilisticexpialidocious'
+  const name = page.locator(selector).first()
+  await name.evaluate((el, text) => (el.textContent = text), long)
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const main = document.querySelector('main')
+          return Math.max(
+            document.scrollingElement!.scrollWidth - innerWidth,
+            main ? main.scrollWidth - main.clientWidth : 0,
+          )
+        }),
+      { message: `${what}: wider than the window` },
+    )
+    .toBeLessThanOrEqual(0)
+  const m = await name.evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const css = getComputedStyle(el)
+    return {
+      cut: el.scrollWidth > el.clientWidth + 0.5 || el.scrollHeight > el.clientHeight + 0.5,
+      rows: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size,
+      overflow: css.textOverflow,
+      clamp: css.getPropertyValue('-webkit-line-clamp'),
+    }
+  })
+  expect(m.cut, `${what}: name cut`).toBe(false)
+  expect(m.rows, `${what}: name takes several lines`).toBeGreaterThan(1)
+  expect(m.overflow, `${what}: no ellipsis`).not.toBe('ellipsis')
+  expect(['none', ''], `${what}: no line clamp`).toContain(m.clamp)
 }

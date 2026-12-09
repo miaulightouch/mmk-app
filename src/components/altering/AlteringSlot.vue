@@ -75,14 +75,9 @@ const name = () => props.work.name || t('（名稱未知）')
 </template>
 
 <style scoped>
-/* The name takes up to two lines, the characters shared evenly between them (a short one stays on one), and always two
-   lines of height, so the ring, percent and time of the works in a row sit alike; more than two lines ends in an
-   ellipsis. */
+/* The name is never cut: its lines are shared evenly (a short one stays on one), and it has at least two lines of height,
+   so the ring, percent and time of the works in a row sit alike; a longer one grows its card. */
 .work-name {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
   min-height: 2rem;
   text-wrap: balance;
   overflow-wrap: anywhere;
