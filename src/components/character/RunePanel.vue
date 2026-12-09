@@ -4,7 +4,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { iconUrl } from '@/lib/backend'
 import { SLOT_NAMES } from '@/lib/character'
-import { N, t } from '@/lib/i18n'
+import { N, t, type Key } from '@/lib/i18n'
 import { type Confidence, gearEffects, suggest, sumEffects } from '@/lib/runePlan'
 import { RECENT_FIGHTS, recentOwnHits } from '@/lib/recentHits'
 import { useNamesStore } from '@/stores/names'
@@ -18,7 +18,7 @@ const names = useNamesStore()
 
 const sockets = computed(() => names.names.socketables ?? {})
 const info = (key: number): Socketable | undefined => sockets.value[key]
-const label = (key: number) => info(key)?.name || t('寶石／符文 {key}', { key })
+const label = (key: number) => info(key)?.name || t('character.gemRune', { key })
 const broken = ref(new Set<string>())
 const iconOf = (key: number) => {
   const x = info(key)
@@ -39,26 +39,29 @@ const effectText = (effects: readonly GearEffect[] | undefined) =>
     .map((e) => e.text)
     .filter(Boolean)
     .join('、')
-const gearName = (g: Gear) => names.names.equipment[g.key] || t('裝備 {key}', { key: g.key })
+const gearName = (g: Gear) => names.names.equipment[g.key] || t('character.equipment', { key: g.key })
 
-const KIND_NAME: Record<GearEffectKind, string> = {
+const KIND_NAME: Record<GearEffectKind, Key | ''> = {
   text: '',
-  attack: N('攻擊力'),
-  attackFlat: N('攻擊力（固定值）'),
-  damage: N('傷害'),
-  final: N('最終傷害'),
-  critRate: N('暴擊率'),
-  critDamage: N('暴擊傷害'),
-  powerfulDamage: N('強擊傷害'),
-  rapidDamage: N('連擊傷害'),
+  attack: N('character.attack'),
+  attackFlat: N('character.attackFlat'),
+  damage: N('common.damage'),
+  final: N('common.finalDamage'),
+  critRate: N('common.critRate'),
+  critDamage: N('character.critDamage'),
+  powerfulDamage: N('character.powerfulHitDamage'),
+  rapidDamage: N('character.rapidHitDamage'),
 }
 const pct = (v: number) => `${v >= 0 ? '+' : '−'}${(Math.round(Math.abs(v) * 1000) / 10).toString()}%`
 const total = computed(() => {
   const sum = sumEffects(props.gear.flatMap((g) => gearEffects(g, sockets.value)))
-  return (Object.entries(sum) as [GearEffectKind, number][]).map(([k, v]) => ({
-    kind: k,
-    text: `${t(KIND_NAME[k])} ${k === 'attackFlat' ? `+${Math.round(v)}` : pct(v)}`,
-  }))
+  return (Object.entries(sum) as [GearEffectKind, number][]).map(([k, v]) => {
+    const name = KIND_NAME[k]
+    return {
+      kind: k,
+      text: `${name && t(name)} ${k === 'attackFlat' ? `+${Math.round(v)}` : pct(v)}`,
+    }
+  })
 })
 
 const heldRows = computed(() => [...props.held].filter((h) => h.count > 0).sort((a, b) => b.count - a.count))
@@ -81,7 +84,7 @@ async function load() {
   }
 }
 onMounted(load)
-const CONF: Record<Confidence, string> = { mid: N('信心：中'), low: N('信心：低') }
+const CONF: Record<Confidence, Key> = { mid: N('character.confidenceMedium'), low: N('character.confidenceLow') }
 const tips = computed(() => {
   if (!hits.value) return []
   return suggest(props.gear, sockets.value, props.held, hits.value)
@@ -94,10 +97,10 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
 <template>
   <section class="card" data-runes>
     <div class="card-head">
-      <h2 class="card-title">{{ t('符文') }}</h2>
+      <h2 class="card-title">{{ t('character.rune') }}</h2>
     </div>
     <div class="grid gap-3 px-3 pb-3">
-      <p v-if="!worn.length && !heldRows.length" class="hint" data-runes-empty>{{ t('還沒有符文或寶石的資料。') }}</p>
+      <p v-if="!worn.length && !heldRows.length" class="hint" data-runes-empty>{{ t('character.noRuneData') }}</p>
 
       <ul v-if="worn.length" class="grid gap-2" data-worn>
         <li v-for="g in worn" :key="g.slot" rounded-lg border border-line bg-raised p-2 data-worn-gear>
@@ -124,7 +127,7 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
                     effectText(g.socketEffects[i]?.length ? g.socketEffects[i] : info(k)?.effects)
                   }}</span>
                 </template>
-                <span v-else class="hint">{{ t('空') }}</span>
+                <span v-else class="hint">{{ t('character.slotEmpty') }}</span>
               </span>
             </li>
             <li v-if="g.runeKey" flex items-start gap-2 text-sm data-carved>
@@ -150,7 +153,7 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
               </span>
             </li>
             <li v-if="g.enchantEffects.length" text-sm class="hint" break-words data-enchant>
-              {{ t('附魔') }}：{{
+              {{ t('character.enchantment') }}：{{
                 g.enchantEffects
                   .map((e) => e.text)
                   .filter(Boolean)
@@ -162,12 +165,12 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
       </ul>
 
       <div v-if="total.length" data-total>
-        <p class="hint">{{ t('全身合計（可換算成傷害的部分）') }}</p>
+        <p class="hint">{{ t('character.gearTotal') }}</p>
         <p text-sm break-words>{{ total.map((x) => x.text).join('　') }}</p>
       </div>
 
       <div v-if="heldRows.length" data-held>
-        <p class="hint">{{ t('背包') }}</p>
+        <p class="hint">{{ t('common.bag') }}</p>
         <ul class="grid gap-1" mt-1>
           <li v-for="h in heldRows" :key="h.key" flex items-start gap-2 text-sm data-held-row>
             <img
@@ -190,21 +193,24 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
 
       <div v-if="heldRows.length && worn.length" data-suggest>
         <p class="hint">
-          {{ t('搭配建議') }}
+          {{ t('character.suggestions') }}
           <template v-if="hits && hits.length"
             >・{{
-              t('依最近 {n} 場的 {m} 擊重算', { n: Math.min(fights, RECENT_FIGHTS), m: hits.length.toLocaleString() })
+              t('character.workedOutOver', { n: Math.min(fights, RECENT_FIGHTS), m: hits.length.toLocaleString() })
             }}</template
           >
         </p>
-        <p v-if="loading" class="hint">{{ t('讀取中…') }}</p>
-        <p v-else-if="!hits || !hits.length" class="hint" data-suggest-none>{{ t('沒有已存的戰鬥可以重算。') }}</p>
-        <p v-else-if="!tips.length" class="hint" data-suggest-none>{{ t('背包裡的寶石沒有比現在更好的換法。') }}</p>
+        <p v-if="loading" class="hint">{{ t('common.loading') }}</p>
+        <p v-else-if="!hits || !hits.length" class="hint" data-suggest-none>{{ t('character.noSavedFights') }}</p>
+        <p v-else-if="!tips.length" class="hint" data-suggest-none>{{ t('character.noBetterGem') }}</p>
         <ul v-else class="grid gap-1" mt-1>
           <li v-for="(s, i) in tips" :key="i" flex items-start justify-between gap-2 text-sm data-tip>
             <span min-w-0 break-words>
               {{ gearOfKey(s.gearKey) ? gearName(gearOfKey(s.gearKey)!) : '' }}
-              {{ t('孔 {n}', { n: s.socket + 1 }) }}：{{ s.from ? label(s.from) : t('空') }} → {{ label(s.to) }}
+              {{ t('character.socket', { n: s.socket + 1 }) }}：{{
+                s.from ? label(s.from) : t('character.slotEmpty')
+              }}
+              → {{ label(s.to) }}
             </span>
             <span shrink-0 text-right>
               <b class="text-green-400" tabular-nums>{{ pct(s.change) }}</b>
@@ -212,7 +218,7 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
             </span>
           </li>
         </ul>
-        <p class="hint" mt-1 text-xs>{{ t('只計暴擊率、攻擊力、傷害等能換算的效果；點數類效果不計。') }}</p>
+        <p class="hint" mt-1 text-xs>{{ t('character.convertibleOnly') }}</p>
       </div>
     </div>
   </section>

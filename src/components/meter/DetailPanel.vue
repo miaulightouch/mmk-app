@@ -8,12 +8,12 @@ import { hideBroken } from '@/lib/nav'
 import { mix } from '@/lib/theme'
 import { useMeterStore } from '@/stores/meter'
 import { useNamesStore } from '@/stores/names'
-import { N, t } from '@/lib/i18n'
+import { N, t, type Key } from '@/lib/i18n'
 
 type Tab = 'skills' | 'targets'
-const HEADS: Record<Tab, string[]> = {
-  skills: [N('技能'), N('傷害'), N('次數'), N('暴擊'), N('平均'), N('最高')],
-  targets: [N('目標'), N('傷害')],
+const HEADS: Record<Tab, Key[]> = {
+  skills: [N('common.skill'), N('common.damage'), N('meter.uses'), N('common.crit'), N('common.avg'), N('common.max')],
+  targets: [N('common.target'), N('common.damage')],
 }
 
 const meter = useMeterStore()
@@ -26,8 +26,8 @@ const sources = computed(() => (actor.value ? [actor.value] : meter.actors))
 const panes = computed<Tab[]>(() => [tab.value])
 const title = computed(() => {
   const name = actor.value ? names.actorName(actor.value) : ''
-  if (tab.value === 'skills') return actor.value ? t('{name} 的技能明細', { name }) : t('全體技能明細')
-  return actor.value ? t('{name} 的目標明細', { name }) : t('全體目標明細')
+  if (tab.value === 'skills') return actor.value ? t('meter.ownerSkills', { name }) : t('meter.teamSkillBreakdown')
+  return actor.value ? t('meter.ownerTargets', { name }) : t('meter.teamTargetBreakdown')
 })
 
 interface Row {
@@ -118,9 +118,9 @@ const views = computed(() => {
     <div class="card-head">
       <h2 class="card-title" flex items-center gap-1 min-w-0>
         <span>{{ title }}</span>
-        <button v-if="actor" type="button" class="btn-ghost pointer-coarse:(min-w-8 min-h-8)" h-5 px-1 rounded-full :title="t('移除過濾，顯示全體')" :aria-label="t('移除過濾')" @click="meter.selected = null"><Icon name="close" :size="10" /></button>
+        <button v-if="actor" type="button" class="btn-ghost pointer-coarse:(min-w-8 min-h-8)" h-5 px-1 rounded-full :title="t('meter.clearFilterTitle')" :aria-label="t('meter.clearFilter')" @click="meter.selected = null"><Icon name="close" :size="10" /></button>
       </h2>
-      <LabelSwitch v-model="targets" :off-text="t('技能')" :on-text="t('目標')" :label="t('切換技能／目標明細')" :title="t('切換明細：技能／目標')" />
+      <LabelSwitch v-model="targets" :off-text="t('common.skill')" :on-text="t('common.target')" :label="t('meter.switchBreakdown')" :title="t('meter.breakdownToggle')" />
     </div>
     <div v-for="v in views" :key="v.kind" overflow-auto min-h-0 class="max-sm:max-h-96 short:max-h-60">
       <!-- Columns fit their content; the damage bar takes the rest. Header cells stick on their own (a sticky
@@ -160,7 +160,7 @@ const views = computed(() => {
           </tr>
         </tbody>
       </table>
-      <p v-if="!v.rows.length" class="empty">{{ t('等待戰鬥資料…') }}</p>
+      <p v-if="!v.rows.length" class="empty">{{ t('meter.waitingData') }}</p>
     </div>
   </section>
 </template>

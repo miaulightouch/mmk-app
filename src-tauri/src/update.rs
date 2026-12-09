@@ -36,7 +36,7 @@ fn url(file: &str) -> Result<String, String> {
     }
     let repo = option_env!("MMK_REPO")
         .filter(|r| !r.is_empty())
-        .ok_or("這個版本沒有設定更新來源")?;
+        .ok_or("err.update.noSource")?;
     Ok(format!(
         "https://github.com/{repo}/releases/latest/download/{file}"
     ))
@@ -56,7 +56,9 @@ pub(crate) fn get(url: &str, progress: &dyn Fn(u64, u64)) -> Result<Vec<u8>, Str
         )
         .build()
         .into();
-    let fail = |e: &dyn std::fmt::Display| format!("下載失敗：{url}：{e}");
+    let fail = |e: &dyn std::fmt::Display| {
+        crate::msg::with("err.update.downloadFailed", &[("url", &url), ("e", e)])
+    };
     let mut resp = agent.get(url).call().map_err(|e| fail(&e))?;
     let total = resp.body().content_length().unwrap_or(0);
     let mut reader = resp.body_mut().with_config().limit(MAX_BYTES).reader();
@@ -96,11 +98,12 @@ fn newer(latest: &str, current: &str) -> Option<String> {
 /// Version of the latest release, if newer than this build.
 fn check() -> Result<Option<String>, String> {
     let body = get(&url("latest.json")?, &|_, _| {})?;
-    let v: serde_json::Value = serde_json::from_slice(&body).map_err(|_| "latest.json 格式錯誤")?;
+    let v: serde_json::Value =
+        serde_json::from_slice(&body).map_err(|_| "err.update.manifestInvalid")?;
     let latest = v
         .get("version")
         .and_then(|v| v.as_str())
-        .ok_or("latest.json 格式錯誤")?;
+        .ok_or("err.update.manifestInvalid")?;
     Ok(newer(latest, env!("CARGO_PKG_VERSION")))
 }
 
@@ -123,16 +126,19 @@ pub(crate) fn verify(data: &[u8], sig: &[u8], key: &str, version: &str) -> Resul
     };
     let pk = b64(key.as_bytes())
         .and_then(|k| minisign_verify::PublicKey::decode(&k).map_err(|e| e.to_string()))
-        .map_err(|e| format!("公鑰格式錯誤：{e}"))?;
+        .map_err(|e| crate::msg::with("err.update.badPublicKey", &[("e", &e)]))?;
     let sig = b64(sig)
         .and_then(|s| minisign_verify::Signature::decode(&s).map_err(|e| e.to_string()))
-        .map_err(|e| format!("簽章格式錯誤：{e}"))?;
+        .map_err(|e| crate::msg::with("err.update.badSignature", &[("e", &e)]))?;
     pk.verify(data, &sig, true)
-        .map_err(|e| format!("簽章驗證失敗：{e}"))?;
+        .map_err(|e| crate::msg::with("err.update.signatureFailed", &[("e", &e)]))?;
     match signed_version(sig.trusted_comment()) {
         Some(v) if version_key(v) == version_key(version) => Ok(()),
-        Some(v) => Err(format!("簽章驗證失敗：檔案是 v{v}，不是 v{version}")),
-        None => Err("簽章驗證失敗：簽章沒有標明版本".into()),
+        Some(v) => Err(crate::msg::with(
+            "err.update.signatureVersion",
+            &[("a", &v), ("b", &version)],
+        )),
+        None => Err("err.update.signatureNoVersion".into()),
     }
 }
 
@@ -140,16 +146,16 @@ pub(crate) fn verify(data: &[u8], sig: &[u8], key: &str, version: &str) -> Resul
 /// renamed but not overwritten).
 fn swap(exe: &Path, new: &[u8]) -> Result<(), String> {
     let (tmp, old) = (exe.with_extension("exe.new"), exe.with_extension("exe.old"));
-    fs::write(&tmp, new).map_err(|e| format!("無法寫入新版程式（資料夾不可寫入？）：{e}"))?;
+    fs::write(&tmp, new).map_err(|e| crate::msg::with("err.update.writeFailed", &[("e", &e)]))?;
     let _ = fs::remove_file(&old);
     if let Err(e) = fs::rename(exe, &old) {
         let _ = fs::remove_file(&tmp);
-        return Err(format!("無法替換程式：{e}"));
+        return Err(crate::msg::with("err.update.replaceFailed", &[("e", &e)]));
     }
     if let Err(e) = fs::rename(&tmp, exe) {
         let _ = fs::rename(&old, exe);
         let _ = fs::remove_file(&tmp);
-        return Err(format!("無法替換程式：{e}"));
+        return Err(crate::msg::with("err.update.replaceFailed", &[("e", &e)]));
     }
     Ok(())
 }
@@ -158,8 +164,8 @@ fn swap(exe: &Path, new: &[u8]) -> Result<(), String> {
 fn download(progress: &dyn Fn(u64, u64)) -> Result<PathBuf, String> {
     let key = option_env!("MMK_UPDATER_PUBKEY")
         .filter(|k| !k.is_empty())
-        .ok_or("這個版本沒有設定更新公鑰")?;
-    let version = check()?.ok_or("已是最新版本")?;
+        .ok_or("err.update.noPublicKey")?;
+    let version = check()?.ok_or("err.update.upToDate")?;
     let sig = get(&url(&format!("{EXE}.sig"))?, &|_, _| {})?;
     let new = get(&url(EXE)?, progress)?;
     verify(&new, &sig, key, &version)?;
@@ -302,7 +308,7 @@ pub async fn check_update(app: AppHandle) -> Result<UpdateState, String> {
 pub async fn install_update(app: AppHandle) -> Result<bool, String> {
     static BUSY: AtomicBool = AtomicBool::new(false);
     if BUSY.swap(true, Ordering::AcqRel) {
-        return Err("正在更新".into());
+        return Err("err.update.busy".into());
     }
     let a = app.clone();
     let done = tauri::async_runtime::spawn_blocking(move || {

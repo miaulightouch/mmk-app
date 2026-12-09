@@ -2,51 +2,51 @@
 // the game's flags add, then what is left (the target's own factor and the ±5% the game rolls). The numbers come
 // from the backend (`HitView.calc`); this only words them.
 import type { HitView, StepKind } from '@/types'
-import { N, t } from '@/lib/i18n'
+import { N, t, type Key } from '@/lib/i18n'
 
 export type { CalcSource, CalcStep, HitCalc, StepKind } from '@/types'
 
-export const STEP_NAME: Record<StepKind, string> = {
-  atk: N('攻擊力加成'),
-  dmg: N('傷害加成'),
-  taken: N('目標受到傷害'),
-  reduction: N('目標減傷'),
-  final: N('最終傷害'),
-  skillBonus: N('技能額外倍率'),
-  measured: N('實測係數'),
-  crit: N('暴擊'),
-  multiHit: N('多段'),
-  counter: N('反擊'),
-  rapid: N('連擊'),
-  break: N('破防'),
-  execute: N('處決'),
-  defence: N('目標防禦'),
-  other: N('協同加成'),
+export const STEP_NAME: Record<StepKind, Key> = {
+  atk: N('analysis.attackBonus'),
+  dmg: N('analysis.damageBonus'),
+  taken: N('analysis.targetDamageTaken'),
+  reduction: N('analysis.targetReduction'),
+  final: N('common.finalDamage'),
+  skillBonus: N('analysis.skillExtraMultiplier'),
+  measured: N('analysis.measuredFactor'),
+  crit: N('common.crit'),
+  multiHit: N('analysis.multiHit'),
+  counter: N('analysis.counter'),
+  rapid: N('analysis.rapid'),
+  break: N('analysis.break'),
+  execute: N('analysis.execute'),
+  defence: N('analysis.targetDefenceLabel'),
+  other: N('analysis.synergyBonus'),
 }
 
 /** Words for the game's marks on a hit, in the order shown; unknown ones as they come. */
-const TAG_NAME: Record<string, string> = {
-  break: N('破防'),
-  broken: N('破防中'),
-  breakExtended: N('延長破防'),
-  killed: N('擊殺'),
-  multiHit: N('多段'),
-  doubleHit: N('雙擊'),
-  powerful: N('強擊'),
-  rapid: N('連擊'),
-  counter: N('反擊'),
-  dot: N('持續傷害'),
-  ice: N('冰'),
-  fire: N('火'),
-  lightning: N('雷'),
-  holy: N('聖'),
-  dark: N('暗'),
-  bleed: N('流血'),
-  poison: N('毒'),
-  soul: N('靈魂'),
-  earth: N('地'),
-  wind: N('風'),
-  water: N('水'),
+const TAG_NAME: Record<string, Key> = {
+  break: N('analysis.break'),
+  broken: N('analysis.broken'),
+  breakExtended: N('analysis.breakExtended'),
+  killed: N('analysis.kill'),
+  multiHit: N('analysis.multiHit'),
+  doubleHit: N('analysis.doubleHit'),
+  powerful: N('analysis.strongHit'),
+  rapid: N('analysis.rapid'),
+  counter: N('analysis.counter'),
+  dot: N('analysis.dot'),
+  ice: N('analysis.ice'),
+  fire: N('analysis.fire'),
+  lightning: N('analysis.lightning'),
+  holy: N('analysis.holy'),
+  dark: N('analysis.dark'),
+  bleed: N('analysis.bleed'),
+  poison: N('analysis.poison'),
+  soul: N('analysis.soul'),
+  earth: N('analysis.earth'),
+  wind: N('analysis.wind'),
+  water: N('analysis.water'),
 }
 export const tagName = (tag: string) => (TAG_NAME[tag] ? t(TAG_NAME[tag]) : tag)
 export const tagsOf = (h: HitView) => (h.tags ?? []).filter((t) => t !== 'crit').sort((a, b) => order(a) - order(b))
@@ -59,7 +59,7 @@ export const calcOf = (h: HitView) => h.calc ?? null
 /** What a step's kind does with its sources: add them up, or (final damage) multiply. */
 export const multiplies = (k: StepKind) => k === 'final'
 /** Steps where only the biggest source counts (assumed). */
-export const STEP_NOTE: Partial<Record<StepKind, string>> = { other: N('只算最大的一個（推論）'), taken: N('協同類只算最大的一個（推論）') }
+export const STEP_NOTE: Partial<Record<StepKind, Key>> = { other: N('analysis.largestOnly'), taken: N('analysis.synergyLargestOnly') }
 
 /** A name as compared with another: no spaces around, no trailing `+` (an enhanced skill bears its effect's name). */
 const bareName = (s: string) => s.trim().replace(/\s*\++$/, '').trim()

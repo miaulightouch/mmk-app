@@ -215,7 +215,7 @@ export function sideText(f: Fight): string {
   const players = f.actors.filter((w) => w.kind === 'self' || w.kind === 'player').length + Math.max(0, f.count - f.actors.length)
   const pets = f.actors.filter((w) => w.kind === 'pet').length
   const rest = f.actors.length - players - pets + Math.max(0, f.count - f.actors.length)
-  return t('{n} 人', { n: players }) + (pets ? t('＋{n} 召喚物', { n: pets }) : '') + (rest ? t('＋{n} NPC', { n: rest }) : '')
+  return t('common.peopleN', { n: players }) + (pets ? t('analysis.plusSummons', { n: pets }) : '') + (rest ? t('analysis.plusNpcs', { n: rest }) : '')
 }
 
 /** A span of the fight as points [a, z). */

@@ -196,7 +196,7 @@ const { schedule } = useCanvas(
               casts: [],
               breaks: (v.breaks ?? [])
                 .filter(([t]) => t >= hi * S && t < (hi + 1) * S)
-                .map(([, k]) => names.monsterName(k) || text('目標')),
+                .map(([, k]) => names.monsterName(k) || text('common.target')),
             }
           : null
   },
@@ -236,7 +236,7 @@ onBeforeUnmount(() => {
   <div class="card" flex flex-col relative>
     <div class="card-head" justify-start>
       <h2 class="card-title">DPS</h2>
-      <span v-if="movable" class="hint">{{ t('點兩下還原') }}</span>
+      <span v-if="movable" class="hint">{{ t('meter.resetHint') }}</span>
     </div>
     <!-- The pointer is handled in src/lib/chart/timeGestures.ts. -->
     <div flex-1 relative min-h-0>

@@ -116,11 +116,11 @@ fn newer_offered(have: Option<&str>) -> Result<Option<String>, String> {
         &|_, _| {},
     )?;
     let v: serde_json::Value =
-        serde_json::from_slice(&body).map_err(|_| "core manifest 格式錯誤")?;
+        serde_json::from_slice(&body).map_err(|_| "err.core.manifestInvalid")?;
     let latest = v
         .get("version")
         .and_then(|v| v.as_str())
-        .ok_or("core manifest 格式錯誤")?
+        .ok_or("err.core.manifestInvalid")?
         .trim_start_matches('v')
         .to_string();
     if major(&latest) != Some(CONTRACT_MAJOR) {

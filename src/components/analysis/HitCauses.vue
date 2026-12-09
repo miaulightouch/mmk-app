@@ -227,8 +227,8 @@ function show(h: HitView) {
 <template>
   <div flex flex-col gap-1.5 pb-2>
     <p v-if="skill" flex items-center gap-1.5 px-3 text-xs>
-      <span text-muted>{{ t('只看') }}</span><b text-strong>{{ skill.name }}</b><span text-muted font-mono>{{ t('{n} 擊', { n: hits.length }) }}</span>
-      <button type="button" class="btn" py-0 text-xs @click="emit('clearSkill')">{{ t('看全部') }}</button>
+      <span text-muted>{{ t('analysis.only') }}</span><b text-strong>{{ skill.name }}</b><span text-muted font-mono>{{ t('analysis.hitsN', { n: hits.length }) }}</span>
+      <button type="button" class="btn" py-0 text-xs @click="emit('clearSkill')">{{ t('analysis.showAll') }}</button>
     </p>
     <div relative h-40 class="short:h-32">
       <!-- Up and down swipes scroll the page; the rest is the chart's. -->
@@ -239,23 +239,23 @@ function show(h: HitView) {
         <span font-mono text-muted>{{ clock(picked.t) }}</span>
         <b text-strong text-sm>{{ names.skillName(picked.skill) }}</b>
         <span font-mono text-strong text-sm :title="fmt(picked.amount)">{{ compact(picked.amount) }}</span>
-        <span v-if="picked.crit" rounded px-1 bg-accent text-on-accent font-semibold>{{ t('暴擊') }}</span>
+        <span v-if="picked.crit" rounded px-1 bg-accent text-on-accent font-semibold>{{ t('common.crit') }}</span>
         <span v-for="tag in tagsOf(picked)" :key="tag" rounded px-1 bg-raised text-text>{{ tagName(tag) }}</span>
         <span text-muted>→ {{ nameOf(picked.dst) }}</span>
         <span v-if="who !== picked.src" text-muted>（{{ nameOf(picked.src) }}）</span>
-        <span text-muted>{{ skill ? t('這個技能第 {n} 大', { n: rank }) : t('整場第 {n} 大', { n: rank }) }}</span>
+        <span text-muted>{{ skill ? t('analysis.biggestForSkill', { n: rank }) : t('analysis.biggestInFight', { n: rank }) }}</span>
       </p>
       <HitReceipt v-if="calc" :calc="calc" :skill="picked.skill" :amount="picked.amount" :absorbed="picked.absorbed ?? 0" :target="nameOf(picked.dst)" />
-      <p v-else-if="hasCalc" text-muted>{{ t('這一擊算不出明細（缺技能係數或施放者屬性）') }}</p>
+      <p v-else-if="hasCalc" text-muted>{{ t('analysis.noBreakdown') }}</p>
       <!-- Stacks it used up, and the hits (green on the chart) that had put them on. -->
       <section v-for="c in used" :key="c.key" rounded-lg border border-good border-opacity-40 px-2 py-1.5 flex flex-col gap-1>
         <h3 flex flex-wrap items-baseline gap-x-1.5>
-          <span text-muted>{{ t('用掉') }}</span><b text-good font-mono>{{ t('{n} 層', { n: c.stacks }) }}</b><b text-strong>{{ names.buffName(c.key) }}</b>
-          <span text-muted>{{ t('，來自 {n} 擊', { n: c.from.length }) }}</span>
+          <span text-muted>{{ t('analysis.consumed') }}</span><b text-good font-mono>{{ t('analysis.stacksN', { n: c.stacks }) }}</b><b text-strong>{{ names.buffName(c.key) }}</b>
+          <span text-muted>{{ t('analysis.fromHits', { n: c.from.length }) }}</span>
         </h3>
         <p flex flex-wrap gap-x-3 gap-y-0.5>
           <span v-for="[n, g] in usedBySkill(c)" :key="n" whitespace-nowrap>
-            {{ n }}<span text-muted font-mono> ×{{ g.hits }}・{{ t('{n} 層', { n: g.stacks }) }}</span>
+            {{ n }}<span text-muted font-mono> ×{{ g.hits }}・{{ t('analysis.stacksN', { n: g.stacks }) }}</span>
           </span>
         </p>
         <ol flex flex-col gap-0.5 max-h-40 overflow-auto>
@@ -264,48 +264,48 @@ function show(h: HitView) {
               <span w-12 shrink-0 text-right font-mono text-muted>{{ (f.hit.t - picked.t).toFixed(1) }}s</span>
               <span shrink-0 text-text>{{ names.skillName(f.hit.skill) }}</span>
               <span shrink-0 font-mono :class="f.hit.crit ? 'text-accent' : 'text-muted'">{{ compact(f.hit.amount) }}</span>
-              <b shrink-0 font-mono text-good>+{{ t('{n} 層', { n: f.stacks }) }}</b>
+              <b shrink-0 font-mono text-good>+{{ t('analysis.stacksN', { n: f.stacks }) }}</b>
             </button>
           </li>
         </ol>
       </section>
       <!-- Stacks it put on that a later hit used up. -->
       <p v-for="(x, i) in into" :key="'i' + i" flex flex-wrap items-baseline gap-x-1.5>
-        <span text-muted>{{ t('這一擊疊的') }}</span><b font-mono text-good>{{ t('{n} 層', { n: x.stacks }) }}</b><span>{{ names.buffName(x.key) }}</span>
-        <span text-muted>{{ t('在 {time} 被', { time: clock(x.hit.t) }) }}</span>
+        <span text-muted>{{ t('analysis.stackedHit') }}</span><b font-mono text-good>{{ t('analysis.stacksN', { n: x.stacks }) }}</b><span>{{ names.buffName(x.key) }}</span>
+        <span text-muted>{{ t('analysis.atTimeBy', { time: clock(x.hit.t) }) }}</span>
         <button type="button" class="btn" py-0 text-xs @click="show(x.hit)">{{ names.skillName(x.hit.skill) }} {{ compact(x.hit.amount) }}</button>
-        <span text-muted>{{ t('用掉') }}</span>
+        <span text-muted>{{ t('analysis.consumed') }}</span>
       </p>
       <!-- Side by side where there is room: the effects as wide as their lines, the chain before the hit what is left
            (16 rem at least, so each of its lines stays one line); what does not fit goes under. -->
       <div flex flex-wrap gap-x-4 gap-y-2>
-        <section v-for="[title, list, none] in [[N('目標身上'), onTarget, N('沒有效果')], [N('自己身上'), onSelf, N('沒有效果')]] as const" :key="title" min-w-0 max-w-full>
+        <section v-for="[title, list, none] in [[N('analysis.target'), onTarget, N('analysis.noEffects')], [N('analysis.yourself'), onSelf, N('analysis.noEffects')]] as const" :key="title" min-w-0 max-w-full>
           <h3 text-muted font-medium mb-0.5>{{ t(title) }}</h3>
-          <p v-if="!log.hasEffects" text-muted>{{ t('這場紀錄沒有效果資料（之後錄的才有）') }}</p>
+          <p v-if="!log.hasEffects" text-muted>{{ t('analysis.noEffectData') }}</p>
           <p v-else-if="!list.length" text-muted>{{ t(none) }}</p>
           <ul v-else flex flex-col gap-0.5>
             <li v-for="e in all ? list : list.slice(0, FEW)" :key="e.name" flex items-baseline gap-1.5 min-w-0>
               <span min-w-0 truncate :class="e.mine ? 'text-text' : 'text-muted'" :title="e.name">{{ e.name }}</span>
-              <b v-if="e.stacks > 1" shrink-0 font-mono text-strong whitespace-nowrap>{{ t('{n} 層', { n: e.stacks }) }}</b>
+              <b v-if="e.stacks > 1" shrink-0 font-mono text-strong whitespace-nowrap>{{ t('analysis.stacksN', { n: e.stacks }) }}</b>
               <span v-if="skillOf.has(e.key)" shrink-0 text-muted whitespace-nowrap>← {{ names.skillName(skillOf.get(e.key)!) }}</span>
-              <span v-if="e.count > 1" shrink-0 font-mono text-muted whitespace-nowrap :title="t('{n} 份同名效果', { n: e.count })">×{{ e.count }}</span>
-              <span v-if="!e.mine" shrink-0 text-muted whitespace-nowrap>{{ t('別人的') }}</span>
-              <span v-if="e.endedBy" shrink-0 text-accent whitespace-nowrap>{{ t('這一擊後消失') }}</span>
+              <span v-if="e.count > 1" shrink-0 font-mono text-muted whitespace-nowrap :title="t('analysis.sameNameEffects', { n: e.count })">×{{ e.count }}</span>
+              <span v-if="!e.mine" shrink-0 text-muted whitespace-nowrap>{{ t('analysis.others') }}</span>
+              <span v-if="e.endedBy" shrink-0 text-accent whitespace-nowrap>{{ t('analysis.goneAfterHit') }}</span>
             </li>
             <li v-if="!all && list.length > FEW">
-              <button type="button" class="btn-ghost" @click="all = true">{{ t('還有 {n} 種', { n: list.length - FEW }) }}</button>
+              <button type="button" class="btn-ghost" @click="all = true">{{ t('analysis.more', { n: list.length - FEW }) }}</button>
             </li>
           </ul>
         </section>
         <section min-w-0 flex-1 basis-64>
-          <h3 text-muted font-medium mb-0.5>{{ t('前 {n} 秒', { n: BEFORE_SECS }) }}</h3>
-          <p v-if="!chain.length" text-muted>{{ t('沒有其他動作') }}</p>
+          <h3 text-muted font-medium mb-0.5>{{ t('analysis.secondsBefore', { n: BEFORE_SECS }) }}</h3>
+          <p v-if="!chain.length" text-muted>{{ t('analysis.noOtherActions') }}</p>
           <ol v-else flex flex-col gap-0.5>
             <!-- One line each: the skill and the damage whole; only the target is cut short, when nothing else is left. -->
             <li v-for="(c, i) in chain" :key="i" flex items-baseline gap-1.5 min-w-0 whitespace-nowrap>
               <span w-10 shrink-0 text-right font-mono text-muted>{{ c.dt.toFixed(1) }}s</span>
               <template v-if="c.use">
-                <span shrink-0 text-muted>{{ t('施放') }}</span>
+                <span shrink-0 text-muted>{{ t('analysis.cast') }}</span>
                 <span min-w-0 truncate text-text :title="c.use">{{ c.use }}</span>
               </template>
               <template v-else-if="c.hit">

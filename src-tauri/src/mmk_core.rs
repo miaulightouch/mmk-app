@@ -221,4 +221,4 @@ pub fn set(d: Core) -> bool {
 }
 
 /// What the UI says while there is no core.
-pub const MISSING: &str = "需要連線取得核心";
+pub const MISSING: &str = "err.core.missing";

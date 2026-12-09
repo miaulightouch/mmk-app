@@ -21,10 +21,10 @@ const cards = computed<StatCard[]>(() => {
   if (has) for (const a of me ? [me] : v.actors) max = Math.max(max, a.maxHit)
   const big = (n: number) => (has ? { text: compact(n), full: fmt(n) } : { text: '—' })
   return [
-    { label: t('總傷害'), ...big(s?.total ?? 0) },
-    { label: t('最高一擊'), ...big(max) },
-    { label: t('戰鬥時間'), text: has ? dur(v.duration) : '—' },
-    { label: t('暴擊率'), text: has ? pct(s.crits / s.hits) : '—', spark: 'crit' },
+    { label: t('common.totalDamage'), ...big(s?.total ?? 0) },
+    { label: t('common.topHit'), ...big(max) },
+    { label: t('meter.fightTime'), text: has ? dur(v.duration) : '—' },
+    { label: t('common.critRate'), text: has ? pct(s.crits / s.hits) : '—', spark: 'crit' },
     { label: 'DPS', ...big(s?.dps ?? 0), accent: true, spark: 'dps' },
   ]
 })

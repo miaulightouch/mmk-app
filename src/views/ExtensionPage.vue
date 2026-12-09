@@ -37,7 +37,7 @@ watch(
         dispose()
       }
     } catch (e) {
-      error.value = t('擴充元件 {name} 無法顯示：{e}', { name: i.name, e: String(e) })
+      error.value = t('extension.showFailed', { name: i.name, e: String(e) })
     }
   },
   { immediate: true },
@@ -48,7 +48,7 @@ onBeforeUnmount(close)
 <template>
   <main class="page" min-h-0 overflow-auto data-extension-page :data-extension="id">
     <p v-if="error" p-4 text-bad>{{ error }}</p>
-    <p v-else-if="!info && list.length" p-4 text-muted>{{ t('沒有這個擴充元件頁面。') }}</p>
+    <p v-else-if="!info && list.length" p-4 text-muted>{{ t('extension.pageNotFound') }}</p>
     <div ref="el"></div>
   </main>
 </template>

@@ -24,11 +24,11 @@ const TD = 'px-2 py-0.5 border-b border-line/60 whitespace-nowrap @max-xl:px-1'
 const NUM = 'w-px text-right font-mono'
 /** Columns after the bar, and from what panel width each shows. */
 const COLS = [
-  { head: N('施放'), hide: '' },
-  { head: N('暴擊'), hide: '' },
-  { head: N('最高'), hide: '@max-md:hidden' },
-  { head: N('命中'), hide: '@max-lg:hidden' },
-  { head: N('平均'), hide: '@max-lg:hidden' },
+  { head: N('analysis.cast'), hide: '' },
+  { head: N('common.crit'), hide: '' },
+  { head: N('common.max'), hide: '@max-md:hidden' },
+  { head: N('common.hits'), hide: '@max-lg:hidden' },
+  { head: N('common.avg'), hide: '@max-lg:hidden' },
 ]
 
 /** A bar in its owner's color, darker at its start (as on the meter's skill table). */
@@ -52,18 +52,18 @@ const items = computed(() => {
     <table w-full text-xs class="border-separate border-spacing-0">
       <thead>
         <tr text-muted>
-          <th :class="[TH, 'w-px']">{{ t('技能') }}</th>
-          <th :class="TH">{{ t('傷害') }}</th>
+          <th :class="[TH, 'w-px']">{{ t('common.skill') }}</th>
+          <th :class="TH">{{ t('common.damage') }}</th>
           <th v-for="c in COLS" :key="c.head" :class="[TH, NUM, c.hide]">{{ t(c.head) }}</th>
         </tr>
       </thead>
       <tbody>
-        <tr v-for="r in items" :key="r.key" :title="owners ? t('{owner}：點一下看每一擊', { owner: r.owner }) : t('點一下看每一擊')" tabindex="0" cursor-pointer hover:bg-hover @click="emit('pick', r)" @keydown.enter="emit('pick', r)">
+        <tr v-for="r in items" :key="r.key" :title="owners ? t('analysis.ownerTapSeeEach', { owner: r.owner }) : t('analysis.tapSeeEach')" tabindex="0" cursor-pointer hover:bg-hover @click="emit('pick', r)" @keydown.enter="emit('pick', r)">
           <td :class="[TD, 'w-px']">
             <span flex items-center gap-1>
               <PopoverRoot v-if="owners">
                 <PopoverTrigger as-child>
-                  <button type="button" shrink-0 flex cursor-pointer rounded relative @click.stop class="after:(content-empty absolute -inset-x-1 -inset-y-1.5)" :aria-label="t('{owner}的技能', { owner: r.owner })"><SkillMark :keycap="r.slot" :color="r.color" /></button>
+                  <button type="button" shrink-0 flex cursor-pointer rounded relative @click.stop class="after:(content-empty absolute -inset-x-1 -inset-y-1.5)" :aria-label="t('analysis.ownerSkill', { owner: r.owner })"><SkillMark :keycap="r.slot" :color="r.color" /></button>
                 </PopoverTrigger>
                 <PopoverPortal>
                   <PopoverContent side="top" align="start" :side-offset="4" :collision-padding="8" class="pop" z-50 px-2 py-1 whitespace-nowrap :style="{ color: r.color }">{{ r.owner }}</PopoverContent>
@@ -84,12 +84,12 @@ const items = computed(() => {
           </td>
           <td v-for="(x, i) in r.cells" :key="i" :class="[TD, NUM, COLS[i]!.hide]">
             <!-- Damage without uses: set off by something else. -->
-            <span v-if="i === 0 && r.auto" font-sans text-muted :title="t('沒有施放紀錄：來自被動、持續效果或其他技能觸發')">{{ t('自動') }}</span>
+            <span v-if="i === 0 && r.auto" font-sans text-muted :title="t('analysis.noCastRecord')">{{ t('settings.general.auto') }}</span>
             <template v-else>{{ x }}</template>
           </td>
         </tr>
       </tbody>
     </table>
-    <p v-if="!rows.length" class="empty">{{ t('這段時間沒有傷害') }}</p>
+    <p v-if="!rows.length" class="empty">{{ t('analysis.noDamageInSpan') }}</p>
   </div>
 </template>

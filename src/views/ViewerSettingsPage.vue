@@ -39,14 +39,14 @@ const root = ref<HTMLElement | null>(null)
 useEscape(back)
 
 const UNITS = computed<{ value: Units; text: string }[]>(() => [
-  { value: 'cjk', text: t('萬、億') },
+  { value: 'cjk', text: t('common.cjkUnits') },
   { value: 'en', text: 'K、M、B' },
 ])
-const SMOOTH = computed(() => [...[0.25, 0.5, 1, 3, 5].map((n) => ({ value: n, text: t('{n} 秒', { n }) }))])
+const SMOOTH = computed(() => [...[0.25, 0.5, 1, 3, 5].map((n) => ({ value: n, text: t('common.secondsN', { n }) }))])
 const NAV = computed<{ value: NavMode; text: string }[]>(() => [
-  { value: 'full', text: t('圖示與名稱') },
-  { value: 'icon', text: t('僅圖示') },
-  { value: 'hidden', text: t('隱藏') },
+  { value: 'full', text: t('viewerSettings.iconsAndNames') },
+  { value: 'icon', text: t('viewerSettings.iconsOnly') },
+  { value: 'hidden', text: t('common.hide') },
 ])
 /** This device's language: its own, whatever the host's is (the side menu offers the same). */
 const lang = useLanguage()
@@ -83,26 +83,26 @@ void push.refresh()
 const pushHint = computed(() => {
   switch (push.state.value) {
     case 'on':
-      return t('這支手機已啟用推播。')
+      return t('viewerSettings.pushEnabled')
     case 'install':
-      return t('iPhone 要先用 Safari 的「分享」→「加入主畫面」，再從主畫面的 MMK 開啟這一頁（需要 iOS 16.4 以上）。')
+      return t('viewerSettings.iphoneHint')
     case 'denied':
-      return t('這支手機拒絕了通知權限。請到手機的設定裡允許 MMK 的通知，再回來啟用。')
+      return t('viewerSettings.permissionDenied')
     case 'unsupported':
-      return t('這個瀏覽器或連線不支援推播。需要 HTTPS 連線（例如 Tailscale 的網址）。')
+      return t('viewerSettings.pushUnsupported')
     default:
-      return t('關掉頁面也收得到。')
+      return t('viewerSettings.pushWorksClosed')
   }
 })
 const TABS = [
-  { key: 'display', text: N('顯示'), title: N('顯示') },
-  { key: 'combat', text: N('戰鬥'), title: N('戰鬥') },
-  { key: 'progress', text: N('進度'), title: N('進度') },
-  { key: 'character', text: N('角色'), title: N('角色') },
-  { key: 'notify', text: N('通知'), title: N('通知') },
-  { key: 'awake', text: N('螢幕常亮'), title: N('螢幕常亮') },
-  { key: 'link', text: N('連線'), title: N('連線') },
-  { key: 'about', text: N('關於'), title: N('關於 MMK') },
+  { key: 'display', text: N('common.display'), title: N('common.display') },
+  { key: 'combat', text: N('common.combat'), title: N('common.combat') },
+  { key: 'progress', text: N('common.progress'), title: N('common.progress') },
+  { key: 'character', text: N('common.character'), title: N('common.character') },
+  { key: 'notify', text: N('common.notifications'), title: N('common.notifications') },
+  { key: 'awake', text: N('viewerSettings.keepScreen'), title: N('viewerSettings.keepScreen') },
+  { key: 'link', text: N('viewerSettings.connection'), title: N('viewerSettings.connection') },
+  { key: 'about', text: N('common.about'), title: N('common.aboutMmk') },
 ] as const
 const route = useRoute()
 // Opened at a tab (the bell's 通知設定: ?tab=notify).
@@ -131,7 +131,7 @@ const scanning = ref(false)
     overflow-hidden
   >
     <TabsList
-      :aria-label="t('設定分類')"
+      :aria-label="t('settings.general.sections')"
       flex
       flex-col
       gap-0.5
@@ -167,53 +167,53 @@ const scanning = ref(false)
         <TabsContent v-for="tb in tabs" :key="tb.key" :value="tb.key" max-w-2xl outline-none>
           <h3 mb-3 text-base font-semibold>{{ t(tb.title) }}</h3>
           <p v-if="tb.key === 'notify'" mb-2 text-xs text-muted>
-            {{ t('只決定這台裝置要不要跳出；內容與時機由主機設定。') }}
+            {{ t('viewerSettings.popUpsHint') }}
           </p>
           <div class="card" rounded-xl divide-y divide-line>
             <template v-if="tb.key === 'display'">
-              <SettingRow :title="t('語言')">
-                <Select v-model="language" :options="LANG_OPTIONS" :label="t('語言')" min-w-40 w-max max-w-full />
+              <SettingRow :title="t('settings.general.language')">
+                <Select v-model="language" :options="LANG_OPTIONS" :label="t('settings.general.language')" min-w-40 w-max max-w-full />
               </SettingRow>
-              <SettingRow :title="t('數字單位')">
-                <Select v-model="units" :options="UNITS" :label="t('數字單位')" w-40 />
+              <SettingRow :title="t('settings.general.units')">
+                <Select v-model="units" :options="UNITS" :label="t('settings.general.units')" w-40 />
               </SettingRow>
-              <SettingRow v-if="!nav.drawer.value" :title="t('側邊選單')">
-                <Select v-model="nav.saved.value" :options="NAV" :label="t('側邊選單')" w-40 />
+              <SettingRow v-if="!nav.drawer.value" :title="t('viewerSettings.sideMenu')">
+                <Select v-model="nav.saved.value" :options="NAV" :label="t('viewerSettings.sideMenu')" w-40 />
               </SettingRow>
             </template>
             <template v-else-if="tb.key === 'combat'">
-              <SettingRow :title="t('列出寵物')" toggle>
-                <Toggle v-model="showPets" :label="t('列出寵物')" />
+              <SettingRow :title="t('settings.fights.showPets')" toggle>
+                <Toggle v-model="showPets" :label="t('settings.fights.showPets')" />
               </SettingRow>
-              <SettingRow :title="t('召喚物併入主人')" toggle>
-                <Toggle v-model="foldPets" :label="t('召喚物併入主人')" />
+              <SettingRow :title="t('settings.fights.mergeSummons')" toggle>
+                <Toggle v-model="foldPets" :label="t('settings.fights.mergeSummons')" />
               </SettingRow>
-              <SettingRow :title="t('隱藏 <1%')" :hint="t('名單超過 12 列時，先隱藏占比不到 1% 的。')" toggle>
-                <Toggle v-model="hideSmall" :label="t('隱藏 <1%')" />
+              <SettingRow :title="t('common.hideUnder1')" :hint="t('common.rosterHideNote')" toggle>
+                <Toggle v-model="hideSmall" :label="t('common.hideUnder1')" />
               </SettingRow>
-              <SettingRow :title="t('曲線平滑')" :hint="t('不會比「DPS 圖精細度」更細。')">
-                <Select v-model="smoothSecs" :options="SMOOTH" :label="t('曲線平滑')" w-40 />
+              <SettingRow :title="t('settings.fights.smoothing')" :hint="t('common.notFinerThanDps')">
+                <Select v-model="smoothSecs" :options="SMOOTH" :label="t('settings.fights.smoothing')" w-40 />
               </SettingRow>
-              <SettingRow :title="t('摘要卡片只算自己')" toggle>
-                <Toggle v-model="prefs.personal" :label="t('摘要卡片只算自己')" />
+              <SettingRow :title="t('common.summaryCardsCountOnly')" toggle>
+                <Toggle v-model="prefs.personal" :label="t('common.summaryCardsCountOnly')" />
               </SettingRow>
-              <SettingRow :title="t('DPS 圖縮放')">
-                <button type="button" class="btn" @click="chart.reset()">{{ t('重設') }}</button>
+              <SettingRow :title="t('viewerSettings.dpsChartZoom')">
+                <button type="button" class="btn" @click="chart.reset()">{{ t('viewerSettings.reset') }}</button>
               </SettingRow>
             </template>
             <template v-else-if="tb.key === 'progress'">
-              <SettingRow :title="t('隱藏會員任務')" toggle>
-                <Toggle v-model="hideMembershipMissions" :label="t('隱藏會員任務')" />
+              <SettingRow :title="t('settings.progress.hideMembership')" toggle>
+                <Toggle v-model="hideMembershipMissions" :label="t('settings.progress.hideMembership')" />
               </SettingRow>
             </template>
             <template v-else-if="tb.key === 'character'">
-              <SettingRow :title="t('角色頁的貨幣')" below>
+              <SettingRow :title="t('common.walletOnCharacterPage')" below>
                 <MoneyChoices grow />
               </SettingRow>
             </template>
             <template v-else-if="tb.key === 'notify'">
-              <SettingRow :title="t('跳出通知')" toggle>
-                <Toggle v-model="toasts" :label="t('跳出通知')" />
+              <SettingRow :title="t('viewerSettings.popUps')" toggle>
+                <Toggle v-model="toasts" :label="t('viewerSettings.popUps')" />
               </SettingRow>
               <SettingRow v-for="k in KINDS" :key="k.kind" :title="t(k.text)" :off="!toasts" toggle>
                 <Toggle
@@ -223,9 +223,9 @@ const scanning = ref(false)
                   @update:model-value="setPops(k.kind, !!$event)"
                 />
               </SettingRow>
-              <SettingRow :title="t('手機推播')" :hint="pushHint" wrap>
+              <SettingRow :title="t('settings.notify.channelPush')" :hint="pushHint" wrap>
                 <span v-if="push.error.value" text-xs text-bad role="alert">{{ host(push.error.value) }}</span>
-                <span v-else-if="push.tested.value" text-xs text-muted role="status">{{ t('已發出') }}</span>
+                <span v-else-if="push.tested.value" text-xs text-muted role="status">{{ t('settings.notify.sent') }}</span>
                 <button
                   v-if="push.state.value === 'off'"
                   type="button"
@@ -233,29 +233,29 @@ const scanning = ref(false)
                   :disabled="push.busy.value"
                   @click="push.enable"
                 >
-                  {{ t('在這支手機啟用推播') }}
+                  {{ t('viewerSettings.enablePush') }}
                 </button>
                 <template v-else-if="push.state.value === 'on'">
                   <button type="button" class="btn" :disabled="push.busy.value" @click="push.test">
-                    {{ t('測試推播') }}
+                    {{ t('viewerSettings.testPush') }}
                   </button>
                   <button type="button" class="btn" :disabled="push.busy.value" @click="push.disable">
-                    {{ t('關閉推播') }}
+                    {{ t('viewerSettings.disablePush') }}
                   </button>
                 </template>
               </SettingRow>
             </template>
             <template v-else-if="tb.key === 'awake'">
-              <SettingRow :title="t('開啟時詢問')" toggle>
-                <Toggle v-model="askOnOpen" :label="t('開啟時詢問')" />
+              <SettingRow :title="t('viewerSettings.askOnOpen')" toggle>
+                <Toggle v-model="askOnOpen" :label="t('viewerSettings.askOnOpen')" />
               </SettingRow>
-              <SettingRow :title="t('現在保持常亮')" :hint="t('離開頁面或切到背景後解除。')">
-                <button type="button" class="btn" @click="wake()">{{ t('保持常亮') }}</button>
+              <SettingRow :title="t('viewerSettings.keepOnNow')" :hint="t('viewerSettings.keepOnRelease')">
+                <button type="button" class="btn" @click="wake()">{{ t('viewerSettings.keepOn') }}</button>
               </SettingRow>
             </template>
             <template v-else-if="tb.key === 'link'">
-              <SettingRow :title="t('重新掃描 QR code')" :hint="t('換密鑰或切換管理模式時使用。')">
-                <button type="button" class="btn" @click="scanning = true">{{ t('掃描') }}</button>
+              <SettingRow :title="t('common.scanQrCodeAgain')" :hint="t('viewerSettings.rescanHint')">
+                <button type="button" class="btn" @click="scanning = true">{{ t('viewerSettings.scan') }}</button>
               </SettingRow>
             </template>
             <template v-else-if="tb.key === 'about'">
@@ -267,7 +267,7 @@ const scanning = ref(false)
       <footer flex items-center justify-end gap-2 px-6 py-2 bg-panel border-t border-line max-sm:px-3>
         <!-- With the admin key: to the host's settings. -->
         <ModeSwitch v-if="app.admin" mr-auto />
-        <button type="button" class="btn" min-w-20 @click="back">{{ t('關閉') }}</button>
+        <button type="button" class="btn" min-w-20 @click="back">{{ t('common.close') }}</button>
       </footer>
     </div>
     <ScanDialog v-model:open="scanning" @scanned="adopt" />

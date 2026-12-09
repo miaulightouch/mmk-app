@@ -78,9 +78,9 @@ async function remove() {
     meter.history = await api.fights()
     picked.value = new Set()
     // The fight going on is never deleted (it may have become so since it was picked).
-    report(n < ids.length ? t('已刪除 {n} 場戰鬥；進行中的戰鬥無法刪除。', { n }) : t('已刪除 {n} 場戰鬥。', { n }))
+    report(n < ids.length ? t('history.deletedNExceptLive', { n }) : t('history.deletedN', { n }))
   } catch (e) {
-    report(t('刪除失敗：{e}', { e: reason(e) }), true)
+    report(t('history.deleteFailed', { e: reason(e) }), true)
   } finally {
     busy.value = false
   }
@@ -90,9 +90,9 @@ async function save(id: number) {
   if (busy.value) return
   busy.value = true
   try {
-    report(t('已匯出到 {path}', { path: await api.exportFight(id) }))
+    report(t('history.exported', { path: await api.exportFight(id) }))
   } catch (e) {
-    report(t('匯出失敗：{e}', { e: reason(e) }), true)
+    report(t('history.exportFailed', { e: reason(e) }), true)
   } finally {
     busy.value = false
   }
@@ -102,7 +102,7 @@ async function openFolder() {
   try {
     await api.openRecordsDir()
   } catch (e) {
-    report(t('無法開啟戰鬥回放資料夾：{e}', { e: reason(e) }), true)
+    report(t('history.openFolderFailed', { e: reason(e) }), true)
   }
 }
 
@@ -110,40 +110,40 @@ const BOX = 'size-5 shrink-0 grid place-items-center rounded border border-line-
 </script>
 
 <template>
-  <Modal v-model:open="open" :title="t('戰鬥紀錄')" :description="viewer ? t('點一場戰鬥，用下方的播放列從頭重播。') : t('點一場戰鬥重播；勾選可刪除或匯出 JSON。')">
-    <div v-if="!items.length" class="empty">{{ t('還沒有戰鬥。') }}</div>
+  <Modal v-model:open="open" :title="t('common.fightHistory')" :description="viewer ? t('history.hintTouch') : t('history.hintDesktop')">
+    <div v-if="!items.length" class="empty">{{ t('history.empty') }}</div>
     <template v-else>
       <label v-if="!viewer" flex items-center gap-3 px-2 text-sm text-muted cursor-pointer>
-        <CheckboxRoot :model-value="all" :class="BOX" :disabled="!saved.length || busy" :aria-label="t('全選')" @update:model-value="pickAll(!!$event)">
+        <CheckboxRoot :model-value="all" :class="BOX" :disabled="!saved.length || busy" :aria-label="t('history.selectAll')" @update:model-value="pickAll(!!$event)">
           <CheckboxIndicator><Icon name="check" :size="12" /></CheckboxIndicator>
         </CheckboxRoot>
-        {{ t('全選（{n} / {total}）', { n: picked.size, total: saved.length }) }}
+        {{ t('history.selectAllCount', { n: picked.size, total: saved.length }) }}
       </label>
       <ul grid max-h-96 min-h-24 overflow-auto rounded-lg border border-line divide-y divide-line>
         <!-- No fight going on: following the live one waits for the next. -->
         <li v-if="!meter.current" flex items-center gap-3 px-2 py-1.5 class="hover:bg-white/5" :class="{ 'bg-white/8': meter.viewingId === null }">
           <button type="button" flex-1 min-w-0 text-left cursor-pointer @click="view()">
-            <span role="img" :aria-label="t('即時')" mr-1>🔴</span>{{ t('等待戰鬥') }}
+            <span role="img" :aria-label="t('history.live')" mr-1>🔴</span>{{ t('common.waitingFight') }}
           </button>
         </li>
         <li v-for="e in items" :key="e.id" flex items-center gap-3 px-2 py-1.5 class="hover:bg-white/5" :class="{ 'bg-white/8': isShown(e) }">
           <CheckboxRoot
             v-if="!viewer"
             :model-value="picked.has(e.id)" :class="BOX" :disabled="e.current || busy"
-            :aria-label="t('選取 {time}', { time: when(e.start) })" :title="e.current ? t('進行中的戰鬥不能刪除') : undefined"
+            :aria-label="t('history.selectOne', { time: when(e.start) })" :title="e.current ? t('history.liveNotDeletable') : undefined"
             @update:model-value="pick(e.id, !!$event)"
           >
             <CheckboxIndicator><Icon name="check" :size="12" /></CheckboxIndicator>
           </CheckboxRoot>
-          <button type="button" flex-1 min-w-0 grid text-left cursor-pointer :aria-current="isShown(e) || undefined" :title="t('檢視 {time}', { time: when(e.start) })" @click="view(e)">
+          <button type="button" flex-1 min-w-0 grid text-left cursor-pointer :aria-current="isShown(e) || undefined" :title="t('history.viewOne', { time: when(e.start) })" @click="view(e)">
             <span truncate :class="{ 'text-accent': isShown(e) }">
-              <span v-if="e.current" role="img" :aria-label="t('即時')" mr-1>🔴</span>{{ when(e.start) }} {{ names.zoneName(e.zone) }}
+              <span v-if="e.current" role="img" :aria-label="t('history.live')" mr-1>🔴</span>{{ when(e.start) }} {{ names.zoneName(e.zone) }}
             </span>
             <small text-xs text-muted truncate font-mono>
-              {{ dur(e.duration) }} · {{ compact(e.total) }} · {{ t('{n} 人', { n: e.actors }) }}<template v-if="e.player"> · {{ e.player }}</template>
+              {{ dur(e.duration) }} · {{ compact(e.total) }} · {{ t('common.peopleN', { n: e.actors }) }}<template v-if="e.player"> · {{ e.player }}</template>
             </small>
           </button>
-          <button v-if="!viewer" type="button" class="btn-icon" :disabled="busy" :title="t('匯出數據（JSON）')" :aria-label="t('匯出數據 {time}', { time: when(e.start) })" @click="save(e.id)">
+          <button v-if="!viewer" type="button" class="btn-icon" :disabled="busy" :title="t('history.exportJson')" :aria-label="t('history.exportOne', { time: when(e.start) })" @click="save(e.id)">
             <Icon name="download" />
           </button>
         </li>
@@ -151,10 +151,10 @@ const BOX = 'size-5 shrink-0 grid place-items-center rounded border border-line-
     </template>
     <p v-if="msg" text-xs break-all :class="failed ? 'text-bad' : 'text-muted'" role="status">{{ msg }}</p>
     <template #actions>
-      <button type="button" class="btn" @click="open = false">{{ t('關閉') }}</button>
-      <button v-if="!viewer" type="button" class="btn" @click="openFolder"><Icon name="file" />{{ t('開啟戰鬥回放資料夾') }}</button>
+      <button type="button" class="btn" @click="open = false">{{ t('common.close') }}</button>
+      <button v-if="!viewer" type="button" class="btn" @click="openFolder"><Icon name="file" />{{ t('history.openFolder') }}</button>
       <button v-if="!viewer" type="button" class="btn" text-bad :class="{ 'border-bad': confirming }" :disabled="!picked.size || busy" @click="remove">
-        <Icon name="trash" />{{ confirming ? t('確定刪除 {n} 場？', { n: picked.size }) : picked.size ? t('刪除 {n} 場', { n: picked.size }) : t('刪除') }}
+        <Icon name="trash" />{{ confirming ? t('history.confirmDelete', { n: picked.size }) : picked.size ? t('history.deleteN', { n: picked.size }) : t('history.delete') }}
       </button>
     </template>
   </Modal>

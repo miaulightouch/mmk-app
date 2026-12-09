@@ -18,8 +18,8 @@ const nav = useSideNav()
       data-menu-button
       class="btn-ghost"
       relative size-8 hover:bg-raised
-      :title="nav.expanded.value ? t('收合選單') : t('選單')"
-      :aria-label="t('選單')"
+      :title="nav.expanded.value ? t('nav.collapseMenu') : t('nav.menu')"
+      :aria-label="t('nav.menu')"
       :aria-expanded="nav.expanded.value"
       @click="nav.toggle()"
     >

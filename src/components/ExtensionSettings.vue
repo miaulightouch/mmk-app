@@ -7,7 +7,7 @@ import Icon from '@/components/Icon.vue'
 import Toggle from '@/components/ui/Toggle.vue'
 import { chain, moved } from '@/lib/extensionOrder'
 import type { ExtensionInfo, HookKind, HookOrder } from '@/lib/extensions'
-import { host, N, t } from '@/lib/i18n'
+import { host, N, t, type Key } from '@/lib/i18n'
 
 const props = defineProps<{ list: ExtensionInfo[] }>()
 const emit = defineEmits<{ removed: [id: string] }>()
@@ -15,11 +15,11 @@ const emit = defineEmits<{ removed: [id: string] }>()
 const off = defineModel<string[]>('off', { required: true })
 const order = defineModel<HookOrder>('order', { required: true })
 
-const KINDS: { kind: Exclude<HookKind, 'listen'>; title: string; hint: string }[] = [
-  { kind: 'preprocessor', title: N('前處理（preprocessor）'), hint: N('解碼前改寫遊戲訊息，由上往下依序執行。') },
-  { kind: 'middleware', title: N('中介（middleware）'), hint: N('解碼後、計算前改寫戰鬥資料，由上往下依序執行。') },
+const KINDS: { kind: Exclude<HookKind, 'listen'>; title: Key; hint: Key }[] = [
+  { kind: 'preprocessor', title: N('extension.preprocessorFull'), hint: N('extension.preprocessorHint') },
+  { kind: 'middleware', title: N('extension.middlewareFull'), hint: N('extension.middlewareHint') },
 ]
-const KIND_TEXT: Record<HookKind, string> = { listen: N('讀取'), preprocessor: N('前處理'), middleware: N('中介') }
+const KIND_TEXT: Record<HookKind, Key> = { listen: N('extension.listen'), preprocessor: N('extension.preprocessor'), middleware: N('extension.middleware') }
 
 const chains = computed(() =>
   KINDS.map((k) => ({ ...k, entries: chain(props.list, k.kind, order.value[k.kind]) })).filter((k) => k.entries.length),
@@ -91,18 +91,18 @@ function drop(kind: Exclude<HookKind, 'listen'>) {
           @click="remove(e)"
           @blur="removing === e.id && (removing = null)"
         >
-          {{ removing === e.id ? t('確認移除') : t('移除') }}
+          {{ removing === e.id ? t('extension.confirmRemove') : t('extension.remove') }}
         </button>
         <Toggle
           v-if="switchable(e)"
           :model-value="!off.includes(e.id)"
-          :label="t('啟用 {name}', { name: e.name })"
+          :label="t('extension.enable', { name: e.name })"
           @update:model-value="(v) => setOn(e.id, !!v)"
         />
       </div>
       <div col-span-full min-w-0 flex flex-col gap-0.5 :class="{ 'opacity-60': !e.enabled }">
-        <span v-if="e.error" text-xs text-bad class="[overflow-wrap:anywhere]">{{ t('未載入：{e}', { e: host(e.error) }) }}</span>
-        <span v-else-if="!e.enabled" class="hint">{{ t('已關閉') }}</span>
+        <span v-if="e.error" text-xs text-bad class="[overflow-wrap:anywhere]">{{ t('extension.notLoaded', { e: host(e.error) }) }}</span>
+        <span v-else-if="!e.enabled" class="hint">{{ t('extension.disabled') }}</span>
         <span v-else-if="e.description" class="hint">{{ e.description }}</span>
         <span v-for="h in e.hooks" :key="h.key" class="hint" data-extension-hook>
           {{ t(KIND_TEXT[h.kind]) }}・{{ h.name }}<template v-if="h.description">：{{ h.description }}</template>
@@ -111,11 +111,11 @@ function drop(kind: Exclude<HookKind, 'listen'>) {
       </div>
     </li>
   </ul>
-  <p v-if="removeError" px-4 pb-2 text-xs text-bad>{{ t('無法移除：{e}', { e: removeError }) }}</p>
+  <p v-if="removeError" px-4 pb-2 text-xs text-bad>{{ t('extension.removeFailed', { e: removeError }) }}</p>
 
   <section v-for="c in chains" :key="c.kind" px-4 py-3 border-t border-line :data-hook-chain="c.kind">
     <b font-medium text-sm>{{ t(c.title) }}</b>
-    <p class="hint" mb-2>{{ t('{hint}可拖曳或用箭頭排序。', { hint: t(c.hint) }) }}</p>
+    <p class="hint" mb-2>{{ t('extension.reorderHint', { hint: t(c.hint) }) }}</p>
     <ol flex flex-col gap-1 @dragover.prevent @drop.prevent="drop(c.kind)">
       <li
         v-for="(x, i) in c.entries"
@@ -148,7 +148,7 @@ function drop(kind: Exclude<HookKind, 'listen'>) {
           type="button"
           class="btn-icon !px-1 !min-w-7"
           :disabled="i === 0"
-          :aria-label="t('{name} 往上', { name: x.hook.name })"
+          :aria-label="t('common.moveUp', { name: x.hook.name })"
           disabled:opacity-30
           @click="move(c.kind, i, i - 1)"
         >
@@ -158,7 +158,7 @@ function drop(kind: Exclude<HookKind, 'listen'>) {
           type="button"
           class="btn-icon !px-1 !min-w-7"
           :disabled="i === c.entries.length - 1"
-          :aria-label="t('{name} 往下', { name: x.hook.name })"
+          :aria-label="t('common.moveDown', { name: x.hook.name })"
           disabled:opacity-30
           @click="move(c.kind, i, i + 1)"
         >

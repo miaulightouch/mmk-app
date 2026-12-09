@@ -69,7 +69,7 @@ const LOOK: Record<QuestPhase, string> = {
           :class="row.expired ? 'text-warn' : 'text-muted'"
           data-deadline
         >
-          {{ row.expired ? t('已截止') : t('剩餘 {time}', { time: until(row.deadline, now) }) }}
+          {{ row.expired ? t('quests.expired') : t('quests.timeLeft', { time: until(row.deadline, now) }) }}
         </span>
       </div>
       <p v-if="row.phase === 'open' && row.description" class="hint" text-xs mt-0.5 break-words>

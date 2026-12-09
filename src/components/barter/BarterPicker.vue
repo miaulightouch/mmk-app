@@ -85,12 +85,12 @@ function flipShop(k: number) {
 }
 const shopOpen = (v: View) => searching.value || unfolded.value.has(v.shop.key)
 const regionOpen = (k: string) => searching.value || !folded.value.has(k)
-const cycle = (s: BarterShop) => (s.cycle === 'weekly' ? t('每週') : t('每日'))
-const title = (p: BarterProduct) => (p.item || t('（名稱未知）')) + (p.amount > 1 ? ` ×${p.amount}` : '')
+const cycle = (s: BarterShop) => (s.cycle === 'weekly' ? t('common.weekly') : t('common.daily'))
+const title = (p: BarterProduct) => (p.item || t('common.nameUnknown')) + (p.amount > 1 ? ` ×${p.amount}` : '')
 </script>
 
 <template>
-  <Modal v-model:open="open" :title="t('新增追蹤')" :description="t('勾選要追蹤庫存的商品')">
+  <Modal v-model:open="open" :title="t('barter.addTracking')" :description="t('barter.pickProducts')">
     <label relative flex items-center>
       <Icon name="search" text-muted absolute left-2.5 pointer-events-none />
       <input
@@ -99,12 +99,12 @@ const title = (p: BarterProduct) => (p.item || t('（名稱未知）')) + (p.amo
         class="field"
         w-full
         pl-8
-        :placeholder="t('搜尋物品、商店、商人、地區')"
+        :placeholder="t('barter.searchPlaceholder')"
         data-search
       />
     </label>
     <div flex flex-col gap-1 overflow-y-auto min-h-0 h-[60vh] max-sm:h-[65vh] pr-1 data-picker>
-      <p v-if="!regions.length" class="empty">{{ t('沒有符合的項目') }}</p>
+      <p v-if="!regions.length" class="empty">{{ t('barter.noMatches') }}</p>
       <section v-for="g in regions" :key="g.regionKey" data-region>
         <button
           type="button"
@@ -124,7 +124,7 @@ const title = (p: BarterProduct) => (p.item || t('（名稱未知）')) + (p.amo
           <span size-8 shrink-0 grid place-items-center rounded-full bg-raised border border-line text-accent
             ><Icon name="pin" :size="18"
           /></span>
-          <b flex-1 min-w-0 truncate>{{ g.region || t('其他') }}</b>
+          <b flex-1 min-w-0 truncate>{{ g.region || t('common.other') }}</b>
           <span class="hint" tabular-nums>{{ g.items.length }}</span>
           <Icon name="chevron" text-muted :class="regionOpen(g.regionKey) ? '' : '-rotate-90'" />
         </button>
@@ -170,8 +170,8 @@ const title = (p: BarterProduct) => (p.item || t('（名稱未知）')) + (p.amo
                       ? 'border-accent text-accent'
                       : 'text-muted'
                 "
-                :title="t('全選／全不選')"
-                :aria-label="t('全選／全不選')"
+                :title="t('barter.selectAllOrNone')"
+                :aria-label="t('barter.selectAllOrNone')"
                 :aria-pressed="state(v) === 'some' ? 'mixed' : state(v) === 'all'"
                 :data-state="state(v)"
                 @click="toggleShop(v)"
@@ -206,7 +206,7 @@ const title = (p: BarterProduct) => (p.item || t('（名稱未知）')) + (p.amo
                           ><mark v-if="x.hit" class="bg-accent/90 text-on-accent rounded-sm px-0.5">{{ x.text }}</mark
                           ><template v-else>{{ x.text }}</template></template
                         ></span
-                      ><Tag v-if="p.scope === 'account'">{{ t('帳號共用') }}</Tag></span
+                      ><Tag v-if="p.scope === 'account'">{{ t('common.accountWide') }}</Tag></span
                     >
                     <span flex items-center gap-1 class="hint"
                       ><GameIcon kind="item" :name="p.priceIcon" :size="14" /><span
@@ -236,8 +236,8 @@ const title = (p: BarterProduct) => (p.item || t('（名稱未知）')) + (p.amo
       </section>
     </div>
     <template #actions>
-      <span class="hint" mr-auto self-center>{{ t('已追蹤 {n} 項', { n: tracked.length }) }}</span>
-      <button type="button" class="btn-primary" @click="open = false">{{ t('完成') }}</button>
+      <span class="hint" mr-auto self-center>{{ t('barter.trackedCount', { n: tracked.length }) }}</span>
+      <button type="button" class="btn-primary" @click="open = false">{{ t('common.done') }}</button>
     </template>
   </Modal>
 </template>

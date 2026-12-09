@@ -2,6 +2,7 @@
 // device. The game's own names are not translated (they are the fixture's). With MMK_SHOTS=<folder>, a picture of
 // each page in each language is kept there (for a look at how long texts fit).
 import { mkdirSync } from 'node:fs'
+import zhTW from '../src/locales/zh-TW'
 import { EFFECTS, expect, open, show, test } from './lib'
 
 const LANGS = [
@@ -171,5 +172,48 @@ test('the language menu shows its choice whole (nothing cut short with …) in e
     )
     expect(cut, JSON.stringify(c)).toEqual([])
     await ctx.close()
+  }
+})
+
+test('no page shows a key where its text should be, in any language', async ({ page }) => {
+  test.setTimeout(180_000)
+  const keys = Object.keys(zhTW)
+  const ROUTES = [
+    '',
+    '#/analysis',
+    '#/character',
+    '#/items',
+    '#/progress',
+    '#/quests',
+    '#/shops',
+    '#/altering',
+    '#/guild-chat',
+    '#/settings',
+    '#/host-settings',
+  ]
+  await open(page, { fights: [EFFECTS], viewer: true })
+  await show(page, EFFECTS)
+  for (const lang of ['zh-TW', 'ja', 'en']) {
+    await page.evaluate((id) => localStorage.setItem('mmk.lang', JSON.stringify(id)), lang)
+    await page.reload()
+    for (const r of ROUTES) {
+      await page.evaluate((h) => (location.hash = h), r)
+      await page.waitForTimeout(250)
+      // What a person can read: text, and the attributes that carry words.
+      const seen = await page.evaluate((ks) => {
+        const known = new Set(ks)
+        const out: string[] = []
+        const check = (v: string | null | undefined, where: string) => {
+          if (!v) return
+          for (const w of v.split(/[\s,，、:：()（）]+/)) if (known.has(w)) out.push(`${where}: ${w}`)
+        }
+        for (const el of document.querySelectorAll('*')) {
+          for (const a of ['title', 'aria-label', 'placeholder', 'alt', 'value'] as const) check(el.getAttribute(a), a)
+          for (const n of el.childNodes) if (n.nodeType === 3) check(n.textContent, 'text')
+        }
+        return out
+      }, keys)
+      expect(seen, `${lang} ${r || '#/'}`).toEqual([])
+    }
   }
 })

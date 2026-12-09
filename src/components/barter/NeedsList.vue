@@ -58,18 +58,18 @@ function up() {
   <section class="card px-3 py-2" flex flex-col gap-1 data-needs>
     <div flex items-center gap-2 data-needs-head>
       <h2 v-if="!bare" class="card-title" flex items-center gap-2>
-        {{ t('缺少的材料') }}
+        {{ t('barter.missingMaterials') }}
         <span v-if="hasInventory" tabular-nums :class="lacking.length ? 'text-warn' : 'text-accent'">{{
           lacking.length
         }}</span>
       </h2>
       <label v-if="canExpand && hasInventory" ml-auto flex items-center gap-2 text-sm data-needs-expand>
-        <Toggle v-model="expanding" :label="t('拆成基礎材料')" />
-        {{ t('拆成基礎材料') }}
+        <Toggle v-model="expanding" :label="t('barter.breakDownIntoBase')" />
+        {{ t('barter.breakDownIntoBase') }}
       </label>
     </div>
-    <p v-if="!hasInventory" class="hint">{{ t('還沒有背包資料，換區域或傳送後出現。') }}</p>
-    <p v-else-if="!lacking.length" class="hint">{{ t('材料都夠了') }}</p>
+    <p v-if="!hasInventory" class="hint">{{ t('barter.noBagData') }}</p>
+    <p v-else-if="!lacking.length" class="hint">{{ t('barter.enough') }}</p>
     <ul v-else flex flex-col gap-2>
       <li
         v-for="n in lacking"
@@ -85,17 +85,17 @@ function up() {
         <span flex-1 min-w-0>
           <span block break-words text-sm>{{ n.name }} ×{{ n.need }}</span>
           <span block break-words class="hint"
-            >{{ t('背包 {n}', { n: n.bag ?? 0 }) }}・{{ t('保管箱 {n}', { n: n.storage ?? 0 }) }}</span
+            >{{ t('barter.bag', { n: n.bag ?? 0 }) }}・{{ t('barter.storage', { n: n.storage ?? 0 }) }}</span
           >
         </span>
-        <span shrink-0 tabular-nums text-sm font-semibold text-warn>{{ t('缺 {n}', { n: n.missing ?? 0 }) }}</span>
+        <span shrink-0 tabular-nums text-sm font-semibold text-warn>{{ t('barter.short', { n: n.missing ?? 0 }) }}</span>
         <span
           v-if="arranging"
           shrink-0
           cursor-grab
           touch-none
           text-muted
-          :aria-label="t('拖曳排序')"
+          :aria-label="t('barter.dragReorder')"
           data-need-grip
           data-no-swipe
           @pointerdown="down($event, n.id)"
@@ -108,7 +108,7 @@ function up() {
       </li>
     </ul>
     <div v-if="expanding && made?.length" flex flex-col gap-1 data-needs-made>
-      <h3 class="hint">{{ t('要合成') }}</h3>
+      <h3 class="hint">{{ t('barter.craft') }}</h3>
       <ul flex flex-col gap-1>
         <li v-for="m in made" :key="m.key" flex items-center gap-2 min-w-0>
           <GameIcon kind="item" :name="m.icon" :size="24" />
@@ -118,16 +118,16 @@ function up() {
             type="button"
             class="hint underline"
             shrink-0
-            :title="t('換一條配方')"
+            :title="t('barter.otherRecipe')"
             @click="emit('nextRecipe', m.key)"
           >
-            {{ t('換一條配方') }} {{ m.pick + 1 }}/{{ m.ways }}
+            {{ t('barter.otherRecipe') }} {{ m.pick + 1 }}/{{ m.ways }}
           </button>
         </li>
       </ul>
     </div>
     <p v-if="hasInventory && unknown.length" class="hint">
-      {{ t('還不知道持有量：{names}', { names: unknown.map((n) => n.name).join('、') }) }}
+      {{ t('barter.holdingUnknown', { names: unknown.map((n) => n.name).join('、') }) }}
     </p>
   </section>
 </template>

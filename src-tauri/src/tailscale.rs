@@ -57,10 +57,11 @@ fn run(exe: &Path, args: &[&str]) -> Result<String, String> {
 
 /// This PC's name on its tailnet, from `tailscale status --json`; or why there is none.
 fn domain(exe: &Path) -> Result<String, String> {
-    let status = run(exe, &["status", "--json"]).map_err(|e| format!("Tailscale 沒有回應：{e}"))?;
+    let status = run(exe, &["status", "--json"])
+        .map_err(|e| crate::msg::with("err.tailscale.noResponse", &[("e", &e)]))?;
     let v: serde_json::Value = serde_json::from_str(&status).map_err(|e| e.to_string())?;
     if v["BackendState"].as_str() != Some("Running") {
-        return Err("Tailscale 沒有登入或沒有連線".into());
+        return Err("err.tailscale.notConnected".into());
     }
     let name = v["Self"]["DNSName"]
         .as_str()
@@ -72,10 +73,7 @@ fn domain(exe: &Path) -> Result<String, String> {
         .map(|a| a.iter().filter_map(|d| d.as_str()).collect())
         .unwrap_or_default();
     if name.is_empty() || !domains.contains(&name.as_str()) {
-        return Err(
-            "這個 tailnet 沒有開啟 HTTPS：到 Tailscale 管理後台的 DNS 頁開啟「HTTPS Certificates」"
-                .into(),
-        );
+        return Err("err.tailscale.httpsOff".into());
     }
     Ok(name)
 }
@@ -92,7 +90,7 @@ fn certificate(exe: &Path, dir: &Path, domain: &str) -> Result<Arc<rustls::Serve
         key.to_string_lossy().into_owned(),
     );
     run(exe, &["cert", "--cert-file", &c, "--key-file", &k, domain])
-        .map_err(|e| format!("無法取得 Tailscale 憑證：{e}"))?;
+        .map_err(|e| crate::msg::with("err.tailscale.certFailed", &[("e", &e)]))?;
     let chain = CertificateDer::pem_file_iter(&cert)
         .map_err(|e| e.to_string())?
         .collect::<Result<Vec<_>, _>>()
@@ -114,7 +112,7 @@ fn certificate(exe: &Path, dir: &Path, domain: &str) -> Result<Arc<rustls::Serve
 /// This PC's name on its tailnet right now (a quick local call), or why there is none. The name changes when
 /// the PC moves to another tailnet.
 pub fn current_domain() -> Result<String, String> {
-    let exe = exe().ok_or_else(|| "沒有安裝 Tailscale".to_string())?;
+    let exe = exe().ok_or_else(|| "err.tailscale.notInstalled".to_string())?;
     domain(&exe)
 }
 
@@ -122,7 +120,7 @@ pub fn current_domain() -> Result<String, String> {
 /// data folder). Blocks (the first certificate can take half a minute).
 pub fn https_for(dir: &Path, domain: &str) -> Https {
     let Some(exe) = exe() else {
-        return Https::Off("沒有安裝 Tailscale".into());
+        return Https::Off("err.tailscale.notInstalled".into());
     };
     match certificate(&exe, dir, domain) {
         Ok(config) => Https::Ready {

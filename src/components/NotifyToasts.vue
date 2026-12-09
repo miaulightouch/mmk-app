@@ -34,7 +34,7 @@ function openList(id: number) {
           <b font-medium text-text wrap-anywhere>{{ n.title }}</b>
           <span text-xs text-muted wrap-anywhere>{{ n.body }}</span>
         </button>
-        <button type="button" class="btn-ghost" size-7 shrink-0 :aria-label="t('關閉')" :title="t('關閉')" @click="notify.dismiss(n.id)">
+        <button type="button" class="btn-ghost" size-7 shrink-0 :aria-label="t('common.close')" :title="t('common.close')" @click="notify.dismiss(n.id)">
           <Icon name="close" :size="12" />
         </button>
       </div>

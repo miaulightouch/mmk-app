@@ -27,15 +27,15 @@ const web = computed(() => inTauri && !!app.config?.webEnabled)
 type Item = { name: string; text: string; icon: IconName; dot?: boolean; params?: Record<string, string> }
 const extensions = useExtensions()
 const pages = computed<Item[]>(() => [
-  { name: 'meter', text: t('傷害統計'), icon: 'meter' },
-  { name: 'analysis', text: t('戰鬥分析'), icon: 'analysis' },
-  { name: 'character', text: t('角色'), icon: 'person' },
-  { name: 'items', text: t('背包 / 倉庫'), icon: 'bag' },
-  { name: 'progress', text: t('每日／每週'), icon: 'tasks' },
-  { name: 'quests', text: t('任務／兼職'), icon: 'list' },
-  { name: 'shops', text: t('商店庫存追蹤'), icon: 'shop' },
-  { name: 'altering', text: t('加工追蹤'), icon: 'hammer' },
-  { name: 'guild-chat', text: t('公會聊天'), icon: 'chat' },
+  { name: 'meter', text: t('nav.damageMeter'), icon: 'meter' },
+  { name: 'analysis', text: t('nav.combatAnalysis'), icon: 'analysis' },
+  { name: 'character', text: t('common.character'), icon: 'person' },
+  { name: 'items', text: t('nav.bagStorage'), icon: 'bag' },
+  { name: 'progress', text: t('nav.dailyWeekly'), icon: 'tasks' },
+  { name: 'quests', text: t('nav.questsAndJobs'), icon: 'list' },
+  { name: 'shops', text: t('common.shopStock'), icon: 'shop' },
+  { name: 'altering', text: t('common.processing'), icon: 'hammer' },
+  { name: 'guild-chat', text: t('nav.guildChat'), icon: 'chat' },
   // Each page of each extension in use (lib/extensions.ts).
   ...extensionPages(extensions.value).map((p): Item => ({
     name: 'extension',
@@ -47,7 +47,7 @@ const pages = computed<Item[]>(() => [
 const key = (i: Item) => (i.params ? `${i.name}/${i.params.id}/${i.params.page}` : i.name)
 // A viewer's settings page holds its own display preferences only: no update to show.
 const foot = computed<Item[]>(() => [
-  { name: 'settings', text: t('設定'), icon: 'settings', dot: !readOnly() && !!update.latest },
+  { name: 'settings', text: t('nav.settings'), icon: 'settings', dot: !readOnly() && !!update.latest },
 ])
 
 /** Medium window: the names laid over the page for now. */
@@ -58,14 +58,14 @@ const panel = useTemplateRef('panel')
 onClickOutside(panel, () => over.value && (nav.open.value = false), { ignore: ['[data-menu-button]'] })
 
 const itemTitle = (i: Item) =>
-  i.dot && update.latest ? t('{name}（有新版本 v{v}）', { name: i.text, v: update.latest }) : i.text
+  i.dot && update.latest ? t('nav.updateAvailable', { name: i.text, v: update.latest }) : i.text
 </script>
 
 <template>
   <!-- Beside the page. Its width is the mode's; the names laid over the page reach past it. -->
   <nav
     v-if="nav.mode.value !== 'hidden'"
-    :aria-label="t('頁面')"
+    :aria-label="t('nav.pages')"
     class="relative z-30 transition-[width] duration-200 motion-reduce:transition-none"
     shrink-0
     :class="nav.mode.value === 'full' ? 'w-52' : 'w-14'"
@@ -100,8 +100,8 @@ const itemTitle = (i: Item) =>
               v-if="names"
               v-model="language.model.value"
               :options="language.options.value"
-              :label="t('語言')"
-              :title="t('語言')"
+              :label="t('settings.general.language')"
+              :title="t('settings.general.language')"
               w-full
               mb-1
             />
@@ -109,8 +109,8 @@ const itemTitle = (i: Item) =>
               v-else
               v-model="language.model.value"
               :options="language.options.value"
-              :label="t('語言')"
-              :title="t('語言')"
+              :label="t('settings.general.language')"
+              :title="t('settings.general.language')"
               icon="globe"
               class="nav-item justify-center"
               h-10
@@ -138,12 +138,12 @@ const itemTitle = (i: Item) =>
             class="nav-item"
             h-10
             :class="names ? 'px-3' : 'justify-center'"
-            :title="t('用手機開啟')"
-            :aria-label="t('用手機開啟')"
+            :title="t('common.openPhone')"
+            :aria-label="t('common.openPhone')"
             @click="$emit('web')"
           >
             <Icon name="qr" :size="20" />
-            <span v-if="names" truncate>{{ t('用手機開啟') }}</span>
+            <span v-if="names" truncate>{{ t('common.openPhone') }}</span>
           </button>
           <button
             v-if="k && nav.wide.value"
@@ -151,12 +151,12 @@ const itemTitle = (i: Item) =>
             class="nav-item"
             h-10
             :class="names ? 'px-3' : 'justify-center'"
-            :title="t('隱藏側欄（點左上角按鈕叫回）')"
-            :aria-label="t('隱藏側欄')"
+            :title="t('nav.hideSidebarHint')"
+            :aria-label="t('nav.hideSidebar')"
             @click="nav.hide()"
           >
             <Icon name="hide" :size="20" />
-            <span v-if="names" truncate>{{ t('隱藏側欄') }}</span>
+            <span v-if="names" truncate>{{ t('nav.hideSidebar') }}</span>
           </button>
         </div>
       </template>
@@ -183,8 +183,8 @@ const itemTitle = (i: Item) =>
         outline-none
         @open-auto-focus.prevent
       >
-        <DialogTitle sr-only>{{ t('選單') }}</DialogTitle>
-        <DialogDescription sr-only>{{ t('切換頁面') }}</DialogDescription>
+        <DialogTitle sr-only>{{ t('nav.menu') }}</DialogTitle>
+        <DialogDescription sr-only>{{ t('nav.switchPages') }}</DialogDescription>
         <div class="drawer-head" flex items-center gap-2 px-2 h-14 shrink-0 border-b border-line>
           <MenuLogo head />
           <span flex-1></span>
@@ -192,8 +192,8 @@ const itemTitle = (i: Item) =>
             type="button"
             class="btn-ghost"
             size-10
-            :title="t('關閉')"
-            :aria-label="t('關閉')"
+            :title="t('common.close')"
+            :aria-label="t('common.close')"
             @click="nav.open.value = false"
           >
             <Icon name="close" :size="18" />
@@ -217,8 +217,8 @@ const itemTitle = (i: Item) =>
           <Select
             v-model="language.model.value"
             :options="language.options.value"
-            :label="t('語言')"
-            :title="t('語言')"
+            :label="t('settings.general.language')"
+            :title="t('settings.general.language')"
             w-full
             mb-1
           />
@@ -245,7 +245,7 @@ const itemTitle = (i: Item) =>
             px-3
             @click=";((nav.open.value = false), $emit('web'))"
           >
-            <Icon name="qr" :size="20" /><span truncate>{{ t('用手機開啟') }}</span>
+            <Icon name="qr" :size="20" /><span truncate>{{ t('common.openPhone') }}</span>
           </button>
         </div>
       </DialogContent>

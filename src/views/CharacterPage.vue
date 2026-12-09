@@ -32,7 +32,7 @@ const prefs = usePrefsStore()
 const { c, records } = useCurrentCharacter()
 
 /** The places not made yet. */
-const TODO = [N('裝備規劃')]
+const TODO = [N('character.equipmentPlanning')]
 
 const left = computed(() => column(c.value, LEFT))
 const right = computed(() => column(c.value, RIGHT))
@@ -46,7 +46,7 @@ const jobIcon = computed(() => {
 const zoneName = computed(() => {
   const z = c.value?.zone
   if (z == null) return undefined
-  return names.zoneName(z) ?? (z ? t('區域 {key}', { key: z }) : t('未知區域'))
+  return names.zoneName(z) ?? (z ? t('character.zone', { key: z }) : t('character.unknownZone'))
 })
 
 /** Icons the app could not give (the client has none): the slot's letter stands in; not asked for twice. */
@@ -62,7 +62,7 @@ const failed = (url: string | undefined) => {
 }
 /** The wallet: the moneys chosen to show (here, or on the settings page), as the game names them. */
 const shown = (x: string) => questText(x, names.names.npcs, names.names.questWords ?? {})
-const moneyName = (m: { money: number; name: string }) => shown(m.name) || t('貨幣 {key}', { key: m.money })
+const moneyName = (m: { money: number; name: string }) => shown(m.name) || t('common.currencyLabel', { key: m.money })
 const moneyIcon = (m: { icon: string; rune: boolean }) => {
   const url = names.iconsReady && m.icon ? iconUrl(m.rune ? 'rune' : 'item', m.icon) : undefined
   return url && !broken.value.has(url) ? url : undefined
@@ -71,18 +71,18 @@ const money = computed(() =>
   wallet(records.value?.inventory, names.names.moneys ?? {}).filter((m) => !prefs.hiddenMoneys.includes(m.money)),
 )
 const moneyChoices = ref(false)
-const gearName = (g: Gear) => names.names.equipment[g.key] || t('裝備 {key}', { key: g.key })
+const gearName = (g: Gear) => names.names.equipment[g.key] || t('character.equipment', { key: g.key })
 /** Everything known of a piece, for its tooltip. */
 const gearTip = (g: Gear) =>
   [
     gearName(g),
     g.enhance ? `+${g.enhance}` : null,
-    t('屬性 {n}（基本 {base}）', { n: g.attribute.toLocaleString(), base: g.baseAttribute.toLocaleString() }),
-    g.durability != null ? t('耐久 {n}', { n: g.durability }) : null,
-    g.sockets ? t('鑲嵌 {n}/{max}', { n: g.socketed, max: g.sockets }) : null,
-    g.amplify ? t('增幅 {n}', { n: g.amplify }) : null,
-    g.rune ? t('已刻符文') : null,
-    g.enchanted ? t('已附魔') : null,
+    t('character.attributeBase', { n: g.attribute.toLocaleString(), base: g.baseAttribute.toLocaleString() }),
+    g.durability != null ? t('character.durability', { n: g.durability }) : null,
+    g.sockets ? t('character.sockets', { n: g.socketed, max: g.sockets }) : null,
+    g.amplify ? t('character.amplified', { n: g.amplify }) : null,
+    g.rune ? t('character.runeEngraved') : null,
+    g.enchanted ? t('character.enchanted') : null,
   ]
     .filter(Boolean)
     .join('\n')
@@ -91,7 +91,7 @@ const gearTip = (g: Gear) =>
 <template>
   <main class="page" min-h-0 overflow-auto p-3 max-sm:p-2>
     <p v-if="!known(c)" class="hint" grid place-items-center text-center h-full p-4 data-empty>
-      {{ t('還沒有角色資料，換區域或傳送後出現。') }}
+      {{ t('common.noCharacterData') }}
     </p>
 
     <div v-else class="grid gap-3 content-start">
@@ -165,10 +165,10 @@ const gearTip = (g: Gear) =>
                     <span v-if="s.gear.sockets" class="hint" tabular-nums data-sockets
                       >◆ {{ s.gear.socketed }}/{{ s.gear.sockets }}</span
                     >
-                    <span v-if="s.gear.rune" class="hint" data-rune>{{ t('符文') }}</span>
+                    <span v-if="s.gear.rune" class="hint" data-rune>{{ t('character.rune') }}</span>
                   </span>
                 </template>
-                <span v-else class="hint" block>{{ c?.equipmentKnown ? t('未裝備') : '—' }}</span>
+                <span v-else class="hint" block>{{ c?.equipmentKnown ? t('character.unequipped') : '—' }}</span>
               </span>
             </li>
           </ul>
@@ -192,20 +192,20 @@ const gearTip = (g: Gear) =>
             <img v-if="jobIcon" :src="jobIcon" alt="" w-16 h-16 object-contain />
             <Icon v-else name="person" :size="40" />
           </span>
-          <h2 text-lg font-semibold data-name>{{ c?.name ?? t('（還不知道名字）') }}</h2>
+          <h2 text-lg font-semibold data-name>{{ c?.name ?? t('character.nameUnknown') }}</h2>
           <p text-sm text-muted>
             <span v-if="c?.level != null" tabular-nums data-level>Lv.{{ c.level }}</span>
             <span v-if="c?.level != null && jobName"> · </span>
             <span v-if="jobName" data-job>{{ jobName }}</span>
           </p>
           <p v-if="c?.combatScore != null" data-combat-score>
-            <span class="hint" block>{{ t('戰鬥力') }}</span>
+            <span class="hint" block>{{ t('character.combatScore') }}</span>
             <span text-2xl font-semibold tabular-nums>{{ c.combatScore.toLocaleString() }}</span>
           </p>
           <p v-if="zoneName" inline-flex items-center justify-center gap-1 text-sm text-muted data-zone>
             <Icon name="pin" :size="14" />{{ zoneName }}
           </p>
-          <p v-if="c && !c.equipmentKnown" class="hint" data-gear-unknown>{{ t('裝備在換一次區域後顯示。') }}</p>
+          <p v-if="c && !c.equipmentKnown" class="hint" data-gear-unknown>{{ t('character.equipmentAfterZone') }}</p>
           <ul v-if="extra.length" class="hint" data-other-gear>
             <li v-for="g in extra" :key="g.key">
               {{ gearName(g) }}<template v-if="g.enhance"> +{{ g.enhance }}</template>
@@ -229,11 +229,11 @@ const gearTip = (g: Gear) =>
         text-left
         cursor-pointer
         hover:bg-raised
-        :title="t('選擇要顯示的貨幣')"
+        :title="t('character.chooseCurrencies')"
         data-currencies
         @click="moneyChoices = true"
       >
-        <span class="hint">{{ t('貨幣') }}</span>
+        <span class="hint">{{ t('character.currencies') }}</span>
         <span
           v-for="m in money"
           :key="m.money"
@@ -251,22 +251,22 @@ const gearTip = (g: Gear) =>
         <span v-if="!money.length" class="hint">—</span>
         <Icon name="settings" :size="14" ml-auto text-muted />
       </button>
-      <Modal v-model:open="moneyChoices" :title="t('角色頁的貨幣')" narrow>
+      <Modal v-model:open="moneyChoices" :title="t('common.walletOnCharacterPage')" narrow>
         <MoneyChoices />
         <template #actions>
           <button type="button" class="btn" data-money-choices-close @click="moneyChoices = false">
-            {{ t('關閉') }}
+            {{ t('common.close') }}
           </button>
         </template>
       </Modal>
       <!-- Not made yet: the runes, and planning equipment. Nothing is shown in them until they are. -->
       <div grid gap-3 md:grid-cols-2>
         <RunePanel :gear="c?.equipment ?? []" :held="records?.inventory?.socketables ?? []" />
-        <section v-for="k in TODO" :key="k" class="card" data-todo :data-todo-name="k">
+        <section v-for="k in TODO" :key="k" class="card" data-todo :data-todo-name="t(k)">
           <div class="card-head">
             <h2 class="card-title">{{ t(k) }}</h2>
           </div>
-          <p class="hint" px-3 pb-3>{{ t('尚未實作') }}</p>
+          <p class="hint" px-3 pb-3>{{ t('character.notImplemented') }}</p>
         </section>
       </div>
     </div>

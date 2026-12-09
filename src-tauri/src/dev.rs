@@ -64,9 +64,7 @@ pub(crate) async fn dev_replay(
     speed: Option<f64>,
 ) -> Result<(), String> {
     if dev_data_dir().is_none() && path.as_deref().is_some_and(|p| !p.is_empty()) {
-        return Err(
-            "重播只能在以 MMK_DATA_DIR 指定獨立資料夾啟動時使用，以免寫進真正的戰鬥紀錄".into(),
-        );
+        return Err("err.dev.replayNeedsDir".into());
     }
     *REPLAY.lock() = path
         .filter(|p| !p.is_empty())

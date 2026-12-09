@@ -18,8 +18,8 @@ const scaled = (n: number, unit: number, suffix: string) => {
 }
 
 /** Suffixes of 10^4 and 10^8: 萬／億 (万／億 in Japanese). */
-const wan = () => t('萬')
-const yi = () => t('億')
+const wan = () => t('common.unitWan')
+const yi = () => t('common.unitYi')
 
 export function compact(n: number) {
   if (units.value === 'en') {
@@ -58,7 +58,7 @@ export const pct = (x: number) => (x * 100).toFixed(1) + '%'
  */
 export function rankCount(shown: number, listed: number, total: number): string {
   if (!shown) return ''
-  return total > listed && shown === listed ? t('{total} 名・列出前 {listed}', { total, listed }) : t('{n} 名', { n: shown })
+  return total > listed && shown === listed ? t('common.topListed', { total, listed }) : t('common.playersN', { n: shown })
 }
 
 /** Date and 24-hour time, e.g. 2026/12/04 21:57. */

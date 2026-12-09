@@ -56,16 +56,16 @@ useTabSwipe(page, ['shops', 'needs'] as const, tab, () => !wide.value)
 /** Shops differ in height, so they flow down columns (up to three, each at least 16rem: with the materials' column, four in all) and fill each other's gaps. */
 const FLOW = { columns: '16rem 3', columnGap: '0.5rem' }
 
-const title = (r: BarterRow) => (r.item || t('（名稱未知）')) + (r.amount > 1 ? ` ×${r.amount}` : '')
+const title = (r: BarterRow) => (r.item || t('common.nameUnknown')) + (r.amount > 1 ? ` ×${r.amount}` : '')
 function hint(r: BarterRow) {
   const limit = !r.limit
-    ? t('不限購')
+    ? t('barter.noLimit')
     : r.scope === 'account'
-      ? t('每個帳號限購 {n} 次', { n: r.limit })
-      : t('每個角色限購 {n} 次', { n: r.limit })
-  return [`${r.priceItem} ×${r.price}`, limit, r.conditional ? t('需符合購買條件') : ''].filter(Boolean).join('・')
+      ? t('barter.limitPerAccount', { n: r.limit })
+      : t('barter.limitPerCharacter', { n: r.limit })
+  return [`${r.priceItem} ×${r.price}`, limit, r.conditional ? t('barter.conditionNote') : ''].filter(Boolean).join('・')
 }
-const cycle = (x: ShopStock) => (x.shop.cycle === 'weekly' ? t('每週') : t('每日'))
+const cycle = (x: ShopStock) => (x.shop.cycle === 'weekly' ? t('common.weekly') : t('common.daily'))
 const untrack = (key: number) => (tracked.value = tracked.value.filter((k) => k !== key))
 
 // Moving a shop: dragged, or by the arrows (a finger cannot drag a row of a list that scrolls).
@@ -103,7 +103,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
 <template>
   <main ref="page" class="page" min-h-0 overflow-auto p-2 flex flex-col gap-2>
     <p v-if="!char" class="empty" h-full grid place-items-center text-center>
-      {{ t('還沒有角色資料，換區域或傳送後出現。') }}
+      {{ t('common.noCharacterData') }}
     </p>
     <template v-else>
       <div flex flex-wrap items-center gap-1.5>
@@ -125,10 +125,10 @@ function step(shown: number[], i: number, by: -1 | 1) {
           <span size-16 grid place-items-center rounded-full bg-raised border border-line text-accent
             ><Icon name="shop" :size="32"
           /></span>
-          <h2 text-base font-semibold>{{ t('商店庫存追蹤') }}</h2>
-          <p class="hint" text-sm>{{ t('挑選商品，就會列出剩餘次數與重置時間。') }}</p>
+          <h2 text-base font-semibold>{{ t('common.shopStock') }}</h2>
+          <p class="hint" text-sm>{{ t('barter.emptyHint') }}</p>
           <button type="button" class="btn-primary" data-add @click="adding = true">
-            <Icon name="plus" />{{ t('新增追蹤') }}
+            <Icon name="plus" />{{ t('barter.addTracking') }}
           </button>
         </div>
       </div>
@@ -139,10 +139,10 @@ function step(shown: number[], i: number, by: -1 | 1) {
           <div flex items-center gap-2 data-tools>
             <LabelSwitch
               v-model="byArea"
-              :off-text="t('自由')"
-              :on-text="t('地區')"
-              :label="t('排列方式')"
-              :title="t('排列方式：地區／自由')"
+              :off-text="t('barter.free')"
+              :on-text="t('barter.area')"
+              :label="t('barter.layout')"
+              :title="t('barter.layoutChoice')"
             />
             <button
               type="button"
@@ -152,10 +152,10 @@ function step(shown: number[], i: number, by: -1 | 1) {
               data-arrange
               @click="arranging = !arranging"
             >
-              <Icon name="grip" />{{ t('排序') }}
+              <Icon name="grip" />{{ t('barter.reorder') }}
             </button>
-            <button type="button" class="btn-primary" data-add :aria-label="t('新增追蹤')" @click="adding = true">
-              <Icon name="plus" /><span max-sm:hidden>{{ t('新增追蹤') }}</span>
+            <button type="button" class="btn-primary" data-add :aria-label="t('barter.addTracking')" @click="adding = true">
+              <Icon name="plus" /><span max-sm:hidden>{{ t('barter.addTracking') }}</span>
             </button>
           </div>
         </Teleport>
@@ -163,8 +163,8 @@ function step(shown: number[], i: number, by: -1 | 1) {
         <div v-if="!wide" class="tab-bar bleed-page" shrink-0 role="tablist" data-tabs>
           <button
             v-for="x in [
-              { id: 'shops', label: t('商店') },
-              { id: 'needs', label: t('缺少的材料') + (inventory ? ` ${lacking.length}` : '') },
+              { id: 'shops', label: t('barter.shops') },
+              { id: 'needs', label: t('barter.missingMaterials') + (inventory ? ` ${lacking.length}` : '') },
             ] as const"
             :key="x.id"
             type="button"
@@ -184,7 +184,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
                 <span size-6 grid place-items-center rounded-full bg-raised border border-line text-accent
                   ><Icon name="pin" :size="14"
                 /></span>
-                <span flex-1 min-w-0 break-words>{{ g.region || t('其他') }}</span>
+                <span flex-1 min-w-0 break-words>{{ g.region || t('common.other') }}</span>
                 <template v-if="arranging && g.regionKey">
                   <button
                     type="button"
@@ -192,7 +192,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
                     p-1
                     disabled:opacity-30
                     :disabled="gi === 0"
-                    :aria-label="t('{name} 往上', { name: g.region })"
+                    :aria-label="t('common.moveUp', { name: g.region })"
                     data-region-up
                     @click="stepRegion(gi, -1)"
                   >
@@ -204,7 +204,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
                     p-1
                     disabled:opacity-30
                     :disabled="gi >= placed - 1"
-                    :aria-label="t('{name} 往下', { name: g.region })"
+                    :aria-label="t('common.moveDown', { name: g.region })"
                     data-region-down
                     @click="stepRegion(gi, 1)"
                   >
@@ -251,7 +251,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
                         p-1
                         disabled:opacity-30
                         :disabled="i === 0"
-                        :aria-label="t('{name} 往上', { name: x.shop.name })"
+                        :aria-label="t('common.moveUp', { name: x.shop.name })"
                         @click="
                           step(
                             g.items.map((y) => y.shop.key),
@@ -268,7 +268,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
                         p-1
                         disabled:opacity-30
                         :disabled="i === g.items.length - 1"
-                        :aria-label="t('{name} 往下', { name: x.shop.name })"
+                        :aria-label="t('common.moveDown', { name: x.shop.name })"
                         @click="
                           step(
                             g.items.map((y) => y.shop.key),
@@ -300,8 +300,8 @@ function step(shown: number[], i: number, by: -1 | 1) {
                       <span flex-1 min-w-0>
                         <span flex flex-wrap items-center gap-x-1.5 min-w-0 text-sm>
                           <span break-words min-w-0>{{ title(r) }}</span>
-                          <Tag v-if="r.scope === 'account'" data-account>{{ t('帳號共用') }}</Tag>
-                          <Tag v-if="r.conditional">{{ t('有條件') }}</Tag>
+                          <Tag v-if="r.scope === 'account'" data-account>{{ t('common.accountWide') }}</Tag>
+                          <Tag v-if="r.conditional">{{ t('barter.condition') }}</Tag>
                         </span>
                         <span flex items-center gap-1 class="hint"
                           ><GameIcon kind="item" :name="r.priceIcon" :size="14" />{{ r.priceItem }} ×{{ r.price }}</span
@@ -314,13 +314,13 @@ function step(shown: number[], i: number, by: -1 | 1) {
                         font-semibold
                         :class="r.left === 0 ? 'text-muted' : 'text-accent'"
                         data-left
-                        >{{ !r.limit ? t('不限') : r.left === 0 ? t('已買完') : `${r.left}/${r.limit}` }}</span
+                        >{{ !r.limit ? t('barter.unlimited') : r.left === 0 ? t('barter.soldOut') : `${r.left}/${r.limit}` }}</span
                       >
                       <button
                         type="button"
                         class="btn-ghost"
                         p-1
-                        :aria-label="t('取消追蹤 {name}', { name: title(r) })"
+                        :aria-label="t('barter.untrack', { name: title(r) })"
                         @click="untrack(r.key)"
                       >
                         <Icon name="close" :size="14" />

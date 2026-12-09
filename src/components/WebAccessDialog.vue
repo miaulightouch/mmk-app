@@ -33,12 +33,12 @@ const adminOn = computed(() => !!access.value?.urls.some((u) => u.adminUrl))
 </script>
 
 <template>
-  <Modal v-model:open="open" :title="t('用手機開啟')" :description="t('掃描 QR code 或複製網址，在手機上開啟。')">
+  <Modal v-model:open="open" :title="t('common.openPhone')" :description="t('webAccess.instruction')">
     <p v-if="access?.error" text-bad>{{ hostText(access.error) }}</p>
-    <p v-else-if="!access?.urls.length" text-muted>{{ t('找不到這台電腦的網路位址。') }}</p>
+    <p v-else-if="!access?.urls.length" text-muted>{{ t('webAccess.noAddress') }}</p>
     <template v-else>
       <!-- Admin mode on: a link for each mode. -->
-      <div v-if="adminOn" role="radiogroup" :aria-label="t('模式')" flex gap-2>
+      <div v-if="adminOn" role="radiogroup" :aria-label="t('webAccess.mode')" flex gap-2>
         <button
           v-for="m in (['view', 'admin'] as const)"
           :key="m"
@@ -48,14 +48,14 @@ const adminOn = computed(() => !!access.value?.urls.some((u) => u.adminUrl))
           class="btn aria-checked:(bg-raised text-text border-accent)"
           @click="mode = m"
         >
-          {{ m === 'view' ? t('檢視模式') : t('管理模式') }}
+          {{ m === 'view' ? t('settings.remote.view') : t('settings.remote.admin') }}
         </button>
       </div>
       <!-- Little room (by the dialog's own width): the networks go under the code. -->
       <div flex flex-col items-center gap-3 :class="{ '@md:(flex-row items-start)': access.urls.length > 1 }">
         <!-- SVG made by the app itself. -->
         <div shrink-0 class="*:(block size-44 rounded-lg)" v-html="link!.qr"></div>
-        <div v-if="access.urls.length > 1" role="radiogroup" :aria-label="t('網路')" flex flex-col gap-1 min-w-0 w-full class="@md:flex-1">
+        <div v-if="access.urls.length > 1" role="radiogroup" :aria-label="t('webAccess.network')" flex flex-col gap-1 min-w-0 w-full class="@md:flex-1">
           <button
             v-for="(u, i) in access.urls"
             :key="u.url"
@@ -73,17 +73,17 @@ const adminOn = computed(() => !!access.value?.urls.some((u) => u.adminUrl))
       </div>
       <div flex gap-2 items-center>
         <code flex-1 font-mono text-xs wrap-anywhere select-text>{{ link!.url }}</code>
-        <button type="button" class="btn" @click="copy(link!.url)">{{ copied ? t('已複製') : t('複製') }}</button>
+        <button type="button" class="btn" @click="copy(link!.url)">{{ copied ? t('webAccess.copied') : t('webAccess.copy') }}</button>
       </div>
       <small text-xs text-muted>
-        {{ t('手機要和這台電腦在同一個網路。連結含存取密鑰，請勿外流。') }}
+        {{ t('webAccess.sameNetwork') }}
       </small>
       <small v-if="access.httpsOff" text-xs text-muted>
-        {{ t('要保持螢幕常亮需用 Tailscale：{why}。', { why: hostText(access.httpsOff) }) }}
+        {{ t('webAccess.keepOnNeedsTailscale', { why: hostText(access.httpsOff) }) }}
       </small>
     </template>
     <template #actions>
-      <button type="button" class="btn-primary" @click="open = false">{{ t('關閉') }}</button>
+      <button type="button" class="btn-primary" @click="open = false">{{ t('common.close') }}</button>
     </template>
   </Modal>
 </template>
