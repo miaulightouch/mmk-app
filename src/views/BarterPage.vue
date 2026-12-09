@@ -96,10 +96,8 @@ const unknown = computed(() => wanted.value.filter((n) => n.missing === null))
 const open = computed(() => stocks.value.reduce((n, x) => n + x.rows.filter((r) => r.left > 0).length, 0))
 const total = computed(() => stocks.value.reduce((n, x) => n + x.rows.length, 0))
 
-/** As many columns as fit cards of at least 16rem, up to five (the gaps are 0.5rem). */
-const COLUMNS = { gridTemplateColumns: 'repeat(auto-fill, minmax(max(16rem, calc((100% - 2rem) / 5)), 1fr))' }
-/** Shops differ in height, so they flow down columns (up to four, each at least 16rem) and fill each other's gaps. */
-const FLOW = { columns: '16rem 4', columnGap: '0.5rem' }
+/** Shops differ in height, so they flow down columns (up to three, each at least 16rem: with the materials' column, four in all) and fill each other's gaps. */
+const FLOW = { columns: '16rem 3', columnGap: '0.5rem' }
 
 const title = (r: BarterRow) => (r.item || t('（名稱未知）')) + (r.amount > 1 ? ` ×${r.amount}` : '')
 function hint(r: BarterRow) {
