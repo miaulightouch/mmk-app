@@ -1259,10 +1259,7 @@ export type AlteringFacility = 'unknown' | 'metal' | 'wood' | 'cloth' | 'leather
 /**
  * What the character holds: items by kind, and money.
  */
-export type InventoryState = {
-  items: Array<ItemStockState>
-  wallet: Array<MoneyStockState>
-}
+export type InventoryState = { items: Array<ItemStockState>; wallet: Array<MoneyStockState> }
 
 /**
  * How many of an item (`BarterProduct.price_key`) are in the bag and in the storages.
@@ -1280,10 +1277,7 @@ export type ItemStockState = {
 /**
  * How much of a money (`BarterProduct.price_money`) is held.
  */
-export type MoneyStockState = {
-  money: number
-  amount: number
-}
+export type MoneyStockState = { money: number; amount: number }
 
 /**
  * A quest of the character's, as the game told it (text may hold the game's own markers).
