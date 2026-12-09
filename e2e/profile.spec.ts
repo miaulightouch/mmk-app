@@ -52,7 +52,9 @@ for (const [lang, text] of Object.entries(WARNING)) {
       return { got: rgb(getComputedStyle(f).backgroundColor), want: rgb(want), named: want }
     })
     expect(colors.named, '--colors-warn').not.toBe('')
-    colors.got.forEach((v, i) => expect(Math.abs(v - colors.want[i]!), `${colors.got} vs ${colors.want}`).toBeLessThanOrEqual(2))
+    colors.got.forEach((v, i) =>
+      expect(Math.abs(v - colors.want[i]!), `${colors.got} vs ${colors.want}`).toBeLessThanOrEqual(2),
+    )
     const dir = process.env.MMK_SHOTS
     if (dir) {
       mkdirSync(dir, { recursive: true })

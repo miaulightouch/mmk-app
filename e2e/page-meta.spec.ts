@@ -20,6 +20,8 @@ for (const [hash, sel] of [
     expect(b.x + b.width, 'past the window').toBeLessThanOrEqual(vw + 0.5)
     expect(b.x, 'not at the right half').toBeGreaterThan(vw / 2 - 20)
     expect(b.y + b.height, 'outside the header').toBeLessThanOrEqual(h.y + h.height + 0.5)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 'page scrolls sideways').toBe(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 'page scrolls sideways').toBe(
+      0,
+    )
   })
 }

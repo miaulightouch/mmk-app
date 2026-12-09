@@ -41,7 +41,7 @@ function show(money: number, on: boolean | undefined) {
   <ul v-if="moneys.length" grid gap-2 data-money-choices>
     <li v-for="m in moneys" :key="m.money" flex items-center gap-2 :data-money-choice="m.money">
       <img v-if="m.icon" :src="m.icon" alt="" w-6 h-6 object-contain />
-      <span flex-1 min-w-0 truncate>{{ m.name }}</span>
+      <span flex-1 min-w-0 break-words>{{ m.name }}</span>
       <Toggle :model-value="shown(m.money)" :label="m.name" @update:model-value="show(m.money, $event)" />
     </li>
   </ul>

@@ -5,11 +5,16 @@ import type { Page } from '@playwright/test'
 import { expect, open, test } from './lib'
 
 /** What a phone's browser has for push, made up: no permission asked of anyone, and a subscription to nowhere. */
-async function fakeBrowser(page: Page, how: { permission?: NotificationPermission; ios?: boolean; push?: boolean } = {}) {
+async function fakeBrowser(
+  page: Page,
+  how: { permission?: NotificationPermission; ios?: boolean; push?: boolean } = {},
+) {
   await page.addInitScript((how) => {
     const w = window as unknown as Record<string, unknown>
     if (how.ios) {
-      Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148' })
+      Object.defineProperty(navigator, 'userAgent', {
+        get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148',
+      })
     }
     if (how.push === false) {
       delete w.PushManager
@@ -20,7 +25,10 @@ async function fakeBrowser(page: Page, how: { permission?: NotificationPermissio
     const subscription = {
       endpoint: 'https://web.push.apple.com/made-up',
       options: { applicationServerKey: key.buffer },
-      toJSON: () => ({ endpoint: 'https://web.push.apple.com/made-up', keys: { p256dh: 'B' + 'A'.repeat(86), auth: 'A'.repeat(22) } }),
+      toJSON: () => ({
+        endpoint: 'https://web.push.apple.com/made-up',
+        keys: { p256dh: 'B' + 'A'.repeat(86), auth: 'A'.repeat(22) },
+      }),
       unsubscribe: async () => ((sub = null), true),
     }
     const registration = {
@@ -38,7 +46,11 @@ async function fakeBrowser(page: Page, how: { permission?: NotificationPermissio
     Object.defineProperty(Notification, 'permission', { get: () => permission })
     Notification.requestPermission = async () => (permission = how.permission === 'denied' ? 'denied' : 'granted')
     Object.defineProperty(navigator, 'serviceWorker', {
-      value: { register: async () => registration, getRegistration: async () => registration, ready: Promise.resolve(registration) },
+      value: {
+        register: async () => registration,
+        getRegistration: async () => registration,
+        ready: Promise.resolve(registration),
+      },
     })
     ;(w as { PushManager?: unknown }).PushManager = function PushManager() {}
   }, how)
@@ -60,7 +72,9 @@ test('a phone turns push on, tries it and turns it off', async ({ page }) => {
   await page.getByRole('button', { name: '測試推播' }).click()
   await expect(page.getByRole('status').filter({ hasText: '已發出' })).toBeVisible()
   const id = await page.evaluate(() => localStorage.getItem('mmk.deviceId'))
-  expect(await page.evaluate(() => (window as unknown as { __fixturePushTests?: string[] }).__fixturePushTests)).toEqual([id])
+  expect(
+    await page.evaluate(() => (window as unknown as { __fixturePushTests?: string[] }).__fixturePushTests),
+  ).toEqual([id])
   await page.getByRole('button', { name: '關閉推播' }).click()
   await expect(page.getByRole('button', { name: '在這支手機啟用推播' })).toBeVisible()
 })

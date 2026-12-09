@@ -79,7 +79,9 @@ test('numbers are in 萬／億 in Chinese and Japanese, K／M／B in English, un
   }
 })
 
-test('“follow game version” shows 正體中文 for TW and Japanese for JP, and moves when the host changes service', async ({ browser }) => {
+test('“follow game version” shows 正體中文 for TW and Japanese for JP, and moves when the host changes service', async ({
+  browser,
+}) => {
   const ctx = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 800 } })
   const page = await ctx.newPage()
   await page.addInitScript(() => localStorage.setItem('mmk.lang', JSON.stringify('region')))
@@ -87,7 +89,9 @@ test('“follow game version” shows 正體中文 for TW and Japanese for JP, a
   await expect(page.getByRole('link', { name: 'ダメージメーター' })).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
   // The host started again on the other service: the page follows, no reload.
-  await page.evaluate(() => (window as unknown as { __fixtureEmit: (n: string, p: unknown) => void }).__fixtureEmit('region', { active: 'tw' }))
+  await page.evaluate(() =>
+    (window as unknown as { __fixtureEmit: (n: string, p: unknown) => void }).__fixtureEmit('region', { active: 'tw' }),
+  )
   await expect(page.getByRole('link', { name: '傷害統計' })).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-Hant-TW')
   await ctx.close()
@@ -117,7 +121,9 @@ test('the side menu offers the language too, and it is the same value as on the 
   await expect(page.getByRole('combobox', { name: 'Language' }).last()).toContainText('English')
 })
 
-test('in the app’s window the side menu sets the app’s language, and saving the settings keeps it', async ({ page }) => {
+test('in the app’s window the side menu sets the app’s language, and saving the settings keeps it', async ({
+  page,
+}) => {
   test.skip((page.viewportSize()?.width ?? 0) < 900, 'phones are always viewers')
   await open(page, { fights: [EFFECTS] })
   await page.getByRole('combobox', { name: '語言' }).click()
@@ -131,7 +137,9 @@ test('in the app’s window the side menu sets the app’s language, and saving 
   await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
 })
 
-test('the language menu shows its choice whole (nothing cut short with …) in every language, here and in the side menu', async ({ browser }, info) => {
+test('the language menu shows its choice whole (nothing cut short with …) in every language, here and in the side menu', async ({
+  browser,
+}, info) => {
   const { width, height } = info.project.use.viewport!
   const cases = [
     { locale: 'zh-TW', pref: 'auto', region: 'tw' },
@@ -146,7 +154,11 @@ test('the language menu shows its choice whole (nothing cut short with …) in e
     await page.addInitScript((p) => localStorage.setItem('mmk.lang', JSON.stringify(p)), c.pref)
     await open(page, { viewer: true, region: c.region })
     await page.evaluate(() => (location.hash = '#/settings'))
-    if (width < 900) await page.getByRole('button', { name: /^(選單|メニュー|Menu)$/ }).click().catch(() => {})
+    if (width < 900)
+      await page
+        .getByRole('button', { name: /^(選單|メニュー|Menu)$/ })
+        .click()
+        .catch(() => {})
     // Every visible language menu: its text must fit its field.
     const cut = await page.evaluate(() =>
       [...document.querySelectorAll<HTMLElement>('button[role="combobox"]')]

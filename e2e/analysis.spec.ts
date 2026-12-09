@@ -115,7 +115,9 @@ for (const id of [BOSS, EFFECTS]) {
   })
 }
 
-test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the charts zoom by touch or wheel, up and down too`, async ({ page }) => {
+test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the charts zoom by touch or wheel, up and down too`, async ({
+  page,
+}) => {
   await open(page, { fights: [EFFECTS] })
   await show(page, EFFECTS)
   await toAnalysis(page)
@@ -145,7 +147,10 @@ test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the c
   }
   const b = await settled()
   // The chart's padding: 48 px left, 10 right, 10 top, 22 under.
-  const at = (t: number, amount: number) => ({ x: b.x + 48 + (t / end) * (b.width - 58), y: b.y + 10 + (b.height - 32) * (1 - amount / ymax) })
+  const at = (t: number, amount: number) => ({
+    x: b.x + 48 + (t / end) * (b.width - 58),
+    y: b.y + 10 + (b.height - 32) * (1 - amount / ymax),
+  })
   const p = at(boom.t, boom.amount)
   // This tap has missed now and then on CI (chromium, 375 wide) and never where it can be run again and again: what the
   // canvas received, and where it was then, go on the failure, so the next miss says why.
@@ -156,7 +161,9 @@ test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the c
     for (const type of ['pointerdown', 'pointerup', 'pointercancel'])
       el.addEventListener(type, (e) => {
         const r = el.getBoundingClientRect()
-        w.__taps.push(`${type} at ${Math.round(performance.now())}ms (${(e as PointerEvent).clientX}, ${(e as PointerEvent).clientY}), canvas at (${r.x}, ${r.y}) ${r.width}×${r.height}`)
+        w.__taps.push(
+          `${type} at ${Math.round(performance.now())}ms (${(e as PointerEvent).clientX}, ${(e as PointerEvent).clientY}), canvas at (${r.x}, ${r.y}) ${r.width}×${r.height}`,
+        )
       })
   })
   if (isPhone(page)) await page.touchscreen.tap(p.x, p.y)
@@ -176,22 +183,28 @@ test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the c
 
   // Zoom: two fingers apart on a phone, the wheel with a mouse; then the button zooms back out.
   if (isPhone(page))
-    await page.evaluate(
-      ({ x, y }) => {
-        const el = document.querySelector('main [role=tabpanel][data-state=active] canvas')!
-        const send = (type: string, id: number, cx: number) =>
-          el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: cx, clientY: y, bubbles: true, isPrimary: id === 1 }))
-        send('pointerdown', 1, x - 10)
-        send('pointerdown', 2, x + 10)
-        for (let d = 15; d <= 100; d += 5) {
-          send('pointermove', 1, x - d)
-          send('pointermove', 2, x + d)
-        }
-        send('pointerup', 1, x - 100)
-        send('pointerup', 2, x + 100)
-      },
-      p,
-    )
+    await page.evaluate(({ x, y }) => {
+      const el = document.querySelector('main [role=tabpanel][data-state=active] canvas')!
+      const send = (type: string, id: number, cx: number) =>
+        el.dispatchEvent(
+          new PointerEvent(type, {
+            pointerId: id,
+            pointerType: 'touch',
+            clientX: cx,
+            clientY: y,
+            bubbles: true,
+            isPrimary: id === 1,
+          }),
+        )
+      send('pointerdown', 1, x - 10)
+      send('pointerdown', 2, x + 10)
+      for (let d = 15; d <= 100; d += 5) {
+        send('pointermove', 1, x - d)
+        send('pointermove', 2, x + d)
+      }
+      send('pointerup', 1, x - 100)
+      send('pointerup', 2, x + 100)
+    }, p)
   else {
     await page.mouse.move(p.x, p.y)
     for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -100)
@@ -206,7 +219,16 @@ test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the c
       ({ x, y }) => {
         const el = document.querySelector('main [role=tabpanel][data-state=active] canvas')!
         const send = (type: string, id: number, cy: number) =>
-          el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: cy, bubbles: true, isPrimary: id === 1 }))
+          el.dispatchEvent(
+            new PointerEvent(type, {
+              pointerId: id,
+              pointerType: 'touch',
+              clientX: x,
+              clientY: cy,
+              bubbles: true,
+              isPrimary: id === 1,
+            }),
+          )
         send('pointerdown', 1, y - 25)
         send('pointerdown', 2, y + 25)
         for (let d = 30; d <= 60; d += 5) {
@@ -233,7 +255,9 @@ test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the c
   await expect(reset).toHaveCount(0)
 })
 
-test(`fight ${CALC}: a hit's damage as a receipt, whole, with the tabs still there above a long tab`, async ({ page }) => {
+test(`fight ${CALC}: a hit's damage as a receipt, whole, with the tabs still there above a long tab`, async ({
+  page,
+}) => {
   await open(page, { fights: [CALC] })
   await show(page, CALC)
   await toAnalysis(page)
