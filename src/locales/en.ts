@@ -449,7 +449,6 @@ export default {
   '還沒有角色資料，換區域或傳送後出現。': 'No character data yet: it appears after you change area or teleport.',
   '挑選商品，就會列出剩餘次數與重置時間。': 'Pick products to list their remaining purchases and reset time.',
   新增追蹤: 'Add',
-  還能買: 'Left to buy',
   依地區: 'By area',
   排序: 'Reorder',
   帳號共用: 'Account-wide',
