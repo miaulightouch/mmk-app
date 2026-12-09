@@ -24,6 +24,7 @@ import {
 import { N, t } from '@/lib/i18n'
 import { useCurrentCharacter } from '@/lib/currentCharacter'
 import { questText } from '@/lib/quests'
+import { tileStyle } from '@/lib/rarity'
 import { useNamesStore } from '@/stores/names'
 import { usePrefsStore } from '@/stores/prefs'
 import type { Gear } from '@/types'
@@ -142,8 +143,7 @@ const gearTip = (g: Gear) =>
                 h-10
                 rounded-md
                 border
-                border-line
-                bg-bg
+                :style="tileStyle()"
                 object-contain
                 data-gear-icon
               />
@@ -157,8 +157,7 @@ const gearTip = (g: Gear) =>
                 h-10
                 rounded-md
                 border
-                border-line
-                bg-bg
+                :style="tileStyle()"
                 text-muted
                 text-xs
                 aria-hidden="true"

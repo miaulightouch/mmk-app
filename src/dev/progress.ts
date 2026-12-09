@@ -315,11 +315,11 @@ export const SAMPLE_RECORD_NAMES = {
   },
   // The character page's items and wallet (no icons: the fixture has none).
   items: {
-    1: { name: '錠塊甲', icon: '', rune: false },
-    2: { name: '錠塊乙', icon: '', rune: false },
-    3: { name: '無圖道具', icon: 'sample_missing', rune: false },
+    1: { name: '錠塊甲', icon: '', rune: false, rarity: 'rare' },
+    2: { name: '錠塊乙', icon: '', rune: false, rarity: 'epic' },
+    3: { name: '無圖道具', icon: 'sample_missing', rune: false, rarity: 'unknown' },
   },
-  moneys: { 99: { name: '代幣甲', icon: '', rune: false } },
+  moneys: { 99: { name: '代幣甲', icon: '', rune: false, rarity: 'unknown' } },
 }
 
 /** Made-up barter shops: two with weekly stock, one daily; one product of each kind of limit. */

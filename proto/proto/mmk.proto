@@ -365,6 +365,24 @@ message ItemInfo {
   // Its icon (empty: none), for GetIcon with `icon_kind` (unspecified: ICON_KIND_ITEM).
   string icon = 2;
   IconKind icon_kind = 3;
+  // Its rarity, as the client's item table gives it (a consumable's or a jewel's; UNSPECIFIED: not known, which is every
+  // equipment, socketable, ridable and companion item: their tables hold no rarity the core could confirm). Since
+  // contract 1.21.
+  ItemRarity rarity = 4;
+}
+
+// An item's rarity. COMMON up to LEGENDARY rank in this order (read from the client's names for them); where MYTHIC and
+// UNIQUE rank among them is not known. Since contract 1.21.
+enum ItemRarity {
+  ITEM_RARITY_UNSPECIFIED = 0;
+  ITEM_RARITY_COMMON = 1;
+  ITEM_RARITY_UNCOMMON = 2;
+  ITEM_RARITY_RARE = 3;
+  ITEM_RARITY_ELITE = 4;
+  ITEM_RARITY_EPIC = 5;
+  ITEM_RARITY_LEGENDARY = 6;
+  ITEM_RARITY_MYTHIC = 7;
+  ITEM_RARITY_UNIQUE = 8;
 }
 
 // What an altering facility makes. Since contract 1.18.

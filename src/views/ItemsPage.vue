@@ -7,6 +7,7 @@ import { type Place, heldItems, known, loadShare, loadText } from '@/lib/charact
 import { useCurrentCharacter } from '@/lib/currentCharacter'
 import { N, t } from '@/lib/i18n'
 import { questText } from '@/lib/quests'
+import { tileStyle } from '@/lib/rarity'
 import { useNamesStore } from '@/stores/names'
 
 const names = useNamesStore()
@@ -99,7 +100,18 @@ const barTone = (s: number | null) =>
               data-item
               :data-key="x.key"
             >
-              <span relative aspect-square rounded-md border border-line bg-bg grid place-items-center overflow-hidden>
+              <span
+                relative
+                aspect-square
+                rounded-md
+                border
+                grid
+                place-items-center
+                overflow-hidden
+                :style="tileStyle(x.rarity)"
+                data-tile
+                :data-rarity="x.rarity"
+              >
                 <img
                   v-if="itemIcon(x)"
                   :src="itemIcon(x)"

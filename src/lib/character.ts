@@ -11,6 +11,7 @@ import type {
   InventoryState,
   ItemInfo,
   Load,
+  Rarity,
   QuestState,
 } from '@/types'
 
@@ -80,7 +81,7 @@ export function known(c: Character | null): boolean {
 /** Where items are kept: the bag and the two storages. */
 export type Place = 'bag' | 'accountStorage' | 'characterStorage'
 
-export type HeldItem = { key: number; count: number; name: string; icon: string; rune: boolean }
+export type HeldItem = { key: number; count: number; name: string; icon: string; rune: boolean; rarity: Rarity }
 
 /** What is kept in a place, with names and icons (an item not named is shown by its key), most first. */
 export function heldItems(
@@ -92,7 +93,14 @@ export function heldItems(
     .filter((x) => x[place] > 0)
     .map((x) => {
       const info = items[x.key]
-      return { key: x.key, count: x[place], name: info?.name ?? '', icon: info?.icon ?? '', rune: info?.rune ?? false }
+      return {
+        key: x.key,
+        count: x[place],
+        name: info?.name ?? '',
+        icon: info?.icon ?? '',
+        rune: info?.rune ?? false,
+        rarity: info?.rarity ?? 'unknown',
+      }
     })
     .sort((a, b) => b.count - a.count || a.key - b.key)
 }

@@ -98,7 +98,7 @@ describe('what it carries', () => {
     wallet: [{ money: 16, amount: 300 }],
   }
   it('lists what is in a place, most first, named where known', () => {
-    const items = { 2: { name: '乙', icon: 'item_b', rune: false } }
+    const items = { 2: { name: '乙', icon: 'item_b', rune: false, rarity: 'epic' as const } }
     expect(heldItems(inv, 'bag', items).map((x) => [x.key, x.count, x.name])).toEqual([
       [2, 9, '乙'],
       [1, 2, ''],
@@ -116,7 +116,7 @@ describe('what it carries', () => {
     ).toEqual([3, 16])
   })
   it('names the wallet', () => {
-    expect(wallet(inv, { 16: { name: '代幣', icon: 'coin', rune: false } })).toEqual([
+    expect(wallet(inv, { 16: { name: '代幣', icon: 'coin', rune: false, rarity: 'unknown' } })).toEqual([
       { money: 16, amount: 300, name: '代幣', icon: 'coin', rune: false },
     ])
   })

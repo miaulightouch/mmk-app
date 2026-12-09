@@ -1201,7 +1201,16 @@ export type ItemInfo = {
    */
   icon: string
   rune: boolean
+  /**
+   * Its rarity (`unknown`: not told).
+   */
+  rarity: Rarity
 }
+
+/**
+ * An item's rarity: `common` up to `legendary` rank in this order; where `mythic` and `unique` rank is not known.
+ */
+export type Rarity = 'unknown' | 'common' | 'uncommon' | 'rare' | 'elite' | 'epic' | 'legendary' | 'mythic' | 'unique'
 
 /**
  * Every character's, the one told of last first.
