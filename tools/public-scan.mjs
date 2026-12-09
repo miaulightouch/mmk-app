@@ -4,11 +4,18 @@
 //   node tools/public-scan.mjs              the tracked files of the working tree
 //   node tools/public-scan.mjs --history    also every line ever added on any ref of this clone (a fresh clone: its one commit)
 //   node tools/public-scan.mjs --strict     the "pending" list fails too (it is only reported by default)
+//   node tools/public-scan.mjs --pre-push [remote url]   git pre-push hook mode (reads the refs from stdin): only what the
+//                                           push would send is scanned: added lines, new paths, commit messages, ref names; always strict
+// Rules that name specific things stay out of this repository. A local rules module is loaded when the environment
+// variable MMK_SCAN_RULES, or `git config mmk.scanRules`, is a path to a .mjs that exports `RULES` (same shape as below).
 // "block" rules fail the build. "pending" rules are reported, not failed.
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
+import { resolve } from 'node:path'
 
-const strict = process.argv.includes('--strict')
+const prePush = process.argv.includes('--pre-push')
+const strict = process.argv.includes('--strict') || prePush
 const history = process.argv.includes('--history')
 const SELF = 'tools/public-scan.mjs'
 
@@ -41,6 +48,30 @@ const RULES = [
   // Rules in the "pending" tier are reported but only fail with --strict. None at present.
 ]
 
+const gitQuiet = (...a) => {
+  try {
+    return execFileSync('git', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  } catch {
+    return ''
+  }
+}
+
+// Optional local rules (names of private things), kept outside this repository.
+const extraPath = process.env.MMK_SCAN_RULES || gitQuiet('config', '--get', 'mmk.scanRules')
+if (extraPath) {
+  try {
+    const mod = await import(pathToFileURL(resolve(extraPath)).href)
+    RULES.push(...mod.RULES)
+  } catch (e) {
+    console.error(`public-scan: cannot load rules from ${extraPath}: ${e.message}`)
+    process.exit(2)
+  }
+} else if (prePush) {
+  console.error(
+    'public-scan: warning: no local rules (MMK_SCAN_RULES / git config mmk.scanRules); only the generic rules ran. See CONTRIBUTING.md.',
+  )
+}
+
 const SKIP = /\.(png|ico|mp4|ttf|woff2?)$/i
 const git = (...a) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 1 << 30 })
 
@@ -51,7 +82,7 @@ const add = (r, file, line, text) => {
   hits.get(r.id).push({ file, line, text: text.trim().slice(0, 140) })
 }
 const scan = (file, text, lineNo = (i) => i + 1) => {
-  if (file === SELF || file === `history:${SELF}`) return
+  if (file === SELF || file === `history:${SELF}` || file === `push:${SELF}`) return
   text.split('\n').forEach((l, i) => {
     for (const r of RULES)
       if (r.re.test(l) && (!r.paths || r.paths.test(file)) && (!r.notPaths || !r.notPaths.test(file)))
@@ -59,6 +90,31 @@ const scan = (file, text, lineNo = (i) => i + 1) => {
   })
 }
 
+/** Everything one push would send: ref names, commit messages, new paths and added lines. */
+const scanPush = () => {
+  const ZERO = /^0+$/
+  const revArgs = []
+  for (const l of readFileSync(0, 'utf8').split('\n')) {
+    const [, local, remoteRef, remote] = l.trim().split(/\s+/)
+    if (!local || ZERO.test(local)) continue // deleting a ref sends no content
+    for (const r of RULES) if (r.tier === 'block' && r.re.test(remoteRef)) add(r, 'ref', 0, remoteRef)
+    const known = remote && !ZERO.test(remote) && gitQuiet('cat-file', '-e', `${remote}^{commit}`) === ''
+    revArgs.push(known ? `${remote}..${local}` : local)
+  }
+  if (!revArgs.length) return
+  const revs = [...new Set(revArgs), '--not', '--remotes'] // what is not already on a remote
+  for (const m of git('log', '--format=%B%x00', ...revs).split('\0')) scan('commit-message', m, () => 0)
+  let file = ''
+  for (const l of git('log', '-p', '-U0', '--no-color', '--format=@@commit %h', ...revs).split('\n')) {
+    if (l.startsWith('+++ b/')) {
+      file = l.slice(6)
+      for (const r of RULES) if (r.tier === 'block' && r.re.test(file)) add(r, `push:${file}`, 0, `(path) ${file}`)
+    } else if (l.startsWith('+') && !l.startsWith('+++') && file && !SKIP.test(file)) scan(`push:${file}`, l.slice(1), () => 0)
+  }
+}
+
+if (prePush) scanPush()
+else
 for (const f of git('ls-files', '-z').split('\0').filter(Boolean)) {
   if (f === SELF) continue
   for (const r of RULES) if (r.tier === 'block' && r.re.test(f)) add(r, f, 0, `(path) ${f}`)
