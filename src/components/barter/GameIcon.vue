@@ -3,7 +3,7 @@
 import { ref, watch } from 'vue'
 import { iconUrl } from '@/lib/backend'
 
-const props = defineProps<{ kind: 'item' | 'npc'; name: string; size?: number; round?: boolean }>()
+const props = defineProps<{ kind: 'item' | 'npc'; name: string; size?: number; round?: boolean; bare?: boolean }>()
 const failed = ref(false)
 watch(
   () => props.name,
@@ -16,10 +16,7 @@ watch(
     inline-block
     shrink-0
     overflow-hidden
-    bg-raised
-    border
-    border-line
-    :class="round ? 'rounded-full' : 'rounded-md'"
+    :class="[bare ? '' : 'bg-raised border border-line', round ? 'rounded-full' : 'rounded-md']"
     :style="{ width: `${size ?? 32}px`, height: `${size ?? 32}px` }"
   >
     <img
