@@ -116,6 +116,7 @@ test('the layout follows the window over the zoom, not the window alone', async 
   await page.keyboard.press('Escape')
   await zoom(150)
   expect(await bp()).toContain('sm')
+  expect(await bp()).toContain('md')
   await expect(page.locator('nav[aria-label="頁面"]')).toBeVisible()
   await expect(page.getByRole('button', { name: '頁面縮放', exact: true })).toBeInViewport()
   await expect(page.getByRole('link', { name: '設定' })).toBeInViewport()
@@ -134,4 +135,22 @@ test('a window that gets narrower lowers the zoom to what it takes, and back', a
   expect(await page.evaluate(() => localStorage.getItem('mmk.zoom'))).toBe('250')
   await page.setViewportSize({ width: 1280, height: 800 })
   await expect.poll(size).toBe(40)
+})
+
+test('the character page takes its one column at the window over the zoom', async ({ page }) => {
+  await open(page)
+  test.skip(page.viewportSize()!.width < 1000, 'the wide window only')
+  await page.evaluate(() => (location.hash = '#/character'))
+  await expect(page.locator('[data-slot]')).toHaveCount(10)
+  const profileFirst = async () => {
+    const profile = (await page.locator('[data-profile]').boundingBox())!
+    const gear = (await page.locator('[data-column=left]').boundingBox())!
+    return profile.y < gear.y
+  }
+  // Three columns at 100%: the gear on both sides of who it is. At 250% (512 px) one column, who it is first.
+  expect(await profileFirst()).toBe(false)
+  await page.evaluate(() => localStorage.setItem('mmk.zoom', '250'))
+  await page.reload()
+  await page.locator('[data-slot]').first().waitFor()
+  await expect.poll(profileFirst).toBe(true)
 })

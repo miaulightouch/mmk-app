@@ -14,7 +14,7 @@ const DEFAULT = 100
 const nearest = (n: number) => ZOOM_STEPS.reduce((a, b) => (Math.abs(b - n) < Math.abs(a - n) ? b : a))
 
 /** Widths of Tailwind's breakpoints (rem × 16), which a layout at `percent` reaches at that many times the window's. */
-export const BREAKPOINTS = { sm: 640, lg: 1024, xl: 1280 }
+export const BREAKPOINTS = { sm: 640, md: 768, lg: 1024, xl: 1280 }
 /** A phone held sideways: landscape, and at most this tall. */
 export const SHORT = 500
 

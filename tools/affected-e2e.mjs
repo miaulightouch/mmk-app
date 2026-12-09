@@ -42,6 +42,7 @@ const SPECS = {
     'src/views/ViewerSettingsPage.vue',
   ],
   'e2e/character.spec.ts': ['src/views/MeterPage.vue', 'src/views/CharacterPage.vue'],
+  'e2e/items.spec.ts': ['src/views/MeterPage.vue', 'src/views/ItemsPage.vue'],
   'e2e/settings.spec.ts': ['src/views/MeterPage.vue', 'src/views/SettingsPage.vue'],
   'e2e/about.spec.ts': ['src/views/MeterPage.vue', 'src/views/ViewerSettingsPage.vue', 'src/views/SettingsPage.vue'],
   'e2e/viewer-host-settings.spec.ts': [
@@ -52,7 +53,7 @@ const SPECS = {
   'e2e/viewer-settings.spec.ts': ['src/views/MeterPage.vue', 'src/views/ViewerSettingsPage.vue'],
   'e2e/notify.spec.ts': ['src/views/MeterPage.vue', 'src/views/SettingsPage.vue', 'src/views/ViewerSettingsPage.vue'],
   'e2e/push.spec.ts': ['src/views/SettingsPage.vue', 'src/views/ViewerSettingsPage.vue', 'src/lib/push.ts', 'public/sw.js'],
-  'e2e/zoom.spec.ts': ['src/views/MeterPage.vue'],
+  'e2e/zoom.spec.ts': ['src/views/MeterPage.vue', 'src/views/CharacterPage.vue'],
   'e2e/smoothing.spec.ts': ['src/views/MeterPage.vue', 'src/views/ViewerSettingsPage.vue'],
 }
 /** Changes to these reach every page, or the tests themselves: all specs run. UnoCSS makes one style sheet out of
