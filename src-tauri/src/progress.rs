@@ -459,6 +459,15 @@ impl Book {
         Self { progress, ..Default::default() }
     }
 
+    /// What another profile keeps, in place of what is kept (what is waiting for our character's name stays).
+    pub fn replace(&mut self, progress: Progress) {
+        self.progress = progress;
+    }
+
+    /// Our character on the connection in use, once named.
+    pub fn me(&self) -> Option<&str> {
+        self.me.as_deref()
+    }
     /// Take in an event; true if what is kept changed.
     pub fn event(&mut self, e: &v1::Event) -> bool {
         match e.kind.as_ref() {

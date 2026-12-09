@@ -225,6 +225,11 @@ export default {
   讓其他裝置查看: 'Let other devices view',
   擷取延遲: 'Capture latency',
   恢復螢幕常亮: 'Resume keep-awake',
+  帳號: 'Account',
+  '紀錄、進度與公會聊天存在這個角色所屬帳號的資料裡':
+    "Fights, progress and guild chat are kept with this character's account",
+  '認不出是哪個遊戲帳號：資料先暫存，認出後歸到該帳號（換地圖或重新登入角色就認得出）':
+    'Game account not recognized: data is held aside and filed under the account once it is (change maps or log the character in again)',
   漏包: 'Packet loss',
   等待戰鬥: 'Waiting for a fight',
   '同場各擊共用：防禦之外還沒解出的部分':

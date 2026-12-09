@@ -13,6 +13,7 @@ use crate::game::{
     GameNames, ItemInfo, MissionInfo, RaidGroupInfo, RaidInfo, RaidSchedule,
 };
 use crate::notify::{Channel, DevicePrefs, NoticeKind, Notification, NotifyConfig, NotifyList, NotifyRule, QuietHours};
+use crate::profile::ProfileInfo;
 use crate::progress::{
     AbyssSeasonState, AbyssStageState, AlteringFacility, AlteringQueueState, AlteringState, AlteringWorkState, ArbeitBoardState, ArbeitJobState, ArbeitStatus, BarterPurchaseState, CharacterProgress,
     DimensionState, InventoryState, ItemStockState, MembershipState, MissionState, MoneyStockState, Progress, QuestKind, QuestObjectiveState, QuestState, QuestStatus, RaidGroupState, RaidState,
@@ -68,6 +69,7 @@ fn generate() -> String {
         Status,
         AppConfig,
         RegionInfo,
+        ProfileInfo,
         Prefs,
         BarterTrack,
         LimitBy,

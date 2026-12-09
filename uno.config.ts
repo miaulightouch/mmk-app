@@ -60,6 +60,8 @@ const palette = {
   'on-self': tw.blue[950],
   good: tw.emerald[400],
   warn: tw.yellow[400],
+  // Text on warn (the status bar's warning).
+  'on-warn': tw.yellow[950],
   // Errors, and targets broken.
   bad: tw.red[400],
   // Series: actors in this order (our own character is `self`), and a fight's skills; `series-other` for the rest.

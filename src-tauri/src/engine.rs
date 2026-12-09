@@ -25,6 +25,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::AppHandle;
 
 use crate::history::History;
+use crate::profile::Store;
 use crate::sysstat::{Sampler, Usage};
 use crate::tracker::{News, Tracker};
 
@@ -93,14 +94,19 @@ pub struct Status {
     pub latency_max_ms: f64,
     /// A fight is going on: the current one has hits, the last within the idle time that ends it.
     pub in_combat: bool,
+    /// The profile in use (profile.rs).
+    pub profile: crate::profile::ProfileInfo,
+    /// The game's traffic is read, and whose game it is is not known: what is made waits to be put in its place.
+    pub unidentified: bool,
 
     pub usage: Usage,
 }
 
 pub struct Engine {
     pub tracker: Arc<Mutex<Tracker>>,
-    /// Fights saved to disk; each is saved when it closes and when capture stops.
-    pub history: Arc<History>,
+    /// The profiles, and the one in use: its fights saved to disk (each when it closes and when capture stops), world,
+    /// missions and guild lines. Locked after the tracker.
+    store: Arc<Mutex<Store>>,
     /// Space meter events at least `EMIT_MIN` apart; read on every event, so it applies at once.
     pub throttle: Arc<AtomicBool>,
     /// Chart resolution, ms per timeline entry.
@@ -109,25 +115,8 @@ pub struct Engine {
     pub chart_actors: Arc<AtomicU32>,
     running: Mutex<Option<(Arc<AtomicBool>, JoinHandle<()>)>>,
     pub status: Arc<Mutex<Status>>,
-    /// Where who-is-who is kept between runs.
-    world: PathBuf,
     /// Who-is-who kept from the last run, until the decoder has it.
     resume: Arc<Mutex<Option<v1::Resume>>>,
-}
-
-/// Where our characters' missions are kept, beside who-is-who.
-fn progress_path(world: &Path) -> PathBuf {
-    world.with_file_name("progress.json")
-}
-
-/// The folder of the service's own files (where the guilds' lines are kept, in `guild-chat`), beside who-is-who.
-pub(crate) fn chat_dir(world: &Path) -> PathBuf {
-    world.parent().map(Path::to_path_buf).unwrap_or_default()
-}
-
-/// The service a world file belongs to ("tw", "jp"), by its folder.
-pub(crate) fn region_of(world: &Path) -> String {
-    world.parent().and_then(|d| d.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 /// Older saved worlds are not resumed.
@@ -156,7 +145,17 @@ impl Engine {
         self.throttle.store(c.throttle_ui, Ordering::Relaxed);
         self.step_ms.store(crate::config::step_ms(c.chart_step), Ordering::Relaxed);
         self.chart_actors.store(c.chart_actors, Ordering::Relaxed);
-        self.history.set_keep_days(c.history_days);
+        self.store.lock().set_keep_days(c.history_days);
+    }
+
+    /// The fights of the profile in use.
+    pub fn history(&self) -> Arc<History> {
+        self.store.lock().history()
+    }
+
+    /// The profiles (profile.rs).
+    pub fn store(&self) -> &Arc<Mutex<Store>> {
+        &self.store
     }
 
     /// The chart's resolution (seconds a point) and how many actors it draws.
@@ -164,25 +163,21 @@ impl Engine {
         chart(&self.step_ms, &self.chart_actors)
     }
 
-    /// Where who-is-who is kept (the folder holds the service's own files).
-    pub fn world(&self) -> PathBuf {
-        self.world.clone()
-    }
-
-    pub fn new(idle: f64, history: Arc<History>, world: PathBuf) -> Self {
+    pub fn new(idle: f64, store: Store) -> Self {
         let mut tracker = Tracker::new(idle);
-        tracker.progress = crate::progress::Book::new(crate::progress::load(&progress_path(&world)));
-        tracker.chat = crate::chat::ChatBook::load(&chat_dir(&world));
+        tracker.progress = crate::progress::Book::new(crate::progress::load(&store.progress()));
+        tracker.chat = crate::chat::ChatBook::load(store.dir());
         tracker.fights.keep = KEEP_IN_MEMORY;
-        tracker.fights.number_from(history.next_id());
+        tracker.fights.number_from(store.first_id());
         tracker.fights.set_recording(true);
-        let fresh = std::fs::metadata(&world).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|a| a < WORLD_MAX_AGE));
-        let resume = fresh.then(|| std::fs::read(&world).ok()).flatten().and_then(|b| v1::Resume::decode(&b[..]).ok());
+        // Who is who as any profile of the service kept it last: the connection it names tells whose it is again.
+        let world = crate::profile::latest_world(store.root(), store.region());
+        let fresh = world.as_ref().and_then(|w| std::fs::metadata(w).and_then(|m| m.modified()).ok()).is_some_and(|t| t.elapsed().is_ok_and(|a| a < WORLD_MAX_AGE));
+        let resume = world.filter(|_| fresh).and_then(|w| std::fs::read(w).ok()).and_then(|b| v1::Resume::decode(&b[..]).ok());
         Self {
-            world,
+            store: Arc::new(Mutex::new(store)),
             resume: Arc::new(Mutex::new(resume)),
             tracker: Arc::new(Mutex::new(tracker)),
-            history,
             throttle: Arc::new(AtomicBool::new(true)),
             step_ms: Arc::new(AtomicU32::new(1000)),
             chart_actors: Arc::new(AtomicU32::new(mmk_meter::view::TIMELINE_ACTORS as u32)),
@@ -202,7 +197,7 @@ impl Engine {
     /// Save the fight in progress (again, if it goes on later); written by the history's thread.
     pub fn save_current(&self) {
         let current = History::current(&self.tracker.lock().fights);
-        self.history.save_current(current);
+        self.history().save_current(current);
     }
 
     /// Stop capturing and save the fight in progress before returning.
@@ -211,13 +206,17 @@ impl Engine {
             stop.store(true, Ordering::Relaxed);
             let _ = h.join();
         }
-        self.history.finish_all(&self.tracker.lock().fights);
+        let history = self.history();
+        history.finish_all(&self.tracker.lock().fights);
         // Not handed to the decoder (nothing captured this run): kept as it was.
         let w = self.resume.lock().take().or_else(|| decoder::get().and_then(|d| d.resume_state()));
-        self.history.wait();
+        history.wait();
+        let mut store = self.store.lock();
         if let Some(w) = w {
-            save_world(&self.world, &w);
+            save_world(&store.world(), &w);
         }
+        // Whose game it was never known: kept as the unknown account's.
+        store.finish();
     }
 
     pub fn is_running(&self) -> bool {
@@ -247,13 +246,12 @@ impl Engine {
             app,
             stop: stop.clone(),
             tracker: self.tracker.clone(),
-            history: self.history.clone(),
+            store: self.store.clone(),
             throttle: self.throttle.clone(),
             step_ms: self.step_ms.clone(),
             chart_actors: self.chart_actors.clone(),
             status: self.status.clone(),
             port,
-            world: self.world.clone(),
             resume: self.resume.clone(),
         };
         let h = std::thread::Builder::new().name("mmk-capture".into()).spawn(move || ctx.run(source)).expect("spawn capture thread");
@@ -265,14 +263,12 @@ struct Ctx {
     app: AppHandle,
     stop: Arc<AtomicBool>,
     tracker: Arc<Mutex<Tracker>>,
-    history: Arc<History>,
+    store: Arc<Mutex<Store>>,
     throttle: Arc<AtomicBool>,
     step_ms: Arc<AtomicU32>,
     chart_actors: Arc<AtomicU32>,
     status: Arc<Mutex<Status>>,
     port: u16,
-    /// Where who-is-who is kept: also written as it changes, for a run that does not end normally.
-    world: PathBuf,
     resume: Arc<Mutex<Option<v1::Resume>>>,
 }
 
@@ -552,12 +548,24 @@ impl Ctx {
             let now = matches!(&*src, Packets::Live(_)).then(unix_now);
             let mut applied = self.tracker.lock().apply_at(got, &mut news, now);
             // Written once the tracker is unlocked: a slow disk does not hold up capturing.
-            applied.save(&self.history);
+            applied.save(&self.store.lock().history());
+            // Whose game it is, told: the profile in use follows (once no fight is being recorded).
+            let moved = {
+                let mut tracker = self.tracker.lock();
+                crate::profile::follow(&mut self.store.lock(), &mut tracker)
+            };
+            if moved {
+                history_dirty = true;
+                crate::profile_changed(&self.app);
+            }
             let News { status, raw, ended } = news;
             if !applied.chat.is_empty() {
-                let region = region_of(&self.world);
+                let (region, dir) = {
+                    let s = self.store.lock();
+                    (s.region().to_string(), s.dir().to_path_buf())
+                };
                 for f in std::mem::take(&mut applied.chat) {
-                    if let Err(e) = crate::chat::append(&chat_dir(&self.world), f.guild, f.name.as_deref(), &f.lines) {
+                    if let Err(e) = crate::chat::append(&dir, f.guild, f.name.as_deref(), &f.lines) {
                         crate::log::warn(format_args!("guild chat: {e}"));
                     }
                     let name = f.name.unwrap_or_default();
@@ -589,11 +597,11 @@ impl Ctx {
             if let Some(ts) = applied.last_t {
                 let c = applied.change;
                 dirty |= c.updated;
-                if let Some(w) = (c.world || c.closed).then(|| dec.resume_state()).flatten() {
-                    save_world(&self.world, &w);
+                if let Some(w) = (c.world || c.closed || moved).then(|| dec.resume_state()).flatten() {
+                    save_world(&self.store.lock().world(), &w);
                 }
                 if let Some(p) = applied.progress.take() {
-                    crate::progress::save(&progress_path(&self.world), &p);
+                    crate::progress::save(&self.store.lock().progress(), &p);
                     crate::web::emit(&self.app, "progress", p);
                 }
                 if let Some(c) = applied.character.take() {
@@ -611,7 +619,8 @@ impl Ctx {
             if stopping {
                 break;
             }
-            self.history.tick();
+            let history = self.store.lock().history();
+            history.tick();
             // The meter is made only for someone to show it (in the tray with no web clients, nobody does); it
             // waits until then. Saved fights played again are asked for by each viewer, not sent from here.
             let show = dirty && crate::web::meter_wanted();
@@ -619,7 +628,7 @@ impl Ctx {
                 let tracker = self.tracker.lock();
                 let (step, actors) = chart(&self.step_ms, &self.chart_actors);
                 let v = show.then(|| meter_view(&tracker.fights, &tracker.fights.current, step, actors));
-                let hist = history_dirty.then(|| self.history.summaries(summaries(&tracker.fights)));
+                let hist = history_dirty.then(|| history.summaries(summaries(&tracker.fights)));
                 drop(tracker);
                 if let Some(v) = v {
                     crate::web::emit_meter(&self.app, v);
@@ -656,6 +665,10 @@ impl Ctx {
                 s.latency_avg_ms = if lat_n > 0 { lat_sum / lat_n as f64 } else { 0.0 };
                 s.latency_max_ms = lat_max;
                 s.usage = usage;
+                let store = self.store.lock();
+                s.profile = store.info();
+                s.unidentified = !store.known() && core.flows > 0;
+                drop(store);
 
                 crate::web::emit(&self.app, "status", s.clone());
                 if let Some(p) = status_log() {
