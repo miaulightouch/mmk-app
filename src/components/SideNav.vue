@@ -94,7 +94,7 @@ const itemTitle = (i: Item) =>
         >
           <!-- The language, as on the settings page: only its icon while the column shows icons only. -->
           <template v-if="k">
-            <ZoomControl :stacked="!names" />
+            <ZoomControl :compact="!names" />
             <Select
               v-if="names"
               v-model="language.model.value"
