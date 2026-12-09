@@ -169,6 +169,16 @@ pub fn process_running(exe: &str) -> bool {
     processes().iter().any(|p| p.exe == exe)
 }
 
+/// Ids of the running processes with this executable name (case-insensitive).
+pub fn pids(exe: &str) -> Vec<u32> {
+    let exe = exe.to_lowercase();
+    processes()
+        .iter()
+        .filter(|p| p.exe == exe)
+        .map(|p| p.pid)
+        .collect()
+}
+
 /// Full paths of the running processes with this executable name (case-insensitive). Limited query access is
 /// enough, and is given where the game's protection refuses more.
 pub fn image_paths(exe: &str) -> Vec<std::path::PathBuf> {

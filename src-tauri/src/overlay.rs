@@ -74,6 +74,11 @@ pub struct OverlayFrame {
     pub y: Option<i32>,
     /// Size, percent.
     pub scale: u32,
+    /// Pinned: where the window is in the game's window (fractions of its width and height), and the game window's
+    /// height then; the window follows the game and grows or shrinks with it. None: not tied to the game.
+    pub rel_x: Option<f64>,
+    pub rel_y: Option<f64>,
+    pub ref_h: Option<u32>,
 }
 
 impl Default for OverlayFrame {
@@ -83,6 +88,9 @@ impl Default for OverlayFrame {
             x: None,
             y: None,
             scale: 100,
+            rel_x: None,
+            rel_y: None,
+            ref_h: None,
         }
     }
 }
@@ -211,6 +219,10 @@ struct Slot {
     moved: AtomicU64,
     /// Opening, in another thread now.
     opening: AtomicBool,
+    /// The zoom it has now (f64 bits; 0: none yet), with the game's size in it.
+    zoom: AtomicU64,
+    /// What its page asked for (css pixels), to size it again when the zoom changes.
+    fit: Mutex<(f64, f64)>,
 }
 
 /// What the windows hold in the running app.
@@ -227,6 +239,76 @@ impl Overlay {
 
 fn frame(app: &AppHandle, w: Widget) -> OverlayFrame {
     app.state::<App>().config.lock().overlay.frame(w).clone()
+}
+
+/// The zoom a window should have: its own scale, and the game window's size against what it was when pinned.
+fn zoom_for(f: &OverlayFrame, game: Option<crate::gamewin::Rect>) -> f64 {
+    let own = f64::from(f.scale) / 100.0;
+    match (f.pinned, f.ref_h, game) {
+        (true, Some(r), Some(g)) if r > 0 => (own * f64::from(g.h) / f64::from(r)).clamp(0.3, 4.0),
+        _ => own,
+    }
+}
+
+/// Where a pinned window should be on the desktop, when it is tied to the game.
+fn target_for(
+    f: &OverlayFrame,
+    game: Option<crate::gamewin::Rect>,
+) -> Option<PhysicalPosition<i32>> {
+    match (f.pinned, f.rel_x, f.rel_y, game) {
+        (true, Some(rx), Some(ry), Some(g)) => Some(PhysicalPosition::new(
+            g.x + (rx * f64::from(g.w)).round() as i32,
+            g.y + (ry * f64::from(g.h)).round() as i32,
+        )),
+        _ => None,
+    }
+}
+
+/// Set the zoom and the size that goes with it.
+fn zoom(app: &AppHandle, w: Widget, win: &tauri::WebviewWindow, z: f64) {
+    let slot = app.state::<Overlay>();
+    let slot = slot.of(w);
+    if slot.zoom.swap(z.to_bits(), Ordering::SeqCst) == z.to_bits() {
+        return;
+    }
+    let _ = win.set_zoom(z);
+    let (cw, ch) = *slot.fit.lock();
+    if cw > 0.0 {
+        let _ = win.set_size(tauri::LogicalSize::new(cw * z, ch * z));
+    }
+}
+
+/// Keep the pinned windows on the game window: where they were put in it, and as big as it has grown.
+fn follow(app: AppHandle) {
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            let mut game = None;
+            let mut looked = false;
+            for w in Widget::ALL {
+                let Some(win) = app.get_webview_window(w.label()) else {
+                    continue;
+                };
+                let f = frame(&app, w);
+                if !f.pinned || f.rel_x.is_none() {
+                    continue;
+                }
+                if !looked {
+                    game = crate::gamewin::client();
+                    looked = true;
+                }
+                if game.is_none() {
+                    continue;
+                }
+                zoom(&app, w, &win, zoom_for(&f, game));
+                if let Some(t) = target_for(&f, game)
+                    && win.outer_position().is_ok_and(|p| p != t)
+                {
+                    let _ = win.set_position(t);
+                }
+            }
+        }
+    });
 }
 
 fn save(app: &AppHandle) {
@@ -286,7 +368,12 @@ fn build(app: &AppHandle, w: Widget) -> tauri::Result<()> {
         .ready
         .store(false, Ordering::SeqCst);
     let f = frame(app, w);
-    let scale = f64::from(f.scale) / 100.0;
+    let game = if f.pinned && f.rel_x.is_some() {
+        crate::gamewin::client()
+    } else {
+        None
+    };
+    let scale = zoom_for(&f, game);
     let size = w.start_size();
     let gpu = app.state::<App>().gpu;
     // The same arguments as the main window's: windows of one app must be made alike.
@@ -311,7 +398,12 @@ fn build(app: &AppHandle, w: Widget) -> tauri::Result<()> {
         .additional_browser_args(&crate::browser_args(&base, gpu))
         .build()?;
     let _ = win.set_zoom(scale);
+    app.state::<Overlay>()
+        .of(w)
+        .zoom
+        .store(scale.to_bits(), Ordering::SeqCst);
     let at = match (f.x, f.y) {
+        _ if target_for(&f, game).is_some() => target_for(&f, game),
         (Some(x), Some(y)) => Some(PhysicalPosition::new(x, y)),
         _ => start_position(app, w, scale),
     };
@@ -503,6 +595,8 @@ impl Sink for Notices {
 /// The windows the settings ask for are there, the others are not; the scale is taken. At start, and as the settings
 /// change.
 pub fn apply(app: &AppHandle) {
+    static FOLLOWING: std::sync::Once = std::sync::Once::new();
+    FOLLOWING.call_once(|| follow(app.clone()));
     for w in Widget::ALL {
         let open_now = app.get_webview_window(w.label());
         let wanted = match w {
@@ -512,7 +606,13 @@ pub fn apply(app: &AppHandle) {
         };
         match (open_now, wanted) {
             (Some(win), true) => {
-                let _ = win.set_zoom(f64::from(frame(app, w).scale) / 100.0);
+                let f = frame(app, w);
+                let game = if f.pinned && f.rel_x.is_some() {
+                    crate::gamewin::client()
+                } else {
+                    None
+                };
+                zoom(app, w, &win, zoom_for(&f, game));
                 let _ = app.emit_to(w.label(), "overlay", ());
             }
             (Some(win), false) => {
@@ -548,10 +648,13 @@ pub fn overlay_edit(app: AppHandle, widget: Widget) {
         if off {
             return;
         }
-        c.overlay.frame_mut(widget).pinned = false;
+        let f = c.overlay.frame_mut(widget);
+        f.pinned = false;
+        (f.rel_x, f.rel_y, f.ref_h) = (None, None, None);
     }
     save(&app);
     if let Some(win) = app.get_webview_window(widget.label()) {
+        zoom(&app, widget, &win, zoom_for(&frame(&app, widget), None));
         let _ = win.set_ignore_cursor_events(false);
         let _ = win.show();
         let _ = app.emit_to(widget.label(), "overlay", ());
@@ -563,14 +666,43 @@ pub fn overlay_edit(app: AppHandle, widget: Widget) {
 /// Pin the window where it is (`pinned`), or let it be moved again.
 #[tauri::command]
 pub fn overlay_pin(app: AppHandle, widget: Widget, pinned: bool) {
-    app.state::<App>()
-        .config
-        .lock()
-        .overlay
-        .frame_mut(widget)
-        .pinned = pinned;
+    let win = app.get_webview_window(widget.label());
+    // Pinned while the game is there: remember the place against its window.
+    let at = win.as_ref().and_then(|w| w.outer_position().ok());
+    let game = if pinned {
+        crate::gamewin::client()
+    } else {
+        None
+    };
+    {
+        let st = app.state::<App>();
+        let mut c = st.config.lock();
+        let f = c.overlay.frame_mut(widget);
+        f.pinned = pinned;
+        match (at, game) {
+            (Some(p), Some(g)) => {
+                f.x = Some(p.x);
+                f.y = Some(p.y);
+                f.rel_x = Some(f64::from(p.x - g.x) / f64::from(g.w));
+                f.rel_y = Some(f64::from(p.y - g.y) / f64::from(g.h));
+                f.ref_h = Some(g.h as u32);
+            }
+            _ => {
+                f.rel_x = None;
+                f.rel_y = None;
+                f.ref_h = None;
+            }
+        }
+    }
     save(&app);
-    if let Some(win) = app.get_webview_window(widget.label()) {
+    if !pinned {
+        // Free again: its own scale.
+        if let Some(win) = &win {
+            let f = frame(&app, widget);
+            zoom(&app, widget, win, zoom_for(&f, None));
+        }
+    }
+    if let Some(win) = win {
         let _ = win.set_ignore_cursor_events(pinned);
         let _ = app.emit_to(widget.label(), "overlay", ());
     }
@@ -580,8 +712,19 @@ pub fn overlay_pin(app: AppHandle, widget: Widget, pinned: bool) {
 #[tauri::command]
 pub fn overlay_fit(app: AppHandle, widget: Widget, width: f64, height: f64) {
     if let Some(win) = app.get_webview_window(widget.label()) {
-        let s = f64::from(frame(&app, widget).scale) / 100.0;
         let (width, height) = (width.clamp(40.0, 1200.0), height.clamp(20.0, 1600.0));
+        *app.state::<Overlay>().of(widget).fit.lock() = (width, height);
+        let z = f64::from_bits(
+            app.state::<Overlay>()
+                .of(widget)
+                .zoom
+                .load(Ordering::SeqCst),
+        );
+        let s = if z > 0.0 {
+            z
+        } else {
+            f64::from(frame(&app, widget).scale) / 100.0
+        };
         let _ = win.set_size(tauri::LogicalSize::new(width * s, height * s));
     }
 }

@@ -706,6 +706,13 @@ export type OverlayFrame = {
    * Size, percent.
    */
   scale: number
+  /**
+   * Pinned: where the window is in the game's window (fractions of its width and height), and the game window's
+   * height then; the window follows the game and grows or shrinks with it. None: not tied to the game.
+   */
+  relX: number | null
+  relY: number | null
+  refH: number | null
 }
 
 /**
@@ -2309,6 +2316,9 @@ export const DEFAULT_CONFIG: Config = {
       x: null,
       y: null,
       scale: 100,
+      relX: null,
+      relY: null,
+      refH: null,
     },
     noticeSecs: 8,
     minimap: {
@@ -2318,6 +2328,9 @@ export const DEFAULT_CONFIG: Config = {
         x: null,
         y: null,
         scale: 100,
+        relX: null,
+        relY: null,
+        refH: null,
       },
       radius: 28,
       party: true,
@@ -2331,6 +2344,9 @@ export const DEFAULT_CONFIG: Config = {
         x: null,
         y: null,
         scale: 100,
+        relX: null,
+        relY: null,
+        refH: null,
       },
       rows: 6,
       opacity: 90,
