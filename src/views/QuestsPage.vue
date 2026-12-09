@@ -13,11 +13,13 @@ import { useNarrow } from '@/lib/media'
 import { until } from '@/lib/missions'
 import { arbeitLog, FILTERS, questLog, type QuestFilter } from '@/lib/quests'
 import { useTabSwipe } from '@/lib/tabSwipe'
+import { useCharacterStore } from '@/stores/character'
 import { useNamesStore } from '@/stores/names'
 import { useProgressStore } from '@/stores/progress'
 
 const store = useProgressStore()
 const names = useNamesStore()
+const live = useCharacterStore()
 onMounted(() => void store.load())
 
 const now = ref(Date.now() / 1000)
@@ -69,7 +71,12 @@ const arbeit = computed(() => {
 const arbeitCount = computed(() => (arbeit.value ? `${arbeit.value.done}/${arbeit.value.rows.length}` : ''))
 const tabCount = (key: string) => (key === 'arbeit' ? arbeitCount.value : questCount.value)
 
-const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, now.value) : null))
+/** The zone the picked character is in now (only while the game's told character is it). */
+const here = computed(() => {
+  const l = live.now
+  return l && l.name === char.value?.name ? (names.zoneName(l.zone) ?? '') : ''
+})
+const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, now.value, here.value) : null))
 </script>
 
 <template>
