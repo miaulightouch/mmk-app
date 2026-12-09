@@ -170,7 +170,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
     let dec = crate::core_dl::local(&data_dir.join("core"))?.ok_or("no decoder: the app has not downloaded one yet (or set MMK_CORE_DLL)")?;
     say(&format!("decoder {} ({})", dec.info.core_version, dec.path.display()));
 
-    let mut store = Store::open(a.out.join(profile::DIR), region, None, 100_000);
+    let mut store = Store::open(a.out.join(profile::DIR), region, 100_000);
     let mut tracker = Tracker::new(idle);
     if config.extensions {
         let work = a.out.join(".mmk-ext");
@@ -281,7 +281,7 @@ fn keep(store: &mut Store, tracker: &Mutex<Tracker>, mut got: Applied) {
     profile::follow(store, &mut tracker.lock());
 }
 
-/// `out` is the app's data folder, or in its profiles, or one of the services' folders of before profiles.
+/// `out` is the app's data folder, or in its profiles, or one of the services' folders of earlier versions (left alone).
 fn own_data(out: &Path, data_dir: &Path) -> bool {
     let profiles = data_dir.join(profile::DIR);
     same_place(out, data_dir)
