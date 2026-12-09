@@ -67,7 +67,7 @@ test('a viewer chooses for itself what pops up', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '通知' })).toBeVisible()
   // The host's rules are not here.
   await expect(page.getByRole('switch', { name: '啟用通知' })).toHaveCount(0)
-  await page.getByRole('switch', { name: '加工完成' }).click()
+  await page.getByRole('switch', { name: '加工單件完成' }).click()
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('mmk.notify.prefs') ?? 'null'))).toEqual({
     toasts: true,
     muted: ['altering'],
@@ -88,7 +88,7 @@ test('the host sets which notices are made, and when', async ({ page }) => {
   await expect(page.getByRole('spinbutton', { name: '每日任務未完成：提前幾分鐘' })).toHaveValue('60')
   await expect(page.getByRole('switch', { name: '安靜時段' })).toHaveAttribute('aria-checked', 'false')
   // Where each kind goes: several at once; phone push is offered, with a note while no phone has turned it on.
-  const where = page.getByRole('group', { name: '加工完成：通知到哪裡' })
+  const where = page.getByRole('group', { name: '加工單件完成：通知到哪裡' })
   const place = (name: string) => where.getByRole('button', { name: new RegExp('^' + name) })
   const lit = async (names: string[]) => {
     for (const n of ['APP 通知', '遠端檢視通知', 'Windows 通知', '手機推播'])
@@ -108,7 +108,11 @@ test('the host sets which notices are made, and when', async ({ page }) => {
   // None: the kind is off, and so is its lead time.
   for (const n of ['APP 通知', 'Windows 通知']) await place(n).click()
   await lit([])
-  await expect(page.getByRole('spinbutton', { name: '加工完成：提前幾分鐘' })).toBeDisabled()
+  await expect(page.getByRole('spinbutton', { name: '加工單件完成：提前幾分鐘' })).toBeDisabled()
+  // The queue's own notice (all of a facility's works done) is its own setting: still on, with its own lead time.
+  const queue = page.getByRole('group', { name: '加工全部完成：通知到哪裡' })
+  await expect(queue.getByRole('button', { name: /^APP 通知/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('spinbutton', { name: '加工全部完成：提前幾分鐘' })).toBeEnabled()
 })
 
 test('a notice sent only to the app’s window does not pop up on a remote-view page', async ({ page }) => {

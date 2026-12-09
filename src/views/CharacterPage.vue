@@ -2,10 +2,12 @@
 // Our character as it is now: its gear in two columns around who it is (name, level, job, combat score), what it is
 // doing (and the quest it is on) and where. Dyed gear shows as dyed (colored by the app as the game does, as near as
 // known). Under it, the places for the runes and for planning equipment, which are not made yet. What is not known is
-// left out, not guessed. What it carries is the items page.
+// left out, not guessed. What it carries is the bag and storage page.
 import { computed, ref } from 'vue'
 import RunePanel from '@/components/character/RunePanel.vue'
 import Icon from '@/components/Icon.vue'
+import MoneyChoices from '@/components/MoneyChoices.vue'
+import Modal from '@/components/ui/Modal.vue'
 import { iconUrl } from '@/lib/backend'
 import {
   ACTIVITIES,
@@ -18,13 +20,17 @@ import {
   known,
   others,
   questLine,
+  wallet,
 } from '@/lib/character'
 import { N, t } from '@/lib/i18n'
 import { useCurrentCharacter } from '@/lib/currentCharacter'
+import { questText } from '@/lib/quests'
 import { useNamesStore } from '@/stores/names'
+import { usePrefsStore } from '@/stores/prefs'
 import type { Gear } from '@/types'
 
 const names = useNamesStore()
+const prefs = usePrefsStore()
 const { c, records, progress } = useCurrentCharacter()
 
 /** The places not made yet. */
@@ -62,6 +68,17 @@ const gearIcon = (g: Gear) => {
 const failed = (url: string | undefined) => {
   if (url) broken.value = new Set(broken.value).add(url)
 }
+/** The wallet: the moneys chosen to show (here, or on the settings page), as the game names them. */
+const shown = (x: string) => questText(x, names.names.npcs, names.names.questWords ?? {})
+const moneyName = (m: { money: number; name: string }) => shown(m.name) || t('貨幣 {key}', { key: m.money })
+const moneyIcon = (m: { icon: string; rune: boolean }) => {
+  const url = names.iconsReady && m.icon ? iconUrl(m.rune ? 'rune' : 'item', m.icon) : undefined
+  return url && !broken.value.has(url) ? url : undefined
+}
+const money = computed(() =>
+  wallet(records.value?.inventory, names.names.moneys ?? {}).filter((m) => !prefs.hiddenMoneys.includes(m.money)),
+)
+const moneyChoices = ref(false)
 const gearName = (g: Gear) => names.names.equipment[g.key] || t('裝備 {key}', { key: g.key })
 /** Everything known of a piece, for its tooltip. */
 const gearTip = (g: Gear) =>
@@ -215,6 +232,51 @@ const gearTip = (g: Gear) =>
         </div>
       </section>
 
+      <!-- The wallet: which moneys show is chosen here (or on the settings page). -->
+      <button
+        type="button"
+        class="card"
+        flex
+        flex-wrap
+        items-center
+        gap-x-3
+        gap-y-1
+        px-3
+        py-2
+        text-sm
+        text-left
+        cursor-pointer
+        hover:bg-raised
+        :title="t('選擇要顯示的貨幣')"
+        data-currencies
+        @click="moneyChoices = true"
+      >
+        <span class="hint">{{ t('貨幣') }}</span>
+        <span
+          v-for="m in money"
+          :key="m.money"
+          inline-flex
+          items-center
+          gap-1
+          :title="moneyName(m)"
+          data-money
+          :data-key="m.money"
+        >
+          <img v-if="moneyIcon(m)" :src="moneyIcon(m)" alt="" w-5 h-5 object-contain @error="failed(moneyIcon(m))" />
+          <span v-else class="hint">{{ moneyName(m) }}</span>
+          <span tabular-nums>{{ m.amount.toLocaleString() }}</span>
+        </span>
+        <span v-if="!money.length" class="hint">—</span>
+        <Icon name="settings" :size="14" ml-auto text-muted />
+      </button>
+      <Modal v-model:open="moneyChoices" :title="t('角色頁的貨幣')" narrow>
+        <MoneyChoices />
+        <template #actions>
+          <button type="button" class="btn" data-money-choices-close @click="moneyChoices = false">
+            {{ t('關閉') }}
+          </button>
+        </template>
+      </Modal>
       <!-- Not made yet: the runes, and planning equipment. Nothing is shown in them until they are. -->
       <div grid gap-3 md:grid-cols-2>
         <RunePanel :gear="c?.equipment ?? []" :held="records?.inventory?.socketables ?? []" />

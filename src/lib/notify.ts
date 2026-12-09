@@ -6,7 +6,8 @@ import type { DevicePrefs, NoticeKind, Notification } from '@/types'
 
 /** The kinds, in the order the settings list them, with what each is called. */
 export const KINDS: { kind: NoticeKind; text: string }[] = [
-  { kind: 'altering', text: N('加工完成') },
+  { kind: 'altering', text: N('加工單件完成') },
+  { kind: 'alteringAll', text: N('加工全部完成') },
   { kind: 'daily', text: N('每日任務未完成') },
   { kind: 'weekly', text: N('每週任務未完成') },
   { kind: 'barter', text: N('以物易物可再買') },

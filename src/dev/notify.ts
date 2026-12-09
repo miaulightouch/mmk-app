@@ -8,6 +8,7 @@ type Words = Record<NoticeKind | 'soon', (who: string) => [string, string]>
 const WORDS: Record<Lang, Words> = {
   'zh-TW': {
     altering: (w) => ['加工完成：精鐵錠', `${w}・金屬加工`],
+    alteringAll: (w) => ['加工全部完成：金屬加工', `${w}・共 3 件，最後是精鐵錠`],
     daily: (w) => ['每日任務還沒完成', `${w}：還有 3 項，1 小時後重置`],
     weekly: (w) => ['每週任務還沒完成', `${w}：還有 2 項，6 小時後重置`],
     barter: (w) => ['以物易物：可以再買了', `${w || '帳號共用'}：高級治療藥水、精鐵礦 ×5`],
@@ -16,6 +17,7 @@ const WORDS: Record<Lang, Words> = {
   },
   ja: {
     altering: (w) => ['加工完了：精鉄インゴット', `${w}・金属加工`],
+    alteringAll: (w) => ['加工すべて完了：金属加工', `${w}・全3件、最後は精鉄インゴット`],
     daily: (w) => ['デイリーミッション未完了', `${w}：残り3件、1時間後にリセット`],
     weekly: (w) => ['ウィークリーミッション未完了', `${w}：残り2件、6時間後にリセット`],
     barter: (w) => ['物々交換：再び購入できます', `${w || 'アカウント共有'}：高級治療ポーション、精鉄鉱石 ×5`],
@@ -24,6 +26,7 @@ const WORDS: Record<Lang, Words> = {
   },
   en: {
     altering: (w) => ['Processing done: Fine Iron Ingot', `${w} · Metalwork`],
+    alteringAll: (w) => ['All processing done: Metalwork', `${w} · 3 in all, the last Fine Iron Ingot`],
     daily: (w) => ['Daily missions unfinished', `${w}: 3 left, resets in 1 h`],
     weekly: (w) => ['Weekly missions unfinished', `${w}: 2 left, resets in 6 h`],
     barter: (w) => ['Barter: back in stock', `${w || 'Account-wide'}: Superior Healing Potion, Fine Iron Ore ×5`],
