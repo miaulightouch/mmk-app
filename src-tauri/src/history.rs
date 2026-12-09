@@ -64,7 +64,7 @@ pub struct Meta {
     /// Names of other players were taken out (an exported copy).
     #[serde(default)]
     pub anonymized: bool,
-    /// The game's service it was recorded on ("tw", "jp"; `region`).     /// told apart (all TW).
+    /// The game's service it was recorded on ("tw", "jp"; `region`).
     pub region: String,
 }
 
