@@ -90,21 +90,13 @@ fn parse(rest: &[String]) -> Result<Args, String> {
     Ok(a)
 }
 
-/// The app's folders, as Tauri gives them on Windows: where versions that kept the settings apart from the data
-/// kept them, and data (settings, fights, log, decoder, extensions).
-fn app_dirs() -> Option<(PathBuf, PathBuf)> {
+/// The app's data folder, as Tauri gives it on Windows (settings, fights, log, decoder, extensions).
+fn app_dir() -> Option<PathBuf> {
     #[cfg(feature = "dev")]
     if let Some(d) = crate::dev::dev_data_dir() {
-        return Some((d.clone(), d));
+        return Some(d);
     }
-    let dir = |var: &str| std::env::var_os(var).filter(|d| !d.is_empty()).map(|d| PathBuf::from(d).join(IDENTIFIER));
-    Some((dir("APPDATA")?, dir("LOCALAPPDATA")?))
-}
-
-/// The app's settings: in its data folder, or where a version that has not moved them there yet keeps them.
-fn own_settings(old_config_dir: &Path, data_dir: &Path) -> PathBuf {
-    let new = data_dir.join("config.json");
-    if new.is_file() { new } else { old_config_dir.join("config.json") }
+    std::env::var_os("LOCALAPPDATA").filter(|d| !d.is_empty()).map(|d| PathBuf::from(d).join(IDENTIFIER))
 }
 
 /// Run `--rebuild`: the exit code.
@@ -152,7 +144,7 @@ fn same_place(a: &Path, b: &Path) -> bool {
 }
 
 fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
-    let (old_config_dir, data_dir) = app_dirs().ok_or("the app's folders are not known (APPDATA, LOCALAPPDATA)")?;
+    let data_dir = app_dir().ok_or("the app's folder is not known (LOCALAPPDATA)")?;
     let region = crate::region::known(&a.region).unwrap_or("tw");
     if own_data(&a.out, &data_dir) {
         return Err(format!("{} is the app's own data: rebuild into another folder", a.out.display()));
@@ -161,7 +153,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
     say(&format!("MMK {} (commit {}): {} captures → {}", env!("CARGO_PKG_VERSION"), crate::COMMIT, pcaps.len(), a.out.display()));
 
     // The settings as live; --idle and --fields stand in for theirs.
-    let config = settings(a.config.as_deref().map_or_else(|| own_settings(&old_config_dir, &data_dir), Path::to_path_buf), a.config.is_some(), say)?;
+    let config = settings(a.config.as_deref().map_or_else(|| data_dir.join("config.json"), Path::to_path_buf), a.config.is_some(), say)?;
     let idle = a.idle.unwrap_or(config.idle_secs);
     let record_fields = a.fields.unwrap_or(config.record_fields);
     let port = config.port;

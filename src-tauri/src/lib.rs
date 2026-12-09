@@ -954,7 +954,6 @@ pub fn run() {
             }
             let data_dir = data_dir(app.handle())?;
             log::init(&data_dir);
-            dev::adopt_old_config(app.handle(), &data_dir);
             let config_path = data_dir.join("config.json");
             let mut config = load_config(&config_path).clamped();
             let new_key = config.web_key.is_empty();

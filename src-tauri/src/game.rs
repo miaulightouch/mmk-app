@@ -610,8 +610,7 @@ pub(crate) fn load_game(app: AppHandle, slot: Arc<OnceLock<Arc<Game>>>, dir: Pat
             Ok(g) => g,
             Err(e) => return log::warn(format_args!("game data ({region}): {e}")),
         };
-        // A decoder of an older contract (no GameData.region) reads the TW client only.
-        if g.region != region && !(g.region.is_empty() && region == "tw") {
+        if g.region != region {
             return log::warn(format_args!("game data: the decoder read the {:?} client, not the {region} one; not used", g.region));
         }
         tracker.lock().use_game(&g);
