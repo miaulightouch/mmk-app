@@ -20,10 +20,17 @@ import { useProgressStore } from '@/stores/progress'
 const store = useProgressStore()
 const names = useNamesStore()
 const live = useCharacterStore()
-onMounted(() => void store.load())
+onMounted(() => {
+  void store.load()
+  void names.loadSpots()
+})
 
 const now = ref(Date.now() / 1000)
-useIntervalFn(() => (now.value = Date.now() / 1000), 30_000)
+useIntervalFn(() => {
+  now.value = Date.now() / 1000
+  // Places the app has seen since (an NPC walked past).
+  void names.loadSpots()
+}, 30_000)
 
 const pick = ref<string | null>(null)
 const chars = computed(() => store.progress.characters)

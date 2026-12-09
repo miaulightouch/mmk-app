@@ -64,6 +64,12 @@ export const useNamesStore = defineStore('names', () => {
     setGameTerms(names.value.uiTerms)
   }
 
+  /** The places the core ships with and those the app has seen since (asked for again as more are seen). */
+  async function loadSpots() {
+    const spots = await api.placeSpots()
+    if (spots) names.value = { ...names.value, placeSpots: spots }
+  }
+
   const monsterName = (key: number | null | undefined) =>
     key != null ? names.value.monsters[key] || undefined : undefined
   const companionName = (key: number | null) => (key != null ? names.value.companions[key] || undefined : undefined)
@@ -95,6 +101,7 @@ export const useNamesStore = defineStore('names', () => {
     names,
     iconsReady,
     load,
+    loadSpots,
     monsterName,
     actorName,
     zoneName,

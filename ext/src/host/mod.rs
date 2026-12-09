@@ -87,6 +87,7 @@ pub const EVENT_KINDS: &[&str] = &[
     "party_members",
     "map_object",
     "map_object_gone",
+    "place_seen",
 ];
 
 /// A fact's kind, as named in a manifest. A kind added to mmk.proto has to be named here (and in
@@ -115,6 +116,7 @@ pub fn kind_name(k: &Kind) -> &'static str {
         Kind::PartyMembers(_) => "party_members",
         Kind::MapObject(_) => "map_object",
         Kind::MapObjectGone(_) => "map_object_gone",
+        Kind::PlaceSeen(_) => "place_seen",
         // Whose game it is: the app's alone, never given to an extension (so not in EVENT_KINDS).
         Kind::SelfIdentity(_) => "self_identity",
     }

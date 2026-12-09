@@ -177,6 +177,8 @@ pub struct Character {
 #[derive(Debug, Default)]
 pub struct Book {
     pub now: Character,
+    /// The fixed places the core saw (places.rs).
+    pub places: crate::places::Places,
 }
 
 impl Book {
@@ -190,6 +192,13 @@ impl Book {
                 // The plane starts over with the zone.
                 c.x = None;
                 c.y = None;
+            }
+            Some(Kind::PlaceSeen(p)) => {
+                // Kept, not shown: the character page does not change with it.
+                if let Some(z) = c.zone {
+                    self.places.seen(z, &p.name, p.x, p.y);
+                }
+                return false;
             }
             Some(Kind::Positions(p)) => {
                 let Some(me) = p.positions.iter().rev().find(|e| e.is_self) else {

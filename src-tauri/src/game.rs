@@ -1002,7 +1002,14 @@ pub(crate) fn load_game(
                 g.region
             ));
         }
-        tracker.lock().use_game(&g);
+        {
+            let mut t = tracker.lock();
+            t.use_game(&g);
+            // What was seen of the places is kept per service, beside the game data.
+            t.character
+                .places
+                .attach(dir.join(format!("places-{region}.json")));
+        }
         let game = Arc::new(Game::from(g));
         let _ = slot.set(game.clone());
         web::emit(&app, "names", ());

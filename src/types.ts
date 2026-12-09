@@ -1993,6 +1993,7 @@ export type Command =
   | 'replay_detail'
   | 'fight_hits'
   | 'game_names'
+  | 'place_spots'
   | 'icons_ready'
   | 'progress'
   | 'character'

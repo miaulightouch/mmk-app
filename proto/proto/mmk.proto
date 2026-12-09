@@ -746,7 +746,19 @@ message Event {
     MapObject map_object = 23;
     // Since contract 1.21.
     MapObjectGone map_object_gone = 24;
+    // Since contract 1.21.
+    PlaceSeen place_seen = 25;
   }
+}
+
+// A fixed place came into view: an NPC who gives part-time jobs, or a moon gate. Told each time it appears; the zone
+// is the one of the last Zone. Its name is the one GameData.place_spots keys it by. Since contract 1.21.
+message PlaceSeen {
+  double t = 1;
+  string name = 2;
+  // Metres on the zone's plane, as Positions tells ours.
+  float x = 3;
+  float y = 4;
 }
 
 // Who our own character is, for sure: told as a connection opens, as we move to another server, when a player
