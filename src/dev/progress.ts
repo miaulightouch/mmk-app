@@ -48,8 +48,8 @@ export const SAMPLE_MISSIONS: Record<number, MissionInfo> = Object.fromEntries(
 )
 
 /** A queue of `item` from `start`, each work `secs` long, one after another. */
-function queue(start: number, secs: number[], item = 3) {
-  return secs.map((s) => ({ item, start, end: (start += s) }))
+function queue(start: number, secs: number[], item: number | number[] = 3) {
+  return secs.map((s, i) => ({ item: Array.isArray(item) ? item[i % item.length]! : item, start, end: (start += s) }))
 }
 
 /** Two characters: one heard just now, one last played before the reset. */
@@ -250,7 +250,10 @@ export function sampleProgress(now = Date.now() / 1000): Progress {
                 works: queue(now - 1000, [3_600, 39_233, 1_800, 1_800, 1_800, 1_800, 1_800], 4),
               },
               { facility: 'cloth', works: [] },
-              { facility: 'leather', works: queue(now - 90_667, [28_800, 28_800, 22_800, 22_800, 22_800, 3_900]) },
+              {
+                facility: 'leather',
+                works: queue(now - 90_667, [28_800, 28_800, 22_800, 22_800, 22_800, 3_900], [3, 5, 6, 3, 7, 4]),
+              },
               { facility: 'medicine', works: [] },
               { facility: 'food', works: [] },
             ],
@@ -295,6 +298,10 @@ export const SAMPLE_RECORD_NAMES = {
     2: { name: '錠塊乙', icon: '' },
     3: { name: '皮革甲', icon: '' },
     4: { name: '木板甲', icon: '' },
+    // Longer ones, to see names share two lines on a phone: six and seven characters, and one past two lines.
+    5: { name: '特級皮革甲+', icon: '' },
+    6: { name: '稀有合成孢子乙', icon: '' },
+    7: { name: '特級精煉礦石合金甲乙丙', icon: '' },
   },
   // The altering facilities' icons as the game names them (the leather one's is …_cloth, the cloth one's
   // …_fabric); food's left out, to show a facility with none.

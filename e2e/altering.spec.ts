@@ -170,3 +170,69 @@ test('altering: each work with how far it is and the time it has left', async ({
   await page.getByRole('button', { name: '小號' }).click()
   await expect(page.locator('[data-empty]')).toContainText('還沒有這個角色的加工資料')
 })
+
+test('altering: a long name takes two lines on a phone, shared evenly, the works of a row level', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => (location.hash = '#/altering'))
+  // Leather: six works in a row, their names of 3, 6, 7, 3, 11 and 3 characters.
+  const leather = page.locator('[data-facility]').nth(3)
+  await expect(leather.locator('[data-work]')).toHaveCount(6)
+  await expect(leather.locator('[data-name]')).toHaveText([
+    '皮革甲',
+    '特級皮革甲+',
+    '稀有合成孢子乙',
+    '皮革甲',
+    '特級精煉礦石合金甲乙丙',
+    '木板甲',
+  ])
+  const phone = page.viewportSize()!.width < 640
+  const names = await leather.locator('[data-work]').evaluateAll((ws) =>
+    ws.map((w) => {
+      const n = w.querySelector<HTMLElement>('[data-name]')!
+      const r = document.createRange()
+      r.selectNodeContents(n)
+      // Each line the text makes (the ones the clamp hides too): its width.
+      const lines = new Map<number, number>()
+      for (const q of r.getClientRects()) lines.set(Math.round(q.top), (lines.get(Math.round(q.top)) ?? 0) + q.width)
+      const box = n.getBoundingClientRect()
+      return {
+        text: n.textContent,
+        top: Math.round(box.top),
+        height: Math.round(box.height),
+        lines: [...lines.entries()].sort((a, b) => a[0] - b[0]).map(([, width]) => width),
+        cut: n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1,
+        percentTop: Math.round(w.querySelector('[data-percent]')!.getBoundingClientRect().top),
+        leftTop: Math.round(w.querySelector('[data-left]')!.getBoundingClientRect().top),
+        over: w.scrollWidth > w.clientWidth,
+      }
+    }),
+  )
+  // Whatever the screen: each work whole in its column, the rings, percents and times of the row at one height.
+  expect(
+    names.map((n) => n.over),
+    'work wider than its column',
+  ).toEqual(names.map(() => false))
+  expect(new Set(names.map((n) => n.percentTop)).size, 'percents level').toBe(1)
+  expect(new Set(names.map((n) => n.leftTop)).size, 'times level').toBe(1)
+  expect(new Set(names.map((n) => n.top)).size, 'names level').toBe(1)
+  expect(new Set(names.map((n) => n.height)).size, 'names alike in height').toBe(1)
+  // Two lines of height for all (a short name on one line); a longer one on two, its characters shared evenly (the
+  // lines differ by no more than one character, 12 px, and a little); one too long for two ends in an ellipsis.
+  expect(names[0]!.height, 'two lines of height').toBe(32)
+  expect(names.map((n) => n.lines.length).filter((_, i) => [0, 3, 5].includes(i))).toEqual([1, 1, 1])
+  for (const n of names.filter((n) => !n.cut)) {
+    expect(n.lines.length, `${n.text} in two lines at most`).toBeLessThanOrEqual(2)
+    if (n.lines.length === 2) {
+      expect(Math.abs(n.lines[0]! - n.lines[1]!), `${n.text} shared evenly`).toBeLessThanOrEqual(13)
+    }
+  }
+  if (phone) {
+    expect(names.map((n) => n.lines.length).slice(0, 4), 'long names in two lines on a phone').toEqual([1, 2, 2, 1])
+    expect(names.map((n) => n.cut)).toEqual([false, false, false, false, true, false])
+  } else {
+    expect(
+      names.map((n) => n.cut).filter((_, i) => i !== 4),
+      'shown whole',
+    ).toEqual([false, false, false, false, false])
+  }
+})
