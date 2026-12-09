@@ -45,12 +45,13 @@ export type FacilityRow = {
   left: number
 }
 
-/** Each facility's queue at `now` (Unix seconds), in the game's order; `idle`: those making nothing. */
+/** Each facility's queue at `now` (Unix seconds), in the game's order; `idle`: those making nothing; `all`: the six
+ * facilities, each with its queue (empty where it makes nothing or was not told). */
 export function facilities(
   a: AlteringState,
   names: Pick<GameNames, 'alteringItems'>,
   now: number,
-): { busy: FacilityRow[]; idle: AlteringFacility[] } {
+): { busy: FacilityRow[]; idle: AlteringFacility[]; all: FacilityRow[] } {
   const rows = a.queues
     .map((q): FacilityRow => {
       const works = q.works.map((w): WorkRow => {
@@ -78,7 +79,14 @@ export function facilities(
       }
     })
     .sort((x, y) => order(x.facility) - order(y.facility))
-  return { busy: rows.filter((r) => r.works.length), idle: rows.filter((r) => !r.works.length).map((r) => r.facility) }
+  const all = FACILITIES.map(
+    (facility): FacilityRow => rows.find((r) => r.facility === facility) ?? { facility, works: [], done: 0, left: 0 },
+  )
+  return {
+    busy: rows.filter((r) => r.works.length),
+    idle: rows.filter((r) => !r.works.length).map((r) => r.facility),
+    all,
+  }
 }
 
 const order = (f: AlteringFacility) => {

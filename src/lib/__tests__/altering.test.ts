@@ -29,6 +29,16 @@ describe('altering', () => {
     const { busy, idle } = facilities(state, names, now)
     expect(busy.map((f) => f.facility)).toEqual(['metal', 'leather'])
     expect(idle).toEqual(['food'])
+    // All six, in the game's order, those not told as empty.
+    const all = facilities(state, names, now).all
+    expect(all.map((f) => [f.facility, f.works.length])).toEqual([
+      ['metal', 2],
+      ['wood', 0],
+      ['cloth', 0],
+      ['leather', 6],
+      ['medicine', 0],
+      ['food', 0],
+    ])
     const l = busy[1]!
     expect(l.works.map(percent)).toEqual([100, 100, 100, 45, 0, 0])
     expect(l.done).toBe(3)

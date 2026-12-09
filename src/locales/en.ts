@@ -636,7 +636,6 @@ export default {
   全部完成還要多久: 'Time until all are done',
   '全部完成 {time}': 'All done in {time}',
   全部完成: 'All done',
-  '閒置：{names}': 'Idle: {names}',
   角色資訊: 'Character',
   '區域 {key}': 'Zone {key}',
   未知區域: 'Unknown zone',
