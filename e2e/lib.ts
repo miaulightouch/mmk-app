@@ -503,36 +503,38 @@ export function sweep() {
 
 /** An item's name is never cut: given a name too long for its place (no spaces, so it can only break between
  * characters), what the page shows is every character of it, in as many lines as it takes, and nothing wider than the
- * window. `selector` is where the name is shown; the first one found is made the long name. */
+ * window. `selector` is where the name is shown; the first one found is made the long name. A window just resized has
+ * its page laid out again over the next frames, so what is wider than the window is looked at until it settles. */
 export async function expectLongNameWhole(page: Page, selector: string, what: string) {
   const long = '特級精煉礦石合金甲乙丙'.repeat(3) + 'Supercalifragilisticexpialidocious'
-  const m = await page
-    .locator(selector)
-    .first()
-    .evaluate((el, name) => {
-      el.textContent = name
-      const lines = new Set([...el.getClientRects()].map((r) => Math.round(r.top)))
-      const range = document.createRange()
-      range.selectNodeContents(el)
-      const rows = new Set([...range.getClientRects()].map((r) => Math.round(r.top)))
-      const css = getComputedStyle(el)
-      return {
-        cut: el.scrollWidth > el.clientWidth + 0.5 || el.scrollHeight > el.clientHeight + 0.5,
-        rows: rows.size,
-        lines: lines.size,
-        overflow: css.textOverflow,
-        clamp: css.getPropertyValue('-webkit-line-clamp'),
-        page: document.scrollingElement!.scrollWidth - innerWidth,
-        main: (() => {
+  const name = page.locator(selector).first()
+  await name.evaluate((el, text) => (el.textContent = text), long)
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
           const main = document.querySelector('main')
-          return main ? main.scrollWidth - main.clientWidth : 0
-        })(),
-      }
-    }, long)
+          return Math.max(
+            document.scrollingElement!.scrollWidth - innerWidth,
+            main ? main.scrollWidth - main.clientWidth : 0,
+          )
+        }),
+      { message: `${what}: wider than the window` },
+    )
+    .toBeLessThanOrEqual(0)
+  const m = await name.evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const css = getComputedStyle(el)
+    return {
+      cut: el.scrollWidth > el.clientWidth + 0.5 || el.scrollHeight > el.clientHeight + 0.5,
+      rows: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size,
+      overflow: css.textOverflow,
+      clamp: css.getPropertyValue('-webkit-line-clamp'),
+    }
+  })
   expect(m.cut, `${what}: name cut`).toBe(false)
   expect(m.rows, `${what}: name takes several lines`).toBeGreaterThan(1)
   expect(m.overflow, `${what}: no ellipsis`).not.toBe('ellipsis')
   expect(['none', ''], `${what}: no line clamp`).toContain(m.clamp)
-  expect(m.page, `${what}: page wider than the window`).toBeLessThanOrEqual(0)
-  expect(m.main, `${what}: main wider than itself`).toBeLessThanOrEqual(0)
 }
