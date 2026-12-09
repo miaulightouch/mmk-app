@@ -66,6 +66,9 @@ pub struct Records {
     /// What was bought in the barter shops, once told.
     #[serde(default)]
     pub barter: Option<Vec<BarterPurchaseState>>,
+    /// What the character holds, once told.
+    #[serde(default)]
+    pub inventory: Option<InventoryState>,
     /// What the altering (processing) facilities are making, once told.
     #[serde(default)]
     pub altering: Option<AlteringState>,
@@ -141,6 +144,36 @@ pub enum QuestStatus {
     Open,
     Accepted,
     Done,
+}
+
+/// What the character holds: items by kind, and money.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct InventoryState {
+    pub items: Vec<ItemStockState>,
+    pub wallet: Vec<MoneyStockState>,
+}
+
+/// How many of an item (`BarterProduct.price_key`) are in the bag and in the storages.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ItemStockState {
+    pub key: u32,
+    pub bag: u32,
+    /// The account's storage (the same for every character), and the character's own.
+    pub account_storage: u32,
+    pub character_storage: u32,
+}
+
+/// How much of a money (`BarterProduct.price_money`) is held.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct MoneyStockState {
+    pub money: u32,
+    pub amount: i64,
 }
 
 /// The altering facilities, each with its queue (names in `GameNames::altering_items`).
@@ -385,6 +418,10 @@ impl From<&v1::Records> for Records {
                     .collect()
             }),
             barter: r.barter.as_ref().map(|b| b.purchases.iter().map(|p| BarterPurchaseState { product: p.product, last_buy: p.last_buy, count: p.count }).collect()),
+            inventory: r.inventory.as_ref().map(|i| InventoryState {
+                items: i.items.iter().map(|x| ItemStockState { key: x.key, bag: x.bag, account_storage: x.account_storage, character_storage: x.character_storage }).collect(),
+                wallet: i.wallet.iter().map(|m| MoneyStockState { money: m.money, amount: m.amount }).collect(),
+            }),
             altering: r.altering.as_ref().map(|a| AlteringState {
                 queues: a
                     .queues

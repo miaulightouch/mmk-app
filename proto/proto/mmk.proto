@@ -361,6 +361,11 @@ message BarterProduct {
   // Since contract 1.16: icons (IconKind::Item names) of what is got and of what is paid (empty: none).
   string item_icon = 11;
   string price_icon = 12;
+  // Since contract 1.20: what is paid, to match with what the character holds (Records.inventory): the item's key
+  // (`ItemStock.key`; 0: not an item), or the money as its 1-based row in the game's money table
+  // (`MoneyStock.money`; 0: not money).
+  uint32 price_key = 13;
+  uint32 price_money = 14;
 }
 
 enum BarterScope {
@@ -984,6 +989,8 @@ message Records {
   ArbeitBoard arbeit = 10;
   // What was bought in the barter shops; absent: not told yet. Since contract 1.15.
   BarterRecords barter = 11;
+  // What the character holds, in the bag and in the storages; absent: not told yet. Since contract 1.20.
+  InventoryRecords inventory = 12;
   // What the altering (processing) facilities are making; absent: not told yet. Since contract 1.18.
   AlteringBoard altering = 20;
   // The quests the character has (not the part-time jobs: ArbeitBoard); absent: not told yet. Since contract 1.20.
@@ -1082,6 +1089,28 @@ enum AlteringFacility {
 // whether one falls in the cycle now). One an account bought shows on every character. Since contract 1.15.
 message BarterRecords {
   repeated BarterPurchase purchases = 1;
+}
+
+// What the character holds: items by kind (a key tells the kind; the stacks of one kind are added up), and money.
+// The account storage is the account's (the same for every character), the character storage the character's own.
+// Since contract 1.18.
+message InventoryRecords {
+  repeated ItemStock items = 1;
+  repeated MoneyStock wallet = 2;
+}
+
+message ItemStock {
+  // As in BarterProduct.price_key.
+  uint32 key = 1;
+  uint32 bag = 2;
+  uint32 account_storage = 3;
+  uint32 character_storage = 4;
+}
+
+message MoneyStock {
+  // As in BarterProduct.price_money.
+  uint32 money = 1;
+  int64 amount = 2;
 }
 
 message BarterPurchase {

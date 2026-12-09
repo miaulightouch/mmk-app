@@ -23,6 +23,7 @@ import type {
   Character,
   ChatGuilds,
   ChatLine,
+  InventoryState,
   ChatQuery,
   Command,
   Config,
@@ -46,7 +47,14 @@ const LOCAL_NAMES = local['./local/names.json']?.default as Partial<GameNames> |
 const LOCAL_CHARACTER = local['./local/character.json']?.default as Character | undefined
 // Real barter shops and what a character bought (src/dev/local/barter.json): shown in place of the samples.
 const LOCAL_BARTER = local['./local/barter.json']?.default as
-  { shops: BarterShop[]; dailyReset: number; weeklyReset: number; purchases: BarterPurchaseState[] } | undefined
+  | {
+      shops: BarterShop[]
+      dailyReset: number
+      weeklyReset: number
+      purchases: BarterPurchaseState[]
+      inventory?: InventoryState
+    }
+  | undefined
 // Real altering queues as told at `t` (src/dev/local/altering.json, from mmk-cli altering --dump), with their names:
 // shown in place of the samples, moved in time so that `t` is now.
 const LOCAL_ALTERING = local['./local/altering.json']?.default as
@@ -220,7 +228,7 @@ export async function createFixture(): Promise<Backend> {
             ...c,
             dailyReset: b.dailyReset,
             weeklyReset: b.weeklyReset,
-            records: c.records && { ...c.records, barter: b.purchases },
+            records: c.records && { ...c.records, barter: b.purchases, inventory: b.inventory ?? c.records.inventory },
           })),
         }
       }

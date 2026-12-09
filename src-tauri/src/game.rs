@@ -269,6 +269,10 @@ pub struct BarterProduct {
     /// Icon names (`IconKind::Item`) of what is got and what is paid.
     pub item_icon: String,
     pub price_icon: String,
+    /// What is paid, to match with what is held: the item's key (0: not an item), or the money as its 1-based row
+    /// (0: not money).
+    pub price_key: u32,
+    pub price_money: u32,
     /// When it is on sale (Unix seconds; 0: no start or no end).
     pub start: f64,
     pub end: f64,
@@ -503,6 +507,8 @@ impl From<&v1::GameData> for GameNames {
                             },
                             item_icon: p.item_icon.clone(),
                             price_icon: p.price_icon.clone(),
+                            price_key: p.price_key,
+                            price_money: p.price_money,
                             start: p.start,
                             end: p.end,
                             conditional: p.conditional,
