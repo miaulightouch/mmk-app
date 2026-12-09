@@ -272,20 +272,12 @@ const empty = computed(() => (!meter.view?.hits ? t('還沒有戰鬥') : detail.
             <button v-if="who" type="button" class="btn" shrink-0 py-0.5 text-xs whitespace-nowrap @click="whoId = null">{{ t('✕ 全隊') }}</button>
           </h2>
           <PersonalOnlyNote v-if="meter.view?.personalOnly" />
-          <TabsList :aria-label="t('分析')" flex gap-0.5 p-0.5 rounded-lg border border-line bg-bg overflow-x-auto>
+          <TabsList :aria-label="t('分析')" class="tab-bar -mx-1.5 -mb-1.5 mt-0.5 border-b-0 border-t rounded-b-xl">
             <TabsTrigger
               v-for="[key, label] in TABS"
               :key="key"
               :value="key"
-              flex-1
-              px-2
-              py-1
-              rounded-md
-              text-sm
-              whitespace-nowrap
-              cursor-pointer
-              text-muted
-              class="hover:text-text data-[state=active]:(bg-raised text-strong font-semibold) focus-visible:(outline-2 outline-accent/60)"
+              class="tab-item"
             >
               {{ t(label) }}
             </TabsTrigger>

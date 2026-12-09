@@ -166,22 +166,18 @@ const tall = useMediaQuery('(min-height: 760px)')
         </li>
       </ul>
 
-      <div flex gap-1 px-3 pb-2 role="tablist" data-places>
+      <div class="tab-bar" mb-2 role="tablist" data-places>
         <button
           v-for="p in TABS"
           :key="p.key"
           type="button"
           role="tab"
-          class="btn"
-          flex-1
-          min-w-0
-          text-xs
+          class="tab-item"
           :aria-selected="tab === p.key"
-          :class="tab === p.key ? 'border-accent text-accent' : ''"
           :data-place="p.key"
           @click="tab = p.key"
         >
-          <span truncate>{{ t(p.text) }}</span>
+          {{ t(p.text) }}
           <b v-if="p.key === 'needs' && inventory && lacking.length" ml-1 text-warn tabular-nums>{{
             lacking.length
           }}</b>

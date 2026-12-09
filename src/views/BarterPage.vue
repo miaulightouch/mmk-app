@@ -143,7 +143,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
           </button>
         </div>
 
-        <div v-if="!wide" flex gap-1.5 role="tablist" data-tabs>
+        <div v-if="!wide" class="tab-bar bleed-page" role="tablist" data-tabs>
           <button
             v-for="x in [
               { id: 'shops', label: t('商店') },
@@ -152,9 +152,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
             :key="x.id"
             type="button"
             role="tab"
-            class="btn"
-            flex-1
-            :class="tab === x.id ? 'border-accent text-accent' : ''"
+            class="tab-item"
             :aria-selected="tab === x.id"
             @click="tab = x.id"
           >
