@@ -47,10 +47,9 @@ describe('swapRatio', () => {
     expect(swapRatio([hit(100)], {}, { damage: 0.1 }).ratio).toBeCloseTo(1.1)
   })
   it('takes the removed effect off', () => {
-    // The step holds the removed 0.1 (1.1 in all).
-    const hits = [hit(100, {}, [{ kind: 'dmg', factor: 1.1 }])]
-    expect(swapRatio(hits, { damage: 0.1 }, { damage: 0.1 }).ratio).toBe(1)
-    expect(swapRatio(hits, { damage: 0.1 }, {}).ratio).toBeCloseTo(1 / 1.1)
+    // The gear gives the removed 0.1 on top of the steps' (none here).
+    expect(swapRatio([hit(100)], { damage: 0.1 }, { damage: 0.1 }, { damage: 0.1 }).ratio).toBe(1)
+    expect(swapRatio([hit(100)], { damage: 0.1 }, {}, { damage: 0.1 }).ratio).toBeCloseTo(1 / 1.1)
   })
   it('changes the expected share of critical hits', () => {
     const hits = [hit(100, { crit: true }, [{ kind: 'crit', factor: 2.4 }]), hit(100), hit(100), hit(100)]
@@ -64,7 +63,9 @@ describe('swapRatio', () => {
 
 describe('suggest', () => {
   const sockets = { 1: gem(0.02), 2: gem(0.05), 3: gem(0, 'text') }
-  const gear = [{ slot: 'weapon', key: 9, socketKeys: [1, 0] }] as unknown as Gear[]
+  const gear = [
+    { slot: 'weapon', key: 9, socketKeys: [1, 0], runeEffects: [], enchantEffects: [] },
+  ] as unknown as Gear[]
   it('ranks swaps best first and skips what changes nothing', () => {
     const got = suggest(
       gear,

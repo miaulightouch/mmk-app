@@ -19,8 +19,8 @@ export const COUNTED: ReadonlySet<GearEffectKind> = new Set([
   'rapidDamage',
 ])
 
-/** Kinds whose figure rests on a guess of how they stack (not on the receipt's own steps). */
-const GUESSED: ReadonlySet<GearEffectKind> = new Set(['powerfulDamage', 'rapidDamage'])
+/** Kinds whose figure rests on a guess: how they stack, or whether the attack power we were told already holds them. */
+const GUESSED: ReadonlySet<GearEffectKind> = new Set(['powerfulDamage', 'rapidDamage', 'attack', 'attackFlat'])
 
 /** What effects add up to, by kind (what is not counted is left out). */
 export type Sum = Partial<Record<GearEffectKind, number>>
@@ -39,8 +39,18 @@ export function gearEffects(g: Gear, sockets: Record<number, Socketable | undefi
   return out
 }
 
-/** How the hits we dealt change when `remove` leaves and `add` comes in: the damage afterwards over the damage as dealt (1: no change), over the hits that have a receipt. */
-export function swapRatio(hits: readonly HitView[], remove: Sum, add: Sum): { ratio: number; used: number } {
+/**
+ * How the hits we dealt change when `remove` leaves and `add` comes in: the damage afterwards over the damage as dealt
+ * (1: no change), over the hits that have a receipt. `gear` is all that the gear worn gives: a receipt's steps hold
+ * only the effects put on us (the core's finding: a rune's or gem's own numbers make no effect on us), so what the
+ * gear gives is taken as added to the steps' bonuses (an inference).
+ */
+export function swapRatio(
+  hits: readonly HitView[],
+  remove: Sum,
+  add: Sum,
+  gear: Sum = {},
+): { ratio: number; used: number } {
   const d = (k: GearEffectKind) => (add[k] ?? 0) - (remove[k] ?? 0)
   const eligible = hits.filter((h) => h.calc && h.amount > 0 && !h.tags.includes('dot'))
   if (!eligible.length) return { ratio: 1, used: 0 }
@@ -55,8 +65,8 @@ export function swapRatio(hits: readonly HitView[], remove: Sum, add: Sum): { ra
     const c = h.calc!
     const sum = (kind: string) => c.steps.find((s) => s.kind === kind)?.factor ?? 1
     // `atk`, `dmg` and `other` steps are 1 + the sum of their sources; `final` multiplies.
-    const atk = sum('atk')
-    const dmg = sum('dmg')
+    const atk = sum('atk') + (gear.attack ?? 0) + (gear.attackFlat ?? 0) / c.attack
+    const dmg = sum('dmg') + (gear.damage ?? 0)
     let m = 1
     if (d('attack') || d('attackFlat')) m *= (atk + d('attack') + d('attackFlat') / c.attack) / atk
     if (d('damage')) m *= (dmg + d('damage')) / dmg
@@ -97,6 +107,7 @@ export function suggest(
 ): Suggestion[] {
   const out: Suggestion[] = []
   const free = new Map(held.map((h) => [h.key, h.count]))
+  const all = sumEffects(gear.flatMap((g) => gearEffects(g, sockets)))
   for (const g of gear) {
     g.socketKeys.forEach((now, socket) => {
       const remove = sumEffects(sockets[now]?.effects ?? [])
@@ -105,7 +116,7 @@ export function suggest(
         const add = sumEffects(sockets[to]?.effects ?? [])
         const kinds = new Set([...Object.keys(add), ...Object.keys(remove)]) as Set<GearEffectKind>
         if (!kinds.size) continue
-        const { ratio, used } = swapRatio(hits, remove, add)
+        const { ratio, used } = swapRatio(hits, remove, add, all)
         if (!used || Math.abs(ratio - 1) < 0.0005) continue
         out.push({
           slot: g.slot,
