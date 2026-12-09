@@ -1,12 +1,10 @@
 <script setup lang="ts">
 // Our character as it is now: its gear in two columns around who it is (name, level, job, combat score), what it is
-// doing (and the quest it is on) and where; beside it, what it carries: the bag's and the storages' items and the
-// wallet, as last told. Dyed gear shows as dyed (colored by the app as the game does, as near as known). What is not
-// known is left out, not guessed.
-import { computed, onMounted, ref } from 'vue'
+// doing (and the quest it is on) and where. Dyed gear shows as dyed (colored by the app as the game does, as near as
+// known). Under it, the places for the runes and for planning equipment, which are not made yet. What is not known is
+// left out, not guessed. What it carries is the items page.
+import { computed, ref } from 'vue'
 import Icon from '@/components/Icon.vue'
-import MoneyChoices from '@/components/MoneyChoices.vue'
-import Modal from '@/components/ui/Modal.vue'
 import { iconUrl } from '@/lib/backend'
 import {
   ACTIVITIES,
@@ -16,33 +14,20 @@ import {
   SLOT_NAMES,
   activeQuest,
   column,
-  heldItems,
   known,
-  loadShare,
-  loadText,
   others,
   questLine,
-  wallet,
 } from '@/lib/character'
 import { N, t } from '@/lib/i18n'
-import { questText } from '@/lib/quests'
-import { useCharacterStore } from '@/stores/character'
+import { useCurrentCharacter } from '@/lib/currentCharacter'
 import { useNamesStore } from '@/stores/names'
-import { usePrefsStore } from '@/stores/prefs'
-import { useProgressStore } from '@/stores/progress'
-import type { Gear, Load } from '@/types'
+import type { Gear } from '@/types'
 
-const store = useCharacterStore()
 const names = useNamesStore()
-const progress = useProgressStore()
-const prefs = usePrefsStore()
-onMounted(() => progress.load())
-const c = computed(() => store.now)
-/** What was last told of this character's records (by its name; the newest character's while it is not known). */
-const records = computed(() => {
-  const all = progress.progress.characters
-  return (c.value?.name != null ? all.find((x) => x.name === c.value!.name) : all[0])?.records ?? null
-})
+const { c, records, progress } = useCurrentCharacter()
+
+/** The places not made yet. */
+const TODO = [N('符文'), N('裝備規劃')]
 
 const left = computed(() => column(c.value, LEFT))
 const right = computed(() => column(c.value, RIGHT))
@@ -65,7 +50,7 @@ const quest = computed(() => {
   return q ? questLine(q, names.names) : null
 })
 
-/** Icons the app could not give (the client has none): the slot's letter or the item's name stands in. */
+/** Icons the app could not give (the client has none): the slot's letter stands in; not asked for twice. */
 const broken = ref(new Set<string>())
 const gearIcon = (g: Gear) => {
   const n = names.iconsReady ? names.names.equipmentIcons?.[g.key] : undefined
@@ -76,28 +61,6 @@ const gearIcon = (g: Gear) => {
 const failed = (url: string | undefined) => {
   if (url) broken.value = new Set(broken.value).add(url)
 }
-/** An item's or a money's icon (none for one the client has no picture of: it is not asked for twice). */
-const itemIcon = (x: { icon: string; rune: boolean }) => {
-  const url = names.iconsReady && x.icon ? iconUrl(x.rune ? 'rune' : 'item', x.icon) : undefined
-  return url && !broken.value.has(url) ? url : undefined
-}
-
-const place = ref<Place>('bag')
-const PLACES: { key: Place; text: string }[] = [
-  { key: 'bag', text: N('背包') },
-  { key: 'accountStorage', text: N('帳號倉庫') },
-  { key: 'characterStorage', text: N('角色倉庫') },
-]
-const items = computed(() => heldItems(records.value?.inventory, place.value, names.names.items ?? {}))
-/** As the game shows it: a name can hold the game's markers (a rune's tier). */
-const shown = (x: string) => questText(x, names.names.npcs, names.names.questWords ?? {})
-const itemName = (x: { key: number; name: string }) => shown(x.name) || t('道具 {key}', { key: x.key })
-const moneyName = (m: { money: number; name: string }) => shown(m.name) || t('貨幣 {key}', { key: m.money })
-const money = computed(() =>
-  wallet(records.value?.inventory, names.names.moneys ?? {}).filter((m) => !prefs.hiddenMoneys.includes(m.money)),
-)
-const moneyChoices = ref(false)
-
 const gearName = (g: Gear) => names.names.equipment[g.key] || t('裝備 {key}', { key: g.key })
 /** Everything known of a piece, for its tooltip. */
 const gearTip = (g: Gear) =>
@@ -113,17 +76,6 @@ const gearTip = (g: Gear) =>
   ]
     .filter(Boolean)
     .join('\n')
-
-const loads = computed(() =>
-  [
-    { key: 'bag', text: t('背包'), load: c.value?.bag },
-    { key: 'account', text: t('帳號倉庫'), load: c.value?.accountStorage },
-    { key: 'character', text: t('角色倉庫'), load: c.value?.characterStorage },
-  ].filter((x): x is { key: string; text: string; load: Load } => loadText(x.load) != null),
-)
-const share = (l: Load) => loadShare(l)
-const barTone = (s: number | null) =>
-  s == null ? 'bg-muted' : s >= 0.9 ? 'bg-bad' : s >= 0.7 ? 'bg-warn' : 'bg-accent'
 </script>
 
 <template>
@@ -132,7 +84,7 @@ const barTone = (s: number | null) =>
       {{ t('還沒有角色資料：進遊戲後換一次區域（或傳送）就會出現。') }}
     </p>
 
-    <div v-else class="grid gap-3 items-start lg:(grid-cols-[minmax(0,1fr)_22rem] h-full)">
+    <div v-else class="grid gap-3 content-start">
       <!-- Who, and what it wears. -->
       <section
         class="card p-3 grid gap-3 grid-cols-2 md:grid-cols-[minmax(9rem,14rem)_1fr_minmax(9rem,14rem)]"
@@ -262,134 +214,15 @@ const barTone = (s: number | null) =>
         </div>
       </section>
 
-      <!-- What it carries: the weights, what is in each place and the wallet. -->
-      <section class="card lg:(self-stretch min-h-0)" flex flex-col min-w-0 data-items>
-        <div class="card-head">
-          <h2 class="card-title">{{ t('道具') }}</h2>
-        </div>
-        <ul v-if="loads.length" px-3 pb-2 grid gap-2 data-loads>
-          <li v-for="l in loads" :key="l.key" :data-load="l.key">
-            <div flex justify-between text-xs>
-              <span text-muted>{{ l.text }}</span>
-              <span tabular-nums>{{ loadText(l.load) }}</span>
-            </div>
-            <div h-1.5 rounded-full bg-bg overflow-hidden mt-1>
-              <div
-                h-full
-                rounded-full
-                :class="barTone(share(l.load))"
-                :style="{ width: `${(share(l.load) ?? 0) * 100}%` }"
-              />
-            </div>
-          </li>
-        </ul>
-        <div v-if="records?.inventory" flex gap-1 px-3 pb-2 role="tablist" data-places>
-          <button
-            v-for="p in PLACES"
-            :key="p.key"
-            type="button"
-            role="tab"
-            class="btn"
-            flex-1
-            text-xs
-            :aria-selected="place === p.key"
-            :class="place === p.key ? 'border-accent text-accent' : ''"
-            :data-place="p.key"
-            @click="place = p.key"
-          >
-            {{ t(p.text) }}
-          </button>
-        </div>
-        <!-- As the game's bag: the icon with its count on it, the name under it. Scrolls on its own; the rest stays. -->
-        <div v-if="items.length" flex-1 min-h-0 overflow-auto px-3 pb-2 data-item-scroll>
-          <ul grid gap-x-1.5 gap-y-2 class="grid-cols-[repeat(auto-fill,minmax(4.25rem,1fr))]" data-item-grid>
-            <li
-              v-for="x in items"
-              :key="x.key"
-              grid
-              gap-0.5
-              min-w-0
-              :title="`${itemName(x)} ×${x.count.toLocaleString()}`"
-              data-item
-              :data-key="x.key"
-            >
-              <span relative aspect-square rounded-md border border-line bg-bg grid place-items-center overflow-hidden>
-                <img
-                  v-if="itemIcon(x)"
-                  :src="itemIcon(x)"
-                  alt=""
-                  w-full
-                  h-full
-                  object-contain
-                  @error="failed(itemIcon(x))"
-                />
-                <span v-else text-xs text-muted truncate px-0.5>{{ itemName(x).slice(0, 2) }}</span>
-                <b
-                  absolute
-                  right-0.5
-                  bottom-0
-                  text-xs
-                  tabular-nums
-                  class="drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]"
-                  data-count
-                >
-                  {{ x.count.toLocaleString() }}
-                </b>
-              </span>
-              <span block truncate text-center text-xs text-muted data-item-name>{{ itemName(x) }}</span>
-            </li>
-          </ul>
-        </div>
-        <p v-else class="hint" flex-1 px-3 pb-2 data-items-empty>
-          {{ records?.inventory ? t('這裡沒有道具。') : t('道具在角色下次上線後顯示。') }}
-        </p>
-        <!-- The wallet: which moneys show is chosen here (or on the settings page). -->
-        <button
-          type="button"
-          flex
-          flex-wrap
-          items-center
-          gap-x-3
-          gap-y-1
-          px-3
-          py-2
-          border-t
-          border-line
-          text-sm
-          text-left
-          cursor-pointer
-          hover:bg-raised
-          :title="t('選擇要顯示的貨幣')"
-          data-currencies
-          @click="moneyChoices = true"
-        >
-          <span class="hint">{{ t('貨幣') }}</span>
-          <span
-            v-for="m in money"
-            :key="m.money"
-            inline-flex
-            items-center
-            gap-1
-            :title="moneyName(m)"
-            data-money
-            :data-key="m.money"
-          >
-            <img v-if="itemIcon(m)" :src="itemIcon(m)" alt="" w-5 h-5 object-contain @error="failed(itemIcon(m))" />
-            <span v-else class="hint">{{ moneyName(m) }}</span>
-            <span tabular-nums>{{ m.amount.toLocaleString() }}</span>
-          </span>
-          <span v-if="!money.length" class="hint">—</span>
-          <Icon name="settings" :size="14" ml-auto text-muted />
-        </button>
-        <Modal v-model:open="moneyChoices" :title="t('角色資訊的貨幣')" narrow>
-          <MoneyChoices />
-          <template #actions>
-            <button type="button" class="btn" data-money-choices-close @click="moneyChoices = false">
-              {{ t('關閉') }}
-            </button>
-          </template>
-        </Modal>
-      </section>
+      <!-- Not made yet: the runes, and planning equipment. Nothing is shown in them until they are. -->
+      <div grid gap-3 md:grid-cols-2>
+        <section v-for="k in TODO" :key="k" class="card" data-todo :data-todo-name="k">
+          <div class="card-head">
+            <h2 class="card-title">{{ t(k) }}</h2>
+          </div>
+          <p class="hint" px-3 pb-3>{{ t('尚未實作') }}</p>
+        </section>
+      </div>
     </div>
   </main>
 </template>

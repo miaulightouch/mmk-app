@@ -195,8 +195,8 @@ const scanning = ref(false)
                 <Toggle v-model="hideMembershipMissions" :label="t('隱藏會員任務')" />
               </SettingRow>
               <SettingRow
-                :title="t('角色資訊的貨幣')"
-                :hint="t('角色資訊頁要顯示錢包裡的哪些貨幣。角色資訊頁點貨幣列是同一個設定。')"
+                :title="t('道具頁的貨幣')"
+                :hint="t('道具頁要顯示錢包裡的哪些貨幣。道具頁點貨幣列是同一個設定。')"
                 below
               >
                 <MoneyChoices grow />

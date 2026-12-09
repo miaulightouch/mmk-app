@@ -25,7 +25,13 @@ const router = createRouter({
       path: '/character',
       name: 'character',
       component: () => import('@/views/CharacterPage.vue'),
-      meta: { title: N('角色資訊') },
+      meta: { title: N('角色') },
+    },
+    {
+      path: '/items',
+      name: 'items',
+      component: () => import('@/views/ItemsPage.vue'),
+      meta: { title: N('道具') },
     },
     {
       path: '/progress',

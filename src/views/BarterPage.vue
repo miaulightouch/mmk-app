@@ -7,9 +7,11 @@ import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref } from 'vue'
 import BarterPicker from '@/components/barter/BarterPicker.vue'
 import GameIcon from '@/components/barter/GameIcon.vue'
+import NeedsList from '@/components/barter/NeedsList.vue'
 import Icon from '@/components/Icon.vue'
 import Toggle from '@/components/ui/Toggle.vue'
-import { byRegion, moveShop, needs, shopStock, sortShops, type BarterRow, type ShopStock } from '@/lib/barter'
+import { byRegion, moveShop, type BarterRow, type ShopStock } from '@/lib/barter'
+import { useBarterNeeds } from '@/lib/barterNeeds'
 import { t } from '@/lib/i18n'
 import { until } from '@/lib/missions'
 import { useTabSwipe } from '@/lib/tabSwipe'
@@ -28,70 +30,24 @@ const chars = computed(() => store.progress.characters)
 const char = computed(() => chars.value.find((c) => c.name === pick.value) ?? chars.value[0])
 
 /** Product keys followed, the shops' order (keys), and how they are laid out. */
-const { tracked, order, byArea, needOrder } = storeToRefs(useBarterStore())
+const { tracked, order, byArea } = storeToRefs(useBarterStore())
 const arranging = ref(false)
 const adding = ref(false)
 
-const stocks = computed<ShopStock[]>(() => {
-  const c = char.value
-  if (!c) return []
-  const only = new Set(tracked.value)
-  const list = names.names.barterShops
-    .map((s) => shopStock(c, s, now.value, only, chars.value))
-    .filter((x) => x.rows.length)
-    .map((x) => ({ ...x, key: x.shop.key }))
-  return sortShops(list, order.value)
-})
+/** The shops followed, with their stock, and the materials still to buy (shared with the items page). */
+const { stocks, inventory, lacking, unknown, reorder } = useBarterNeeds(char, chars)
+
 const groups = computed(() =>
   byArea.value
     ? byRegion(stocks.value.map((x) => ({ ...x, region: x.shop.region, regionKey: x.shop.regionKey })))
     : [{ region: '', regionKey: '*', items: stocks.value.map((x) => ({ ...x, region: '', regionKey: '*' })) }],
 )
 
-/** What the products still to buy cost, against what the character holds (bag and storages). */
-const inventory = computed(() => char.value?.records?.inventory ?? null)
-const wanted = computed(() => needs(stocks.value, inventory.value))
-/** The materials' own order (ids), kept on this device; what is not in it yet goes last, in the default order. */
-const lacking = computed(() => {
-  const at = (id: string) => {
-    const i = needOrder.value.indexOf(id)
-    return i < 0 ? Infinity : i
-  }
-  return wanted.value
-    .filter((n) => n.missing !== null && n.missing > 0)
-    .map((n, i) => ({ n, i }))
-    .sort((a, b) => at(a.n.id) - at(b.n.id) || a.i - b.i)
-    .map((x) => x.n)
-})
-/** Dragging a material by its handle (pointer events, so a finger does it too): it moves to where it is let go. */
-const needDrag = ref<{ id: string; over: string } | null>(null)
-function needDown(e: PointerEvent, id: string) {
-  ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
-  needDrag.value = { id, over: id }
-}
-function needMove(e: PointerEvent) {
-  const d = needDrag.value
-  if (!d) return
-  const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-lack]')?.dataset.lack
-  if (over) d.over = over
-}
-function needUp() {
-  const d = needDrag.value
-  needDrag.value = null
-  if (!d || d.over === d.id) return
-  const ids = lacking.value.map((n) => n.id)
-  const from = ids.indexOf(d.id)
-  const to = ids.indexOf(d.over)
-  if (from < 0 || to < 0) return
-  ids.splice(to, 0, ...ids.splice(from, 1))
-  needOrder.value = ids.concat(needOrder.value.filter((k) => !ids.includes(k)))
-}
 /** Wide: the materials stand as a column at the end; narrow: the page has two tabs, shops and materials. */
 const wide = useMediaQuery('(min-width: 768px)')
 const tab = ref<'shops' | 'needs'>('shops')
 const page = ref<HTMLElement | null>(null)
 useTabSwipe(page, ['shops', 'needs'] as const, tab, () => !wide.value)
-const unknown = computed(() => wanted.value.filter((n) => n.missing === null))
 
 const open = computed(() => stocks.value.reduce((n, x) => n + x.rows.filter((r) => r.left > 0).length, 0))
 const total = computed(() => stocks.value.reduce((n, x) => n + x.rows.length, 0))
@@ -338,69 +294,15 @@ function step(shown: number[], i: number, by: -1 | 1) {
               </ul>
             </section>
           </div>
-          <!-- What the products still to buy cost, less what is held: the lacking ones, with how many. -->
-          <section
+          <NeedsList
             v-show="wide || tab === 'needs'"
-            class="card"
-            flex
-            flex-col
-            gap-1
-            px-3
-            py-2
-            data-needs
+            :lacking="lacking"
+            :has-inventory="!!inventory"
+            :unknown="unknown"
+            :arranging="arranging"
             :class="wide ? 'w-72 shrink-0 overflow-auto' : 'shrink-0'"
-          >
-            <h2 class="card-title" flex items-center gap-2>
-              {{ t('缺少的材料') }}
-              <span v-if="inventory" tabular-nums :class="lacking.length ? 'text-warn' : 'text-accent'">{{
-                lacking.length
-              }}</span>
-            </h2>
-            <p v-if="!inventory" class="hint">{{ t('還沒有背包資料：這個角色換一次區域後就會出現。') }}</p>
-            <p v-else-if="!lacking.length" class="hint">{{ t('材料都夠了') }}</p>
-            <ul v-else flex flex-col gap-2>
-              <li
-                v-for="n in lacking"
-                :key="n.id"
-                flex
-                items-center
-                gap-2
-                min-w-0
-                :data-lack="n.id"
-                :class="needDrag && needDrag.over === n.id && needDrag.id !== n.id ? 'outline-2 outline-accent/60' : ''"
-              >
-                <GameIcon kind="item" :name="n.icon" :size="32" />
-                <span flex-1 min-w-0>
-                  <span block break-words text-sm>{{ n.name }} ×{{ n.need }}</span>
-                  <span block break-words class="hint"
-                    >{{ t('背包 {n}', { n: n.bag ?? 0 }) }}・{{ t('保管箱 {n}', { n: n.storage ?? 0 }) }}</span
-                  >
-                </span>
-                <span shrink-0 tabular-nums text-sm font-semibold text-warn>{{
-                  t('缺 {n}', { n: n.missing ?? 0 })
-                }}</span>
-                <span
-                  v-if="arranging"
-                  shrink-0
-                  cursor-grab
-                  touch-none
-                  text-muted
-                  :aria-label="t('拖曳排序')"
-                  data-need-grip
-                  data-no-swipe
-                  @pointerdown="needDown($event, n.id)"
-                  @pointermove="needMove"
-                  @pointerup="needUp"
-                  @pointercancel="needDrag = null"
-                >
-                  <Icon name="grip" />
-                </span>
-              </li>
-            </ul>
-            <p v-if="inventory && unknown.length" class="hint">
-              {{ t('還不知道持有量：{names}', { names: unknown.map((n) => n.name).join('、') }) }}
-            </p>
-          </section>
+            @reorder="reorder"
+          />
         </div>
       </template>
     </template>

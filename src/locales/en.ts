@@ -635,7 +635,6 @@ export default {
   全部完成還要多久: 'Time until all are done',
   '全部完成 {time}': 'All done in {time}',
   全部完成: 'All done',
-  角色資訊: 'Character',
   '區域 {key}': 'Zone {key}',
   未知區域: 'Unknown zone',
   '裝備 {key}': 'Equipment {key}',
@@ -679,9 +678,6 @@ export default {
   '這裡沒有道具。': 'Nothing here.',
   '道具在角色下次上線後顯示。': 'Items show once the character is next online.',
   '貨幣 {key}': 'Currency {key}',
-  角色資訊的貨幣: 'Currencies on the character page',
-  '角色資訊頁要顯示錢包裡的哪些貨幣。角色資訊頁點貨幣列是同一個設定。':
-    'Which wallet currencies the character page shows. Clicking the currency row there opens the same setting.',
   '還沒看到錢包：角色上線後就會列出。': 'No wallet seen yet: it is listed once the character is online.',
   選擇要顯示的貨幣: 'Choose the currencies to show',
   // Notifications.
@@ -748,6 +744,11 @@ export default {
   試發: 'Send test',
   '通知來時在畫面上跳出。不論開關，通知都會記在右上角鈴鐺的清單裡。':
     'Pop up notifications as they come. Either way, they are kept in the bell’s list at the top right.',
+  道具頁的貨幣: 'Currencies on the items page',
+  '道具頁要顯示錢包裡的哪些貨幣。道具頁點貨幣列是同一個設定。':
+    'Which wallet currencies the items page shows. Clicking the currency row there opens the same setting.',
+  裝備規劃: 'Equipment planning',
+  尚未實作: 'Not made yet',
 } as Record<string, string>
 
 /** Texts the app's backend writes (errors, status); `{e}` stands for a part that varies. */
