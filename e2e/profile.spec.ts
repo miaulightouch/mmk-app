@@ -5,9 +5,9 @@ import { mkdirSync } from 'node:fs'
 import { BOSS, expect, open, test } from './lib'
 
 const WARNING = {
-  'zh-TW': '認不出是哪個遊戲帳號',
-  ja: 'ゲームアカウントを識別できません',
-  en: 'Game account not recognized',
+  'zh-TW': '警告：無法取得角色資料',
+  ja: '警告：キャラクターデータを取得できません',
+  en: 'Warning: Character data unavailable',
 } as const
 
 test('the status bar names the character whose account the data is kept in', async ({ page }) => {

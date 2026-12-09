@@ -129,17 +129,17 @@ test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the c
   // The first time the target's 25 stacks go: the hit right after the drop.
   const boom = log.hits.find((h) => Math.abs(h.t - 12.687) < 0.001 && h.amount === 120123)!
   const c = page.locator('main [role=tabpanel][data-state=active] canvas')
-  // The canvas can be measured before the page has settled (CI, chromium 375: 357×0, then 160): measure it once it has a
-  // height and stands still. (WebKit 375 has given it none for seconds, and the tap has landed there all the same: after
-  // the wait the box is taken as it is.)
+  // The canvas can be measured before the page has settled: on CI it has had no height for several seconds (chromium 375:
+  // 357×0, then 160; webkit 375 the same, and then it is 36 px lower than where it was first measured), and a tap at
+  // the place first measured misses. Measure it once it has a height and stands still.
   const settled = async () => {
     let last = ''
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 100; i++) {
       const box = await c.boundingBox()
       const key = JSON.stringify(box)
       if (box && box.height > 0 && key === last) return box
       last = key
-      await page.waitForTimeout(100)
+      await page.waitForTimeout(200)
     }
     return (await c.boundingBox())!
   }

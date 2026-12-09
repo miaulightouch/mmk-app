@@ -97,9 +97,6 @@ struct App {
     region: region::Dirs,
     /// `captures` in the data folder: where recordings go unless `Config::capture_dir` names another.
     default_captures_dir: PathBuf,
-    /// The barter shops followed as the settings kept them before each account had its own (profile.rs): given to
-    /// the first account found that has none, then gone from the settings.
-    legacy_barter: Mutex<Option<BarterTrack>>,
     /// The game client's data, once read ([`game`]).
     game: Arc<OnceLock<Arc<game::Game>>>,
     icons: Arc<AtomicBool>,
@@ -123,8 +120,8 @@ impl App {
 
 fn save_config(app: &App) -> Result<(), String> {
     let mut c = app.config.lock().clone();
-    // The account's own are in its profile (`barter.json`); the settings keep only those of before, until given.
-    c.barter = app.legacy_barter.lock().clone();
+    // Each account's own are in its profile (`barter.json`), not in the settings.
+    c.barter = None;
     if let Some(dir) = app.config_path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
@@ -259,8 +256,7 @@ fn set_barter(app: AppHandle, state: State<'_, App>, barter: BarterTrack) -> Res
     Ok(())
 }
 
-/// The profile in use changed (profile.rs): its barter shops followed (given those of before when it has none),
-/// fights and missions shown.
+/// The profile in use changed (profile.rs): its barter shops followed, fights and missions shown.
 pub(crate) fn profile_changed(app: &AppHandle) {
     let Some(st) = app.try_state::<App>() else { return };
     let (dir, info) = {
@@ -269,22 +265,7 @@ pub(crate) fn profile_changed(app: &AppHandle) {
     };
     if let Some(dir) = dir {
         let path = profile::barter(&dir);
-        let mut barter: Option<BarterTrack> = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok());
-        if barter.is_none() {
-            if let Some(old) = st.legacy_barter.lock().take() {
-                match serde_json::to_vec_pretty(&old).map_err(std::io::Error::other).and_then(|b| fs::write_atomic(&path, &b)) {
-                    Ok(()) => {
-                        log::info(format_args!("barter: the shops followed before go to the account playing"));
-                        barter = Some(old);
-                    }
-                    Err(e) => {
-                        log::warn(format_args!("barter: {e}"));
-                        *st.legacy_barter.lock() = Some(old);
-                    }
-                }
-                let _ = save_config(&st);
-            }
-        }
+        let barter: Option<BarterTrack> = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok());
         st.config.lock().barter = barter.clone();
         web::emit(app, "barter", barter.unwrap_or_default());
     }
@@ -972,11 +953,11 @@ pub fn run() {
             let remember = config.last_region != dirs.region;
             config.last_region = dirs.region.into();
             let default_captures_dir = dirs.captures();
-            dirs.adopt_legacy_captures();
             // Each account's data apart (profile.rs): none known until the game tells whose it is.
-            let store = profile::Store::open(dirs.profiles(), dirs.region, Some(dirs.legacy()), config.history_days);
+            let store = profile::Store::open(dirs.profiles(), dirs.region, config.history_days);
             let engine = Engine::new(config.idle_secs, store);
-            let legacy_barter = Mutex::new(config.barter.take());
+            // Each account's list is in its profile (`profile_changed`): the settings' is not read.
+            config.barter = None;
             let (host, ext_ui) = ext::load(&data_dir, &cache_dir, &config, &app.package_info().version.to_string());
             engine.tracker.lock().ext = host;
             engine.apply(&config);
@@ -1004,17 +985,13 @@ pub fn run() {
             let gpu = config.gpu_acceleration;
             let in_tray = config.start_in_tray;
             // Web Push's key and subscriptions, and the notices' list and devices, are the host's and the devices' (not a game
-            // account's): the data folder itself (the notices' file moves up from the service's folder of before profiles).
+            // account's): the data folder itself.
             app.manage(push::Push::load(data_dir.join("push.json")));
-            let notify_file = data_dir.join("notify.json");
-            if !notify_file.exists() {
-                let _ = std::fs::rename(dirs.legacy().join("notify.json"), &notify_file);
-            }
             app.manage(notify::Notifier::new(
-                notify_file,
+                data_dir.join("notify.json"),
                 vec![Box::new(web::InApp(app.handle().clone())), Box::new(notify_native::Native(app.handle().clone())), Box::new(push::WebPush(app.handle().clone()))],
             ));
-            let st = App { engine, region: dirs, default_captures_dir, legacy_barter, game, icons, config: Mutex::new(config), config_path, gpu, replays: Default::default(), ext_ui };
+            let st = App { engine, region: dirs, default_captures_dir, game, icons, config: Mutex::new(config), config_path, gpu, replays: Default::default(), ext_ui };
             app.manage(st);
             // Only now: requests from pages left open (the app restarting) use the state above.
             web::apply(app.handle(), web.0, web.1, &web.2, &web.3, web.4);

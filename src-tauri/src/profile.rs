@@ -11,9 +11,6 @@
 //! `<region>-unknown/`. Settings, the log, the core, extensions, recordings and the game data cache
 //! (`<cache>/<region>/game`) are shared by all.
 //!
-//! Versions before kept one service's data in `<data>/<region>/`: moved into the first account of that service
-//! found playing whose character those files name (recordings to the shared folder; the game data cache stays).
-//!
 //! The account's number is never logged.
 
 use crate::history::History;
@@ -28,8 +25,6 @@ pub const DIR: &str = "profiles";
 const PENDING: &str = "pending";
 const UNKNOWN: &str = "unknown";
 const META: &str = "meta.json";
-/// What a profile holds, as the data of one service was kept before profiles (`<data>/<region>/`).
-const LEGACY_ITEMS: [&str; 5] = ["fights", "world.pb", "progress.json", "guild-chat", "guild-chat.jsonl"];
 
 /// The account a character key belongs to.
 pub fn account_of(character: u64) -> u64 {
@@ -113,27 +108,12 @@ fn max_id(fights: &Path) -> u32 {
     v.iter().filter_map(|s| s.pointer("/summary/id")?.as_u64()).max().unwrap_or(0) as u32
 }
 
-/// The names of characters files in `dir` (a profile, or a service's folder of before) are of.
-fn names_in(dir: &Path) -> BTreeSet<String> {
-    let mut n: BTreeSet<String> = crate::progress::load(&progress(dir)).characters.into_iter().map(|c| c.name).collect();
-    if let Ok(b) = std::fs::read(fights(dir).join("index.json")) {
-        if let Ok(v) = serde_json::from_slice::<Vec<serde_json::Value>>(&b) {
-            n.extend(v.iter().filter_map(|s| s.pointer("/summary/player")?.as_str()).filter(|p| !p.is_empty()).map(String::from));
-        }
-    }
-    n
-}
-
-/// Move what `from` holds into `to` (made if need be), leaving `from` empty or gone. Only `items` when given (and
-/// `from` stays). Fights, guild channel lines and missions are joined with what `to` has; a world, the newer;
+/// Move what `from` holds into `to` (made if need be), leaving `from` gone. Fights, guild channel lines and missions are joined with what `to` has; a world, the newer;
 /// anything else `to` has already stays and the other copy is set aside in `to/leftover-<from's name>/`.
-pub fn merge_into(from: &Path, to: &Path, items: Option<&[&str]>) -> std::io::Result<()> {
+pub fn merge_into(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     let aside = to.join(format!("leftover-{}", from.file_name().and_then(|n| n.to_str()).unwrap_or("old")));
-    let entries: Vec<PathBuf> = match items {
-        Some(names) => names.iter().map(|n| from.join(n)).filter(|p| p.exists()).collect(),
-        None => std::fs::read_dir(from)?.flatten().map(|e| e.path()).collect(),
-    };
+    let entries: Vec<PathBuf> = std::fs::read_dir(from)?.flatten().map(|e| e.path()).collect();
     for src in entries {
         let Some(name) = src.file_name().map(|n| n.to_owned()) else { continue };
         let dst = to.join(&name);
@@ -172,9 +152,7 @@ pub fn merge_into(from: &Path, to: &Path, items: Option<&[&str]>) -> std::io::Re
             _ => move_or_aside(&src, &dst, &aside.join(&name))?,
         }
     }
-    if items.is_none() {
-        let _ = std::fs::remove_dir(from);
-    }
+    let _ = std::fs::remove_dir(from);
     Ok(())
 }
 
@@ -276,8 +254,6 @@ pub struct ProfileInfo {
 pub struct Store {
     root: PathBuf,
     region: &'static str,
-    /// The service's folder of before profiles, while it may still hold its data.
-    legacy: Option<PathBuf>,
     keep_days: u32,
     current: Current,
     history: Arc<History>,
@@ -290,18 +266,18 @@ pub struct Store {
 impl Store {
     /// The profiles of `region` in `root`, starting with none known (the pending folder). What a run that ended
     /// without knowing its account left pending goes to the unknown profile first.
-    pub fn open(root: PathBuf, region: &'static str, legacy: Option<PathBuf>, keep_days: u32) -> Self {
+    pub fn open(root: PathBuf, region: &'static str, keep_days: u32) -> Self {
         let pending = root.join(format!("{region}-{PENDING}"));
         if has_content(&pending) {
             let unknown = root.join(format!("{region}-{UNKNOWN}"));
-            match merge_into(&pending, &unknown, None) {
+            match merge_into(&pending, &unknown) {
                 Ok(()) => crate::log::info(format_args!("profile: what a run before left of an account not known moved to {region}-{UNKNOWN}")),
                 Err(e) => crate::log::warn(format_args!("profile: {e}")),
             }
         }
         let history = History::open(fights(&pending), keep_days, region);
         let current = Current { account: None, character: None, realm: 0, dir: pending };
-        Self { root, region, legacy: legacy.filter(|l| LEGACY_ITEMS.iter().any(|i| l.join(i).exists())), keep_days, current, history, want: None, me: None }
+        Self { root, region, keep_days, current, history, want: None, me: None }
     }
 
     pub fn region(&self) -> &'static str {
@@ -344,12 +320,10 @@ impl Store {
         self.history.set_keep_days(days);
     }
 
-    /// The first id for fights of this run: after every fight any profile of the service (or its folder of before)
-    /// kept, so fights moved from one to another never share one.
+    /// The first id for fights of this run: after every fight any profile of the service kept, so fights moved from one to another never share one.
     pub fn first_id(&self) -> u32 {
         let mut dirs = of_region(&self.root, self.region);
         dirs.push(self.current.dir.clone());
-        dirs.extend(self.legacy.clone());
         dirs.iter().map(|d| max_id(&fights(d))).max().unwrap_or(0).max(self.history.next_id().saturating_sub(1)) + 1
     }
 
@@ -372,18 +346,15 @@ impl Store {
         }
     }
 
-    /// The character playing is `name`: kept in the profile's list, and the data of before profiles is moved in when
-    /// it names this character. True if that moved anything (`tracker` has it then).
-    pub fn named(&mut self, name: &str, tracker: &mut Tracker) -> bool {
+    /// The character playing is `name`: kept in the profile's list.
+    pub fn named(&mut self, name: &str) {
         if self.me.as_deref() == Some(name) {
-            return false;
+            return;
         }
         self.me = Some(name.to_string());
-        if !self.known() || self.want.is_some() {
-            return false;
+        if self.known() && self.want.is_none() {
+            self.write_meta();
         }
-        self.write_meta();
-        self.adopt_legacy(name, tracker)
     }
 
     fn write_meta(&self) {
@@ -402,25 +373,6 @@ impl Store {
         write_meta(&self.current.dir, &m);
     }
 
-    /// Move the service's data of before profiles in, if it names `name`.
-    fn adopt_legacy(&mut self, name: &str, tracker: &mut Tracker) -> bool {
-        let Some(legacy) = self.legacy.clone() else { return false };
-        if !names_in(&legacy).contains(name) {
-            return false;
-        }
-        self.legacy = None;
-        self.history.wait();
-        // What is kept now goes in first; what is moved joins it.
-        crate::progress::save(&self.progress(), &tracker.progress.progress);
-        if let Err(e) = merge_into(&legacy, &self.current.dir, Some(&LEGACY_ITEMS)) {
-            crate::log::warn(format_args!("profile: moving the {} data of before: {e}", self.region));
-            return false;
-        }
-        crate::log::info(format_args!("profile: the {} data of before moved into the account playing", self.region));
-        self.reopen(tracker);
-        true
-    }
-
     /// Move to the account told ([`Store::identity`]) once no fight is being recorded (one goes on until the zone
     /// changes, which a new connection does): what the pending folder holds goes with it. True if it moved.
     pub fn settle(&mut self, tracker: &mut Tracker) -> bool {
@@ -434,7 +386,7 @@ impl Store {
         let to = self.root.join(key(self.region, account));
         crate::progress::save(&self.progress(), &tracker.progress.progress);
         if self.current.account.is_none() {
-            if let Err(e) = merge_into(&self.current.dir, &to, None) {
+            if let Err(e) = merge_into(&self.current.dir, &to) {
                 crate::log::warn(format_args!("profile: {e}"));
             }
         }
@@ -444,9 +396,6 @@ impl Store {
         crate::log::info(format_args!("profile: the account playing is known ({} profile)", self.region));
         self.reopen(tracker);
         self.write_meta();
-        if let Some(n) = self.me.clone() {
-            self.adopt_legacy(&n, tracker);
-        }
         true
     }
 
@@ -466,7 +415,7 @@ impl Store {
         }
         self.history.wait();
         let unknown = self.root.join(format!("{}-{UNKNOWN}", self.region));
-        if let Err(e) = merge_into(&self.current.dir, &unknown, None) {
+        if let Err(e) = merge_into(&self.current.dir, &unknown) {
             crate::log::warn(format_args!("profile: {e}"));
         }
     }
@@ -478,9 +427,9 @@ pub fn follow(store: &mut Store, tracker: &mut Tracker) -> bool {
     if let Some((character, realm)) = tracker.take_identity() {
         store.identity(character, realm);
     }
-    let mut moved = store.settle(tracker);
+    let moved = store.settle(tracker);
     if let Some(name) = tracker.progress.me().map(String::from) {
-        moved |= store.named(&name, tracker);
+        store.named(&name);
     }
     moved
 }
@@ -521,7 +470,7 @@ mod tests {
         crate::progress::save(&progress(&a), &chars(&[("甲", 20.0)]));
         std::fs::write(barter(&b), b"kept").unwrap();
         std::fs::write(barter(&a), b"other").unwrap();
-        merge_into(&a, &b, None).unwrap();
+        merge_into(&a, &b).unwrap();
 
         assert!(!a.exists());
         let index: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(fights(&b).join("index.json")).unwrap()).unwrap();
@@ -555,7 +504,7 @@ mod tests {
     fn data_waits_pending_until_the_account_is_known_then_goes_to_its_profile() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join(DIR);
-        let mut s = Store::open(root.clone(), "tw", None, 30);
+        let mut s = Store::open(root.clone(), "tw", 30);
         let mut tr = tracker();
         assert!(!s.known() && s.dir().ends_with("tw-pending"));
         crate::progress::save(&s.progress(), &chars(&[("甲", 5.0)]));
@@ -581,7 +530,7 @@ mod tests {
     fn a_run_that_never_knew_its_account_leaves_its_data_to_the_unknown_profile() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join(DIR);
-        let mut s = Store::open(root.clone(), "jp", None, 30);
+        let mut s = Store::open(root.clone(), "jp", 30);
         crate::progress::save(&s.progress(), &chars(&[("乙", 5.0)]));
         s.finish();
         assert!(root.join("jp-unknown").join("progress.json").exists());
@@ -589,41 +538,34 @@ mod tests {
         // Left pending by a run that did not end normally: moved when the next starts.
         std::fs::create_dir_all(root.join("jp-pending")).unwrap();
         std::fs::write(root.join("jp-pending").join("world.pb"), b"w").unwrap();
-        let _ = Store::open(root.clone(), "jp", None, 30);
+        let _ = Store::open(root.clone(), "jp", 30);
         assert!(root.join("jp-unknown").join("world.pb").exists());
     }
 
     #[test]
-    fn the_data_of_before_profiles_moves_into_the_account_whose_character_it_names() {
+    fn the_character_playing_is_kept_in_the_profiles_list_once_the_account_is_known() {
         let t = tempfile::tempdir().unwrap();
-        let legacy = t.path().join("tw");
-        std::fs::create_dir_all(legacy.join("game")).unwrap();
-        crate::progress::save(&progress(&legacy), &chars(&[("甲", 1.0)]));
-        std::fs::write(world(&legacy), b"w").unwrap();
         let root = t.path().join(DIR);
-        let mut s = Store::open(root.clone(), "tw", Some(legacy.clone()), 30);
+        let mut s = Store::open(root.clone(), "tw", 30);
         let mut tr = tracker();
-        // Another account's character: left where it is.
-        s.identity(0x111_0000, 3);
-        s.settle(&mut tr);
-        assert!(!s.named("丙", &mut tr));
-        assert!(progress(&legacy).exists());
+        // Named before the account is: kept for when it is.
+        s.named("甲");
+        assert!(!root.join("tw-pending").join(META).exists());
         s.identity(0x222_0000, 3);
         s.settle(&mut tr);
-        assert!(s.named("甲", &mut tr));
-        assert!(!progress(&legacy).exists() && !world(&legacy).exists());
-        assert!(legacy.join("game").exists(), "the game data cache stays");
-        assert_eq!(tr.progress.progress.characters[0].name, "甲");
-        assert!(world(&root.join("tw-222")).exists());
+        s.named("甲");
+        s.named("乙");
+        assert_eq!(read_meta(s.dir()).characters, ["乙", "甲"]);
+        assert!(s.info().known);
+        assert_eq!(s.info().name, "乙");
     }
-
     #[test]
     fn fight_ids_follow_every_profile_of_the_service() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join(DIR);
         std::fs::create_dir_all(fights(&root.join("tw-1"))).unwrap();
         std::fs::write(fights(&root.join("tw-1")).join("index.json"), b"[{\"file\":\"x\",\"summary\":{\"id\":41}}]").unwrap();
-        let s = Store::open(root, "tw", None, 30);
+        let s = Store::open(root, "tw", 30);
         assert_eq!(s.first_id(), 42);
     }
 }
