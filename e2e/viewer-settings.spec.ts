@@ -14,6 +14,7 @@ test('a viewer has display settings of its own', async ({ page }) => {
   await expect(page.getByRole('switch', { name: '主機設定' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '儲存' })).toHaveCount(0)
 
+  await page.getByRole('tab', { name: '戰鬥' }).click()
   const pets = page.getByRole('switch', { name: '列出寵物' })
   const was = await pets.getAttribute('aria-checked')
   await pets.click()
@@ -22,6 +23,7 @@ test('a viewer has display settings of its own', async ({ page }) => {
   expect(await page.evaluate(() => localStorage.getItem('mmk.showPets'))).toBe(was === 'true' ? 'false' : 'true')
   await page.reload()
   await page.evaluate(() => (location.hash = '#/settings'))
+  await page.getByRole('tab', { name: '戰鬥' }).click()
   await expect(page.getByRole('switch', { name: '列出寵物' })).not.toHaveAttribute('aria-checked', was ?? '')
 
   await page.getByRole('button', { name: '關閉' }).click()

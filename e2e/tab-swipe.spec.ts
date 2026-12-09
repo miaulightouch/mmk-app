@@ -87,12 +87,13 @@ test('analysis: swipe changes the tab, but not over a chart', async ({ page }) =
 })
 
 test('a new tab starts at its top, and the tabs stay in view while scrolling', async ({ page }) => {
-  // Short, so the display tab (now without its long hints) is longer than the screen at every size.
+  // Short, so the combat tab is longer than the screen at every size.
   const { width, height } = page.viewportSize()!
   await page.setViewportSize({ width, height: Math.min(height, 420) })
   await open(page)
   await page.evaluate(() => (location.hash = '#/settings'))
   await expect(page.getByRole('tab', { name: '顯示' })).toHaveAttribute('aria-selected', 'true')
+  await page.getByRole('tab', { name: '戰鬥' }).click()
   // The page's own scroller (the settings' list under their tab row) scrolled down; a tapped tab starts at the top.
   const scrolled = () =>
     page.evaluate(() =>
@@ -104,7 +105,7 @@ test('a new tab starts at its top, and the tabs stay in view while scrolling', a
     for (const n of document.querySelectorAll<HTMLElement>('main *'))
       if (/auto|scroll/.test(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight) n.scrollTop = 9999
   })
-  expect(await scrolled(), 'the display tab is longer than the screen').toBeGreaterThan(0)
+  expect(await scrolled(), 'the combat tab is longer than the screen').toBeGreaterThan(0)
   const strip = page.getByRole('tablist')
   const top = (await strip.boundingBox())!.y
   await page.getByRole('tab', { name: '連線' }).click()

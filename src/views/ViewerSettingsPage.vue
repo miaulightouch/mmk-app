@@ -91,11 +91,14 @@ const pushHint = computed(() => {
     case 'unsupported':
       return t('這個瀏覽器或連線不支援推播。需要 HTTPS 連線（例如 Tailscale 的網址）。')
     default:
-      return t('在這支手機啟用推播，關掉頁面也收得到通知。')
+      return t('關掉頁面也收得到。')
   }
 })
 const TABS = [
   { key: 'display', text: N('顯示'), title: N('顯示') },
+  { key: 'combat', text: N('戰鬥'), title: N('戰鬥') },
+  { key: 'progress', text: N('進度'), title: N('進度') },
+  { key: 'items', text: N('道具'), title: N('道具') },
   { key: 'notify', text: N('通知'), title: N('通知') },
   { key: 'awake', text: N('螢幕常亮'), title: N('螢幕常亮') },
   { key: 'link', text: N('連線'), title: N('連線') },
@@ -174,6 +177,11 @@ const scanning = ref(false)
               <SettingRow :title="t('數字單位')">
                 <Select v-model="units" :options="UNITS" :label="t('數字單位')" w-40 />
               </SettingRow>
+              <SettingRow v-if="!nav.drawer.value" :title="t('側邊選單')" :hint="t('中等寬度只有圖示或隱藏。')">
+                <Select v-model="nav.saved.value" :options="NAV" :label="t('側邊選單')" w-40 />
+              </SettingRow>
+            </template>
+            <template v-else-if="tb.key === 'combat'">
               <SettingRow :title="t('列出寵物')" toggle>
                 <Toggle v-model="showPets" :label="t('列出寵物')" />
               </SettingRow>
@@ -183,27 +191,28 @@ const scanning = ref(false)
               <SettingRow :title="t('隱藏 <1%')" :hint="t('名單超過 12 列時，先隱藏占比不到 1% 的。')" toggle>
                 <Toggle v-model="hideSmall" :label="t('隱藏 <1%')" />
               </SettingRow>
-              <SettingRow :title="t('隱藏會員任務')" toggle>
-                <Toggle v-model="hideMembershipMissions" :label="t('隱藏會員任務')" />
-              </SettingRow>
-              <SettingRow :title="t('道具頁的貨幣')" below>
-                <MoneyChoices grow />
-              </SettingRow>
               <SettingRow :title="t('曲線平滑')" :hint="t('不會比「DPS 圖精細度」更細。')">
                 <Select v-model="smoothSecs" :options="SMOOTH" :label="t('曲線平滑')" w-40 />
               </SettingRow>
               <SettingRow :title="t('摘要卡片只算自己')" toggle>
                 <Toggle v-model="prefs.personal" :label="t('摘要卡片只算自己')" />
               </SettingRow>
-              <SettingRow v-if="!nav.drawer.value" :title="t('側邊選單')" :hint="t('中等寬度只有圖示或隱藏。')">
-                <Select v-model="nav.saved.value" :options="NAV" :label="t('側邊選單')" w-40 />
-              </SettingRow>
               <SettingRow :title="t('DPS 圖縮放')">
                 <button type="button" class="btn" @click="chart.reset()">{{ t('重設') }}</button>
               </SettingRow>
             </template>
+            <template v-else-if="tb.key === 'progress'">
+              <SettingRow :title="t('隱藏會員任務')" toggle>
+                <Toggle v-model="hideMembershipMissions" :label="t('隱藏會員任務')" />
+              </SettingRow>
+            </template>
+            <template v-else-if="tb.key === 'items'">
+              <SettingRow :title="t('道具頁的貨幣')" below>
+                <MoneyChoices grow />
+              </SettingRow>
+            </template>
             <template v-else-if="tb.key === 'notify'">
-              <SettingRow :title="t('跳出通知')" :hint="t('通知來時在畫面上跳出。')" toggle>
+              <SettingRow :title="t('跳出通知')" toggle>
                 <Toggle v-model="toasts" :label="t('跳出通知')" />
               </SettingRow>
               <SettingRow v-for="k in KINDS" :key="k.kind" :title="t(k.text)" :off="!toasts" toggle>
@@ -237,7 +246,7 @@ const scanning = ref(false)
               </SettingRow>
             </template>
             <template v-else-if="tb.key === 'awake'">
-              <SettingRow :title="t('開啟時詢問')" :hint="t('每次開啟或回到前景時詢問。')" toggle>
+              <SettingRow :title="t('開啟時詢問')" toggle>
                 <Toggle v-model="askOnOpen" :label="t('開啟時詢問')" />
               </SettingRow>
               <SettingRow :title="t('現在保持常亮')" :hint="t('離開頁面或切到背景後解除。')">

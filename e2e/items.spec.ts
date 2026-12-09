@@ -46,7 +46,7 @@ test('items: weights, what is held, the wallet', async ({ page }, info) => {
   await expect(page.locator('[data-money]')).toHaveCount(0)
   // The settings page holds the same choice.
   await page.evaluate(() => (location.hash = '#/settings'))
-  await page.getByRole('tab', { name: '顯示' }).click()
+  await page.getByRole('tab', { name: '道具' }).click()
   const setting = page.locator('[data-money-choice="99"]').getByRole('switch')
   await expect(setting).toHaveAttribute('aria-checked', 'false')
   await setting.click()
