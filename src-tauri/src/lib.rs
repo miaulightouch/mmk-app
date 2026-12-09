@@ -778,12 +778,7 @@ struct CoreBuild {
 }
 
 fn build_info_of(core: Option<&v1::CoreInfo>) -> BuildInfo {
-    BuildInfo {
-        version: env!("CARGO_PKG_VERSION").into(),
-        commit: COMMIT.into(),
-        dev: cfg!(feature = "dev"),
-        core: core.map(|i| CoreBuild { version: i.core_version.clone() }),
-    }
+    BuildInfo { version: env!("CARGO_PKG_VERSION").into(), commit: COMMIT.into(), dev: cfg!(feature = "dev"), core: core.map(|i| CoreBuild { version: i.core_version.clone() }) }
 }
 
 #[tauri::command]
