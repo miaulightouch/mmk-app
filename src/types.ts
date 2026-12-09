@@ -1975,6 +1975,52 @@ export type Gear = {
    * What each socket gives (one list for each of `socket_keys`): the gem's own effects and its own rolls.
    */
   socketEffects: Array<Array<GearEffect>>
+  /**
+   * What raising its rune further takes (missing: no rune, or no table for it).
+   */
+  runeEnhance: RuneEnhance | null
+}
+
+/**
+ * Where a carved rune's enhancement stands and what the steps after it take.
+ */
+export type RuneEnhance = {
+  /**
+   * The enhancement points collected.
+   */
+  points: number
+  /**
+   * The steps still to go, in order.
+   */
+  steps: Array<RuneEnhanceStep>
+}
+
+export type RuneEnhanceStep = {
+  /**
+   * The "+N" it raises the rune to.
+   */
+  step: number
+  /**
+   * The chance it succeeds (0 to 1).
+   */
+  success: number
+  /**
+   * The points the rune has to have collected for this step.
+   */
+  points: number
+  /**
+   * What one try costs.
+   */
+  gold: number
+  materials: Array<EnhanceMaterial>
+}
+
+export type EnhanceMaterial = {
+  /**
+   * The item's key (`GameNames.items`).
+   */
+  key: number
+  amount: number
 }
 
 /**

@@ -55,6 +55,23 @@ export function sampleCharacter(): Character {
             [],
           ]
         : [],
+    // The first two pieces' runes can be enhanced further.
+    runeEnhance:
+      i < 2
+        ? {
+            points: 61915,
+            steps: [
+              {
+                step: [9, 7][i]! + 1,
+                success: 0.03,
+                points: 90534,
+                gold: 386145,
+                // The first needs more of item 2 than is held (3), the second no more than is held of item 1 (2).
+                materials: [i === 0 ? { key: 2, amount: 5 } : { key: 1, amount: 2 }],
+              },
+            ],
+          }
+        : null,
   }))
   return {
     // The first sample character's (src/dev/progress.ts), so that its quests and items show.

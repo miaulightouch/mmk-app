@@ -927,6 +927,28 @@ message EquippedItem {
   // What each of its sockets gives, one entry for each of `socket_keys` (an empty socket: none): the gem's own
   // effects and the ones it rolled itself, as the game words them. Since contract 1.21.
   repeated GearEffects socket_effects = 18;
+  // What raising the carved rune further takes (absent: no rune, or no table for it). Since contract 1.21.
+  optional RuneEnhance rune_enhance = 19;
+}
+
+// Where a carved rune's enhancement stands and what the steps after it take. Since contract 1.21.
+message RuneEnhance {
+  // The enhancement points collected (the game's own count; the bar shows how far it is toward the next step).
+  int64 points = 1;
+  // The steps still to go, in order: from the one after the item's "+N" up to the last the game has.
+  repeated RuneEnhanceStep steps = 2;
+}
+
+message RuneEnhanceStep {
+  // The "+N" it raises the rune to.
+  uint32 step = 1;
+  // The chance it succeeds (0 to 1).
+  double success = 2;
+  // The points the rune has to have collected for this step (the bar's end).
+  int64 points = 3;
+  // What one try costs: gold, and items (GameData.items key and amount).
+  uint64 gold = 4;
+  repeated RecipeIngredient materials = 5;
 }
 
 // Effects listed together. Since contract 1.21.

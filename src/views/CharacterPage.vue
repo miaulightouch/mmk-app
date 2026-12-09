@@ -1,25 +1,17 @@
 <script setup lang="ts">
 // Our character as it is now: its gear in two columns around who it is (name, level, job, combat score) and
 // where it is (what it is doing, and the quest it is on, the game does not tell: not shown). Dyed gear shows as dyed
-// (colored by the app as the game does, as near as known). Under it, the places for the runes and for planning equipment, which are not made yet. What is not known is
+// (colored by the app as the game does, as near as known). Under it, the runes, and the equipment plan. What is not known is
 // left out, not guessed. What it carries is the bag and storage page.
 import { computed, ref } from 'vue'
+import EnhancePanel from '@/components/character/EnhancePanel.vue'
 import RunePanel from '@/components/character/RunePanel.vue'
 import Icon from '@/components/Icon.vue'
 import MoneyChoices from '@/components/MoneyChoices.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { iconUrl } from '@/lib/backend'
-import {
-  LEFT,
-  type Place,
-  RIGHT,
-  SLOT_NAMES,
-  column,
-  known,
-  others,
-  wallet,
-} from '@/lib/character'
-import { N, t } from '@/lib/i18n'
+import { LEFT, type Place, RIGHT, SLOT_NAMES, column, known, others, wallet } from '@/lib/character'
+import { t } from '@/lib/i18n'
 import { useCurrentCharacter } from '@/lib/currentCharacter'
 import { questText } from '@/lib/quests'
 import { tileStyle } from '@/lib/rarity'
@@ -30,9 +22,6 @@ import type { Gear } from '@/types'
 const names = useNamesStore()
 const prefs = usePrefsStore()
 const { c, records } = useCurrentCharacter()
-
-/** The places not made yet. */
-const TODO = [N('character.equipmentPlanning')]
 
 const left = computed(() => column(c.value, LEFT))
 const right = computed(() => column(c.value, RIGHT))
@@ -259,15 +248,9 @@ const gearTip = (g: Gear) =>
           </button>
         </template>
       </Modal>
-      <!-- Not made yet: the runes, and planning equipment. Nothing is shown in them until they are. -->
       <div grid gap-3 md:grid-cols-2>
         <RunePanel :gear="c?.equipment ?? []" :held="records?.inventory?.socketables ?? []" />
-        <section v-for="k in TODO" :key="k" class="card" data-todo :data-todo-name="t(k)">
-          <div class="card-head">
-            <h2 class="card-title">{{ t(k) }}</h2>
-          </div>
-          <p class="hint" px-3 pb-3>{{ t('character.notImplemented') }}</p>
-        </section>
+        <EnhancePanel :gear="c?.equipment ?? []" :inventory="records?.inventory" />
       </div>
     </div>
   </main>

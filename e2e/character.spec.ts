@@ -31,8 +31,13 @@ test('character: gear, who and where, the places not made yet', async ({ page },
   await expect(page.locator('[data-zone]')).toHaveText('地區甲 002')
   // What it carries is not here; the runes and the equipment plan are places only, with nothing made up in them.
   await expect(page.locator('[data-items]')).toHaveCount(0)
-  await expect(page.locator('[data-todo]')).toHaveCount(1)
-  await expect(page.locator('[data-todo][data-todo-name="裝備規劃"]')).toContainText('尚未實作')
+  await expect(page.locator('[data-todo]')).toHaveCount(0)
+  // The equipment plan: the two pieces whose runes can go further, the first short of item 2 (5 wanted, 3 held).
+  await expect(page.locator('[data-enhance] [data-enhance-row]')).toHaveCount(2)
+  await expect(page.locator('[data-enhance-row]').first().locator('[data-step]')).toContainText('+9 → +10')
+  await expect(page.locator('[data-enhance-row]').first().locator('[data-step]')).toContainText('3%')
+  await expect(page.locator('[data-enhance-row]').first().locator('[data-lacking]')).toContainText('缺 2')
+  await expect(page.locator('[data-enhance-row]').nth(1).locator('[data-lacking]')).toHaveCount(0)
   // The runes: what is set in each worn piece (src/dev/character.ts), the total, and the gems held.
   await expect(page.locator('[data-runes] [data-worn-gear]')).not.toHaveCount(0)
   await expect(page.locator('[data-worn-gear]').first().locator('[data-socket]')).toHaveCount(2)
