@@ -33,35 +33,6 @@ pub(crate) fn data_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
     app.path().app_local_data_dir()
 }
 
-/// The settings used to be in the roaming folder (`%APPDATA%\net.lightouch.mmk`): taken over once, at start.
-pub(crate) fn adopt_old_config(app: &AppHandle, dir: &std::path::Path) {
-    #[cfg(feature = "dev")]
-    if dev_data_dir().is_some() {
-        return;
-    }
-    if let Ok(old) = app.path().app_config_dir() {
-        adopt_config(&old, dir);
-    }
-}
-
-/// Move `config.json` from `old` (where earlier versions kept it) into `dir`, unless `dir` has one already; the
-/// old folder goes too when nothing else is in it.
-fn adopt_config(old: &std::path::Path, dir: &std::path::Path) {
-    let (from, to) = (old.join("config.json"), dir.join("config.json"));
-    if old == dir || !from.is_file() || to.exists() {
-        return;
-    }
-    let moved = std::fs::create_dir_all(dir).and_then(|()| std::fs::copy(&from, &to)).and_then(|_| std::fs::remove_file(&from));
-    match moved {
-        Ok(()) => {
-            // Only when empty.
-            let _ = std::fs::remove_dir(old);
-            crate::log::info(format_args!("settings: moved from {} to {}", from.display(), to.display()));
-        }
-        Err(e) => crate::log::warn(format_args!("settings: moving {} to {}: {e}", from.display(), to.display())),
-    }
-}
-
 /// Where what can be made again is kept (the game's names and icons, unpacked extensions): the system's cache
 /// folder for MMK, or with a data folder of its own (`MMK_DATA_DIR`), `cache` in that, so such a run shares
 /// nothing with the usual one.
@@ -162,39 +133,5 @@ pub(crate) fn replay_from_env() {
         } else {
             log::warn(format_args!("replay: MMK_REPLAY ignored without MMK_DATA_DIR"));
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::adopt_config;
-
-    #[test]
-    fn settings_of_the_old_folder_are_taken_over_once() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (old, dir) = (tmp.path().join("roaming"), tmp.path().join("local"));
-        std::fs::create_dir_all(&old).unwrap();
-        std::fs::write(old.join("config.json"), "{\"idleSecs\": 7}").unwrap();
-        adopt_config(&old, &dir);
-        assert_eq!(std::fs::read_to_string(dir.join("config.json")).unwrap(), "{\"idleSecs\": 7}");
-        assert!(!old.exists());
-
-        // Settings already here are kept, and the old ones left where they are.
-        std::fs::create_dir_all(&old).unwrap();
-        std::fs::write(old.join("config.json"), "{}").unwrap();
-        adopt_config(&old, &dir);
-        assert_eq!(std::fs::read_to_string(dir.join("config.json")).unwrap(), "{\"idleSecs\": 7}");
-        assert!(old.join("config.json").exists());
-    }
-
-    #[test]
-    fn an_old_folder_holding_more_is_left() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (old, dir) = (tmp.path().join("roaming"), tmp.path().join("local"));
-        std::fs::create_dir_all(&old).unwrap();
-        std::fs::write(old.join("config.json"), "{}").unwrap();
-        std::fs::write(old.join("other.txt"), "x").unwrap();
-        adopt_config(&old, &dir);
-        assert!(dir.join("config.json").exists() && !old.join("config.json").exists() && old.join("other.txt").exists());
     }
 }

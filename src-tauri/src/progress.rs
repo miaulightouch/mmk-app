@@ -1,7 +1,7 @@
 //! Daily and weekly missions of each of our characters, and their abyss, raid and dimension hole records,
 //! as last told, kept between runs.
 //!
-//! The decoder tells each whole when a connection opens, before our character is known on it, and whole
+//! The core tells each whole when a connection opens, before our character is known on it, and whole
 //! again after each change. Those told on opening are held until our character is named on that
 //! connection; changes after it are our character's of the moment.
 
@@ -55,25 +55,18 @@ pub struct Records {
     pub raids: Vec<RaidState>,
     pub dimension: Option<DimensionState>,
     /// The account's memberships (one that includes others is listed with them).
-    #[serde(default)]
     pub memberships: Vec<MembershipState>,
     /// Summoning barrier rewards the character can still take.
-    #[serde(default)]
     pub summon_circle_rewards: Option<u32>,
     /// The part-time job board, once told.
-    #[serde(default)]
     pub arbeit: Option<ArbeitBoardState>,
     /// What was bought in the barter shops, once told.
-    #[serde(default)]
     pub barter: Option<Vec<BarterPurchaseState>>,
     /// What the character holds, once told.
-    #[serde(default)]
     pub inventory: Option<InventoryState>,
     /// What the altering (processing) facilities are making, once told.
-    #[serde(default)]
     pub altering: Option<AlteringState>,
     /// The quests the game's quest log lists (not the part-time jobs), once told.
-    #[serde(default)]
     pub quests: Option<Vec<QuestState>>,
 }
 
@@ -108,7 +101,6 @@ pub struct QuestState {
     /// It can be done again.
     pub repeatable: bool,
     /// Its giver's portrait (`IconKind::Npc`; empty: none).
-    #[serde(default)]
     pub npc_icon: String,
 }
 
@@ -274,7 +266,6 @@ pub struct ArbeitJobState {
     #[serde(default)]
     pub npc: String,
     /// Its giver's portrait (`IconKind::Npc`; empty: none).
-    #[serde(default)]
     pub npc_icon: String,
 }
 

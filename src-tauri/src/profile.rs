@@ -6,9 +6,9 @@
 //!   the characters hold and bought), `guild-chat/`, `barter.json` (the barter shops followed) and `meta.json`
 //!   (its service, realm and the characters seen).
 //!
-//! Until the decoder says whose game it is, what is made goes to `<region>-pending/`, and moves into the account's
+//! Until the core says whose game it is, what is made goes to `<region>-pending/`, and moves into the account's
 //! profile once it is known (no earlier profile is taken for it). Still not known when MMK ends, it goes to
-//! `<region>-unknown/`. Settings, the log, the decoder, extensions, recordings and the game data cache
+//! `<region>-unknown/`. Settings, the log, the core, extensions, recordings and the game data cache
 //! (`<cache>/<region>/game`) are shared by all.
 //!
 //! The account's number is never logged.
@@ -327,7 +327,7 @@ impl Store {
         dirs.iter().map(|d| max_id(&fights(d))).max().unwrap_or(0).max(self.history.next_id().saturating_sub(1)) + 1
     }
 
-    /// The decoder told whose game it is: moved to (see [`Store::settle`]) when it is another account's.
+    /// The core told whose game it is: moved to (see [`Store::settle`]) when it is another account's.
     pub fn identity(&mut self, character: u64, realm: u32) {
         let account = account_of(character);
         if self.current.account == Some(account) {

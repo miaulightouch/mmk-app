@@ -1,24 +1,24 @@
-//! Where the decoder (`mmk_core.dll`) comes from. The app's GitHub releases carry it: release `core-vX.Y.Z` holds
+//! Where the core (`mmk_core.dll`) comes from. The app's GitHub releases carry it: release `core-vX.Y.Z` holds
 //! `mmk_core.dll` and its signature `mmk_core.dll.sig` (Tauri / minisign format, made with the version, as
 //! update.rs checks MMK.exe), and release `core-latest` holds `core-v<major>.json` = {"version": "X.Y.Z"}, the
-//! newest decoder of each contract major version (the decoder's own release workflow makes them).
+//! newest core of each contract major version (the core's own release workflow makes them).
 //!
-//! At start, the newest decoder kept in `<data>/core/` (`mmk_core-X.Y.Z.dll` and its `.sig`, checked again) is
+//! At start, the newest core kept in `<data>/core/` (`mmk_core-X.Y.Z.dll` and its `.sig`, checked again) is
 //! loaded; then the app looks for a newer one of its own major version, downloads and checks it, and keeps it for
 //! the next start. With none kept, the one downloaded is loaded at once. Offline with none kept: no capturing, the
 //! saved fights still open.
 //!
-//! In place of a download (a build of one's own): `MMK_CORE_DLL` names a decoder to load; a build without the
+//! In place of a download (a build of one's own): `MMK_CORE_DLL` names a core to load; a build without the
 //! signing key (`MMK_UPDATER_PUBKEY`) also loads an `mmk_core.dll` beside its exe, unchecked, as it would its own
 //! code.
-use crate::decoder::{self, Decoder};
+use crate::mmk_core::{self, Core};
 use crate::update;
 use mmk_proto::CONTRACT_MAJOR;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const DLL: &str = "mmk_core.dll";
-/// How often to look for a newer decoder while the app runs.
+/// How often to look for a newer core while the app runs.
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
 pub(crate) fn repo() -> &'static str {
@@ -33,7 +33,7 @@ pub(crate) fn base() -> String {
     std::env::var("MMK_CORE_BASE").unwrap_or_else(|_| format!("https://github.com/{}/releases/download", repo()))
 }
 
-/// "X.Y.Z" of a kept decoder's file name.
+/// "X.Y.Z" of a kept core's file name.
 fn kept_version(name: &str) -> Option<String> {
     let v = name.strip_prefix("mmk_core-")?.strip_suffix(".dll")?;
     (v.split('.').count() == 3 && v.split('.').all(|p| p.parse::<u64>().is_ok())).then(|| v.to_string())
@@ -43,7 +43,7 @@ fn major(v: &str) -> Option<u32> {
     v.trim_start_matches('v').split('.').next()?.parse().ok()
 }
 
-/// Decoders kept in `dir` of this contract's major version, newest first.
+/// Cores kept in `dir` of this contract's major version, newest first.
 fn kept(dir: &Path) -> Vec<(String, PathBuf)> {
     let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
     let mut v: Vec<(String, PathBuf)> = rd.flatten().filter_map(|e| Some((kept_version(&e.file_name().to_string_lossy())?, e.path()))).filter(|(v, _)| major(v) == Some(CONTRACT_MAJOR)).collect();
@@ -51,7 +51,7 @@ fn kept(dir: &Path) -> Vec<(String, PathBuf)> {
     v
 }
 
-/// Remove kept decoders but the newest (one still loaded by an earlier run stays until it is not).
+/// Remove kept cores but the newest (one still loaded by an earlier run stays until it is not).
 fn prune(dir: &Path) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     let newest = kept(dir).into_iter().next().map(|(v, _)| v);
@@ -64,31 +64,31 @@ fn prune(dir: &Path) {
     }
 }
 
-/// The decoder to load at start: named by `MMK_CORE_DLL`, beside the exe (builds without the signing key), or the
+/// The core to load at start: named by `MMK_CORE_DLL`, beside the exe (builds without the signing key), or the
 /// newest kept one whose signature holds.
-pub(crate) fn local(dir: &Path) -> Result<Option<Decoder>, String> {
+pub(crate) fn local(dir: &Path) -> Result<Option<Core>, String> {
     if let Some(p) = std::env::var_os("MMK_CORE_DLL") {
         // SAFETY: named by whoever runs the app.
-        return unsafe { Decoder::load(Path::new(&p)) }.map(Some);
+        return unsafe { Core::load(Path::new(&p)) }.map(Some);
     }
     let Some(key) = pubkey() else {
         let beside = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name(DLL);
-        // SAFETY: a build of one's own; the decoder beside it is as trusted as the exe.
-        return if beside.is_file() { unsafe { Decoder::load(&beside) }.map(Some) } else { Ok(None) };
+        // SAFETY: a build of one's own; the core beside it is as trusted as the exe.
+        return if beside.is_file() { unsafe { Core::load(&beside) }.map(Some) } else { Ok(None) };
     };
     prune(dir);
     for (v, path) in kept(dir) {
         let ok = std::fs::read(&path).and_then(|d| std::fs::read(path.with_extension("dll.sig")).map(|s| (d, s))).map_err(|e| e.to_string()).and_then(|(d, s)| update::verify(&d, &s, key, &v));
         match ok {
             // SAFETY: signed by the app's release key, for this version.
-            Ok(()) => return unsafe { Decoder::load(&path) }.map(Some),
+            Ok(()) => return unsafe { Core::load(&path) }.map(Some),
             Err(e) => crate::log::warn(format_args!("core: {}: {e}", path.display())),
         }
     }
     Ok(None)
 }
 
-/// The newest decoder of this major version on offer, if newer than `have`.
+/// The newest core of this major version on offer, if newer than `have`.
 fn newer_offered(have: Option<&str>) -> Result<Option<String>, String> {
     let body = update::get(&format!("{}/core-latest/core-v{CONTRACT_MAJOR}.json", base()), &|_, _| {})?;
     let v: serde_json::Value = serde_json::from_slice(&body).map_err(|_| "core manifest 格式錯誤")?;
@@ -102,7 +102,7 @@ fn newer_offered(have: Option<&str>) -> Result<Option<String>, String> {
     })
 }
 
-/// Download decoder `version`, check it, and keep it in `dir`. Returns its path.
+/// Download core `version`, check it, and keep it in `dir`. Returns its path.
 fn download(dir: &Path, version: &str, key: &str) -> Result<PathBuf, String> {
     let at = format!("{}/core-v{version}", base());
     let sig = update::get(&format!("{at}/{DLL}.sig"), &|_, _| {})?;
@@ -117,29 +117,29 @@ fn download(dir: &Path, version: &str, key: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Look for a newer decoder once; load it when there was none. Returns whether a decoder was loaded now.
+/// Look for a newer core once; load it when there was none. Returns whether a core was loaded now.
 fn check(dir: &Path) -> Result<bool, String> {
     let Some(key) = pubkey() else { return Ok(false) };
-    let have = decoder::get().map(|d| d.info.core_version.clone());
+    let have = mmk_core::get().map(|d| d.info.core_version.clone());
     let have = have.or_else(|| kept(dir).into_iter().next().map(|(v, _)| v));
     let Some(v) = newer_offered(have.as_deref())? else { return Ok(false) };
     let path = download(dir, &v, key)?;
     crate::log::info(format_args!("core: downloaded {v}"));
-    if decoder::get().is_some() {
+    if mmk_core::get().is_some() {
         return Ok(false);
     }
     // SAFETY: just checked against the release key.
-    let d = unsafe { Decoder::load(&path) }?;
-    Ok(decoder::set(d))
+    let d = unsafe { Core::load(&path) }?;
+    Ok(mmk_core::set(d))
 }
 
-/// At start: load the decoder at hand, then keep looking for a newer one; `loaded` is called when a decoder is
+/// At start: load the core at hand, then keep looking for a newer one; `loaded` is called when a core is
 /// loaded (at once, or after its first download).
 pub fn start(dir: PathBuf, loaded: impl Fn() + Send + 'static) {
     match local(&dir) {
         Ok(Some(d)) => {
             crate::log::info(format_args!("core: {} from {}", d.info.core_version, d.path.display()));
-            decoder::set(d);
+            mmk_core::set(d);
             loaded();
         }
         Ok(None) => crate::log::info(format_args!("core: none at hand")),
@@ -156,7 +156,7 @@ pub fn start(dir: PathBuf, loaded: impl Fn() + Send + 'static) {
                 Err(e) => crate::log::warn(format_args!("core: {e}")),
             }
             // Until there is one, try again sooner.
-            std::thread::sleep(if decoder::get().is_some() { CHECK_EVERY } else { Duration::from_secs(60) });
+            std::thread::sleep(if mmk_core::get().is_some() { CHECK_EVERY } else { Duration::from_secs(60) });
         }
     });
 }

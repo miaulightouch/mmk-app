@@ -295,7 +295,7 @@ export async function createFixture(): Promise<Backend> {
       // A viewer page older than its host (`?oldui`): the host was updated since the page was loaded.
       commit: params.has('oldui') ? '0000000' : UI_COMMIT,
       dev: false,
-      decoder: { version: '1.0.0', contract: '1.13' },
+      core: { version: '1.0.0', contract: '1.13' },
     }),
     update_state: () => ({ latest: null, checked: true, checking: false, error: null }),
     check_update: () => ({ latest: null, checked: true, checking: false, error: null }),

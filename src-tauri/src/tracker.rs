@@ -1,12 +1,12 @@
-//! What capturing tracks: the fights made of the decoder's facts ([mmk_meter::Fights]), with extensions in
+//! What capturing tracks: the fights made of the core's facts ([mmk_meter::Fights]), with extensions in
 //! between.
 //!
-//! [`Tracker::connect`] and [`Tracker::apply`] are the one way the decoder's output becomes fights and saved
+//! [`Tracker::connect`] and [`Tracker::apply`] are the one way the core's output becomes fights and saved
 //! records: live capture (engine.rs), a history made again from captures (rebuild.rs) and the history tests all
 //! go through them, so a history made again is what live would have saved.
 
-use crate::decoder::Decoder;
 use crate::history::{History, Pending};
+use crate::mmk_core::Core;
 use mmk_ext::host::Published;
 use mmk_meter::Fights;
 use mmk_proto::v1::{self, event::Kind, request};
@@ -39,7 +39,7 @@ impl Change {
     }
 }
 
-/// What the decoder sent besides facts.
+/// What the core sent besides facts.
 #[derive(Debug, Default)]
 pub struct News {
     /// How it goes, the latest.
@@ -97,7 +97,7 @@ pub struct Tracker {
     pub chat: crate::chat::ChatBook,
     /// Our character now.
     pub character: crate::character::Book,
-    /// Whose game it is, as the decoder last told (character key, realm), until taken (`take_identity`). Not given to
+    /// Whose game it is, as the core last told (character key, realm), until taken (`take_identity`). Not given to
     /// extensions, nor kept in fights.
     identity: Option<(u64, u32)>,
 }
@@ -107,12 +107,12 @@ impl Tracker {
         Self { fights: Fights::new(idle), progress: Default::default(), chat: Default::default(), character: Default::default(), ext: mmk_ext::host::Host::none(), identity: None }
     }
 
-    /// Whose game it is, if the decoder told it since last asked: (character key, realm).
+    /// Whose game it is, if the core told it since last asked: (character key, realm).
     pub fn take_identity(&mut self) -> Option<(u64, u32)> {
         self.identity.take()
     }
 
-    /// What the decoder read from one game message (or of a connection already open): extensions' middleware gets
+    /// What the core read from one game message (or of a connection already open): extensions' middleware gets
     /// it first (with the message itself, if one asked for its kind), then it is counted.
     pub fn events(&mut self, b: v1::Events) -> Change {
         let mut evs = b.events;
@@ -130,9 +130,9 @@ impl Tracker {
     }
 
     /// Have `dec` send its facts to the returned receiver, extensions' preprocessors rewriting the game messages
-    /// they asked for on its call back (while it holds its own lock: nothing calls the decoder while holding the
+    /// they asked for on its call back (while it holds its own lock: nothing calls the core while holding the
     /// tracker's), and the messages middleware asked for coming with their facts. `tap`: the captured packets too.
-    pub fn connect(this: &Arc<Mutex<Tracker>>, dec: &Decoder, tap: bool) -> Result<Receiver<v1::Events>, String> {
+    pub fn connect(this: &Arc<Mutex<Tracker>>, dec: &Core, tap: bool) -> Result<Receiver<v1::Events>, String> {
         let (tx, rx) = std::sync::mpsc::channel();
         dec.set_sink(Some(tx));
         let (rewrite, raw) = {
@@ -154,12 +154,12 @@ impl Tracker {
     }
 
     /// Undo [`Tracker::connect`].
-    pub fn disconnect(dec: &Decoder) {
+    pub fn disconnect(dec: &Core) {
         dec.set_sink(None);
         dec.set_rewriter(None);
     }
 
-    /// What the decoder sent, in order: its facts counted, the records of the fights they open, grow or close
+    /// What the core sent, in order: its facts counted, the records of the fights they open, grow or close
     /// made ready to save, and its other news set aside.
     pub fn apply(&mut self, batches: impl IntoIterator<Item = v1::Events>, news: &mut News) -> Applied {
         self.apply_at(batches, news, None)
@@ -238,7 +238,7 @@ impl Tracker {
         self.fights.field_bosses = g.field_boss_monsters.iter().copied().collect();
     }
 
-    /// Facts made by hand (tests), counted as the decoder's.
+    /// Facts made by hand (tests), counted as the core's.
     #[cfg(test)]
     pub fn facts(&mut self, evs: Vec<v1::Event>) -> Change {
         self.events(v1::Events { t: 0.0, events: evs, message: None })

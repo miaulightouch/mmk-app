@@ -1,4 +1,4 @@
-//! Fight records: what a fight is made of, as the decoder's own events, so a saved fight can be made again
+//! Fight records: what a fight is made of, as the core's own events, so a saved fight can be made again
 //! (by this version's rules, or a later one's).
 //!
 //! A record is a snapshot taken as the fight's first hit is about to be counted (the zone, who is who,
@@ -11,7 +11,7 @@ use mmk_proto::Message;
 use mmk_proto::v1::{self, ActorKind, event::Kind};
 use std::collections::HashSet;
 
-/// Version of the encoding of snapshots and events (1 was the decoder's own records).
+/// Version of the encoding of snapshots and events (1 was the core's own records).
 /// (Format counter, not a release version: CONTRIBUTING.md.)
 pub const CODEC_VERSION: u16 = 2;
 /// Version of how events turn into numbers: bumped when the same record would give other numbers, so what

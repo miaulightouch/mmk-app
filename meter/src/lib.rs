@@ -1,7 +1,7 @@
-//! Fights from the decoder's facts ([`mmk_proto::v1::Event`]): where one fight ends and the next begins, and
+//! Fights from the core's facts ([`mmk_proto::v1::Event`]): where one fight ends and the next begins, and
 //! each fight's numbers (per actor and skill, over time), breaks, skill uses and who was who in it.
 //!
-//! The decoder tells what happened; everything made of it is here.
+//! The core tells what happened; everything made of it is here.
 
 pub mod calc;
 mod fight;
@@ -221,7 +221,7 @@ impl Fights {
         match e.kind.as_ref() {
             Some(Kind::Zone(z)) => {
                 // A fight never spans zones; ids are given anew in each, also in the zone we were in when it is
-                // entered again (the same dungeon once more): the decoder tells a zone only when it starts.
+                // entered again (the same dungeon once more): the core tells a zone only when it starts.
                 // Key 0: a zone not known, as before any was told.
                 self.zone = (z.zone != 0).then_some(z.zone);
                 c.updated = true;

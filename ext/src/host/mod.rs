@@ -34,7 +34,7 @@ pub struct Manifest {
     /// The ABI version its backend was built for ([`abi::VERSION`]). Not needed without a backend.
     #[serde(default)]
     pub abi: u32,
-    /// The decoder contract's major version it was written for (mmk-proto `CONTRACT_MAJOR`).
+    /// The core contract's major version it was written for (mmk-proto `CONTRACT_MAJOR`).
     pub contract: u32,
     /// The backend library's name; none for an extension with a page only.
     #[serde(default)]
@@ -126,7 +126,7 @@ impl Manifest {
             return Err(format!("id {:?}: only lower-case letters, digits and -", self.id));
         }
         if self.contract != mmk_proto::CONTRACT_MAJOR {
-            return Err(format!("written for decoder contract {}, MMK has {}", self.contract, mmk_proto::CONTRACT_MAJOR));
+            return Err(format!("written for core contract {}, MMK has {}", self.contract, mmk_proto::CONTRACT_MAJOR));
         }
         if self.backend.is_some() && self.abi != abi::VERSION {
             return Err(format!("backend built for ABI {}, MMK has {}", self.abi, abi::VERSION));
@@ -504,13 +504,13 @@ impl Host {
         self.exts.iter().map(|l| l.info.clone()).collect()
     }
 
-    /// Some preprocessor rewrites game messages of this kind before the decoder reads them.
+    /// Some preprocessor rewrites game messages of this kind before the core reads them.
     pub fn rewrites(&self, opcode: u32) -> bool {
         self.pre.contains(&opcode)
     }
 
     /// A game message of a kind [`Host::rewrites`], through the preprocessors that get its kind, in order (each
-    /// message one passes on goes on to the next): the messages the decoder is to read in place of it, as
+    /// message one passes on goes on to the next): the messages the core is to read in place of it, as
     /// (opcode, body). One that fails passes on what it was given.
     pub fn rewrite_message(&mut self, t: f64, flow: v1::Flow, opcode: u32, body: Option<&[u8]>) -> Vec<(u32, Vec<u8>)> {
         let mut msgs = vec![RawMessage { t, flow: Some(flow), opcode, body: body.map(<[u8]>::to_vec).unwrap_or_default(), unreadable: body.is_none() }];
@@ -536,18 +536,18 @@ impl Host {
             }
             msgs = out;
         }
-        // One the decoder could not decompress and no preprocessor replaced stays unreadable: nothing to read.
+        // One the core could not decompress and no preprocessor replaced stays unreadable: nothing to read.
         msgs.into_iter().filter(|m| !m.unreadable).map(|m| (m.opcode, m.body)).collect()
     }
 
-    /// The kinds of game message some preprocessor rewrites (for the decoder's `SetOptions.rewrite`), in order.
+    /// The kinds of game message some preprocessor rewrites (for the core's `SetOptions.rewrite`), in order.
     pub fn rewritten_kinds(&self) -> Vec<u32> {
         let mut v: Vec<u32> = self.pre.iter().copied().collect();
         v.sort_unstable();
         v
     }
 
-    /// The kinds of game message some hook gets whole (for the decoder's `SetOptions.raw`), in order.
+    /// The kinds of game message some hook gets whole (for the core's `SetOptions.raw`), in order.
     pub fn raw_kinds(&self) -> Vec<u32> {
         let mut v: Vec<u32> = self.raw.iter().copied().collect();
         v.sort_unstable();
@@ -559,7 +559,7 @@ impl Host {
         self.raw.contains(&opcode)
     }
 
-    /// One game message and the facts the decoder read from it (`evs`, in order; `raw` only when
+    /// One game message and the facts the core read from it (`evs`, in order; `raw` only when
     /// [`Host::wants_raw`] its opcode, `body` None if it would not decompress), or facts that come from no message
     /// (`raw` None).
     ///

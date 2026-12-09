@@ -12,7 +12,7 @@ message Init {
   string id = 1;
   // A folder of the extension's own.
   string data_dir = 2;
-  // The decoder contract MMK was built with (mmk.proto).
+  // The core contract MMK was built with (mmk.proto).
   uint32 contract_major = 3;
   uint32 contract_minor = 4;
   // MMK's version.
@@ -74,7 +74,7 @@ message Output {
   repeated Publish publish = 1;
   // MIDDLEWARE: the facts MMK goes on with.
   repeated mmk.v1.Event events = 2;
-  // PREPROCESSOR: the messages the decoder reads in place of the one given.
+  // PREPROCESSOR: the messages the core reads in place of the one given.
   repeated RawMessage messages = 3;
 }
 

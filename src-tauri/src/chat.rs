@@ -148,12 +148,9 @@ fn file(dir: &Path, guild: u64) -> PathBuf {
 
 impl ChatBook {
     /// The lines kept in `dir` (a service's data folder), by the time they were said. A line a guild's file and
-    /// guild 0's both have is the guild's; one it cannot read is left out. Lines of the older single file
-    /// (`guild-chat.jsonl`) are moved to guild 0's.
+    /// guild 0's both have is the guild's; one it cannot read is left out.
     pub fn load(dir: &Path) -> Self {
-        migrate(dir);
-        let mut b = Self::load_files(dir);
-        b.attribute_legacy(dir);
+        let b = Self::load_files(dir);
         b.compact_unknown(dir);
         b
     }
@@ -258,65 +255,6 @@ impl ChatBook {
     }
 }
 
-/// Marks that the lines kept before guilds were told apart were given theirs (a file of the guild-chat folder that
-/// is not a guild's); it holds the time before which lines were.
-const LEGACY_MARK: &str = "legacy-attributed";
-
-impl ChatBook {
-    /// Once: give the lines kept with no guild before guilds were told apart (said before the first line told with a
-    /// guild) the guild of their sender when the sender spoke in exactly one guild's lines (seen), else the only
-    /// guild kept when there is just one (inferred: the account was in one guild, which nothing here proves).
-    /// Returns (seen, inferred).
-    fn attribute_legacy(&mut self, dir: &Path) -> (usize, usize) {
-        let mark = dir.join("guild-chat").join(LEGACY_MARK);
-        if mark.exists() {
-            return (0, 0);
-        }
-        let named: Vec<u64> = self.guilds.iter().filter(|(g, l)| **g != 0 && !l.lines.is_empty()).map(|(g, _)| *g).collect();
-        // Nothing to attribute to (or from): try again when a guild is kept.
-        let Some(cutoff) = named.iter().flat_map(|g| self.guilds[g].lines.iter().map(|l| l.time_ms)).min() else { return (0, 0) };
-        let Some(legacy) = self.guilds.get(&0).map(|l| l.lines.iter().filter(|x| x.time_ms < cutoff).cloned().collect::<Vec<_>>()) else {
-            let _ = std::fs::write(mark, format!("{cutoff} 0 0"));
-            return (0, 0);
-        };
-        let (mut seen, mut inferred) = (0, 0);
-        let mut moved: BTreeMap<u64, Vec<ChatLine>> = BTreeMap::new();
-        for l in legacy {
-            let spoke: Vec<u64> = named.iter().copied().filter(|g| self.guilds[g].lines.iter().any(|x| x.sender == l.sender)).collect();
-            let to = match (spoke.as_slice(), named.as_slice()) {
-                ([g], _) => {
-                    seen += 1;
-                    *g
-                }
-                ([], [g]) => {
-                    inferred += 1;
-                    *g
-                }
-                _ => continue,
-            };
-            moved.entry(to).or_default().push(l);
-        }
-        for (to, lines) in moved {
-            if append(dir, to, None, &lines).is_err() {
-                // Not written: not marked, tried again at the next start.
-                return (0, 0);
-            }
-            let ids: BTreeSet<String> = lines.iter().map(|l| l.id.clone()).collect();
-            if let Some(z) = self.guilds.get_mut(&0) {
-                z.lines.retain(|l| !ids.contains(&l.id));
-            }
-            let log = self.guilds.entry(to).or_default();
-            for l in lines {
-                self.seen.insert(l.id.parse().unwrap_or(0), to);
-                log.lines.push(l);
-            }
-            log.lines.sort_by_key(|l| (l.time_ms, l.id.parse::<u64>().unwrap_or(0)));
-        }
-        let _ = std::fs::write(mark, format!("{cutoff} {seen} {inferred}"));
-        (seen, inferred)
-    }
-}
-
 impl ChatBook {
     /// Keep in guild 0's file only the lines kept under no other guild: those moved to a guild (given theirs later, or
     /// told again with it) leave it, and the file with them when none is left.
@@ -338,16 +276,6 @@ impl ChatBook {
         if std::fs::write(&tmp, body).is_ok() && std::fs::rename(&tmp, &path).is_err() {
             let _ = std::fs::remove_file(&tmp);
         }
-    }
-}
-
-/// Move the lines of the older single file (`guild-chat.jsonl`) to guild 0's file.
-fn migrate(dir: &Path) {
-    let old = dir.join("guild-chat.jsonl");
-    let Ok(text) = std::fs::read_to_string(&old) else { return };
-    let lines: Vec<ChatLine> = text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
-    if append(dir, 0, None, &lines).is_ok() {
-        let _ = std::fs::remove_file(old);
     }
 }
 
@@ -473,43 +401,20 @@ mod tests {
     }
 
     #[test]
-    fn lines_kept_before_guilds_were_told_apart_go_to_their_senders_guild_once() {
-        let dir = std::env::temp_dir().join(format!("mmk-chat-legacy-{}", std::process::id()));
+    fn a_line_kept_under_guild_0_and_a_guild_leaves_guild_0s_file() {
+        let dir = std::env::temp_dir().join(format!("mmk-chat-compact-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        // Guild 7 spoke from time 10_000 on: 甲 in it. Guild 0 holds lines of 甲 (seen), 丙 (nobody seen), and one later.
-        append(&dir, 7, Some("甲會"), &[ChatLine { id: "10".into(), time_ms: 10_000, sender: "甲".into(), text: "x".into() }]).unwrap();
-        let old = |id: &str, t: i64, who: &str| ChatLine { id: id.into(), time_ms: t, sender: who.into(), text: "y".into() };
-        append(&dir, 0, None, &[old("1", 1_000, "甲"), old("2", 2_000, "丙"), old("11", 11_000, "丙")]).unwrap();
+        let line = |id: &str, t: i64| ChatLine { id: id.into(), time_ms: t, sender: "丙".into(), text: "y".into() };
+        append(&dir, 0, None, &[line("3", 3_000), line("11", 11_000)]).unwrap();
+        append(&dir, 7, Some("甲會"), &[line("3", 3_000)]).unwrap();
         let b = ChatBook::load(&dir);
         let q = |g: &str| ids(&b.query(&ChatQuery { guild: Some(g.into()), ..Default::default() })).iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        // One guild kept: both old lines are its (one seen, one inferred); the one after the first told is left.
-        assert_eq!(q("7"), ["1", "2", "10"]);
-        assert_eq!(q("0"), ["11"]);
-        // The two moved leave guild 0's file: only the one left is in it.
+        assert_eq!((q("7"), q("0")), (vec!["3".to_string()], vec!["11".to_string()]));
         assert_eq!(std::fs::read_to_string(file(&dir, 0)).unwrap().lines().count(), 1);
-        assert_eq!(std::fs::read_to_string(dir.join("guild-chat").join(LEGACY_MARK)).unwrap(), "10000 1 1");
-        // Once: a line put with none now stays.
-        append(&dir, 0, None, &[old("3", 3_000, "丙")]).unwrap();
-        assert_eq!(ids(&ChatBook::load(&dir).query(&ChatQuery { guild: Some("0".into()), ..Default::default() })), ["3", "11"]);
         // None left: no file.
-        append(&dir, 7, None, &[old("3", 3_000, "丙"), old("11", 11_000, "丙")]).unwrap();
+        append(&dir, 7, None, &[line("11", 11_000)]).unwrap();
         let b = ChatBook::load(&dir);
         assert!(!file(&dir, 0).exists() && b.query(&ChatQuery { guild: Some("0".into()), ..Default::default() }).lines.is_empty());
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn the_older_single_file_moves_to_guild_0() {
-        let dir = std::env::temp_dir().join(format!("mmk-chat-old-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("guild-chat.jsonl"), "{\"id\":\"5\",\"timeMs\":1000,\"sender\":\"甲\",\"text\":\"hi\"}\n").unwrap();
-        let b = ChatBook::load(&dir);
-        assert_eq!(b.query(&ChatQuery { guild: Some("0".into()), ..Default::default() }).lines.len(), 1);
-        assert!(!dir.join("guild-chat.jsonl").exists());
-        // Told with its guild later (a recording made again), it is the guild's.
-        let mut b = b;
-        assert!(b.event(&said(5, 1_000, 7, "甲會", "甲", "hi")));
-        assert!(b.guilds().iter().any(|g| (g.id.as_str(), g.lines) == ("7", 1)));
         let _ = std::fs::remove_dir_all(dir);
     }
 }
