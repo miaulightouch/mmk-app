@@ -355,15 +355,15 @@ export const SAMPLE_RECORD_NAMES = {
   },
   // The character page's items and wallet (no icons: the fixture has none).
   items: {
-    1: { name: '錠塊甲', icon: '', rune: false },
-    2: { name: '錠塊乙', icon: '', rune: false },
-    3: { name: '無圖道具', icon: 'sample_missing', rune: false },
+    1: { name: '錠塊甲', icon: '', rune: false, rarity: 'rare' },
+    2: { name: '錠塊乙', icon: '', rune: false, rarity: 'epic' },
+    3: { name: '無圖道具', icon: 'sample_missing', rune: false, rarity: 'unknown' },
     // What the made ones below are made of.
-    4: { name: '米', icon: '', rune: false },
-    11: { name: '合金粉', icon: '', rune: false },
-    12: { name: '木炭', icon: '', rune: false },
-    13: { name: '鐵礦石', icon: '', rune: false },
-    14: { name: '銅礦石', icon: '', rune: false },
+    4: { name: '米', icon: '', rune: false, rarity: 'unknown' },
+    11: { name: '合金粉', icon: '', rune: false, rarity: 'unknown' },
+    12: { name: '木炭', icon: '', rune: false, rarity: 'unknown' },
+    13: { name: '鐵礦石', icon: '', rune: false, rarity: 'unknown' },
+    14: { name: '銅礦石', icon: '', rune: false, rarity: 'unknown' },
   },
   // How the paid-in items are made: item 1 of alloy powder (made of ore) and charcoal; items 2 and 4 either of ore alone or of
   // charcoal and copper ore (the second takes fewer base materials, so it is the one to start with); 4 of ore or of copper ore.
@@ -397,7 +397,7 @@ export const SAMPLE_RECORD_NAMES = {
       { ingredients: [{ key: 14, amount: 3 }], amount: 5, facility: 0, start: 0 },
     ],
   },
-  moneys: { 99: { name: '代幣甲', icon: '', rune: false } },
+  moneys: { 99: { name: '代幣甲', icon: '', rune: false, rarity: 'unknown' } },
   socketables: SAMPLE_SOCKETABLES,
 }
 

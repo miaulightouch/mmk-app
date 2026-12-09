@@ -18,7 +18,7 @@ const props = defineProps<{
   /** Ones whose held amount is not known. */
   unknown: Need[]
   arranging?: boolean
-  /** Without its own card and title (a tab already names it). */
+  /** Without its title (a tab already names it): the row is then only the switch, at the end. */
   bare?: boolean
   /** The game data has recipes to take the materials apart with. */
   canExpand?: boolean
@@ -55,17 +55,19 @@ function up() {
 
 <template>
   <!-- What the products still to buy cost, less what is held: the lacking ones, with how many. -->
-  <section :class="bare ? undefined : 'card px-3 py-2'" flex flex-col gap-1 data-needs>
-    <h2 v-if="!bare" class="card-title" flex items-center gap-2>
-      {{ t('缺少的材料') }}
-      <span v-if="hasInventory" tabular-nums :class="lacking.length ? 'text-warn' : 'text-accent'">{{
-        lacking.length
-      }}</span>
-    </h2>
-    <label v-if="canExpand && hasInventory" flex items-center gap-2 text-sm data-needs-expand>
-      <Toggle v-model="expanding" :label="t('拆成基礎材料')" />
-      {{ t('拆成基礎材料') }}
-    </label>
+  <section class="card px-3 py-2" flex flex-col gap-1 data-needs>
+    <div flex items-center gap-2 data-needs-head>
+      <h2 v-if="!bare" class="card-title" flex items-center gap-2>
+        {{ t('缺少的材料') }}
+        <span v-if="hasInventory" tabular-nums :class="lacking.length ? 'text-warn' : 'text-accent'">{{
+          lacking.length
+        }}</span>
+      </h2>
+      <label v-if="canExpand && hasInventory" ml-auto flex items-center gap-2 text-sm data-needs-expand>
+        <Toggle v-model="expanding" :label="t('拆成基礎材料')" />
+        {{ t('拆成基礎材料') }}
+      </label>
+    </div>
     <p v-if="!hasInventory" class="hint">{{ t('還沒有背包資料，換區域或傳送後出現。') }}</p>
     <p v-else-if="!lacking.length" class="hint">{{ t('材料都夠了') }}</p>
     <ul v-else flex flex-col gap-2>

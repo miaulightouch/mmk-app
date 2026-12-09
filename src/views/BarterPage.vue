@@ -137,7 +137,13 @@ function step(shown: number[], i: number, by: -1 | 1) {
         <!-- The page's controls sit in the header (<TopBar>'s #topbar-meta, at the right). -->
         <Teleport defer to="#topbar-meta">
           <div flex items-center gap-2 data-tools>
-            <LabelSwitch v-model="byArea" :off-text="t('自由')" :on-text="t('地區')" :label="t('排列方式')" :title="t('排列方式：地區／自由')" />
+            <LabelSwitch
+              v-model="byArea"
+              :off-text="t('自由')"
+              :on-text="t('地區')"
+              :label="t('排列方式')"
+              :title="t('排列方式：地區／自由')"
+            />
             <button
               type="button"
               class="btn"
@@ -327,6 +333,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
           </div>
           <NeedsList
             v-show="wide || tab === 'needs'"
+            :bare="!wide"
             :lacking="lacking"
             :has-inventory="!!inventory"
             :unknown="unknown"

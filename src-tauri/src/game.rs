@@ -334,6 +334,42 @@ pub struct ItemInfo {
     /// Its icon ('': none), of the kind `rune` says: a rune's (`IconKind::Rune`) or else an item's.
     pub icon: String,
     pub rune: bool,
+    /// Its rarity (`unknown`: not told).
+    pub rarity: Rarity,
+}
+
+/// An item's rarity: `common` up to `legendary` rank in this order; where `mythic` and `unique` rank is not known.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum Rarity {
+    #[default]
+    Unknown,
+    Common,
+    Uncommon,
+    Rare,
+    Elite,
+    Epic,
+    Legendary,
+    Mythic,
+    Unique,
+}
+
+impl From<v1::ItemRarity> for Rarity {
+    fn from(r: v1::ItemRarity) -> Self {
+        use v1::ItemRarity as R;
+        match r {
+            R::Unspecified => Self::Unknown,
+            R::Common => Self::Common,
+            R::Uncommon => Self::Uncommon,
+            R::Rare => Self::Rare,
+            R::Elite => Self::Elite,
+            R::Epic => Self::Epic,
+            R::Legendary => Self::Legendary,
+            R::Mythic => Self::Mythic,
+            R::Unique => Self::Unique,
+        }
+    }
 }
 
 impl From<&v1::ItemInfo> for ItemInfo {
@@ -342,6 +378,7 @@ impl From<&v1::ItemInfo> for ItemInfo {
             name: x.name.clone(),
             icon: x.icon.clone(),
             rune: item_icon_kind(x) == v1::IconKind::Rune,
+            rarity: x.rarity().into(),
         }
     }
 }
