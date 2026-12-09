@@ -1,0 +1,67 @@
+// What the character page shows of our character (views/CharacterPage.vue): its gear in two columns as the game lays
+// it out around the character, what it is doing, and how much it carries.
+import { N } from '@/lib/i18n'
+import type { Activity, Character, EquipSlot, Gear, Load } from '@/types'
+
+/** The gear's two columns, top to bottom. */
+export const LEFT: EquipSlot[] = ['weapon', 'head', 'top', 'bottom', 'gloves']
+export const RIGHT: EquipSlot[] = ['shoes', 'necklace', 'ring1', 'ring2', 'emblem']
+
+export const SLOT_NAMES: Record<EquipSlot, string> = {
+  weapon: N('武器'),
+  head: N('頭部'),
+  top: N('上衣'),
+  bottom: N('下衣'),
+  gloves: N('手套'),
+  shoes: N('鞋子'),
+  necklace: N('項鍊'),
+  ring1: N('戒指 1'),
+  ring2: N('戒指 2'),
+  emblem: N('徽章'),
+  other: N('其他'),
+}
+
+export const ACTIVITIES: Record<Activity, { text: string; tone: string }> = {
+  unknown: { text: N('未知'), tone: 'text-muted' },
+  idle: { text: N('閒置'), tone: 'text-muted' },
+  combat: { text: N('戰鬥中'), tone: 'text-bad' },
+  gathering: { text: N('採集中'), tone: 'text-good' },
+  fishing: { text: N('釣魚中'), tone: 'text-good' },
+  crafting: { text: N('製作中'), tone: 'text-warn' },
+  riding: { text: N('騎乘中'), tone: 'text-accent' },
+  resting: { text: N('休息中'), tone: 'text-muted' },
+  down: { text: N('倒地'), tone: 'text-bad' },
+}
+
+/** A column's slots, each with what is worn there (null: nothing, or not known yet). */
+export function column(c: Character | null, slots: EquipSlot[]): { slot: EquipSlot; gear: Gear | null }[] {
+  return slots.map((slot) => ({ slot, gear: c?.equipment.find((g) => g.slot === slot) ?? null }))
+}
+
+/** Gear worn in a slot neither column has (none is known today): shown after them. */
+export function others(c: Character | null): Gear[] {
+  const shown = new Set<EquipSlot>([...LEFT, ...RIGHT])
+  return c?.equipment.filter((g) => !shown.has(g.slot)) ?? []
+}
+
+const num = (x: number, digits: number) =>
+  x.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: digits })
+
+/** "869.7 / 1,230", with what is not known as "?"; null if neither is. */
+export function loadText(l: Load | null | undefined): string | null {
+  if (!l || (l.weight == null && l.capacity == null)) return null
+  const w = l.weight == null ? '?' : num(l.weight, 1)
+  const c = l.capacity == null ? '?' : num(l.capacity, 1)
+  return `${w} / ${c}`
+}
+
+/** How full (0–1; null when not known). */
+export function loadShare(l: Load | null | undefined): number | null {
+  if (l?.weight == null || !l.capacity) return null
+  return Math.min(1, Math.max(0, l.weight / l.capacity))
+}
+
+/** Whether anything at all is known of our character. */
+export function known(c: Character | null): boolean {
+  return !!c && (c.name != null || c.equipmentKnown || c.activity !== 'unknown' || c.bag != null)
+}

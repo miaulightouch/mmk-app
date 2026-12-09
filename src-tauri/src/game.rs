@@ -74,9 +74,11 @@ pub fn icon_dir(dir: &Path) -> PathBuf {
 pub fn extract_icons(dec: &Decoder, game: &v1::GameData, dir: &Path) -> Result<usize, String> {
     let dir = icon_dir(dir);
     let stamp = dir.join("stamp");
-    if game.icons_version.is_empty() || std::fs::read_to_string(&stamp).is_ok_and(|s| s == game.icons_version) {
+    if game.icons_version.is_empty() {
         return Ok(0);
     }
+    // The givers of quests and jobs: every portrait the client has for an NPC.
+    let portraits: Vec<&str> = game.npc_icons.values().map(String::as_str).collect();
     let mut names: Vec<(v1::IconKind, &str)> = game.skill_icons.values().map(|n| (v1::IconKind::Skill, n.as_str())).collect();
     names.extend(game.job_icons.values().map(|n| (v1::IconKind::Job, n.as_str())));
     names.extend(game.buff_icons.values().map(|n| (v1::IconKind::Buff, n.as_str())));
@@ -88,9 +90,15 @@ pub fn extract_icons(dec: &Decoder, game: &v1::GameData, dir: &Path) -> Result<u
         names.push((v1::IconKind::Npc, s.npc_icon.as_str()));
         names.extend(s.products.iter().flat_map(|p| [&p.item_icon, &p.price_icon]).map(|n| (v1::IconKind::Item, n.as_str())));
     }
+    names.extend(portraits.iter().map(|n| (v1::IconKind::Npc, *n)));
     names.extend(game.altering_items.values().map(|x| (v1::IconKind::Item, x.icon.as_str())));
     names.sort_unstable();
     names.dedup();
+    // Current when the client's icons are the same and so are those asked for (a newer app asks for more).
+    let want = format!("{}:{}", game.icons_version, names.len());
+    if std::fs::read_to_string(&stamp).is_ok_and(|s| s == want) {
+        return Ok(0);
+    }
     let mut n = 0;
     for (kind, name) in names {
         let sub = match kind {
@@ -114,7 +122,7 @@ pub fn extract_icons(dec: &Decoder, game: &v1::GameData, dir: &Path) -> Result<u
             n += 1;
         }
     }
-    std::fs::write(&stamp, &game.icons_version).map_err(|e| e.to_string())?;
+    std::fs::write(&stamp, &want).map_err(|e| e.to_string())?;
     Ok(n)
 }
 
@@ -184,6 +192,12 @@ pub struct GameNames {
     /// The altering facilities' names as the game shows them, by `AlteringFacility` (missing: not known).
     #[cfg_attr(test, ts(type = "Partial<Record<AlteringFacility, string>>"))]
     pub altering_facilities: HashMap<AlteringFacility, String>,
+    /// Words in a quest's text as the game shows them, by marker (`world,<area>`, `fakeitem,<id>`).
+    pub quest_words: HashMap<String, String>,
+    /// The side quests' categories (`Epic`, `Guide`, …), by `QuestState.name`.
+    pub quest_categories: HashMap<String, String>,
+    /// Equipment names by item key.
+    pub equipment: HashMap<u32, String>,
 }
 
 /// What an altering facility makes.
@@ -460,6 +474,7 @@ impl From<&v1::GameData> for GameNames {
             npcs: g.npcs.clone(),
             buff_icons: m(&g.buff_icons),
             rune_icons: m(&g.rune_icons),
+            equipment: m(&g.equipment),
             barter_shops: g
                 .barter_shops
                 .iter()
@@ -509,6 +524,8 @@ impl From<&v1::GameData> for GameNames {
                 .filter_map(|(k, v)| Some((AlteringFacility::from_proto(v1::AlteringFacility::try_from(*k as i32).ok()?), v.clone())))
                 .filter(|(f, _)| *f != AlteringFacility::Unknown)
                 .collect(),
+            quest_words: g.quest_words.clone(),
+            quest_categories: g.quest_categories.clone(),
         }
     }
 }

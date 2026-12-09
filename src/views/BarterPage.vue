@@ -98,8 +98,8 @@ const total = computed(() => stocks.value.reduce((n, x) => n + x.rows.length, 0)
 
 /** As many columns as fit cards of at least 16rem, up to five (the gaps are 0.5rem). */
 const COLUMNS = { gridTemplateColumns: 'repeat(auto-fill, minmax(max(16rem, calc((100% - 2rem) / 5)), 1fr))' }
-/** Shops differ in height, so they flow down columns (up to five, each at least 16rem) and fill each other's gaps. */
-const FLOW = { columns: '16rem 5', columnGap: '0.5rem' }
+/** Shops differ in height, so they flow down columns (up to four, each at least 16rem) and fill each other's gaps. */
+const FLOW = { columns: '16rem 4', columnGap: '0.5rem' }
 
 const title = (r: BarterRow) => (r.item || t('（名稱未知）')) + (r.amount > 1 ? ` ×${r.amount}` : '')
 function hint(r: BarterRow) {
@@ -240,8 +240,8 @@ function step(shown: number[], i: number, by: -1 | 1) {
                   <header flex items-center gap-2 px-3 pt-2 pb-1>
                     <GameIcon kind="npc" :name="x.shop.npcIcon" :size="36" round />
                     <div flex-1 min-w-0>
-                      <b block truncate text-sm>{{ x.shop.name }}</b>
-                      <span block truncate class="hint"
+                      <b block break-words text-sm>{{ x.shop.name }}</b>
+                      <span block break-words class="hint"
                         >{{ x.shop.npc }}・{{ cycle(x)
                         }}<template v-if="x.reset"
                           >・{{ t('{time}後重置', { time: until(x.reset, now) }) }}</template
@@ -302,8 +302,8 @@ function step(shown: number[], i: number, by: -1 | 1) {
                     >
                       <GameIcon kind="item" :name="r.itemIcon" :size="32" />
                       <span flex-1 min-w-0>
-                        <span flex items-center gap-1.5 min-w-0 text-sm>
-                          <span truncate>{{ title(r) }}</span>
+                        <span flex flex-wrap items-center gap-x-1.5 min-w-0 text-sm>
+                          <span break-words min-w-0>{{ title(r) }}</span>
                           <span
                             v-if="r.scope === 'account'"
                             class="shrink-0 rounded-full border border-line bg-raised px-1.5 text-xs leading-4 text-muted"
@@ -373,8 +373,8 @@ function step(shown: number[], i: number, by: -1 | 1) {
               >
                 <GameIcon kind="item" :name="n.icon" :size="32" />
                 <span flex-1 min-w-0>
-                  <span block truncate text-sm>{{ n.name }}</span>
-                  <span block truncate class="hint"
+                  <span block break-words text-sm>{{ n.name }}</span>
+                  <span block break-words class="hint"
                     >{{ t('需要 {n}', { n: n.need }) }}・{{ t('背包 {n}', { n: n.bag ?? 0 }) }}・{{
                       t('保管箱 {n}', { n: n.storage ?? 0 })
                     }}</span

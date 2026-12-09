@@ -72,6 +72,78 @@ pub struct Records {
     /// What the altering (processing) facilities are making, once told.
     #[serde(default)]
     pub altering: Option<AlteringState>,
+    /// The quests the game's quest log lists (not the part-time jobs), once told.
+    #[serde(default)]
+    pub quests: Option<Vec<QuestState>>,
+}
+
+/// A quest of the character's, as the game told it (text may hold the game's own markers).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuestState {
+    /// Its active quest.
+    pub instance: u64,
+    /// Its quest (the client's id).
+    pub quest: u64,
+    pub kind: QuestKind,
+    /// The client's own name for it.
+    pub name: String,
+    pub title: String,
+    pub description: String,
+    /// Who gives it (internal name; shown as `GameNames::npcs` names it).
+    pub npc: String,
+    pub status: QuestStatus,
+    /// When it was accepted (Unix seconds; 0: not yet).
+    pub accepted: f64,
+    /// When it must be done by (Unix seconds; 0: no limit or not accepted).
+    pub deadline: f64,
+    /// Its reward was taken.
+    pub rewarded: bool,
+    /// The step it is at (0-based; -1: not accepted) and its title.
+    pub step: i32,
+    pub step_title: String,
+    /// What the step asks, with the progress.
+    pub objectives: Vec<QuestObjectiveState>,
+    /// It can be done again.
+    pub repeatable: bool,
+    /// Its giver's portrait (`IconKind::Npc`; empty: none).
+    #[serde(default)]
+    pub npc_icon: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuestObjectiveState {
+    pub text: String,
+    pub count: i64,
+    /// What it takes (0: not known).
+    pub goal: i64,
+}
+
+/// The client's quest types (`main`, `side`, `lowMain`, `event`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum QuestKind {
+    #[default]
+    Unknown,
+    Main,
+    Side,
+    LowMain,
+    Event,
+}
+
+/// Where a quest is (`open`: not accepted).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum QuestStatus {
+    #[default]
+    Open,
+    Accepted,
+    Done,
 }
 
 /// What the character holds: items by kind, and money.
@@ -201,6 +273,9 @@ pub struct ArbeitJobState {
     /// Who gives it (internal name; shown as `GameNames::npcs` names it).
     #[serde(default)]
     pub npc: String,
+    /// Its giver's portrait (`IconKind::Npc`; empty: none).
+    #[serde(default)]
+    pub npc_icon: String,
 }
 
 /// Where a part-time job is (`open`: on the board, not taken).
@@ -304,9 +379,43 @@ impl From<&v1::Records> for Records {
                         deadline: j.deadline,
                         rewarded: j.rewarded,
                         npc: j.npc.clone(),
+                        npc_icon: j.npc_icon.clone(),
                     })
                     .collect(),
                 renewed: b.renewed,
+            }),
+            quests: r.quests.as_ref().map(|b| {
+                b.quests
+                    .iter()
+                    .map(|q| QuestState {
+                        instance: q.instance,
+                        quest: q.quest,
+                        kind: match q.kind() {
+                            v1::QuestKind::Main => QuestKind::Main,
+                            v1::QuestKind::Side => QuestKind::Side,
+                            v1::QuestKind::LowMain => QuestKind::LowMain,
+                            v1::QuestKind::Event => QuestKind::Event,
+                            v1::QuestKind::Unspecified => QuestKind::Unknown,
+                        },
+                        name: q.name.clone(),
+                        title: q.title.clone(),
+                        description: q.description.clone(),
+                        npc: q.npc.clone(),
+                        npc_icon: q.npc_icon.clone(),
+                        status: match q.status() {
+                            v1::QuestStatus::Accepted => QuestStatus::Accepted,
+                            v1::QuestStatus::Done => QuestStatus::Done,
+                            v1::QuestStatus::Open | v1::QuestStatus::Unspecified => QuestStatus::Open,
+                        },
+                        accepted: q.accepted,
+                        deadline: q.deadline,
+                        rewarded: q.rewarded,
+                        step: q.step,
+                        step_title: q.step_title.clone(),
+                        objectives: q.objectives.iter().map(|o| QuestObjectiveState { text: o.text.clone(), count: o.count, goal: o.goal }).collect(),
+                        repeatable: q.repeatable,
+                    })
+                    .collect()
             }),
             barter: r.barter.as_ref().map(|b| b.purchases.iter().map(|p| BarterPurchaseState { product: p.product, last_buy: p.last_buy, count: p.count }).collect()),
             inventory: r.inventory.as_ref().map(|i| InventoryState {

@@ -4,6 +4,7 @@ import type { Tail } from '@/lib/tail'
 import type {
   BarterTrack,
   BuildInfo,
+  Character,
   ChatGuilds,
   ChatPage,
   ChatQuery,
@@ -101,6 +102,8 @@ export const api = {
   iconsReady: () => call<boolean>('icons_ready'),
   /** Our characters' daily and weekly missions as last heard (changes: `progress` events). */
   progress: () => call<Progress>('progress'),
+  /** Our character now (changes: `character` events). */
+  character: () => call<Character>('character'),
   /** The guild channel's lines heard (new ones come as `guild-chat` events). */
   guildChat: (q: Partial<ChatQuery>) =>
     call<ChatPage>('guild_chat', { q: { region: null, guild: null, limit: null, before: null, search: null, fromMs: null, toMs: null, ...q } }),

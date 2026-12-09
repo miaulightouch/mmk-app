@@ -1,0 +1,55 @@
+// The quests page on made-up quests (src/dev/progress.ts): the log by group (in progress, not accepted, done), what a
+// quest asks with its progress, the part-time jobs beside it (or behind a tab on a phone, reached by swiping).
+import { expect, open, test } from './lib'
+
+test("quests: the log, with each quest's progress, and the part-time jobs", async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => (location.hash = '#/quests'))
+
+  await expect(page.locator('[data-kind="quests"] [data-group]')).toHaveText([/進行中 2/, /接取前 1/, /完成 1/])
+  const quests = page.locator('[data-kind="quests"] [data-quest]')
+  await expect(quests).toHaveCount(4)
+  // The main story first; the game's marker for an NPC is filled in with the name.
+  await expect(quests.first().locator('[data-title]')).toHaveText('主線任務甲')
+  await expect(quests.first().locator('[data-objective]')).toHaveText([/收集素材\s*3\/5/, /與商人甲對話\s*0\/1/])
+  await expect(quests.nth(1).locator('[data-deadline]')).toContainText('剩餘')
+  await expect(page.locator('[data-kind="quests"] [data-group="open"] [data-quest]')).toContainText('聽商人甲的故事')
+
+  // The log's own filters by kind: only those some quest falls under; one shows its quests alone.
+  const chips = page.locator('[data-filters] button')
+  await expect(chips).toHaveText(['全部', '引導', '任務'])
+  await chips.nth(2).click()
+  await expect(quests).toHaveCount(1)
+  await expect(quests.first().locator('[data-title]')).toHaveText('支線任務丙')
+  await chips.nth(0).click()
+  await expect(quests).toHaveCount(4)
+
+  // Every row says where it is, and has its giver's portrait.
+  await expect(page.locator('[data-kind="quests"] [data-badge]')).toHaveText(['進行中', '可完成', '接取前', '已完成'])
+  await expect(page.locator('[data-kind="quests"] [data-quest] img')).toHaveCount(3) // the fourth has no giver: a kind icon instead
+  await expect(page.locator('[data-kind="quests"] [data-quest] [data-fallback]')).toHaveCount(1)
+
+  // The jobs came here from the progress page; on a phone they are a tab (the swipe is tab-swipe.spec.ts's).
+  const phone = (page.viewportSize()?.width ?? 1280) < 640
+  if (phone) {
+    await expect(page.locator('[data-kind="arbeit"]')).toBeHidden()
+    await page.getByRole('tab', { name: /兼職/ }).click()
+    await expect(page.locator('[data-kind="quests"]')).toBeHidden()
+  }
+  // The jobs in the same lines as the quests: one taken (with when it is due), one open, one done.
+  const jobs = page.locator('[data-kind="arbeit"] [data-quest]')
+  await expect(jobs).toHaveCount(3)
+  await expect(page.locator('[data-kind="arbeit"] [data-group]')).toHaveText([/進行中 1/, /接取前 1/, /完成 1/])
+  await expect(jobs.first().locator('[data-badge]')).toHaveText('進行中')
+  await expect(jobs.first().locator('[data-deadline]')).toContainText('剩餘')
+  await expect(jobs.first().locator('[data-objective]')).toHaveCount(0)
+  await expect(page.locator('[data-reset]')).toContainText('後刷新')
+  await page.evaluate(() => (location.hash = '#/progress'))
+  await expect(page.locator('[data-quest]')).toHaveCount(0)
+
+  const wide = await page.evaluate(() => {
+    const m = document.querySelector('main')!
+    return m.scrollWidth - m.clientWidth
+  })
+  expect(wide, 'wider than the page').toBe(0)
+})

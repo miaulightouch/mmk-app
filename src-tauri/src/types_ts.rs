@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use ts_rs::{Config, TS};
 
+use crate::character::{Activity, Character, EquipSlot, Gear, Load};
 use crate::chat::{ChatGuild, ChatGuilds, ChatHeard, ChatLine, ChatPage, ChatQuery, ChatRegion};
 use crate::dev::{DevRecording, DevReplayInfo};
 use crate::engine::{State, Status};
@@ -13,7 +14,8 @@ use crate::game::{
 };
 use crate::progress::{
     AbyssSeasonState, AbyssStageState, AlteringFacility, AlteringQueueState, AlteringState, AlteringWorkState, ArbeitBoardState, ArbeitJobState, ArbeitStatus, BarterPurchaseState, CharacterProgress,
-    DimensionState, InventoryState, ItemStockState, MembershipState, MissionState, MoneyStockState, Progress, RaidGroupState, RaidState, Records,
+    DimensionState, InventoryState, ItemStockState, MembershipState, MissionState, MoneyStockState, Progress, QuestKind, QuestObjectiveState, QuestState, QuestStatus, RaidGroupState, RaidState,
+    Records,
 };
 use crate::replay::ReplayFrame;
 use crate::sysstat::Usage;
@@ -111,6 +113,10 @@ fn generate() -> String {
         InventoryState,
         ItemStockState,
         MoneyStockState,
+        QuestState,
+        QuestObjectiveState,
+        QuestKind,
+        QuestStatus,
         ChatLine,
         ChatQuery,
         ChatPage,
@@ -118,6 +124,11 @@ fn generate() -> String {
         ChatGuilds,
         ChatRegion,
         ChatHeard,
+        Activity,
+        EquipSlot,
+        Load,
+        Gear,
+        Character,
         UpdateState,
         BuildInfo,
         DecoderBuild,

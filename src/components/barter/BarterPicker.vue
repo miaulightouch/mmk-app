@@ -148,8 +148,8 @@ const title = (p: BarterProduct) => (p.item || t('（名稱未知）')) + (p.amo
               >
                 <GameIcon kind="npc" :name="v.shop.npcIcon" :size="32" round />
                 <span flex-1 min-w-0>
-                  <span block truncate text-sm>{{ v.shop.name }}</span>
-                  <span block truncate class="hint">{{ v.shop.npc }}・{{ cycle(v.shop) }}</span>
+                  <span block break-words text-sm>{{ v.shop.name }}</span>
+                  <span block break-words class="hint">{{ v.shop.npc }}・{{ cycle(v.shop) }}</span>
                 </span>
                 <span v-if="count(v)" text-xs text-accent tabular-nums
                   >{{ count(v) }}/{{ v.shop.products.length }}</span
@@ -196,8 +196,8 @@ const title = (p: BarterProduct) => (p.item || t('（名稱未知）')) + (p.amo
                 >
                   <GameIcon kind="item" :name="p.itemIcon" :size="32" />
                   <span flex-1 min-w-0>
-                    <span flex items-center gap-1.5 min-w-0 text-sm
-                      ><span truncate
+                    <span flex flex-wrap items-center gap-x-1.5 min-w-0 text-sm
+                      ><span break-words min-w-0
                         ><template v-for="(x, i) in parts(title(p))" :key="i"
                           ><mark v-if="x.hit" class="bg-accent/90 text-on-accent rounded-sm px-0.5">{{ x.text }}</mark
                           ><template v-else>{{ x.text }}</template></template

@@ -785,6 +785,18 @@ export type GameNames = {
    * The altering facilities' names as the game shows them, by `AlteringFacility` (missing: not known).
    */
   alteringFacilities: Partial<Record<AlteringFacility, string>>
+  /**
+   * Words in a quest's text as the game shows them, by marker (`world,<area>`, `fakeitem,<id>`).
+   */
+  questWords: { [key in string]: string }
+  /**
+   * The side quests' categories (`Epic`, `Guide`, …), by `QuestState.name`.
+   */
+  questCategories: { [key in string]: string }
+  /**
+   * Equipment names by item key.
+   */
+  equipment: { [key in number]: string }
 }
 
 /**
@@ -1091,6 +1103,10 @@ export type Records = {
    * What the altering (processing) facilities are making, once told.
    */
   altering: AlteringState | null
+  /**
+   * The quests the game's quest log lists (not the part-time jobs), once told.
+   */
+  quests: Array<QuestState> | null
 }
 
 export type AbyssSeasonState = {
@@ -1184,6 +1200,10 @@ export type ArbeitJobState = {
    * Who gives it (internal name; shown as `GameNames::npcs` names it).
    */
   npc: string
+  /**
+   * Its giver's portrait (`IconKind::Npc`; empty: none).
+   */
+  npcIcon: string
 }
 
 /**
@@ -1264,6 +1284,80 @@ export type MoneyStockState = {
   money: number
   amount: number
 }
+
+/**
+ * A quest of the character's, as the game told it (text may hold the game's own markers).
+ */
+export type QuestState = {
+  /**
+   * Its active quest.
+   */
+  instance: number
+  /**
+   * Its quest (the client's id).
+   */
+  quest: number
+  kind: QuestKind
+  /**
+   * The client's own name for it.
+   */
+  name: string
+  title: string
+  description: string
+  /**
+   * Who gives it (internal name; shown as `GameNames::npcs` names it).
+   */
+  npc: string
+  status: QuestStatus
+  /**
+   * When it was accepted (Unix seconds; 0: not yet).
+   */
+  accepted: number
+  /**
+   * When it must be done by (Unix seconds; 0: no limit or not accepted).
+   */
+  deadline: number
+  /**
+   * Its reward was taken.
+   */
+  rewarded: boolean
+  /**
+   * The step it is at (0-based; -1: not accepted) and its title.
+   */
+  step: number
+  stepTitle: string
+  /**
+   * What the step asks, with the progress.
+   */
+  objectives: Array<QuestObjectiveState>
+  /**
+   * It can be done again.
+   */
+  repeatable: boolean
+  /**
+   * Its giver's portrait (`IconKind::Npc`; empty: none).
+   */
+  npcIcon: string
+}
+
+export type QuestObjectiveState = {
+  text: string
+  count: number
+  /**
+   * What it takes (0: not known).
+   */
+  goal: number
+}
+
+/**
+ * The client's quest types (`main`, `side`, `lowMain`, `event`).
+ */
+export type QuestKind = 'unknown' | 'main' | 'side' | 'lowMain' | 'event'
+
+/**
+ * Where a quest is (`open`: not accepted).
+ */
+export type QuestStatus = 'open' | 'accepted' | 'done'
 
 /**
  * One line said in a guild channel.
@@ -1367,6 +1461,79 @@ export type ChatRegion = {
  * What a line heard live is told with: its game service and guild.
  */
 export type ChatHeard = { region: string; guild: string; name: string; lines: Array<ChatLine> }
+
+/**
+ * What our character is doing.
+ */
+export type Activity =
+  'unknown' | 'idle' | 'combat' | 'gathering' | 'fishing' | 'crafting' | 'riding' | 'resting' | 'down'
+
+/**
+ * Where a piece of equipment is worn.
+ */
+export type EquipSlot =
+  'other' | 'weapon' | 'head' | 'top' | 'bottom' | 'gloves' | 'shoes' | 'ring1' | 'ring2' | 'necklace' | 'emblem'
+
+/**
+ * How much is carried, and how much can be (either not known yet: None).
+ */
+export type Load = { weight: number | null; capacity: number | null }
+
+/**
+ * A piece of equipment worn.
+ */
+export type Gear = {
+  slot: EquipSlot
+  /**
+   * Its key (`GameNames.equipment`).
+   */
+  key: number
+  /**
+   * Enhanced to +N.
+   */
+  enhance: number
+  /**
+   * Its combat attribute, and before what raises it.
+   */
+  attribute: number
+  baseAttribute: number
+  durability: number | null
+  rune: boolean
+  /**
+   * Sockets it has, and how many hold something.
+   */
+  sockets: number
+  socketed: number
+  amplify: number
+  slotBonus: number
+  enchanted: boolean
+}
+
+/**
+ * Our character now (`character` command, `character` web event).
+ */
+export type Character = {
+  name: string | null
+  /**
+   * Job key (`GameNames.jobs`).
+   */
+  job: number | null
+  level: number | null
+  combatScore: number | null
+  /**
+   * Zone key (`GameNames.zones`; 0: in a zone not known).
+   */
+  zone: number | null
+  activity: Activity
+  bag: Load | null
+  accountStorage: Load | null
+  characterStorage: Load | null
+  /**
+   * What it wears, once told (`equipment_known`): weapon first.
+   */
+  equipment: Array<Gear>
+  equipmentKnown: boolean
+}
 
 /**
  * What the last look for an update found. Kept here, so a window made again (from the tray) shows it
@@ -1560,6 +1727,7 @@ export type Command =
   | 'game_names'
   | 'icons_ready'
   | 'progress'
+  | 'character'
   | 'guild_chat'
   | 'guild_chat_guilds'
   | 'extensions'

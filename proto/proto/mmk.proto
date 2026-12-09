@@ -296,6 +296,17 @@ message GameData {
   // When each raid rotation runs, a week at a time, earliest first, and the raid groups open in it. Since contract
   // 1.20.
   repeated RaidSchedule raid_schedules = 42;
+  // Words the game puts in a quest's text as `%kind,args%` markers, as it shows them: keyed `world,<area>` (a town's
+  // or field's name) and `fakeitem,<id>` (a quest item's name). Since contract 1.20.
+  map<string, string> quest_words = 43;
+  // The side quests' categories (the client's QuestSideCategory: Epic, Character, Guide, Field, Encounter, Event,
+  // Repeat, Hidden, Normal), by the quest's UniqueName (QuestState.name). Since contract 1.20.
+  map<string, string> quest_categories = 44;
+  // The NPCs' portraits (icon names, `IconKind::Npc`) by the key the client gives an NPC: the key an internal name
+  // makes (the same as of items; see the decoder), so a quest's or job's giver finds its portrait. Since contract 1.20.
+  map<uint32, string> npc_icons = 45;
+  // Equipment names by table key (EquippedItem.key). Since contract 1.20.
+  map<uint32, string> equipment = 46;
 }
 
 // What an altering facility makes. Since contract 1.18.
@@ -466,7 +477,7 @@ message MissionInfo {
   uint32 membership = 4;
   string membership_name = 5;
   // When it is open (Unix seconds; 0: no bound): one may take another's place, and the game shows only the one
-  // open now, though the server tells of both. Since contract 1.19.
+  // open now, though the server tells of both. Since contract 1.20.
   double start = 6;
   double end = 7;
 }
@@ -636,7 +647,93 @@ message Event {
     Records records = 16;
     CaptureEnded capture_ended = 17;
     GuildChat guild_chat = 18;
+    // Since contract 1.20.
+    CharacterState character = 19;
   }
+}
+
+// Our own character's state: what it is doing, how much it carries, what it wears. Sent whole each time
+// something about it changes; parts not told yet are absent. Since contract 1.20.
+message CharacterState {
+  // Packet time.
+  double t = 1;
+  CharacterActivity activity = 2;
+  // What the bag holds now and can hold (weight), and the same of the two storages; absent: not told yet.
+  optional Load bag = 3;
+  optional Load account_storage = 4;
+  optional Load character_storage = 5;
+  // What the character wears, one per slot; told whole at each zone change, then each change.
+  repeated EquippedItem equipment = 6;
+  // The equipment was told (an empty list then means nothing is worn).
+  bool equipment_known = 7;
+  // Level and combat score as the character came into view on its connection (name and job: its Actor).
+  optional uint32 level = 8;
+  optional uint32 combat_score = 9;
+}
+
+// What the character is busy with, as its last action tells it.
+enum CharacterActivity {
+  // Not told yet.
+  CHARACTER_ACTIVITY_UNSPECIFIED = 0;
+  CHARACTER_ACTIVITY_IDLE = 1;
+  CHARACTER_ACTIVITY_COMBAT = 2;
+  // Gathering of any kind: insects, herbs, wood, ore, water, crops.
+  CHARACTER_ACTIVITY_GATHERING = 3;
+  CHARACTER_ACTIVITY_FISHING = 4;
+  // Crafting, processing and alchemy.
+  CHARACTER_ACTIVITY_CRAFTING = 5;
+  CHARACTER_ACTIVITY_RIDING = 6;
+  // Resting, sitting, eating, playing an instrument.
+  CHARACTER_ACTIVITY_RESTING = 7;
+  CHARACTER_ACTIVITY_DOWN = 8;
+}
+
+// Weight held and how much can be held; either may not be told yet (a storage's weight is told only when it
+// changes).
+message Load {
+  optional float weight = 1;
+  optional float capacity = 2;
+}
+
+// Where a piece of equipment is worn.
+enum EquipSlot {
+  EQUIP_SLOT_UNSPECIFIED = 0;
+  EQUIP_SLOT_WEAPON = 1;
+  EQUIP_SLOT_HEAD = 2;
+  EQUIP_SLOT_TOP = 3;
+  EQUIP_SLOT_BOTTOM = 4;
+  EQUIP_SLOT_GLOVES = 5;
+  EQUIP_SLOT_SHOES = 6;
+  EQUIP_SLOT_RING_1 = 7;
+  EQUIP_SLOT_RING_2 = 8;
+  EQUIP_SLOT_NECKLACE = 9;
+  EQUIP_SLOT_EMBLEM = 10;
+  // A slot the decoder does not know yet.
+  EQUIP_SLOT_OTHER = 11;
+}
+
+message EquippedItem {
+  EquipSlot slot = 1;
+  // As in GameData.equipment.
+  uint32 key = 2;
+  // The "+N" of the item's rune enhancement.
+  uint32 enhance = 3;
+  // The item's main attribute (attack or defence) now, and before what was added to it.
+  int64 attribute = 4;
+  int64 base_attribute = 5;
+  // Durability; absent: the item does not wear out.
+  optional uint32 durability = 6;
+  // A rune is carved into it.
+  bool rune = 7;
+  // Its sockets, and how many of them hold something.
+  uint32 sockets = 8;
+  uint32 socketed = 12;
+  // The enchantment's amplification step (the ✦ count; 0: none).
+  uint32 amplify = 9;
+  // Added to the main attribute by the slot's enhancement (0: none).
+  int64 slot_bonus = 10;
+  // An enchantment scroll was used on it.
+  bool enchanted = 11;
 }
 
 // A line said in the guild channel, as the server told it. Lines already said when the app started listening are not
@@ -896,6 +993,66 @@ message Records {
   InventoryRecords inventory = 12;
   // What the altering (processing) facilities are making; absent: not told yet. Since contract 1.18.
   AlteringBoard altering = 20;
+  // The quests the character has (not the part-time jobs: ArbeitBoard); absent: not told yet. Since contract 1.20.
+  QuestBoard quests = 21;
+}
+
+// The character's active quests that the game's quest log lists (those it hides are left out). Since contract 1.20.
+message QuestBoard {
+  repeated QuestState quests = 1;
+}
+
+message QuestState {
+  // Its active quest (instance) and its quest (QuestStaticDataId).
+  uint64 instance = 1;
+  uint64 quest = 2;
+  QuestKind kind = 3;
+  // The client's own name for it (UniqueName).
+  string name = 4;
+  // As the game told them (they may hold the game's own markers: %npc,...%, $world,...$, <color>).
+  string title = 5;
+  string description = 6;
+  // Who gives it (internal name; as in GameData.npcs).
+  string npc = 7;
+  QuestStatus status = 8;
+  // When it was accepted (Unix seconds; 0: not yet).
+  double accepted = 9;
+  // When it must be done by (Unix seconds; 0: no limit or not accepted).
+  double deadline = 10;
+  bool rewarded = 11;
+  // The step it is at (0-based, in the order the quest lists them; -1: not accepted) and its title.
+  int32 step = 12;
+  string step_title = 13;
+  // What the step asks, with the progress.
+  repeated QuestObjective objectives = 14;
+  // The quest can be done again.
+  bool repeatable = 15;
+  // Its giver's portrait (`IconKind::Npc`; empty: the client has none for it).
+  string npc_icon = 16;
+}
+
+message QuestObjective {
+  string text = 1;
+  int64 count = 2;
+  // What it takes; 0: not known.
+  int64 goal = 3;
+}
+
+enum QuestKind {
+  QUEST_KIND_UNSPECIFIED = 0;
+  // The client's QuestType: Main, Side, LowMain, Event.
+  QUEST_KIND_MAIN = 1;
+  QUEST_KIND_SIDE = 2;
+  QUEST_KIND_LOW_MAIN = 3;
+  QUEST_KIND_EVENT = 4;
+}
+
+enum QuestStatus {
+  QUEST_STATUS_UNSPECIFIED = 0;
+  // Not accepted yet.
+  QUEST_STATUS_OPEN = 1;
+  QUEST_STATUS_ACCEPTED = 2;
+  QUEST_STATUS_DONE = 3;
 }
 
 // The character's altering facilities, each with its queue. Since contract 1.18.
@@ -985,6 +1142,8 @@ message ArbeitJob {
   bool rewarded = 6;
   // Who gives it, as the game told it (internal name; shown as GameData.npcs names it).
   string npc = 7;
+  // Its giver's portrait (`IconKind::Npc`; empty: the client has none for it).
+  string npc_icon = 8;
 }
 
 enum ArbeitStatus {

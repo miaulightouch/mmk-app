@@ -1,0 +1,279 @@
+//! Our character as it is now, for the character page: who (name, job, level, combat score), where, what it is
+//! doing, how much it carries and what it wears. Made from the decoder's facts as they come; not kept between runs.
+
+use mmk_proto::v1::{self, ActorKind, event::Kind};
+use serde::Serialize;
+
+/// What our character is doing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum Activity {
+    /// Not told yet.
+    #[default]
+    Unknown,
+    Idle,
+    Combat,
+    Gathering,
+    Fishing,
+    Crafting,
+    Riding,
+    Resting,
+    Down,
+}
+
+impl From<v1::CharacterActivity> for Activity {
+    fn from(a: v1::CharacterActivity) -> Self {
+        use v1::CharacterActivity as A;
+        match a {
+            A::Unspecified => Self::Unknown,
+            A::Idle => Self::Idle,
+            A::Combat => Self::Combat,
+            A::Gathering => Self::Gathering,
+            A::Fishing => Self::Fishing,
+            A::Crafting => Self::Crafting,
+            A::Riding => Self::Riding,
+            A::Resting => Self::Resting,
+            A::Down => Self::Down,
+        }
+    }
+}
+
+/// Where a piece of equipment is worn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum EquipSlot {
+    #[default]
+    Other,
+    Weapon,
+    Head,
+    Top,
+    Bottom,
+    Gloves,
+    Shoes,
+    Ring1,
+    Ring2,
+    Necklace,
+    Emblem,
+}
+
+impl From<v1::EquipSlot> for EquipSlot {
+    fn from(s: v1::EquipSlot) -> Self {
+        use v1::EquipSlot as S;
+        match s {
+            S::Weapon => Self::Weapon,
+            S::Head => Self::Head,
+            S::Top => Self::Top,
+            S::Bottom => Self::Bottom,
+            S::Gloves => Self::Gloves,
+            S::Shoes => Self::Shoes,
+            S::Ring1 => Self::Ring1,
+            S::Ring2 => Self::Ring2,
+            S::Necklace => Self::Necklace,
+            S::Emblem => Self::Emblem,
+            S::Unspecified | S::Other => Self::Other,
+        }
+    }
+}
+
+/// How much is carried, and how much can be (either not known yet: None).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct Load {
+    pub weight: Option<f32>,
+    pub capacity: Option<f32>,
+}
+
+impl From<&v1::Load> for Load {
+    fn from(l: &v1::Load) -> Self {
+        Self { weight: l.weight, capacity: l.capacity }
+    }
+}
+
+/// A piece of equipment worn.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct Gear {
+    pub slot: EquipSlot,
+    /// Its key (`GameNames.equipment`).
+    pub key: u32,
+    /// Enhanced to +N.
+    pub enhance: u32,
+    /// Its combat attribute, and before what raises it.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub attribute: i64,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub base_attribute: i64,
+    pub durability: Option<u32>,
+    pub rune: bool,
+    /// Sockets it has, and how many hold something.
+    pub sockets: u32,
+    pub socketed: u32,
+    pub amplify: u32,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub slot_bonus: i64,
+    pub enchanted: bool,
+}
+
+impl From<&v1::EquippedItem> for Gear {
+    fn from(i: &v1::EquippedItem) -> Self {
+        Self {
+            slot: i.slot().into(),
+            key: i.key,
+            enhance: i.enhance,
+            attribute: i.attribute,
+            base_attribute: i.base_attribute,
+            durability: i.durability,
+            rune: i.rune,
+            sockets: i.sockets,
+            socketed: i.socketed,
+            amplify: i.amplify,
+            slot_bonus: i.slot_bonus,
+            enchanted: i.enchanted,
+        }
+    }
+}
+
+/// Our character now (`character` command, `character` web event).
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct Character {
+    pub name: Option<String>,
+    /// Job key (`GameNames.jobs`).
+    pub job: Option<u32>,
+    pub level: Option<u32>,
+    pub combat_score: Option<u32>,
+    /// Zone key (`GameNames.zones`; 0: in a zone not known).
+    pub zone: Option<u32>,
+    pub activity: Activity,
+    pub bag: Option<Load>,
+    pub account_storage: Option<Load>,
+    pub character_storage: Option<Load>,
+    /// What it wears, once told (`equipment_known`): weapon first.
+    pub equipment: Vec<Gear>,
+    pub equipment_known: bool,
+}
+
+#[derive(Debug, Default)]
+pub struct Book {
+    pub now: Character,
+}
+
+impl Book {
+    /// Take in an event; true if what is shown changed.
+    pub fn event(&mut self, e: &v1::Event) -> bool {
+        let before = self.now.clone();
+        let c = &mut self.now;
+        match e.kind.as_ref() {
+            Some(Kind::Zone(z)) => c.zone = Some(z.zone),
+            Some(Kind::Actor(a)) if a.kind == ActorKind::Self_ as i32 => {
+                if let Some(n) = &a.name {
+                    self.rename(n);
+                }
+                if a.job.is_some() {
+                    self.now.job = a.job;
+                }
+            }
+            Some(Kind::SelfNamed(n)) => {
+                self.rename(&n.name);
+                if n.job.is_some() {
+                    self.now.job = n.job;
+                }
+            }
+            Some(Kind::Character(s)) => {
+                c.activity = s.activity().into();
+                c.bag = s.bag.as_ref().map(Load::from);
+                c.account_storage = s.account_storage.as_ref().map(Load::from);
+                c.character_storage = s.character_storage.as_ref().map(Load::from);
+                c.equipment_known = s.equipment_known;
+                c.equipment = s.equipment.iter().map(Gear::from).collect();
+                c.equipment.sort_by_key(|g| g.slot as u8);
+                if s.level.is_some() {
+                    c.level = s.level;
+                }
+                if s.combat_score.is_some() {
+                    c.combat_score = s.combat_score;
+                }
+            }
+            _ => return false,
+        }
+        self.now != before
+    }
+
+    /// Another character: who it is is told anew. What it does, carries and wears may be told before its name
+    /// on a new connection, and is told again whole for it: kept.
+    fn rename(&mut self, name: &str) {
+        let c = &mut self.now;
+        if c.name.as_deref() != Some(name) {
+            if c.name.is_some() {
+                (c.job, c.level, c.combat_score) = (None, None, None);
+            }
+            c.name = Some(name.to_string());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ev(k: Kind) -> v1::Event {
+        v1::Event { kind: Some(k) }
+    }
+
+    fn me(name: &str, job: u32) -> v1::Event {
+        ev(Kind::Actor(v1::Actor { id: 5, kind: ActorKind::Self_ as i32, name: Some(name.into()), job: Some(job), ..Default::default() }))
+    }
+
+    fn state(activity: v1::CharacterActivity, level: Option<u32>) -> v1::Event {
+        ev(Kind::Character(v1::CharacterState {
+            t: 1.0,
+            activity: activity as i32,
+            bag: Some(v1::Load { weight: Some(10.5), capacity: Some(1230.0) }),
+            equipment: vec![
+                v1::EquippedItem { slot: v1::EquipSlot::Shoes as i32, key: 2, enhance: 3, ..Default::default() },
+                v1::EquippedItem { slot: v1::EquipSlot::Weapon as i32, key: 1, enhance: 9, rune: true, ..Default::default() },
+            ],
+            equipment_known: true,
+            level,
+            combat_score: level.map(|_| 42367),
+            ..Default::default()
+        }))
+    }
+
+    #[test]
+    fn follows_our_character() {
+        let mut b = Book::default();
+        assert!(b.event(&ev(Kind::Zone(v1::Zone { t: 0.0, zone: 7 }))));
+        assert!(b.event(&me("甲", 3)));
+        assert!(b.event(&state(v1::CharacterActivity::Combat, Some(85))));
+        let c = &b.now;
+        assert_eq!((c.name.as_deref(), c.job, c.zone, c.level, c.combat_score), (Some("甲"), Some(3), Some(7), Some(85), Some(42367)));
+        assert_eq!(c.activity, Activity::Combat);
+        assert_eq!(c.bag, Some(Load { weight: Some(10.5), capacity: Some(1230.0) }));
+        assert_eq!(c.equipment.iter().map(|g| (g.slot, g.enhance)).collect::<Vec<_>>(), [(EquipSlot::Weapon, 9), (EquipSlot::Shoes, 3)]);
+        // Told again unchanged: nothing to show.
+        assert!(!b.event(&state(v1::CharacterActivity::Combat, Some(85))));
+        // Level not told this time: the one known stays.
+        assert!(b.event(&state(v1::CharacterActivity::Idle, None)));
+        assert_eq!((b.now.activity, b.now.level), (Activity::Idle, Some(85)));
+    }
+
+    #[test]
+    fn another_character_is_told_anew() {
+        let mut b = Book::default();
+        b.event(&ev(Kind::Zone(v1::Zone { t: 0.0, zone: 7 })));
+        // What it wears may come before its name.
+        b.event(&state(v1::CharacterActivity::Combat, None));
+        b.event(&me("甲", 3));
+        assert_eq!(b.now.equipment.len(), 2);
+        b.event(&state(v1::CharacterActivity::Combat, Some(85)));
+        assert!(b.event(&me("乙", 4)));
+        let c = &b.now;
+        assert_eq!((c.name.as_deref(), c.job, c.zone, c.level, c.combat_score), (Some("乙"), Some(4), Some(7), None, None));
+    }
+}

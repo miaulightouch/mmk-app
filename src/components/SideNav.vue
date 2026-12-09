@@ -5,24 +5,33 @@ import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRo
 import { computed, useTemplateRef } from 'vue'
 import Icon, { type IconName } from '@/components/Icon.vue'
 import MenuLogo from '@/components/MenuLogo.vue'
-import { readOnly } from '@/lib/backend'
+import ZoomControl from '@/components/ZoomControl.vue'
+import { inTauri, readOnly } from '@/lib/backend'
 import { extensionPages, useExtensions } from '@/lib/extensions'
 import Select from '@/components/ui/Select.vue'
 import { t } from '@/lib/i18n'
 import { useLanguage } from '@/lib/language'
 import { useSideNav } from '@/lib/sidenav'
+import { useAppStore } from '@/stores/app'
 import { useUpdateStore } from '@/stores/update'
+
+defineEmits<{ web: [] }>()
 
 const nav = useSideNav()
 const language = useLanguage()
 const update = useUpdateStore()
+const app = useAppStore()
+/** The link and QR code for opening the meter on a phone: in the app, where the remote view is on. */
+const web = computed(() => inTauri && !!app.config?.webEnabled)
 
 type Item = { name: string; text: string; icon: IconName; dot?: boolean; params?: Record<string, string> }
 const extensions = useExtensions()
 const pages = computed<Item[]>(() => [
   { name: 'meter', text: t('傷害統計'), icon: 'meter' },
   { name: 'analysis', text: t('戰鬥分析'), icon: 'analysis' },
+  { name: 'character', text: t('角色資訊'), icon: 'person' },
   { name: 'progress', text: t('每日／每週'), icon: 'tasks' },
+  { name: 'quests', text: t('任務／兼職'), icon: 'list' },
   { name: 'shops', text: t('商店庫存追蹤'), icon: 'shop' },
   { name: 'altering', text: t('加工追蹤'), icon: 'hammer' },
   { name: 'guild-chat', text: t('公會聊天'), icon: 'chat' },
@@ -70,14 +79,22 @@ const itemTitle = (i: Item) =>
       bg-panel
       border-r
       border-line
-      overflow-x-hidden
-      overflow-y-auto
+      overflow-hidden
       :class="[over ? 'w-52 shadow-2xl shadow-black/60' : 'w-full']"
     >
       <template v-for="(list, k) in [pages, foot]" :key="k">
-        <div v-if="list.length" flex flex-col gap-0.5 p-2 :class="k ? 'mt-auto border-t border-line' : ''">
+        <!-- The pages scroll when the column is short (a high zoom); the foot stays in reach. -->
+        <div
+          v-if="list.length"
+          flex
+          flex-col
+          gap-0.5
+          p-2
+          :class="k ? 'shrink-0 border-t border-line' : 'flex-1 min-h-0 overflow-y-auto'"
+        >
           <!-- The language, as on the settings page: only its icon while the column shows icons only. -->
           <template v-if="k">
+            <ZoomControl :stacked="!names" />
             <Select
               v-if="names"
               v-model="language.model.value"
@@ -114,6 +131,19 @@ const itemTitle = (i: Item) =>
             </span>
             <span v-if="names" truncate>{{ i.text }}</span>
           </RouterLink>
+          <button
+            v-if="k && web"
+            type="button"
+            class="nav-item"
+            h-10
+            :class="names ? 'px-3' : 'justify-center'"
+            :title="t('用手機開啟')"
+            :aria-label="t('用手機開啟')"
+            @click="$emit('web')"
+          >
+            <Icon name="qr" :size="20" />
+            <span v-if="names" truncate>{{ t('用手機開啟') }}</span>
+          </button>
           <button
             v-if="k && nav.wide.value"
             type="button"
@@ -182,6 +212,7 @@ const itemTitle = (i: Item) =>
           </RouterLink>
         </div>
         <div v-if="foot.length" class="drawer-foot" mt-auto flex flex-col gap-0.5 p-2 border-t border-line>
+          <ZoomControl tall mb-1 />
           <Select
             v-model="language.model.value"
             :options="language.options.value"
@@ -205,6 +236,16 @@ const itemTitle = (i: Item) =>
             </span>
             <span truncate>{{ itemTitle(i) }}</span>
           </RouterLink>
+          <button
+            v-if="web"
+            type="button"
+            class="nav-item"
+            h-11
+            px-3
+            @click=";((nav.open.value = false), $emit('web'))"
+          >
+            <Icon name="qr" :size="20" /><span truncate>{{ t('用手機開啟') }}</span>
+          </button>
         </div>
       </DialogContent>
     </DialogPortal>

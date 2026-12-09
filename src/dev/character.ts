@@ -1,0 +1,42 @@
+// A made-up character for the dev server and the e2e tests (src/dev/fixture.ts): its gear's names are not the game's,
+// and its keys are of the fixture's names (e2e/fixtures/names.json).
+import type { Character, EquipSlot, Gear } from '@/types'
+
+const SLOTS: EquipSlot[] = ['weapon', 'head', 'top', 'bottom', 'gloves', 'shoes', 'ring1', 'ring2', 'necklace', 'emblem']
+
+/** Names of the sample's gear, by key (`GameNames.equipment`). */
+export const SAMPLE_EQUIPMENT_NAMES: Record<number, string> = Object.fromEntries(
+  SLOTS.map((s, i) => [900001 + i, `樣本裝備 ${String(i + 1).padStart(2, '0')}`]),
+)
+
+export function sampleCharacter(): Character {
+  const equipment = SLOTS.map(
+    (slot, i): Gear => ({
+      slot,
+      key: 900001 + i,
+      enhance: [9, 7, 7, 6, 8, 5, 3, 3, 4, 0][i]!,
+      attribute: 1200 - i * 60,
+      baseAttribute: 900 - i * 50,
+      durability: slot === 'emblem' ? null : 100 - i * 3,
+      rune: i < 2,
+      sockets: i < 6 ? 2 : 1,
+      socketed: i < 4 ? 2 : i < 6 ? 1 : 0,
+      amplify: i % 3,
+      slotBonus: i * 10,
+      enchanted: i % 2 === 0,
+    }),
+  )
+  return {
+    name: '樣本角色',
+    job: 100005,
+    level: 85,
+    combatScore: 42367,
+    zone: 100002,
+    activity: 'gathering',
+    bag: { weight: 869.7, capacity: 1230 },
+    accountStorage: { weight: 3120.5, capacity: 5000 },
+    characterStorage: { weight: null, capacity: 2000 },
+    equipment,
+    equipmentKnown: true,
+  }
+}

@@ -15,6 +15,7 @@ const records = (r: Partial<Records>): Records => ({
   barter: null,
   inventory: null,
   altering: null,
+  quests: null,
   ...r,
 })
 

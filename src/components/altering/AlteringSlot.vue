@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // One work of an altering queue, as the game draws it: a ring for how far it is with the picture of what it makes inside
-// and the percent on it, then its name and the time it has left (or that it is ready to take).
+// and the percent on it, then its name and the time it has left (or that it is ready to take). Only the one being made
+// counts down; one waiting its turn shows how long it takes on its own, not counting the works before it.
 import GameIcon from '@/components/barter/GameIcon.vue'
 import { clock, percent, type WorkRow } from '@/lib/altering'
 import { t } from '@/lib/i18n'
@@ -24,8 +25,8 @@ const name = () => props.work.name || t('（名稱未知）')
     :data-done="work.done || undefined"
     data-work
   >
-    <div relative size-17 shrink-0>
-      <GameIcon kind="item" :name="work.icon" :size="44" round class="absolute left-[12px] top-[12px]" />
+    <div relative shrink-0 w-full aspect-square class="max-w-13 sm:max-w-17">
+      <GameIcon kind="item" :name="work.icon" round class="absolute inset-[17.6%] !size-auto" />
       <svg viewBox="0 0 52 52" absolute inset-0 size-full class="-rotate-90" aria-hidden="true">
         <circle cx="26" cy="26" :r="R" fill="none" stroke-width="3.5" class="stroke-raised" />
         <circle
@@ -62,12 +63,13 @@ const name = () => props.work.name || t('（名稱未知）')
     <span
       block
       w-full
-      text-xs
       tabular-nums
       whitespace-nowrap
-      :class="work.done ? 'text-good font-semibold' : 'text-muted'"
+      class="text-[11px] sm:text-xs"
+      :class="work.done ? 'text-good font-semibold' : work.making ? 'text-muted' : 'text-muted opacity-70'"
+      :data-making="work.making || undefined"
       data-left
-      >{{ work.done ? t('可領取') : clock(work.left) }}</span
+      >{{ work.done ? t('可領取') : clock(work.making ? work.left : work.duration) }}</span
     >
   </li>
 </template>
