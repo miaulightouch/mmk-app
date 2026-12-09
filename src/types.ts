@@ -1188,44 +1188,6 @@ export type AlteringItem = {
 }
 
 /**
- * What a gem's, a rune's or an enchantment's effect does to damage, where that is worked out.
- */
-export type GearEffectKind =
-  'text' | 'attack' | 'attackFlat' | 'damage' | 'final' | 'critRate' | 'critDamage' | 'powerfulDamage' | 'rapidDamage'
-
-/**
- * One effect, as the game words it, and what it does to damage where known.
- */
-export type GearEffect = {
-  text: string
-  kind: GearEffectKind
-  /**
-   * A share (0.02: 2%), or attack power for `attackFlat`.
-   */
-  value: number
-}
-
-/**
- * A gem or a rune that can be set into an item.
- */
-export type Socketable = {
-  /**
-   * As the game shows it ('': not known).
-   */
-  name: string
-  /**
-   * Its icon ('': none), of the kind `rune` says.
-   */
-  icon: string
-  rune: boolean
-  /**
-   * As the game numbers it; missing: not read.
-   */
-  rarity: number | null
-  effects: Array<GearEffect>
-}
-
-/**
  * An item's or a money's name and icon.
  */
 export type ItemInfo = {
@@ -1488,11 +1450,6 @@ export type InventoryState = {
 }
 
 /**
- * How many of a gem or a rune (`GameNames.socketables` key) are held.
- */
-export type SocketableStockState = { key: number; count: number }
-
-/**
  * How many of an item (`BarterProduct.price_key`) are in the bag and in the storages.
  */
 export type ItemStockState = {
@@ -1503,6 +1460,49 @@ export type ItemStockState = {
    */
   accountStorage: number
   characterStorage: number
+}
+
+/**
+ * How many of a gem or a rune (`GameNames.socketables` key) are held.
+ */
+export type SocketableStockState = { key: number; count: number }
+
+/**
+ * One effect, as the game words it, and what it does to damage where known.
+ */
+export type GearEffect = {
+  text: string
+  kind: GearEffectKind
+  /**
+   * A share (0.02: 2%), or attack power for `attackFlat`.
+   */
+  value: number
+}
+
+/**
+ * What a gem's, a rune's or an enchantment's effect does to damage, where that is worked out.
+ */
+export type GearEffectKind =
+  'text' | 'attack' | 'attackFlat' | 'damage' | 'final' | 'critRate' | 'critDamage' | 'powerfulDamage' | 'rapidDamage'
+
+/**
+ * A gem or a rune that can be set into an item.
+ */
+export type Socketable = {
+  /**
+   * As the game shows it ('': not known).
+   */
+  name: string
+  /**
+   * Its icon ('': none), of the kind `rune` says.
+   */
+  icon: string
+  rune: boolean
+  /**
+   * As the game numbers it; missing: not read.
+   */
+  rarity: number | null
+  effects: Array<GearEffect>
 }
 
 /**
