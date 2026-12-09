@@ -25,6 +25,18 @@ npm run types      # regenerate src/types.ts from the Rust types (CI checks it i
 
 Each source file starts with a comment that says what it is for.
 
+## Before you push
+
+Everything pushed here is public, and a pushed ref stays reachable on GitHub even after the branch is deleted. A pre-push hook scans what a push would send (added lines, new paths, commit messages, branch names) and stops it on a hit. Enable it once per clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+The hook always runs the generic rules in `tools/public-scan.mjs`. Rules that name specific private things are not in this repository: point `MMK_SCAN_RULES` (or `git config --global mmk.scanRules <path>`) at a local `.mjs` that exports `RULES` in the same shape. Maintainers get it from the private side; without it the hook prints a warning and only the generic rules run. `git push --no-verify` skips the hook; CI still scans.
+
+If something public still gets through, **archive the pull request** (right sidebar of the PR → *Archive pull request*; triage role or higher; it closes the PR and returns 404 to everyone else; undo with the `is:archived` search → *Unarchive pull request*) and delete the branch. Archiving hides the PR page; it is not documented to remove `refs/pull/N/head`, so treat anything with a secret in it as leaked and rotate it.
+
 ## Tests and CI
 
 `cargo test --workspace` (the app's tests run on Windows only), `npm run test:ui` (Vitest), `npm run e2e` (Playwright).
