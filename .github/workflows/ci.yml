@@ -45,7 +45,7 @@ jobs:
           files=$(git diff --name-only "$base...HEAD")
           echo "$files"
           # Rust (the app, and the crates it builds with), and what is made from it or checked against it (src/types.ts).
-          if grep -qE '^(src-tauri/|meter/|proto/|ext/|Cargo\.(toml|lock)$|rustfmt\.toml$|src/types\.ts$|\.github/workflows/)' <<< "$files"; then echo rust=true >> "$GITHUB_OUTPUT"; fi
+          if grep -qE '^(src-tauri/|meter/|proto/|ext/|Cargo\.(toml|lock)$|rustfmt\.toml$|src/types\.ts$|src/locales/|tools/gen-rust-locales\.mjs$|\.github/workflows/)' <<< "$files"; then echo rust=true >> "$GITHUB_OUTPUT"; fi
           # Crates that build anywhere: the contract with the core (proto/), fights from its facts (meter/),
           # extensions (ext/).
           if grep -qE '^(proto/|meter/|ext/|Cargo\.(toml|lock)$|rustfmt\.toml$|\.github/workflows/)' <<< "$files"; then echo crates=true >> "$GITHUB_OUTPUT"; fi
@@ -167,6 +167,7 @@ jobs:
       - run: cargo check -p mmk --no-default-features --locked
       # src/types.ts is made from the Rust types.
       - run: npm run types:check
+      - run: npm run locales:check
 
   crates:
     needs: changes

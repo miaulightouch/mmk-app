@@ -27,6 +27,7 @@ mod region;
 mod replay;
 mod sysstat;
 mod tailscale;
+mod texts;
 mod tracker;
 mod tray;
 #[cfg(test)]
