@@ -883,11 +883,11 @@ message EquippedItem {
   // What its enchantment and amplification give, as the item has them. Since contract 1.21.
   repeated GearEffect enchant_effects = 17;
   // What each of its sockets gives, one entry for each of `socket_keys` (an empty socket: none): the gem's own
-  // effects and the ones it rolled itself, as the game words them. Since contract 1.22.
+  // effects and the ones it rolled itself, as the game words them. Since contract 1.21.
   repeated GearEffects socket_effects = 18;
 }
 
-// Effects listed together. Since contract 1.22.
+// Effects listed together. Since contract 1.21.
 message GearEffects {
   repeated GearEffect effects = 1;
 }
@@ -1304,7 +1304,7 @@ message SocketableStock {
   uint32 key = 1;
   uint32 count = 2;
   // What this one gives: the gem's own effects and the ones it rolled itself (as EquippedItem.socket_effects). Gems of
-  // one key with other rolls are other stocks. Since contract 1.22.
+  // one key with other rolls are other stocks. Since contract 1.21.
   repeated GearEffect effects = 3;
 }
 
