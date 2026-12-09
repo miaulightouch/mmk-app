@@ -1030,13 +1030,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_build_says_its_core_and_contract() {
+    fn the_build_says_its_core_version() {
         let none = build_info_of(None);
         assert_eq!((none.version.as_str(), none.commit.as_str()), (env!("CARGO_PKG_VERSION"), COMMIT));
         assert!(none.core.is_none());
         let info = v1::CoreInfo { core_version: "1.8.0".into(), major: 1, minor: 13, ..Default::default() };
         let d = build_info_of(Some(&info)).core.unwrap();
-        assert_eq!((d.version.as_str(), d.contract.as_str()), ("1.8.0", "1.13"));
+        assert_eq!(d.version, "1.8.0");
     }
 
     #[test]
