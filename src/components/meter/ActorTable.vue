@@ -48,7 +48,7 @@ type Col = 'rank' | 'share' | 'dps' | 'hits' | 'crit' | 'max'
 const table = useTemplateRef('table')
 const { widths } = useColumnWidths(table, () => [rows.value, lang.value], () => {
   const col = (head: string, key: Col) => [head, ...rows.value.map((r) => String(r[key]))]
-  return { rank: col('#', 'rank'), share: col(t('占比'), 'share'), dps: col('DPS', 'dps'), hits: col(t('命中'), 'hits'), crit: col(t('爆擊'), 'crit'), max: col(t('最高'), 'max') }
+  return { rank: col('#', 'rank'), share: col(t('占比'), 'share'), dps: col('DPS', 'dps'), hits: col(t('命中'), 'hits'), crit: col(t('暴擊'), 'crit'), max: col(t('最高'), 'max') }
 })
 
 // The view sends the top ones only: with more on our side, how many there are and how many are listed.
@@ -86,7 +86,7 @@ const COL = {
           <th :class="[TH, COL.share, 'text-right']" :style="widths.share" data-col="share">{{ t('占比') }}</th>
           <th :class="[TH, COL.dps, 'text-right']" :style="widths.dps" data-col="dps">DPS</th>
           <th :class="[TH, COL.hits, 'text-right']" :style="widths.hits" data-col="hits">{{ t('命中') }}</th>
-          <th :class="[TH, COL.crit, 'text-right']" :style="widths.crit" data-col="crit">{{ t('爆擊') }}</th>
+          <th :class="[TH, COL.crit, 'text-right']" :style="widths.crit" data-col="crit">{{ t('暴擊') }}</th>
           <th :class="[TH, COL.max, 'text-right']" :style="widths.max" data-col="max">{{ t('最高') }}</th>
         </tr>
       </thead>

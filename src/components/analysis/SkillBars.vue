@@ -25,7 +25,7 @@ const NUM = 'w-px text-right font-mono'
 /** Columns after the bar, and from what panel width each shows. */
 const COLS = [
   { head: N('施放'), hide: '' },
-  { head: N('爆擊'), hide: '' },
+  { head: N('暴擊'), hide: '' },
   { head: N('最高'), hide: '@max-md:hidden' },
   { head: N('命中'), hide: '@max-lg:hidden' },
   { head: N('平均'), hide: '@max-lg:hidden' },

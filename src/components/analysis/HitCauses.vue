@@ -239,7 +239,7 @@ function show(h: HitView) {
         <span font-mono text-muted>{{ clock(picked.t) }}</span>
         <b text-strong text-sm>{{ names.skillName(picked.skill) }}</b>
         <span font-mono text-strong text-sm :title="fmt(picked.amount)">{{ compact(picked.amount) }}</span>
-        <span v-if="picked.crit" rounded px-1 bg-accent text-on-accent font-semibold>{{ t('爆擊') }}</span>
+        <span v-if="picked.crit" rounded px-1 bg-accent text-on-accent font-semibold>{{ t('暴擊') }}</span>
         <span v-for="tag in tagsOf(picked)" :key="tag" rounded px-1 bg-raised text-text>{{ tagName(tag) }}</span>
         <span text-muted>→ {{ nameOf(picked.dst) }}</span>
         <span v-if="who !== picked.src" text-muted>（{{ nameOf(picked.src) }}）</span>

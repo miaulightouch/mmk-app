@@ -16,7 +16,7 @@ const cards = computed<StatCard[]>(() => {
     { label: t('總傷害'), text: compact(s.dmg), full: fmt(s.dmg), sub: props.one ? t('佔全隊 {pct}', { pct: pct(s.share) }) : fmt(s.dmg) },
     // Strike (強擊) and combo (連擊) shares are known for the whole fight only: with a range picked, the hit count.
     {
-      label: t('爆擊率'),
+      label: t('暴擊率'),
       text: s.hits ? pct(s.crit) : '—',
       sub: s.powerful !== null && s.rapid !== null ? t('強擊 {a}・連擊 {b}', { a: pct(s.powerful), b: pct(s.rapid) }) : t('命中 {n}', { n: fmt(s.hits) }),
       note: t('命中 {n}。強擊／連擊率為本人命中中的占比（不含召喚物與NPC），選了範圍時不顯示', { n: fmt(s.hits) }),

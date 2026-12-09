@@ -24,7 +24,7 @@ const cards = computed<StatCard[]>(() => {
     { label: t('總傷害'), ...big(s?.total ?? 0) },
     { label: t('最高一擊'), ...big(max) },
     { label: t('戰鬥時間'), text: has ? dur(v.duration) : '—' },
-    { label: t('爆擊率'), text: has ? pct(s.crits / s.hits) : '—', spark: 'crit' },
+    { label: t('暴擊率'), text: has ? pct(s.crits / s.hits) : '—', spark: 'crit' },
     { label: 'DPS', ...big(s?.dps ?? 0), accent: true, spark: 'dps' },
   ]
 })
