@@ -422,7 +422,7 @@ export default {
   破防中: 'Broken',
   自動偵測: 'Automatic',
   '需以 MMK_DATA_DIR 指定獨立資料夾才能重播。': 'To replay, set a separate folder in MMK_DATA_DIR.',
-  '私有記憶體：主程式 {app} MB + 介面 {ui} MB': 'Private memory: App {app} MB + UI {ui} MB',
+  '主程式 {app} MB + 介面 {ui} MB': 'App {app} MB + UI {ui} MB',
   錯誤: 'Error',
   '每 {n} 秒一點': 'One point every {n} s',
   流血: 'Bleed',
