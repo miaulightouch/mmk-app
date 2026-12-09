@@ -316,10 +316,15 @@ message GameData {
   // The altering facilities' icons (IconKind::Facility names), by AlteringFacility (absent: none read). Since
   // contract 1.20.
   map<uint32, string> altering_facility_icons = 50;
+  // The client's own words for the app's labels (buttons, stats, item and equipment categories), in the client's
+  // language, by the app's term id (`crit`, `cancel`, `cat_weapon`, …; the ids are the core's `UI_TERMS`). A term
+  // the client does not give is absent. Since contract 1.21.
+  map<string, string> ui_terms = 51;
   // How each item is made, by the item's key (the key an ItemStock has): every recipe that makes it. Each ingredient
   // is an item key too, so a recipe can be followed down to what has no recipe. Since contract 1.21. (51 is ui_terms,
   // 52 socketables.)
-  map<uint32, RecipeList> recipes = 53;}
+  map<uint32, RecipeList> recipes = 53;
+}
 
 // Every way to make one item. Since contract 1.21.
 message RecipeList {
