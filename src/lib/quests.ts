@@ -188,7 +188,7 @@ export function questProgress(q: QuestRow): number {
  * (`accepted`, with the time it must be done by) or done; what it is about is its one objective, which the game
  * tells no progress of.
  */
-export function arbeitLog(b: ArbeitBoard, now: number): QuestGroup[] {
+export function arbeitLog(b: ArbeitBoard, now: number, here = ''): QuestGroup[] {
   const row = (j: ArbeitRow): QuestRow => ({
     quest: j.quest,
     instance: 0,
@@ -208,8 +208,22 @@ export function arbeitLog(b: ArbeitBoard, now: number): QuestGroup[] {
     rewarded: j.rewarded,
     filter: null,
   })
-  const rows = b.rows.map(row)
+  // The jobs in the town the character is in come first (stable: the rest keep the board's order).
+  const rank = (j: ArbeitRow) => (inTown(j.place, here) ? 0 : 1)
+  const rows = [...b.rows].sort((a, c) => rank(a) - rank(c)).map(row)
   return ORDER.map((key) => ({ key, title: GROUP[key], rows: rows.filter((x) => x.status === key) })).filter(
     (g) => g.rows.length,
   )
+}
+
+/**
+ * Whether a job's place (the client's text: the town, then a building or spot: `堤爾克那食品店`) is in the zone the
+ * character is in (its name: `堤爾克那`). INFERRED from the texts alone: the client's tables hold no coordinates for
+ * places, so this is by name (they share their first two characters or more), not by distance.
+ */
+export function inTown(place: string, zone: string): boolean {
+  if (!place || !zone) return false
+  let n = 0
+  while (n < place.length && n < zone.length && place[n] === zone[n]) n++
+  return n >= 2
 }
