@@ -790,6 +790,10 @@ export type GameNames = {
    */
   alteringFacilities: Partial<Record<AlteringFacility, string>>
   /**
+   * The altering facilities' icons (`icon://localhost/facility/<name>.png`), by `AlteringFacility` (missing: none read).
+   */
+  alteringFacilityIcons: Partial<Record<AlteringFacility, string>>
+  /**
    * Words in a quest's text as the game shows them, by marker (`world,<area>`, `fakeitem,<id>`).
    */
   questWords: { [key in string]: string }

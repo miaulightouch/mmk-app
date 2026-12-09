@@ -10,12 +10,12 @@ export const FACILITIES: AlteringFacility[] = ['metal', 'wood', 'cloth', 'leathe
 /** A facility's name when the game data has none. */
 export const FACILITY_NAME: Record<AlteringFacility, string> = {
   unknown: N('加工設備'),
-  metal: N('金屬加工設備'),
-  wood: N('木材加工設備'),
-  cloth: N('布料加工設備'),
-  leather: N('皮革加工設備'),
-  medicine: N('藥品加工設備'),
-  food: N('食材加工設備'),
+  metal: N('金屬加工'),
+  wood: N('木材加工'),
+  cloth: N('布料加工'),
+  leather: N('皮革加工'),
+  medicine: N('藥品加工'),
+  food: N('食材加工'),
 }
 
 export type WorkRow = {

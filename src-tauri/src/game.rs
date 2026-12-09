@@ -92,6 +92,7 @@ pub fn extract_icons(dec: &Decoder, game: &v1::GameData, dir: &Path) -> Result<u
     }
     names.extend(portraits.iter().map(|n| (v1::IconKind::Npc, *n)));
     names.extend(game.altering_items.values().map(|x| (v1::IconKind::Item, x.icon.as_str())));
+    names.extend(game.altering_facility_icons.values().map(|n| (v1::IconKind::Facility, n.as_str())));
     // The character page: what is worn, held and in the wallet.
     names.extend(game.equipment_icons.values().map(|n| (v1::IconKind::Item, n.as_str())));
     names.extend(game.items.values().chain(game.moneys.values()).map(|x| (item_icon_kind(x), x.icon.as_str())));
@@ -113,6 +114,7 @@ pub fn extract_icons(dec: &Decoder, game: &v1::GameData, dir: &Path) -> Result<u
             v1::IconKind::Npc => "npc",
             v1::IconKind::Buff => "buff",
             v1::IconKind::Rune => "rune",
+            v1::IconKind::Facility => "facility",
             _ => "job",
         };
         // Only names a file can have (they come from the client).
@@ -195,6 +197,9 @@ pub struct GameNames {
     /// The altering facilities' names as the game shows them, by `AlteringFacility` (missing: not known).
     #[cfg_attr(test, ts(type = "Partial<Record<AlteringFacility, string>>"))]
     pub altering_facilities: HashMap<AlteringFacility, String>,
+    /// The altering facilities' icons (`icon://localhost/facility/<name>.png`), by `AlteringFacility` (missing: none read).
+    #[cfg_attr(test, ts(type = "Partial<Record<AlteringFacility, string>>"))]
+    pub altering_facility_icons: HashMap<AlteringFacility, String>,
     /// Words in a quest's text as the game shows them, by marker (`world,<area>`, `fakeitem,<id>`).
     pub quest_words: HashMap<String, String>,
     /// The side quests' categories (`Epic`, `Guide`, …), by `QuestState.name`.
@@ -553,16 +558,17 @@ impl From<&v1::GameData> for GameNames {
                 .collect(),
             icons_version: g.icons_version.clone(),
             altering_items: g.altering_items.iter().map(|(k, x)| (*k, AlteringItem { name: x.name.clone(), icon: x.icon.clone() })).collect(),
-            altering_facilities: g
-                .altering_facilities
-                .iter()
-                .filter_map(|(k, v)| Some((AlteringFacility::from_proto(v1::AlteringFacility::try_from(*k as i32).ok()?), v.clone())))
-                .filter(|(f, _)| *f != AlteringFacility::Unknown)
-                .collect(),
+            altering_facilities: by_facility(&g.altering_facilities),
+            altering_facility_icons: by_facility(&g.altering_facility_icons),
             quest_words: g.quest_words.clone(),
             quest_categories: g.quest_categories.clone(),
         }
     }
+}
+
+/// A map by 1::AlteringFacility number as one by AlteringFacility, those not known left out.
+fn by_facility(m: &HashMap<u32, String>) -> HashMap<AlteringFacility, String> {
+    m.iter().filter_map(|(k, v)| Some((AlteringFacility::from_proto(v1::AlteringFacility::try_from(*k as i32).ok()?), v.clone()))).filter(|(f, _)| *f != AlteringFacility::Unknown).collect()
 }
 
 impl From<&v1::ArbeitInfo> for ArbeitInfo {
@@ -626,7 +632,7 @@ pub(crate) fn load_game(app: AppHandle, slot: Arc<OnceLock<Arc<Game>>>, dir: Pat
 /// Where the game data is cached, icons included ([`game`]); set once at start.
 pub(crate) static GAME_DIR: OnceLock<PathBuf> = OnceLock::new();
 
-/// `<skill|job|abyss|raid|field|item|npc|buff|rune>/<name>.png` from the icon cache.
+/// `<skill|job|abyss|raid|field|item|npc|buff|rune|facility>/<name>.png` from the icon cache.
 pub(crate) fn icon_bytes(path: &str) -> Option<Vec<u8>> {
     let path = path.trim_start_matches('/');
     let ok = path.split('/').count() == 2 && path.bytes().all(|c| c.is_ascii_alphanumeric() || b"_/.".contains(&c)) && !path.contains("..");
@@ -649,7 +655,7 @@ fn dyed_icon(path: &str, file: &Path) -> Option<Vec<u8>> {
     Some(p.data)
 }
 
-/// icon://localhost/<skill|job|abyss|raid|field|item|npc|buff|rune>/<name>.png, from the icon cache.
+/// icon://localhost/<skill|job|abyss|raid|field|item|npc|buff|rune|facility>/<name>.png, from the icon cache.
 pub(crate) fn icon_response(path: &str) -> tauri::http::Response<Vec<u8>> {
     match icon_bytes(path) {
         Some(body) => tauri::http::Response::builder().header("Content-Type", "image/png").header("Cache-Control", "max-age=86400").body(body).unwrap(),

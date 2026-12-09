@@ -43,6 +43,7 @@ const EMPTY: GameNames = {
   runeIcons: {},
   alteringItems: {},
   alteringFacilities: {},
+  alteringFacilityIcons: {},
   questWords: {},
   questCategories: {},
 }

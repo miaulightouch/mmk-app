@@ -31,7 +31,7 @@ export interface Backend {
   invoke<T>(cmd: Command, args?: Record<string, unknown>): Promise<T>
   listen<T>(event: string, cb: (payload: T) => void): Promise<() => void>
   /** URL of a cached game icon. */
-  icon(kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field' | 'item' | 'npc' | 'buff' | 'rune', name: string): string
+  icon(kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field' | 'item' | 'npc' | 'buff' | 'rune' | 'facility', name: string): string
   /** URL of a file of an extension's page (lib/extensions.ts). */
   ext(id: string, path: string): string
   /** Viewing only: no settings, no starting or stopping the capture. */
@@ -67,7 +67,7 @@ export function useIconsVersion(v: string) {
 }
 // Icons are kept a day: another client (the other service, or this one updated) may hold another image under the
 // same name, so its URLs differ.
-export const iconUrl = (kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field' | 'item' | 'npc' | 'buff' | 'rune', name: string) => {
+export const iconUrl = (kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field' | 'item' | 'npc' | 'buff' | 'rune' | 'facility', name: string) => {
   const url = backend.icon(kind, name)
   return iconsVersion ? `${url}${url.includes('?') ? '&' : '?'}v=${encodeURIComponent(iconsVersion)}` : url
 }

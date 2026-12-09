@@ -624,12 +624,12 @@ export default {
   // Facility names come from the client's game data. Where it has none these show the TW client's names as they
   // are: the JP client's names are not known, so none is made up.
   加工設備: '加工設備',
-  金屬加工設備: '金屬加工設備',
-  木材加工設備: '木材加工設備',
-  布料加工設備: '布料加工設備',
-  皮革加工設備: '皮革加工設備',
-  藥品加工設備: '藥品加工設備',
-  食材加工設備: '食材加工設備',
+  金屬加工: '金屬加工',
+  木材加工: '木材加工',
+  布料加工: '布料加工',
+  皮革加工: '皮革加工',
+  藥品加工: '藥品加工',
+  食材加工: '食材加工',
   可領取: '受取可',
   '{time} 的資料': '{time} 時点',
   '目前沒有加工中的項目。': '加工中のものはありません。',
