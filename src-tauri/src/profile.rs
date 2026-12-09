@@ -568,4 +568,119 @@ mod tests {
         let s = Store::open(root, "tw", 30);
         assert_eq!(s.first_id(), 42);
     }
+
+    /// Every file under `dir` with its bytes, to tell whether a folder was touched.
+    fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut out = vec![];
+        let mut todo = vec![dir.to_path_buf()];
+        while let Some(d) = todo.pop() {
+            for e in std::fs::read_dir(&d).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    todo.push(p);
+                } else {
+                    out.push((p.strip_prefix(dir).unwrap().to_path_buf(), std::fs::read(&p).unwrap()));
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// Run `f` on a thread; a hang is a failure (the thread is left behind).
+    fn within<T: Send + 'static>(secs: u64, f: impl FnOnce() -> T + Send + 'static) -> T {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(f());
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(secs)).expect("deadlock: did not finish in time")
+    }
+
+    /// The first identification of an account with the earlier folder (`<data>/<region>/`) in place, driven the way
+    /// the capture thread does it (engine.rs: tracker, then store; the profile changing reported after both are
+    /// released) while other threads read the same locks as the page's commands do. It must finish, leave the
+    /// earlier folder as it was, and make the profile (what was pending going with it).
+    #[test]
+    fn the_first_identification_with_the_earlier_folder_in_place_does_not_hang_nor_touch_it() {
+        let t = tempfile::tempdir().unwrap();
+        let data = t.path().to_path_buf();
+        let old = data.join("tw");
+        std::fs::create_dir_all(fights(&old)).unwrap();
+        std::fs::create_dir_all(old.join("guild-chat")).unwrap();
+        std::fs::write(fights(&old).join("index.json"), b"[{\"file\":\"9_1.mmkr\",\"summary\":{\"id\":1,\"start\":9.0}}]").unwrap();
+        std::fs::write(fights(&old).join("9_1.mmkr"), b"old fight").unwrap();
+        std::fs::write(old.join("guild-chat").join("7.jsonl"), "{\"id\":\"1\"}\n").unwrap();
+        std::fs::write(old.join("world.pb"), b"old world").unwrap();
+        crate::progress::save(&progress(&old), &chars(&[("舊", 1.0)]));
+        std::fs::write(barter(&old), b"old barter").unwrap();
+        std::fs::write(data.join("notify.json"), b"{}").unwrap();
+        let before = snapshot(&old);
+
+        let root = data.join(DIR);
+        // A profile of the account already there (an earlier run knew it).
+        let target = root.join("tw-abc");
+        std::fs::create_dir_all(fights(&target)).unwrap();
+        crate::progress::save(&progress(&target), &chars(&[("乙", 2.0)]));
+
+        let engine = std::sync::Arc::new(crate::engine::Engine::new(20.0, Store::open(root.clone(), "tw", 30)));
+        // What was heard before the account was known sits in the pending folder.
+        {
+            let s = engine.store().lock();
+            crate::progress::save(&s.progress(), &chars(&[("甲", 5.0)]));
+            std::fs::write(world(s.dir()), b"pending world").unwrap();
+        }
+        engine.tracker.lock().progress.replace(chars(&[("甲", 5.0)]));
+
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let readers: Vec<_> = (0..3)
+            .map(|i| {
+                let (engine, stop) = (engine.clone(), stop.clone());
+                std::thread::spawn(move || {
+                    while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        // As the page's commands: profile, status, fights, progress, character.
+                        let _ = engine.store().lock().info();
+                        let _ = engine.history().summaries(vec![]);
+                        let _ = engine.tracker.lock().progress.progress.clone();
+                        if i == 0 {
+                            engine.store().lock().set_keep_days(30);
+                        }
+                    }
+                })
+            })
+            .collect();
+
+        let moved = within(20, {
+            let engine = engine.clone();
+            move || {
+                {
+                    let mut tracker = engine.tracker.lock();
+                    tracker.fights.set_recording(true);
+                }
+                // The decoder told whose game it is (SelfIdentity), as `Tracker::take_identity` hands it on.
+                engine.store().lock().identity(0xabc_0001, 3);
+                let moved = {
+                    let mut tracker = engine.tracker.lock();
+                    follow(&mut engine.store().lock(), &mut tracker)
+                };
+                // `profile_changed`: the store and the tracker, one at a time.
+                let _ = engine.store().lock().info();
+                let _ = engine.tracker.lock().progress.progress.clone();
+                // Shutdown.
+                engine.shutdown();
+                moved
+            }
+        });
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        for r in readers {
+            r.join().unwrap();
+        }
+
+        assert!(moved, "the profile follows the account");
+        assert_eq!(snapshot(&old), before, "the earlier folder is not touched (nor moved from)");
+        assert!(!root.join("tw-pending").exists(), "what was pending went to the profile");
+        let p = crate::progress::load(&progress(&target));
+        assert_eq!(p.characters.iter().map(|c| c.name.as_str()).collect::<std::collections::BTreeSet<_>>(), ["乙", "甲"].into_iter().collect());
+        assert_eq!(read_meta(&target).realm, 3);
+        assert_eq!(std::fs::read(data.join("notify.json")).unwrap(), b"{}");
+    }
 }
