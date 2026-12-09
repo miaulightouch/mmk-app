@@ -1,6 +1,7 @@
 //! Our character as it is now, for the character page: who (name, job, level, combat score), where, what it is
 //! doing, how much it carries and what it wears. Made from the core's facts as they come; not kept between runs.
 
+use crate::game::GearEffect;
 use mmk_proto::v1::{self, ActorKind, event::Kind};
 use serde::Serialize;
 
@@ -121,6 +122,13 @@ pub struct Gear {
     pub enchanted: bool,
     /// Its dye, as the end of its icon's name (`<icon>.<dye>`: the icon as dyed so); '': not dyed, or not told.
     pub dye: String,
+    /// What each socket holds, in order (`GameNames.socketables` key; 0: empty).
+    pub socket_keys: Vec<u32>,
+    /// The rune carved into it (`GameNames.socketables` key; 0: none), and what it gives as enhanced.
+    pub rune_key: u32,
+    pub rune_effects: Vec<GearEffect>,
+    /// What its enchantment and amplification give.
+    pub enchant_effects: Vec<GearEffect>,
 }
 
 impl From<&v1::EquippedItem> for Gear {
@@ -139,6 +147,10 @@ impl From<&v1::EquippedItem> for Gear {
             slot_bonus: i.slot_bonus,
             enchanted: i.enchanted,
             dye: dye_name(&i.dye),
+            socket_keys: i.socket_keys.clone(),
+            rune_key: i.rune_key,
+            rune_effects: i.rune_effects.iter().map(GearEffect::from).collect(),
+            enchant_effects: i.enchant_effects.iter().map(GearEffect::from).collect(),
         }
     }
 }
