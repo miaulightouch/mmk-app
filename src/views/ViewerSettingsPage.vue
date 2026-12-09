@@ -134,7 +134,8 @@ const scanning = ref(false)
       bg-panel
       border-r
       border-line
-      class="max-sm:(flex-row w-auto px-2 py-1 overflow-x-auto border-r-0 border-b)"
+      class="max-sm:(flex-row w-auto px-2 py-0.5 overflow-x-auto border-r-0 border-b)"
+      :class="narrow ? 'bleed-app' : ''"
     >
       <TabsTrigger
         v-for="tb in tabs"
@@ -148,7 +149,7 @@ const scanning = ref(false)
         text-muted
         cursor-pointer
         whitespace-nowrap
-        class="hover:(bg-raised text-text) data-[state=active]:(bg-raised text-text) before:(content-empty absolute left-0 inset-y-2 w-1 rounded-full) data-[state=active]:before:bg-accent max-sm:before:(inset-y-auto bottom-0 inset-x-3 w-auto h-0.5)"
+        class="max-sm:(flex-1 text-center py-1) hover:(bg-raised text-text) data-[state=active]:(bg-raised text-text) before:(content-empty absolute left-0 inset-y-2 w-1 rounded-full) data-[state=active]:before:bg-accent max-sm:before:(inset-y-auto bottom-0 inset-x-3 w-auto h-0.5)"
       >
         {{ t(tb.text) }}
       </TabsTrigger>

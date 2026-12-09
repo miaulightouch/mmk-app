@@ -283,17 +283,14 @@ const barTone = (s: number | null) =>
             </div>
           </li>
         </ul>
-        <div v-if="records?.inventory" flex gap-1 px-3 pb-2 role="tablist" data-places>
+        <div v-if="records?.inventory" class="tab-bar" mb-2 role="tablist" data-places>
           <button
             v-for="p in PLACES"
             :key="p.key"
             type="button"
             role="tab"
-            class="btn"
-            flex-1
-            text-xs
+            class="tab-item"
             :aria-selected="place === p.key"
-            :class="place === p.key ? 'border-accent text-accent' : ''"
             :data-place="p.key"
             @click="place = p.key"
           >

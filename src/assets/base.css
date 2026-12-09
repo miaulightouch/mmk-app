@@ -36,6 +36,9 @@ input[type='number'] { appearance: textfield; }
 :root.app-mode #app { position: fixed; inset: 0; height: auto; }
 /* Side insets (a phone held sideways) go inside the page (each page's <main> has .page), so backgrounds still reach the edges. */
 :root.app-mode .page { padding-left: max(calc(var(--spacing) * 2), env(safe-area-inset-left)); padding-right: max(calc(var(--spacing) * 2), env(safe-area-inset-right)); }
+/* A tab row runs from edge to edge of its page: `bleed-page` for a page with p-2, `bleed-app` where only the home-screen mode pads the page. */
+.bleed-page { margin-left: calc(var(--spacing) * -2); margin-right: calc(var(--spacing) * -2); padding-left: calc(var(--spacing) * 2); padding-right: calc(var(--spacing) * 2); }
+:root.app-mode .bleed-page, :root.app-mode .bleed-app { margin-left: calc(-1 * max(calc(var(--spacing) * 2), env(safe-area-inset-left))); margin-right: calc(-1 * max(calc(var(--spacing) * 2), env(safe-area-inset-right))); padding-left: max(calc(var(--spacing) * 2), env(safe-area-inset-left)); padding-right: max(calc(var(--spacing) * 2), env(safe-area-inset-right)); }
 /* Keep clear of the notch, a little more than the top inset, clear of the system's blur. */
 :root.app-mode .topbar { padding-top: max(calc(var(--spacing) * 2), env(safe-area-inset-top)); padding-left: max(calc(var(--spacing) * 2), env(safe-area-inset-left)); padding-right: max(calc(var(--spacing) * 2), env(safe-area-inset-right)); }
 /* Clear of the rounded screen corners. */
