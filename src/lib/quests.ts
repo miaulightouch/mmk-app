@@ -11,7 +11,7 @@ export type QuestObjective = { text: string; count: number; goal: number; done: 
 /** Where a quest or a job is, in the words of the client's quest log (`ready` is ours: the client's has none). */
 export type QuestPhase = 'open' | 'accepted' | 'ready' | 'done'
 export const PHASE: Record<QuestPhase, string> = {
-  open: N('接取前'),
+  open: N('未接取'),
   accepted: N('進行中'),
   ready: N('可完成'),
   done: N('已完成'),
@@ -48,8 +48,10 @@ export type QuestRow = {
 
 /** The quest log's own filters by kind of quest, as the client names them (its QuestCardFilterItem). Essential (an epic
  * quest that others need first) is not told apart from epic: which they are is not read yet. */
-export type QuestFilter = 'epic' | 'character' | 'guide' | 'repeat' | 'etc'
+/** `open` is not a kind: it picks the quests not accepted yet, whatever their kind. */
+export type QuestFilter = 'open' | 'epic' | 'character' | 'guide' | 'repeat' | 'etc'
 export const FILTERS: { key: QuestFilter; title: string }[] = [
+  { key: 'open', title: N('未接取') },
   { key: 'epic', title: N('史詩') },
   { key: 'character', title: N('角色') },
   { key: 'guide', title: N('引導') },
@@ -67,7 +69,7 @@ const FILTER_OF: Record<string, QuestFilter> = {
 export type QuestGroup = { key: QuestStatus; title: string; rows: QuestRow[] }
 
 /** The log's groups, named as the client names them. */
-const GROUP: Record<QuestStatus, string> = { accepted: N('進行中'), open: N('接取前'), done: N('完成') }
+const GROUP: Record<QuestStatus, string> = { accepted: N('進行中'), open: N('未接取'), done: N('完成') }
 const ORDER: QuestStatus[] = ['accepted', 'open', 'done']
 /** The game's own order of the kinds: the main story first. */
 const KIND: Record<QuestKind, number> = { main: 0, lowMain: 1, side: 2, event: 3, unknown: 4 }
@@ -165,7 +167,7 @@ export function questLog(
   if (!r.quests) return null
   const rows = r.quests
     .map((q) => row(q, names.npcs, names.questWords ?? {}, names.questCategories ?? {}, now))
-    .filter((x) => !filter || x.filter === filter)
+    .filter((x) => !filter || (filter === 'open' ? x.status === 'open' : x.filter === filter))
   return ORDER.map((key) => ({
     key,
     title: GROUP[key],

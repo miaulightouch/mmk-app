@@ -571,7 +571,7 @@ export default {
   完成: 'Done',
   任務: 'Quests',
   '任務／兼職': 'Quests / Part-time Jobs',
-  接取前: 'Not accepted',
+  未接取: 'Not accepted',
   '目前沒有任務。': 'No quests.',
   已截止: 'Expired',
   '剩餘 {time}': '{time} left',

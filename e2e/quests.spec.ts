@@ -6,7 +6,7 @@ test("quests: the log, with each quest's progress, and the part-time jobs", asyn
   await open(page)
   await page.evaluate(() => (location.hash = '#/quests'))
 
-  await expect(page.locator('[data-kind="quests"] [data-group]')).toHaveText([/進行中 2/, /接取前 1/, /完成 1/])
+  await expect(page.locator('[data-kind="quests"] [data-group]')).toHaveText([/進行中 2/, /未接取 1/, /完成 1/])
   const quests = page.locator('[data-kind="quests"] [data-quest]')
   await expect(quests).toHaveCount(4)
   // The main story first; the game's marker for an NPC is filled in with the name.
@@ -17,15 +17,19 @@ test("quests: the log, with each quest's progress, and the part-time jobs", asyn
 
   // The log's own filters by kind: only those some quest falls under; one shows its quests alone.
   const chips = page.locator('[data-filters] button')
-  await expect(chips).toHaveText(['全部', '引導', '任務'])
-  await chips.nth(2).click()
+  await expect(chips).toHaveText(['全部', '未接取', '引導', '任務'])
+  await chips.nth(3).click()
   await expect(quests).toHaveCount(1)
   await expect(quests.first().locator('[data-title]')).toHaveText('支線任務丙')
+  // Not accepted yet: whatever the kind.
+  await chips.nth(1).click()
+  await expect(quests).toHaveCount(1)
+  await expect(quests.first().locator('[data-badge]')).toHaveText('未接取')
   await chips.nth(0).click()
   await expect(quests).toHaveCount(4)
 
   // Every row says where it is, and has its giver's portrait.
-  await expect(page.locator('[data-kind="quests"] [data-badge]')).toHaveText(['進行中', '可完成', '接取前', '已完成'])
+  await expect(page.locator('[data-kind="quests"] [data-badge]')).toHaveText(['進行中', '可完成', '未接取', '已完成'])
   await expect(page.locator('[data-kind="quests"] [data-quest] img')).toHaveCount(3) // the fourth has no giver: a kind icon instead
   await expect(page.locator('[data-kind="quests"] [data-quest] [data-fallback]')).toHaveCount(1)
 
@@ -39,7 +43,7 @@ test("quests: the log, with each quest's progress, and the part-time jobs", asyn
   // The jobs in the same lines as the quests: one taken (with when it is due), one open, one done.
   const jobs = page.locator('[data-kind="arbeit"] [data-quest]')
   await expect(jobs).toHaveCount(3)
-  await expect(page.locator('[data-kind="arbeit"] [data-group]')).toHaveText([/進行中 1/, /接取前 1/, /完成 1/])
+  await expect(page.locator('[data-kind="arbeit"] [data-group]')).toHaveText([/進行中 1/, /未接取 1/, /完成 1/])
   await expect(jobs.first().locator('[data-badge]')).toHaveText('進行中')
   await expect(jobs.first().locator('[data-deadline]')).toContainText('剩餘')
   await expect(jobs.first().locator('[data-objective]')).toHaveCount(0)
