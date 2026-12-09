@@ -610,7 +610,7 @@ onMounted(async () => {
                     :none="t('不通知')"
                     :label="t('{name}：通知到哪裡', { name: t(r.title) })"
                     :disabled="!form.notify.enabled"
-                    w-52
+                    w-72
                   />
                 </SettingRow>
                 <SettingRow
