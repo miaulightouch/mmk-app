@@ -31,7 +31,7 @@ const router = createRouter({
       path: '/items',
       name: 'items',
       component: () => import('@/views/ItemsPage.vue'),
-      meta: { title: N('道具') },
+      meta: { title: N('背包 / 倉庫') },
     },
     {
       path: '/progress',

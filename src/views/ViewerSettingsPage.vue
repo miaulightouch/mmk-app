@@ -98,7 +98,7 @@ const TABS = [
   { key: 'display', text: N('顯示'), title: N('顯示') },
   { key: 'combat', text: N('戰鬥'), title: N('戰鬥') },
   { key: 'progress', text: N('進度'), title: N('進度') },
-  { key: 'items', text: N('道具'), title: N('道具') },
+  { key: 'character', text: N('角色'), title: N('角色') },
   { key: 'notify', text: N('通知'), title: N('通知') },
   { key: 'awake', text: N('螢幕常亮'), title: N('螢幕常亮') },
   { key: 'link', text: N('連線'), title: N('連線') },
@@ -206,8 +206,8 @@ const scanning = ref(false)
                 <Toggle v-model="hideMembershipMissions" :label="t('隱藏會員任務')" />
               </SettingRow>
             </template>
-            <template v-else-if="tb.key === 'items'">
-              <SettingRow :title="t('道具頁的貨幣')" below>
+            <template v-else-if="tb.key === 'character'">
+              <SettingRow :title="t('角色頁的貨幣')" below>
                 <MoneyChoices grow />
               </SettingRow>
             </template>
