@@ -3,7 +3,6 @@ mod chat;
 mod commands;
 mod config;
 mod core_dl;
-mod decoder;
 mod dev;
 mod engine;
 mod ext;
@@ -12,6 +11,7 @@ mod fs;
 mod game;
 mod history;
 mod log;
+mod mmk_core;
 mod notify;
 mod notify_native;
 mod pcap;
@@ -138,13 +138,13 @@ struct DeviceInfo {
 
 #[tauri::command]
 fn list_devices() -> Result<Vec<DeviceInfo>, String> {
-    let d = decoder::get().ok_or(decoder::MISSING)?.devices(request::Kind::ListDevices(v1::ListDevices {}))?;
+    let d = mmk_core::get().ok_or(mmk_core::MISSING)?.devices(request::Kind::ListDevices(v1::ListDevices {}))?;
     Ok(d.into_iter().map(|d| DeviceInfo { name: d.name, description: d.description }).collect())
 }
 
-/// Physical adapters that see game traffic within ~2.5 s (the decoder probes them).
+/// Physical adapters that see game traffic within ~2.5 s (the core probes them).
 fn find_devices(port: u16) -> Result<Vec<v1::Device>, String> {
-    decoder::get().ok_or(decoder::MISSING)?.devices(request::Kind::DetectDevices(v1::DetectDevices { wait_ms: 2500, port: port as u32 }))
+    mmk_core::get().ok_or(mmk_core::MISSING)?.devices(request::Kind::DetectDevices(v1::DetectDevices { wait_ms: 2500, port: port as u32 }))
 }
 
 /// Probe all physical adapters for ~2.5 s and return those carrying game traffic.
@@ -299,8 +299,8 @@ fn begin(app: &AppHandle) -> Result<bool, String> {
     }
     #[cfg(not(feature = "dev"))]
     let _ = port;
-    if decoder::get().is_none() {
-        st.engine.wait_for_game(app, decoder::MISSING);
+    if mmk_core::get().is_none() {
+        st.engine.wait_for_game(app, mmk_core::MISSING);
         return Ok(false);
     }
     let running = region::running();
@@ -754,7 +754,7 @@ struct RegionInfo {
     running: Vec<String>,
 }
 
-/// What this run is: the app's build and the decoder it loaded (for 關於, on the host and in a viewer).
+/// What this run is: the app's build and the core it loaded (for 關於, on the host and in a viewer).
 #[derive(Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -765,32 +765,32 @@ struct BuildInfo {
     commit: String,
     /// A build with the development features.
     dev: bool,
-    /// The decoder in use; none while there is none.
-    decoder: Option<DecoderBuild>,
+    /// The core in use; none while there is none.
+    core: Option<CoreBuild>,
 }
 
 #[derive(Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-struct DecoderBuild {
-    /// The decoder's own version (semver).
+struct CoreBuild {
+    /// The core's own version (semver).
     version: String,
     /// The contract it speaks, as `major.minor`.
     contract: String,
 }
 
-fn build_info_of(decoder: Option<&v1::CoreInfo>) -> BuildInfo {
+fn build_info_of(core: Option<&v1::CoreInfo>) -> BuildInfo {
     BuildInfo {
         version: env!("CARGO_PKG_VERSION").into(),
         commit: COMMIT.into(),
         dev: cfg!(feature = "dev"),
-        decoder: decoder.map(|i| DecoderBuild { version: i.core_version.clone(), contract: format!("{}.{}", i.major, i.minor) }),
+        core: core.map(|i| CoreBuild { version: i.core_version.clone(), contract: format!("{}.{}", i.major, i.minor) }),
     }
 }
 
 #[tauri::command]
 fn build_info() -> BuildInfo {
-    build_info_of(decoder::get().as_deref().map(|d| &d.info))
+    build_info_of(mmk_core::get().as_deref().map(|d| &d.info))
 }
 
 #[tauri::command]
@@ -935,7 +935,6 @@ pub fn run() {
             }
             let data_dir = data_dir(app.handle())?;
             log::init(&data_dir);
-            dev::adopt_old_config(app.handle(), &data_dir);
             let config_path = data_dir.join("config.json");
             let mut config = load_config(&config_path).clamped();
             let new_key = config.web_key.is_empty();
@@ -963,7 +962,7 @@ pub fn run() {
             engine.tracker.lock().ext = host;
             engine.apply(&config);
             let game_dir = game::GAME_DIR.get_or_init(|| dirs.game()).clone();
-            // The decoder: kept or downloaded (core_dl.rs); the game data is read through it once it is there.
+            // The core: kept or downloaded (core_dl.rs); the game data is read through it once it is there.
             {
                 let (a, game, icons, tracker, r) = (app.handle().clone(), game.clone(), icons.clone(), engine.tracker.clone(), dirs.region);
                 // First install of mmk-extra: turn the extensions on (read at start, so from the next one).
@@ -1038,12 +1037,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_build_says_its_decoder_and_contract() {
+    fn the_build_says_its_core_and_contract() {
         let none = build_info_of(None);
         assert_eq!((none.version.as_str(), none.commit.as_str()), (env!("CARGO_PKG_VERSION"), COMMIT));
-        assert!(none.decoder.is_none());
+        assert!(none.core.is_none());
         let info = v1::CoreInfo { core_version: "1.8.0".into(), major: 1, minor: 13, ..Default::default() };
-        let d = build_info_of(Some(&info)).decoder.unwrap();
+        let d = build_info_of(Some(&info)).core.unwrap();
         assert_eq!((d.version.as_str(), d.contract.as_str()), ("1.8.0", "1.13"));
     }
 

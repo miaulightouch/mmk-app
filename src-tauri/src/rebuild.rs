@@ -1,6 +1,6 @@
 //! `MMK.exe --rebuild <capture>... --out <folder>`: the fights of saved captures (.pcap) made again with this
 //! version, into a folder of their own, as live capturing would have saved them: through the same loop
-//! (`Tracker::connect` and `Tracker::apply`), with the app's own settings, extensions and decoder. Each account's
+//! (`Tracker::connect` and `Tracker::apply`), with the app's own settings, extensions and core. Each account's
 //! fights go to its own profile, as live (profile.rs): `<out>/profiles/<region>-<account>/fights`, so captures of
 //! several accounts come apart; fights of an account never told go to `<region>-unknown`.
 //!
@@ -24,12 +24,12 @@
 //! - The log: the app's mmk.log and mmk.old.log (`--log` for others).
 //! - Extensions: as the settings say, from the app's extensions folder; unpacked into, and their data kept in,
 //!   `.mmk-ext` inside the output folder, so the app's own are left alone.
-//! - The decoder: as the app finds it (core_dl.rs: `MMK_CORE_DLL`, beside the exe, or the one downloaded).
+//! - The core: as the app finds it (core_dl.rs: `MMK_CORE_DLL`, beside the exe, or the one downloaded).
 //!
 //! It runs without a window and leaves the running MMK alone; it will not write into the app's own data folder. What
 //! it does goes to `rebuild.log` in the output folder (no account's number), and the exit code is 0 when it finished.
 use crate::config::Config;
-use crate::decoder::Decoder;
+use crate::mmk_core::Core;
 use crate::profile::{self, Store};
 use crate::tracker::{Applied, News, Tracker};
 use mmk_proto::v1::{self, request, response};
@@ -90,21 +90,13 @@ fn parse(rest: &[String]) -> Result<Args, String> {
     Ok(a)
 }
 
-/// The app's folders, as Tauri gives them on Windows: where versions that kept the settings apart from the data
-/// kept them, and data (settings, fights, log, decoder, extensions).
-fn app_dirs() -> Option<(PathBuf, PathBuf)> {
+/// The app's data folder, as Tauri gives it on Windows (settings, fights, log, core, extensions).
+fn app_dir() -> Option<PathBuf> {
     #[cfg(feature = "dev")]
     if let Some(d) = crate::dev::dev_data_dir() {
-        return Some((d.clone(), d));
+        return Some(d);
     }
-    let dir = |var: &str| std::env::var_os(var).filter(|d| !d.is_empty()).map(|d| PathBuf::from(d).join(IDENTIFIER));
-    Some((dir("APPDATA")?, dir("LOCALAPPDATA")?))
-}
-
-/// The app's settings: in its data folder, or where a version that has not moved them there yet keeps them.
-fn own_settings(old_config_dir: &Path, data_dir: &Path) -> PathBuf {
-    let new = data_dir.join("config.json");
-    if new.is_file() { new } else { old_config_dir.join("config.json") }
+    std::env::var_os("LOCALAPPDATA").filter(|d| !d.is_empty()).map(|d| PathBuf::from(d).join(IDENTIFIER))
 }
 
 /// Run `--rebuild`: the exit code.
@@ -152,7 +144,7 @@ fn same_place(a: &Path, b: &Path) -> bool {
 }
 
 fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
-    let (old_config_dir, data_dir) = app_dirs().ok_or("the app's folders are not known (APPDATA, LOCALAPPDATA)")?;
+    let data_dir = app_dir().ok_or("the app's folder is not known (LOCALAPPDATA)")?;
     let region = crate::region::known(&a.region).unwrap_or("tw");
     if own_data(&a.out, &data_dir) {
         return Err(format!("{} is the app's own data: rebuild into another folder", a.out.display()));
@@ -161,14 +153,14 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
     say(&format!("MMK {} (commit {}): {} captures → {}", env!("CARGO_PKG_VERSION"), crate::COMMIT, pcaps.len(), a.out.display()));
 
     // The settings as live; --idle and --fields stand in for theirs.
-    let config = settings(a.config.as_deref().map_or_else(|| own_settings(&old_config_dir, &data_dir), Path::to_path_buf), a.config.is_some(), say)?;
+    let config = settings(a.config.as_deref().map_or_else(|| data_dir.join("config.json"), Path::to_path_buf), a.config.is_some(), say)?;
     let idle = a.idle.unwrap_or(config.idle_secs);
     let record_fields = a.fields.unwrap_or(config.record_fields);
     let port = config.port;
     say(&format!("idle {idle} s, open-world fights {}, port {port}", if record_fields { "kept" } else { "left out" }));
 
-    let dec = crate::core_dl::local(&data_dir.join("core"))?.ok_or("no decoder: the app has not downloaded one yet (or set MMK_CORE_DLL)")?;
-    say(&format!("decoder {} ({})", dec.info.core_version, dec.path.display()));
+    let dec = crate::core_dl::local(&data_dir.join("core"))?.ok_or("no core: the app has not downloaded one yet (or set MMK_CORE_DLL)")?;
+    say(&format!("core {} ({})", dec.info.core_version, dec.path.display()));
 
     let mut store = Store::open(a.out.join(profile::DIR), region, 100_000);
     let mut tracker = Tracker::new(idle);
@@ -210,8 +202,8 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
     tracker.fights.set_recording(true);
     let tracker = Arc::new(Mutex::new(tracker));
 
-    // A decoder as the app's at its start.
-    let ready = |dec: &Decoder, resume: v1::Resume| -> Result<std::sync::mpsc::Receiver<v1::Events>, String> {
+    // A core as the app's at its start.
+    let ready = |dec: &Core, resume: v1::Resume| -> Result<std::sync::mpsc::Receiver<v1::Events>, String> {
         let rx = Tracker::connect(&tracker, dec, false)?;
         if let Some(g) = &game {
             dec.ask(request::Kind::UseGameData(v1::UseGameData { game: Some(g.clone()) }))?;
@@ -232,7 +224,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
             let restarted = starts.iter().any(|s| a <= *s && *s <= b);
             say(&format!("{a} → {b}: {}", if restarted { "the app started again" } else { "goes on" }));
             if restarted {
-                // As the app restarts: the fight going on is saved and closed, and a new decoder takes over who is
+                // As the app restarts: the fight going on is saved and closed, and a new core takes over who is
                 // who as the last one left it (world.pb) when that is recent enough. It tells the zone again once
                 // the game's connection shows it is the same one; until then, as live, the zone is not known.
                 let got = tracker.lock().apply(rx.try_iter(), &mut news);
@@ -241,8 +233,8 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
                 let got = tracker.lock().restart();
                 keep(&mut store, &tracker, got);
                 Tracker::disconnect(&dec);
-                // SAFETY: the decoder loaded above, again.
-                let next = unsafe { Decoder::load(&dec.path) }?;
+                // SAFETY: the core loaded above, again.
+                let next = unsafe { Core::load(&dec.path) }?;
                 rx = ready(&next, world)?;
                 dec = next;
             }

@@ -85,3 +85,9 @@ export function deviceId(): string {
 /** The browser's language, as a tag (the host reads it for a device whose language is `auto`). */
 export const browserTag = () =>
   typeof navigator === 'undefined' ? '' : navigator.languages?.[0] || navigator.language || ''
+
+/** on with  turned on or off, in the order of order (the order the rules keep their channels in), each once. */
+export function toggled<T>(order: readonly T[], on: readonly T[], v: T): T[] {
+  const had = on.includes(v)
+  return order.filter((x) => (x === v ? !had : on.includes(x)))
+}

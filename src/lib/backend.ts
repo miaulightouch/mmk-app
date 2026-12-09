@@ -141,7 +141,7 @@ export const api = {
     call<unknown>('ext_call', { id, method, args: args ?? null }),
   webAccess: () => call<WebAccess>('web_access'),
   tailscaleInstalled: () => call<boolean>('tailscale_installed'),
-  /** What the host runs: the app's build and its decoder (a viewer gets the host's). */
+  /** What the host runs: the app's build and its core (a viewer gets the host's). */
   buildInfo: () => call<BuildInfo>('build_info'),
   /** What the app's last look for an update found (it looks at start and every few hours; changes come as `update-state` events). */
   updateState: () => call<UpdateState>('update_state'),

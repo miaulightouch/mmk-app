@@ -7,7 +7,7 @@
 //! - The UI gets an event only when numbers changed, so idle costs nothing; with `throttle` on,
 //!   at most every `EMIT_MIN`, so a burst of hits is coalesced into one repaint.
 
-use crate::decoder::{self, Decoder};
+use crate::mmk_core::{self, Core};
 use crate::pcap::{self as pcapfile, LINKTYPE_ETHERNET};
 use mmk_meter::view::{meter_view, summaries, unix_now};
 use mmk_proto::Message;
@@ -115,7 +115,7 @@ pub struct Engine {
     pub chart_actors: Arc<AtomicU32>,
     running: Mutex<Option<(Arc<AtomicBool>, JoinHandle<()>)>>,
     pub status: Arc<Mutex<Status>>,
-    /// Who-is-who kept from the last run, until the decoder has it.
+    /// Who-is-who kept from the last run, until the core has it.
     resume: Arc<Mutex<Option<v1::Resume>>>,
 }
 
@@ -208,8 +208,8 @@ impl Engine {
         }
         let history = self.history();
         history.finish_all(&self.tracker.lock().fights);
-        // Not handed to the decoder (nothing captured this run): kept as it was.
-        let w = self.resume.lock().take().or_else(|| decoder::get().and_then(|d| d.resume_state()));
+        // Not handed to the core (nothing captured this run): kept as it was.
+        let w = self.resume.lock().take().or_else(|| mmk_core::get().and_then(|d| d.resume_state()));
         history.wait();
         let mut store = self.store.lock();
         if let Some(w) = w {
@@ -272,7 +272,7 @@ struct Ctx {
     resume: Arc<Mutex<Option<v1::Resume>>>,
 }
 
-/// Where packets come from: the decoder's own capture (and the recording made of it), or a recording played.
+/// Where packets come from: the core's own capture (and the recording made of it), or a recording played.
 enum Packets {
     Live(Option<pcapfile::Writer<BufWriter<File>>>),
     #[cfg(feature = "dev")]
@@ -441,7 +441,7 @@ impl Ctx {
             #[cfg(feature = "dev")]
             Source::Replay { path, .. } => format!("重播 {}", path.display()),
         };
-        let Some(dec) = decoder::get() else { return self.set_error(decoder::MISSING.into()) };
+        let Some(dec) = mmk_core::get() else { return self.set_error(mmk_core::MISSING.into()) };
         {
             let mut s = self.status.lock();
             *s = Status { state: State::Live, source: name.clone(), ..Default::default() };
@@ -480,8 +480,8 @@ impl Ctx {
         }
     }
 
-    /// Have the decoder capture on `device` (or be fed the replay's packets), and count what it reads until stopped.
-    fn pump(&self, dec: &Decoder, mut src: Packets, device: Option<String>) {
+    /// Have the core capture on `device` (or be fed the replay's packets), and count what it reads until stopped.
+    fn pump(&self, dec: &Core, mut src: Packets, device: Option<String>) {
         let tap = matches!(src, Packets::Live(Some(_)));
         let started = Tracker::connect(&self.tracker, dec, tap).and_then(|rx| {
             if let Some(d) = &device {
@@ -502,7 +502,7 @@ impl Ctx {
         }
     }
 
-    fn count(&self, dec: &Decoder, src: &mut Packets, rx: &Receiver<v1::Events>) {
+    fn count(&self, dec: &Core, src: &mut Packets, rx: &Receiver<v1::Events>) {
         let mut sampler = Sampler::new();
         let mut dirty = false;
         let mut history_dirty = true;
@@ -516,7 +516,7 @@ impl Ctx {
         let mut stopping = false;
         loop {
             if self.stop.load(Ordering::Relaxed) && !stopping {
-                // What the decoder still has comes in after it stops capturing.
+                // What the core still has comes in after it stops capturing.
                 stopping = true;
                 if matches!(src, Packets::Live(_)) {
                     let _ = dec.ask(request::Kind::StopCapture(v1::StopCapture {}));

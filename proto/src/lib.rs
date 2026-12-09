@@ -1,4 +1,4 @@
-//! The contract between MMK and its decoder, generated from `proto/mmk.proto`: see that file for
+//! The contract between MMK and its core, generated from `proto/mmk.proto`: see that file for
 //! what each message means and how versions work.
 
 /// Messages of the contract (`mmk.v1`).
@@ -6,12 +6,12 @@ pub mod v1 {
     include!(concat!(env!("OUT_DIR"), "/mmk.v1.rs"));
 }
 
-/// The decoder's C functions (`mmk_core.dll`).
+/// The core's C functions (`mmk_core.dll`).
 pub mod abi;
 
 pub use prost::Message;
 
-/// Contract version. A decoder is loaded only when its major version is this one; a minor version only adds.
+/// Contract version. A core is loaded only when its major version is this one; a minor version only adds.
 pub const CONTRACT_MAJOR: u32 = 1;
 pub const CONTRACT_MINOR: u32 = 20;
 

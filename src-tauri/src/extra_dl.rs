@@ -1,8 +1,8 @@
-//! The built-in extension, `mmk-extra`: installed once, and kept up to date like the decoder (core_dl.rs). It runs
+//! The built-in extension, `mmk-extra`: installed once, and kept up to date like the core (core_dl.rs). It runs
 //! like any other extension: it runs when the settings' switch for extensions is on, and has its own switch in the list.
 //!
 //! The app's GitHub releases carry it: release `extra-vX.Y.Z` holds `mmk-extra-X.Y.Z.zip` and its signature
-//! `mmk-extra-X.Y.Z.zip.sig` (Tauri / minisign format, made with the version, as for the decoder), and release
+//! `mmk-extra-X.Y.Z.zip.sig` (Tauri / minisign format, made with the version, as for the core), and release
 //! `extra-latest` holds `extra-latest.json` = {"version": "X.Y.Z"}. The zip's manifest must name the id
 //! `mmk-extra`, that version and this app's contract major version.
 //!
@@ -14,7 +14,7 @@
 //!   still updated. Extensions load at start only, so the new one is used from the next start.
 //! - Present but not a readable `mmk-extra` zip (a folder, or a zip of the user's own): left alone.
 //!
-//! It is signed with a key of its own, apart from the app's and decoder's: `MMK_EXTRA_PUBKEY` (build setting, the
+//! It is signed with a key of its own, apart from the app's and core's: `MMK_EXTRA_PUBKEY` (build setting, the
 //! public key as `tauri signer` prints it). Without it (builds of one's own) nothing is downloaded.
 use crate::{core_dl, update};
 use mmk_proto::CONTRACT_MAJOR;

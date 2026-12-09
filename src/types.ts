@@ -1731,7 +1731,7 @@ export type UpdateState = {
 }
 
 /**
- * What this run is: the app's build and the decoder it loaded (for 關於, on the host and in a viewer).
+ * What this run is: the app's build and the core it loaded (for 關於, on the host and in a viewer).
  */
 export type BuildInfo = {
   /**
@@ -1747,14 +1747,14 @@ export type BuildInfo = {
    */
   dev: boolean
   /**
-   * The decoder in use; none while there is none.
+   * The core in use; none while there is none.
    */
-  decoder: DecoderBuild | null
+  core: CoreBuild | null
 }
 
-export type DecoderBuild = {
+export type CoreBuild = {
   /**
-   * The decoder's own version (semver).
+   * The core's own version (semver).
    */
   version: string
   /**

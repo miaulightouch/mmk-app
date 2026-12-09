@@ -1,9 +1,9 @@
-//! What the decoder reads out of the installed game client (names, the tables hits are worked out from,
+//! What the core reads out of the installed game client (names, the tables hits are worked out from,
 //! icons), kept by MMK: read once per client update, then from MMK's own cache.
 //!
 //! - `<dir>/game.pb`: one line with `GameData.version`, then the contract's `GameData`.
 //! - `<dir>/icons/<skill|job>/<name>.png`, and `<dir>/icons/stamp` = `GameData.icons_version`.
-use crate::decoder::Decoder;
+use crate::mmk_core::Core;
 use crate::progress::AlteringFacility;
 use crate::{log, tracker, web};
 use mmk_proto::Message;
@@ -18,13 +18,13 @@ use tauri::AppHandle;
 const FILE: &str = "game.pb";
 
 /// The game data of the installed client: from the cache in `dir` while the client is unchanged (handed to the
-/// decoder), otherwise read by the decoder (a few seconds) and cached.
-pub fn load(dec: &Decoder, dir: &Path, region: &str) -> Result<v1::GameData, String> {
+/// core), otherwise read by the core (a few seconds) and cached.
+pub fn load(dec: &Core, dir: &Path, region: &str) -> Result<v1::GameData, String> {
     let path = dir.join(FILE);
     let known = std::fs::read(&path).ok().and_then(|b| Some(String::from_utf8_lossy(&b[..b.iter().position(|&c| c == b'\n')?]).into_owned())).unwrap_or_default();
     let game = match dec.call(load_request(known.clone(), region))? {
         response::Kind::GameData(g) => g,
-        _ => return Err("decoder: unexpected answer".into()),
+        _ => return Err("core: unexpected answer".into()),
     };
     if game.unchanged {
         if let Some(mut g) = cached(&path, &known) {
@@ -35,7 +35,7 @@ pub fn load(dec: &Decoder, dir: &Path, region: &str) -> Result<v1::GameData, Str
         // The cache went bad since: read it all.
         return match dec.call(load_request(String::new(), region))? {
             response::Kind::GameData(g) => keep(&path, g),
-            _ => Err("decoder: unexpected answer".into()),
+            _ => Err("core: unexpected answer".into()),
         };
     }
     keep(&path, game)
@@ -69,9 +69,9 @@ pub fn icon_dir(dir: &Path) -> PathBuf {
     dir.join("icons")
 }
 
-/// Copy the client's icons into the cache unless they are current (the decoder reads them all once: tens of
+/// Copy the client's icons into the cache unless they are current (the core reads them all once: tens of
 /// seconds). Returns how many were written.
-pub fn extract_icons(dec: &Decoder, game: &v1::GameData, dir: &Path) -> Result<usize, String> {
+pub fn extract_icons(dec: &Core, game: &v1::GameData, dir: &Path) -> Result<usize, String> {
     let dir = icon_dir(dir);
     let stamp = dir.join("stamp");
     if game.icons_version.is_empty() {
@@ -605,14 +605,13 @@ impl From<v1::GameData> for Game {
 
 pub(crate) fn load_game(app: AppHandle, slot: Arc<OnceLock<Arc<Game>>>, dir: PathBuf, region: &'static str, icons: Arc<AtomicBool>, tracker: Arc<Mutex<tracker::Tracker>>) {
     std::thread::spawn(move || {
-        let Some(dec) = crate::decoder::get() else { return };
+        let Some(dec) = crate::mmk_core::get() else { return };
         let g = match load(&dec, &dir, region) {
             Ok(g) => g,
             Err(e) => return log::warn(format_args!("game data ({region}): {e}")),
         };
-        // A decoder of an older contract (no GameData.region) reads the TW client only.
-        if g.region != region && !(g.region.is_empty() && region == "tw") {
-            return log::warn(format_args!("game data: the decoder read the {:?} client, not the {region} one; not used", g.region));
+        if g.region != region {
+            return log::warn(format_args!("game data: the core read the {:?} client, not the {region} one; not used", g.region));
         }
         tracker.lock().use_game(&g);
         let game = Arc::new(Game::from(g));
@@ -643,13 +642,13 @@ pub(crate) fn icon_bytes(path: &str) -> Option<Vec<u8>> {
     std::fs::read(&file).ok().or_else(|| dyed_icon(path, &file))
 }
 
-/// An item's icon as dyed (`item/<icon>.<dye>.png`, see [`crate::character::dye_name`]): made by the decoder when first
+/// An item's icon as dyed (`item/<icon>.<dye>.png`, see [`crate::character::dye_name`]): made by the core when first
 /// asked for, then kept with the others.
 fn dyed_icon(path: &str, file: &Path) -> Option<Vec<u8>> {
     let stem = path.strip_prefix("item/")?.strip_suffix(".png")?;
     let (name, dye) = stem.rsplit_once('.')?;
     let dye = crate::character::dye_of(dye)?;
-    let dec = crate::decoder::get()?;
+    let dec = crate::mmk_core::get()?;
     let response::Kind::Png(p) = dec.call(request::Kind::GetIcon(v1::GetIcon { kind: v1::IconKind::Item as i32, name: name.into(), dye })).ok()? else { return None };
     let _ = std::fs::create_dir_all(file.parent()?).and_then(|_| std::fs::write(file, &p.data));
     Some(p.data)
