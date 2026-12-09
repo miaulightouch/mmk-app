@@ -3,17 +3,13 @@ import { sampleCharacter } from '@/dev/character'
 import {
   LEFT,
   RIGHT,
-  activeQuest,
   column,
   heldItems,
   known,
   loadShare,
   loadText,
-  movedQuest,
   seenMoneys,
   others,
-  questCounts,
-  questLine,
   wallet,
 } from '@/lib/character'
 import type { Character, QuestState } from '@/types'
@@ -50,7 +46,6 @@ describe('character page', () => {
       level: null,
       combatScore: null,
       zone: 3,
-      activity: 'unknown',
       bag: null,
       accountStorage: null,
       characterStorage: null,
@@ -59,7 +54,7 @@ describe('character page', () => {
     }
     expect(known(null)).toBe(false)
     expect(known(none)).toBe(false)
-    expect(known({ ...none, activity: 'idle' })).toBe(true)
+    expect(known({ ...none, equipmentKnown: true })).toBe(true)
     expect(known(sampleCharacter())).toBe(true)
   })
 })
@@ -96,6 +91,7 @@ describe('what it carries', () => {
       { key: 2, bag: 9, accountStorage: 1, characterStorage: 0 },
     ],
     wallet: [{ money: 16, amount: 300 }],
+    socketables: [],
   }
   it('lists what is in a place, most first, named where known', () => {
     const items = { 2: { name: '乙', icon: 'item_b', rune: false } }
@@ -111,7 +107,7 @@ describe('what it carries', () => {
       seenMoneys([
         { records: { inventory: inv } },
         { records: null },
-        { records: { inventory: { items: [], wallet: [{ money: 3, amount: 1 }] } } },
+        { records: { inventory: { items: [], wallet: [{ money: 3, amount: 1 }], socketables: [] } } },
       ]),
     ).toEqual([3, 16])
   })
@@ -122,40 +118,3 @@ describe('what it carries', () => {
   })
 })
 
-describe('the quest it is on', () => {
-  it('is the one whose objectives moved last, else the first to be done with the main story first', () => {
-    const qs = [quest(1, 'side', [[0, 10]]), quest(2, 'main', [[1, 3]]), quest(3, 'main', [[3, 3]])]
-    expect(activeQuest(qs, null)?.instance).toBe(2)
-    expect(activeQuest(qs, 1)?.instance).toBe(1)
-    // Done with: not it.
-    expect(activeQuest(qs, 3)?.instance).toBe(2)
-    expect(activeQuest([quest(4, 'main', [[0, 1]], { status: 'open' })], null)).toBeNull()
-  })
-  it('tells which moved between two tellings', () => {
-    const before = questCounts([quest(1, 'side', [[0, 10]]), quest(2, 'main', [[1, 3]])])
-    expect(movedQuest(null, before)).toBeNull()
-    expect(movedQuest(before, questCounts([quest(1, 'side', [[1, 10]]), quest(2, 'main', [[1, 3]])]))).toBe(1)
-    expect(movedQuest(before, questCounts([quest(1, 'side', [[0, 10]]), quest(2, 'main', [[1, 3]])]))).toBeNull()
-    // A quest taken since.
-    expect(
-      movedQuest(
-        before,
-        questCounts([quest(1, 'side', [[0, 10]]), quest(2, 'main', [[1, 3]]), quest(5, 'side', [[0, 1]])]),
-      ),
-    ).toBe(5)
-  })
-  it('reads as its step and the objective at hand', () => {
-    const q = quest(
-      1,
-      'side',
-      [
-        [2, 2],
-        [0, 10],
-      ],
-      { stepTitle: '尋找採集地點' },
-    )
-    q.objectives[1]!.text = '採 %npc,Bug%'
-    expect(questLine(q, { npcs: { Bug: '昆蟲群' }, questWords: {} })).toBe('尋找採集地點：採 昆蟲群 0/10')
-    expect(questLine(quest(2, 'main', []), { npcs: {}, questWords: {} })).toBe('任務 2')
-  })
-})

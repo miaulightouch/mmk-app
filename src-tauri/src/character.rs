@@ -1,43 +1,9 @@
-//! Our character as it is now, for the character page: who (name, job, level, combat score), where, what it is
-//! doing, how much it carries and what it wears. Made from the core's facts as they come; not kept between runs.
+//! Our character as it is now, for the character page: who (name, job, level, combat score), where, how much it carries
+//! and what it wears. Made from the core's facts as they come; not kept between runs.
 
+use crate::game::GearEffect;
 use mmk_proto::v1::{self, ActorKind, event::Kind};
 use serde::Serialize;
-
-/// What our character is doing.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub enum Activity {
-    /// Not told yet.
-    #[default]
-    Unknown,
-    Idle,
-    Combat,
-    Gathering,
-    Fishing,
-    Crafting,
-    Riding,
-    Resting,
-    Down,
-}
-
-impl From<v1::CharacterActivity> for Activity {
-    fn from(a: v1::CharacterActivity) -> Self {
-        use v1::CharacterActivity as A;
-        match a {
-            A::Unspecified => Self::Unknown,
-            A::Idle => Self::Idle,
-            A::Combat => Self::Combat,
-            A::Gathering => Self::Gathering,
-            A::Fishing => Self::Fishing,
-            A::Crafting => Self::Crafting,
-            A::Riding => Self::Riding,
-            A::Resting => Self::Resting,
-            A::Down => Self::Down,
-        }
-    }
-}
 
 /// Where a piece of equipment is worn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -121,6 +87,13 @@ pub struct Gear {
     pub enchanted: bool,
     /// Its dye, as the end of its icon's name (`<icon>.<dye>`: the icon as dyed so); '': not dyed, or not told.
     pub dye: String,
+    /// What each socket holds, in order (`GameNames.socketables` key; 0: empty).
+    pub socket_keys: Vec<u32>,
+    /// The rune carved into it (`GameNames.socketables` key; 0: none), and what it gives as enhanced.
+    pub rune_key: u32,
+    pub rune_effects: Vec<GearEffect>,
+    /// What its enchantment and amplification give.
+    pub enchant_effects: Vec<GearEffect>,
 }
 
 impl From<&v1::EquippedItem> for Gear {
@@ -139,6 +112,10 @@ impl From<&v1::EquippedItem> for Gear {
             slot_bonus: i.slot_bonus,
             enchanted: i.enchanted,
             dye: dye_name(&i.dye),
+            socket_keys: i.socket_keys.clone(),
+            rune_key: i.rune_key,
+            rune_effects: i.rune_effects.iter().map(GearEffect::from).collect(),
+            enchant_effects: i.enchant_effects.iter().map(GearEffect::from).collect(),
         }
     }
 }
@@ -182,7 +159,6 @@ pub struct Character {
     pub combat_score: Option<u32>,
     /// Zone key (`GameNames.zones`; 0: in a zone not known).
     pub zone: Option<u32>,
-    pub activity: Activity,
     pub bag: Option<Load>,
     pub account_storage: Option<Load>,
     pub character_storage: Option<Load>,
@@ -218,7 +194,6 @@ impl Book {
                 }
             }
             Some(Kind::Character(s)) => {
-                c.activity = s.activity().into();
                 c.bag = s.bag.as_ref().map(Load::from);
                 c.account_storage = s.account_storage.as_ref().map(Load::from);
                 c.character_storage = s.character_storage.as_ref().map(Load::from);
@@ -279,10 +254,9 @@ mod tests {
         }))
     }
 
-    fn state(activity: v1::CharacterActivity, level: Option<u32>) -> v1::Event {
+    fn state(level: Option<u32>) -> v1::Event {
         ev(Kind::Character(v1::CharacterState {
             t: 1.0,
-            activity: activity as i32,
             bag: Some(v1::Load {
                 weight: Some(10.5),
                 capacity: Some(1230.0),
@@ -314,13 +288,12 @@ mod tests {
         let mut b = Book::default();
         assert!(b.event(&ev(Kind::Zone(v1::Zone { t: 0.0, zone: 7 }))));
         assert!(b.event(&me("甲", 3)));
-        assert!(b.event(&state(v1::CharacterActivity::Combat, Some(85))));
+        assert!(b.event(&state(Some(85))));
         let c = &b.now;
         assert_eq!(
             (c.name.as_deref(), c.job, c.zone, c.level, c.combat_score),
             (Some("甲"), Some(3), Some(7), Some(85), Some(42367))
         );
-        assert_eq!(c.activity, Activity::Combat);
         assert_eq!(
             c.bag,
             Some(Load {
@@ -336,10 +309,10 @@ mod tests {
             [(EquipSlot::Weapon, 9), (EquipSlot::Shoes, 3)]
         );
         // Told again unchanged: nothing to show.
-        assert!(!b.event(&state(v1::CharacterActivity::Combat, Some(85))));
+        assert!(!b.event(&state(Some(85))));
         // Level not told this time: the one known stays.
-        assert!(b.event(&state(v1::CharacterActivity::Idle, None)));
-        assert_eq!((b.now.activity, b.now.level), (Activity::Idle, Some(85)));
+        assert!(!b.event(&state(None)));
+        assert_eq!(b.now.level, Some(85));
     }
 
     #[test]
@@ -347,10 +320,10 @@ mod tests {
         let mut b = Book::default();
         b.event(&ev(Kind::Zone(v1::Zone { t: 0.0, zone: 7 })));
         // What it wears may come before its name.
-        b.event(&state(v1::CharacterActivity::Combat, None));
+        b.event(&state(None));
         b.event(&me("甲", 3));
         assert_eq!(b.now.equipment.len(), 2);
-        b.event(&state(v1::CharacterActivity::Combat, Some(85)));
+        b.event(&state(Some(85)));
         assert!(b.event(&me("乙", 4)));
         let c = &b.now;
         assert_eq!(
