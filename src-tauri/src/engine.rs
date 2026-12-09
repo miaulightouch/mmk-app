@@ -542,7 +542,9 @@ impl Ctx {
             };
             got.extend(rx.try_iter());
             let mut news = Default::default();
-            let mut applied = self.tracker.lock().apply(got, &mut news);
+            // Live, a fight over closes when the idle time is up, not only when the next hit comes.
+            let now = matches!(&*src, Packets::Live(_)).then(unix_now);
+            let mut applied = self.tracker.lock().apply_at(got, &mut news, now);
             // Written once the tracker is unlocked: a slow disk does not hold up capturing.
             applied.save(&self.history);
             let News { status, raw, ended } = news;
@@ -575,10 +577,12 @@ impl Ctx {
                     }
                 }
             }
+            // A fight dropped once idle comes with no packet.
+            dirty |= applied.change.closed;
+            history_dirty |= applied.history_changed();
             if let Some(ts) = applied.last_t {
                 let c = applied.change;
                 dirty |= c.updated;
-                history_dirty |= applied.history_changed();
                 if let Some(w) = (c.world || c.closed).then(|| dec.resume_state()).flatten() {
                     save_world(&self.world, &w);
                 }

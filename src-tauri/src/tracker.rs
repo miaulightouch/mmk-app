@@ -146,6 +146,12 @@ impl Tracker {
     /// What the decoder sent, in order: its facts counted, the records of the fights they open, grow or close
     /// made ready to save, and its other news set aside.
     pub fn apply(&mut self, batches: impl IntoIterator<Item = v1::Events>, news: &mut News) -> Applied {
+        self.apply_at(batches, news, None)
+    }
+
+    /// [`Tracker::apply`], and with `now` (live only: the clock of the packets' times) the fight going on closes
+    /// once it was idle that long, as it would when the next hit came.
+    pub fn apply_at(&mut self, batches: impl IntoIterator<Item = v1::Events>, news: &mut News, now: Option<f64>) -> Applied {
         let mut a = Applied::default();
         let mut progress = false;
         let mut character = false;
@@ -175,6 +181,9 @@ impl Tracker {
             a.change.world |= c.world;
             progress |= c.progress;
             character |= c.character;
+        }
+        if let Some(now) = now {
+            a.change.closed |= self.fights.close_idle(now);
         }
         a.change.progress = progress;
         a.change.character = character;
