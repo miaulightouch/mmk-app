@@ -16,6 +16,7 @@ mod notify;
 mod notify_native;
 mod pcap;
 mod progress;
+mod push;
 mod rebuild;
 mod region;
 mod replay;
@@ -499,6 +500,36 @@ fn notify_device(app: AppHandle, id: String, lang: Language, browser: String, pr
     if app.state::<notify::Notifier>().device(&id, d, notify::unix_now()) { Ok(()) } else { Err("裝置代號不對".into()) }
 }
 
+/// The key a phone subscribes against, to get Web Push (src/push.rs).
+#[tauri::command]
+fn push_key(app: AppHandle) -> String {
+    app.state::<push::Push>().key()
+}
+
+/// A phone's subscription to Web Push, kept by the id of the device (as `notify_device`: about that device alone, so any
+/// viewer may).
+#[tauri::command]
+fn push_subscribe(app: AppHandle, id: String, subscription: push::Subscription) -> Result<(), String> {
+    if app.state::<push::Push>().subscribe(&id, subscription, notify::unix_now()) { Ok(()) } else { Err("這個推播訂閱不能用".into()) }
+}
+
+#[tauri::command]
+fn push_unsubscribe(app: AppHandle, id: String) {
+    app.state::<push::Push>().unsubscribe(&id);
+}
+
+/// Whether device `id` is subscribed, and how many are.
+#[tauri::command]
+fn push_status(app: AppHandle, id: String) -> push::PushStatus {
+    app.state::<push::Push>().status(&id)
+}
+
+/// A test message to device `id`, as it is subscribed.
+#[tauri::command]
+fn push_test(app: AppHandle, id: String) -> Result<(), String> {
+    push::try_device(&app, &id)
+}
+
 /// Show what a notice looks like where `channels` say (from the settings: the host's, or a viewer with the admin key).
 #[tauri::command]
 fn notify_try(app: AppHandle, channels: Vec<notify::Channel>) {
@@ -606,6 +637,18 @@ commands::commands! {
         notify_device(app, args.get("id")?, args.get("lang")?, args.get("browser")?, args.get("prefs")?).map_err(commands::Refused::Args)?;
         commands::ok(())
     },
+    // A phone's own Web Push subscription: any viewer.
+    push_key => |app, args| commands::ok(push_key(app)),
+    push_subscribe => |app, args| {
+        push_subscribe(app, args.get("id")?, args.get("subscription")?).map_err(commands::Refused::Args)?;
+        commands::ok(())
+    },
+    push_unsubscribe => |app, args| {
+        push_unsubscribe(app, args.get("id")?);
+        commands::ok(())
+    },
+    push_status => |app, args| commands::ok(push_status(app, args.get("id")?)),
+    push_test => |app, args| commands::ok(push_test(app, args.get("id")?).map_err(commands::Refused::Failed)?),
     notify_try => |app, args| {
         admin_only(&args)?;
         notify_try(app.clone(), args.get("channels")?);
@@ -898,7 +941,12 @@ pub fn run() {
             }
             let gpu = config.gpu_acceleration;
             let in_tray = config.start_in_tray;
-            app.manage(notify::Notifier::new(dirs.world().with_file_name("notify.json"), vec![Box::new(web::InApp(app.handle().clone())), Box::new(notify_native::Native(app.handle().clone()))]));
+            // Web Push's key and subscriptions are the host's and the devices' (not a game account's): the data folder itself.
+            app.manage(push::Push::load(data_dir.join("push.json")));
+            app.manage(notify::Notifier::new(
+                dirs.world().with_file_name("notify.json"),
+                vec![Box::new(web::InApp(app.handle().clone())), Box::new(notify_native::Native(app.handle().clone())), Box::new(push::WebPush(app.handle().clone()))],
+            ));
             let st = App { engine, region: dirs, default_captures_dir, game, icons, config: Mutex::new(config), config_path, gpu, replays: Default::default(), ext_ui };
             app.manage(st);
             // Only now: requests from pages left open (the app restarting) use the state above.

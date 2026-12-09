@@ -23,9 +23,11 @@ import type {
   Channel,
   Prefs,
   Progress,
+  PushStatus,
   RegionInfo,
   ReplayFrame,
   Status,
+  Subscription,
   TimelineDetail,
   UpdateState,
   WebAccess,
@@ -120,6 +122,15 @@ export const api = {
     call<void>('notify_device', { id, lang, browser, prefs }),
   /** Show what a notice looks like where `channels` say (the settings' 試發): not kept. */
   notifyTry: (channels: Channel[]) => call<void>('notify_try', { channels }),
+  /** The key this phone subscribes to Web Push against (the host's own). */
+  pushKey: () => call<string>('push_key'),
+  /** This phone's Web Push subscription, kept by the id of the device (the page's own: any viewer). */
+  pushSubscribe: (id: string, subscription: Subscription) => call<void>('push_subscribe', { id, subscription }),
+  pushUnsubscribe: (id: string) => call<void>('push_unsubscribe', { id }),
+  /** Whether this device is subscribed, and how many devices are. */
+  pushStatus: (id: string) => call<PushStatus>('push_status', { id }),
+  /** A test message to this device, from the host (through the browser's push service, as a real notice goes). */
+  pushTest: (id: string) => call<void>('push_test', { id }),
   /** The extensions found, loaded or not (none while they are off in the settings). */
   extensions: () => call<ExtensionInfo[]>('extensions'),
   /** Remove an extension's file or folder (the window only); takes effect at the next start. */

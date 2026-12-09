@@ -18,6 +18,7 @@ use crate::progress::{
     DimensionState, InventoryState, ItemStockState, MembershipState, MissionState, MoneyStockState, Progress, QuestKind, QuestObjectiveState, QuestState, QuestStatus, RaidGroupState, RaidState,
     Records,
 };
+use crate::push::{PushStatus, SubKeys, Subscription};
 use crate::replay::ReplayFrame;
 use crate::sysstat::Usage;
 use crate::update::UpdateState;
@@ -80,6 +81,9 @@ fn generate() -> String {
         Notification,
         NotifyList,
         DevicePrefs,
+        Subscription,
+        SubKeys,
+        PushStatus,
         Access,
         AccessUrl,
         DeviceInfo,

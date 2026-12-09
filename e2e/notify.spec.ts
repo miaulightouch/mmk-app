@@ -87,11 +87,12 @@ test('the host sets which notices are made, and when', async ({ page }) => {
   await expect(page.getByRole('switch', { name: '啟用通知' })).toHaveAttribute('aria-checked', 'true')
   await expect(page.getByRole('spinbutton', { name: '每日任務未完成：提前幾分鐘' })).toHaveValue('60')
   await expect(page.getByRole('switch', { name: '安靜時段' })).toHaveAttribute('aria-checked', 'false')
-  // Where each kind goes: several at once; phone push is offered but not there yet.
+  // Where each kind goes: several at once; phone push is offered, with a note while no phone has turned it on.
   const where = page.getByRole('button', { name: '加工完成：通知到哪裡' })
   await expect(where).toHaveText('MMK 視窗、遠端檢視頁面')
   await where.click()
-  await expect(page.getByRole('menuitemcheckbox', { name: /手機推播/ })).toHaveAttribute('aria-disabled', 'true')
+  await expect(page.getByRole('menuitemcheckbox', { name: /手機推播/ })).toContainText('尚無手機啟用')
+  await expect(page.getByRole('menuitemcheckbox', { name: /手機推播/ })).not.toHaveAttribute('aria-disabled', 'true')
   await page.getByRole('menuitemcheckbox', { name: 'Windows 通知' }).click()
   await page.getByRole('menuitemcheckbox', { name: '遠端檢視頁面' }).click()
   await page.keyboard.press('Escape')

@@ -6,6 +6,7 @@ import { api, readOnly } from '@/lib/backend'
 import { lang, langPref } from '@/lib/i18n'
 import { browserTag, DEFAULT_PREFS, deviceId, popsUp, unreadCount, withNotice } from '@/lib/notify'
 import { usePersisted } from '@/lib/persisted'
+import { resyncPush } from '@/lib/push'
 import type { DevicePrefs, Notification } from '@/types'
 
 /** How long a pop-up stays (ms), and how many show at once. */
@@ -77,6 +78,7 @@ export const useNotifyStore = defineStore('notify', () => {
     started = true
     await register()
     await load()
+    void resyncPush()
     watch([lang, langPref, () => JSON.stringify(prefs.value)], async () => {
       await register()
       await load()
