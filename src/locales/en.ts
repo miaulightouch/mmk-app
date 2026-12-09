@@ -630,7 +630,7 @@ export default {
   已發出: 'Sent',
   試發: 'Send test',
   角色頁的貨幣: 'Currencies on the character page',
-  容量: 'Capacity',
+  重量: 'Weight',
   裝備規劃: 'Equipment planning',
   尚未實作: 'Not made yet',
   '自動偵測有遊戲流量的網路卡。': 'Detects the network adapter with game traffic.',

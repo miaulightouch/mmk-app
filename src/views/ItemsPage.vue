@@ -63,7 +63,7 @@ const barTone = (s: number | null) =>
           @click="tab = p.key"
         >
           {{ t(p.text) }}
-          <!-- A phone has no room for a row of its own: how full the place shown is goes in its tab. -->
+          <!-- A phone has no room for a row of its own: how heavy the place shown is goes in its tab. -->
           <small v-if="tab === p.key && load" ml-1 text-xs text-muted tabular-nums sm:hidden data-tab-load>{{
             load.text.replace(/ /g, '')
           }}</small>
@@ -73,7 +73,7 @@ const barTone = (s: number | null) =>
       <section class="card" flex flex-col flex-1 min-w-0 min-h-0 data-items>
         <!-- How full the place shown is: what it holds / what it can. -->
         <div v-if="load" max-sm:hidden flex items-center gap-2 px-3 pt-2 pb-1 text-sm data-load :data-load-place="tab">
-          <span class="hint">{{ t('容量') }}</span>
+          <span class="hint">{{ t('重量') }}</span>
           <span tabular-nums data-load-text>{{ load.text }}</span>
           <div flex-1 h-1.5 rounded-full bg-bg overflow-hidden min-w-8>
             <div h-full rounded-full :class="barTone(load.share)" :style="{ width: `${(load.share ?? 0) * 100}%` }" />
