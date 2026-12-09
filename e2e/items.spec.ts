@@ -141,3 +141,21 @@ test('items: an item name too long for its place is shown whole, in more lines',
     await expectLongNameWhole(page, '[data-item-name]', `items ${width}`)
   }
 })
+
+test('items: a tile is coloured by the item’s rarity, neutral where it is not told', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => (location.hash = '#/items'))
+  await expect(page.locator('[data-item]').first()).toBeVisible()
+  // Fixture: item 2 epic, item 1 rare, item 3 not told.
+  await expect(page.locator('[data-item][data-key="2"] [data-tile]')).toHaveAttribute('data-rarity', 'epic')
+  await expect(page.locator('[data-item][data-key="3"] [data-tile]')).toHaveAttribute('data-rarity', 'unknown')
+  const border = (key: number) =>
+    page.locator(`[data-item][data-key="${key}"] [data-tile]`).evaluate((e) => getComputedStyle(e).borderTopColor)
+  const [epic, rare, none] = [await border(2), await border(1), await border(3)]
+  expect(new Set([epic, rare, none]).size, 'each rarity has its own colour').toBe(3)
+  // Not black: the picture shows on it.
+  const bg = await page
+    .locator('[data-item][data-key="3"] [data-tile]')
+    .evaluate((e) => getComputedStyle(e).backgroundImage)
+  expect(bg).toContain('gradient')
+})
