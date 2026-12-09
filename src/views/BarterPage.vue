@@ -9,8 +9,9 @@ import BarterPicker from '@/components/barter/BarterPicker.vue'
 import GameIcon from '@/components/barter/GameIcon.vue'
 import NeedsList from '@/components/barter/NeedsList.vue'
 import Icon from '@/components/Icon.vue'
-import Toggle from '@/components/ui/Toggle.vue'
-import { byRegion, moveShop, type BarterRow, type ShopStock } from '@/lib/barter'
+import LabelSwitch from '@/components/LabelSwitch.vue'
+import Tag from '@/components/ui/Tag.vue'
+import { byRegion, moveRegion, moveShop, type BarterRow, type ShopStock } from '@/lib/barter'
 import { useBarterNeeds } from '@/lib/barterNeeds'
 import { t } from '@/lib/i18n'
 import { until } from '@/lib/missions'
@@ -49,9 +50,6 @@ const tab = ref<'shops' | 'needs'>('shops')
 const page = ref<HTMLElement | null>(null)
 useTabSwipe(page, ['shops', 'needs'] as const, tab, () => !wide.value)
 
-const open = computed(() => stocks.value.reduce((n, x) => n + x.rows.filter((r) => r.left > 0).length, 0))
-const total = computed(() => stocks.value.reduce((n, x) => n + x.rows.length, 0))
-
 /** Shops differ in height, so they flow down columns (up to three, each at least 16rem: with the materials' column, four in all) and fill each other's gaps. */
 const FLOW = { columns: '16rem 3', columnGap: '0.5rem' }
 
@@ -75,6 +73,16 @@ function move(shown: number[], key: number, before: number | null) {
     shown,
     key,
     before,
+  )
+}
+/** Areas with a name (the shops of none stay last). */
+const placed = computed(() => groups.value.filter((g) => g.regionKey).length)
+function stepRegion(i: number, by: -1 | 1) {
+  order.value = moveRegion(
+    order.value,
+    groups.value.map((g) => g.items.map((x) => x.shop.key)),
+    i,
+    by,
   )
 }
 function drop(shown: number[]) {
@@ -123,27 +131,27 @@ function step(shown: number[], i: number, by: -1 | 1) {
       </div>
 
       <template v-else>
-        <div flex flex-wrap items-center gap-2 data-tools>
-          <span class="card-title" tabular-nums>{{ t('還能買') }} {{ open }}/{{ total }}</span>
-          <label ml-auto flex items-center gap-2 text-xs text-muted cursor-pointer>
-            {{ t('依地區') }}<Toggle v-model="byArea" :label="t('依地區')" />
-          </label>
-          <button
-            type="button"
-            class="btn"
-            :aria-pressed="arranging"
-            :class="arranging ? 'border-accent text-accent' : ''"
-            data-arrange
-            @click="arranging = !arranging"
-          >
-            <Icon name="grip" />{{ t('排序') }}
-          </button>
-          <button type="button" class="btn-primary" data-add @click="adding = true">
-            <Icon name="plus" />{{ t('新增追蹤') }}
-          </button>
-        </div>
+        <!-- The page's controls sit in the header (<TopBar>'s #topbar-meta, at the right). -->
+        <Teleport defer to="#topbar-meta">
+          <div flex items-center gap-2 data-tools>
+            <LabelSwitch v-model="byArea" :off-text="t('自由')" :on-text="t('地區')" :label="t('排列方式')" :title="t('排列方式：地區／自由')" />
+            <button
+              type="button"
+              class="btn"
+              :aria-pressed="arranging"
+              :class="arranging ? 'border-accent text-accent' : ''"
+              data-arrange
+              @click="arranging = !arranging"
+            >
+              <Icon name="grip" />{{ t('排序') }}
+            </button>
+            <button type="button" class="btn-primary" data-add :aria-label="t('新增追蹤')" @click="adding = true">
+              <Icon name="plus" /><span max-sm:hidden>{{ t('新增追蹤') }}</span>
+            </button>
+          </div>
+        </Teleport>
 
-        <div v-if="!wide" class="tab-bar bleed-page" role="tablist" data-tabs>
+        <div v-if="!wide" class="tab-bar bleed-page" shrink-0 role="tablist" data-tabs>
           <button
             v-for="x in [
               { id: 'shops', label: t('商店') },
@@ -162,12 +170,38 @@ function step(shown: number[], i: number, by: -1 | 1) {
 
         <div flex gap-2 :class="wide ? 'flex-row flex-1 min-h-0' : 'flex-col'">
           <div v-show="wide || tab === 'shops'" flex flex-col gap-2 flex-1 min-w-0 :class="wide ? 'overflow-auto' : ''">
-            <section v-for="g in groups" :key="g.regionKey" shrink-0 flex flex-col gap-1.5 data-group>
+            <section v-for="(g, gi) in groups" :key="g.regionKey" shrink-0 flex flex-col gap-1.5 data-group>
               <h2 v-if="byArea" flex items-center gap-2 text-sm font-semibold text-muted>
                 <span size-6 grid place-items-center rounded-full bg-raised border border-line text-accent
                   ><Icon name="pin" :size="14"
                 /></span>
-                {{ g.region || t('其他') }}
+                <span flex-1 min-w-0 break-words>{{ g.region || t('其他') }}</span>
+                <template v-if="arranging && g.regionKey">
+                  <button
+                    type="button"
+                    class="btn-ghost"
+                    p-1
+                    disabled:opacity-30
+                    :disabled="gi === 0"
+                    :aria-label="t('{name} 往上', { name: g.region })"
+                    data-region-up
+                    @click="stepRegion(gi, -1)"
+                  >
+                    <Icon name="chevron" class="rotate-180" />
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-ghost"
+                    p-1
+                    disabled:opacity-30
+                    :disabled="gi >= placed - 1"
+                    :aria-label="t('{name} 往下', { name: g.region })"
+                    data-region-down
+                    @click="stepRegion(gi, 1)"
+                  >
+                    <Icon name="chevron" />
+                  </button>
+                </template>
               </h2>
               <ul :style="FLOW" @dragover.prevent @drop.prevent="drop(g.items.map((x) => x.shop.key))">
                 <li
@@ -193,13 +227,14 @@ function step(shown: number[], i: number, by: -1 | 1) {
                     <GameIcon kind="npc" :name="x.shop.npcIcon" :size="36" round />
                     <div flex-1 min-w-0>
                       <b block break-words text-sm>{{ x.shop.name }}</b>
-                      <span block break-words class="hint"
-                        >{{ x.shop.npc }}・{{ cycle(x)
-                        }}<template v-if="x.reset"
-                          >・{{ t('{time}後重置', { time: until(x.reset, now) }) }}</template
-                        ></span
+                      <span flex flex-wrap items-center gap-x-1.5 class="hint"
+                        ><span break-words min-w-0>{{ x.shop.npc }}</span
+                        ><Tag>{{ cycle(x) }}</Tag></span
                       >
                     </div>
+                    <span v-if="x.reset" shrink-0 tabular-nums whitespace-nowrap class="hint" data-reset>{{
+                      until(x.reset, now)
+                    }}</span>
                     <template v-if="arranging">
                       <button
                         type="button"
@@ -256,16 +291,11 @@ function step(shown: number[], i: number, by: -1 | 1) {
                       <span flex-1 min-w-0>
                         <span flex flex-wrap items-center gap-x-1.5 min-w-0 text-sm>
                           <span break-words min-w-0>{{ title(r) }}</span>
-                          <span
-                            v-if="r.scope === 'account'"
-                            class="shrink-0 rounded-full border border-line bg-raised px-1.5 text-xs leading-4 text-muted"
-                            data-account
-                            >{{ t('帳號共用') }}</span
-                          >
+                          <Tag v-if="r.scope === 'account'" data-account>{{ t('帳號共用') }}</Tag>
+                          <Tag v-if="r.conditional">{{ t('有條件') }}</Tag>
                         </span>
                         <span flex items-center gap-1 class="hint"
-                          ><GameIcon kind="item" :name="r.priceIcon" :size="14" />{{ r.priceItem }} ×{{ r.price
-                          }}<template v-if="r.conditional">・{{ t('有條件') }}</template></span
+                          ><GameIcon kind="item" :name="r.priceIcon" :size="14" />{{ r.priceItem }} ×{{ r.price }}</span
                         >
                       </span>
                       <span

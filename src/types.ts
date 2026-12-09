@@ -960,6 +960,10 @@ export type GameNames = {
    */
   moneys: { [key in number]: ItemInfo }
   /**
+   * The client's own words for the app's labels, by term id (`GameData.ui_terms`).
+   */
+  uiTerms: { [key in string]: string }
+  /**
    * Gems and runes (`Gear.socketKeys`, `Gear.runeKey`, `SocketableStock.key`) by key.
    */
   socketables: { [key in number]: Socketable }

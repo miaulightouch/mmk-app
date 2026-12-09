@@ -2,7 +2,7 @@
 // is enhanced, who it is in between, what it is doing (and the quest it is on) and where; under them the places for
 // the runes, and the place for planning equipment, not made yet. On a phone it is one column, nothing wider than the page. A
 // change told by the app shows at once. What it carries is the items page (items.spec.ts).
-import { expect, open, test } from './lib'
+import { expect, expectLongNameWhole, open, test } from './lib'
 
 test('character: gear, who and where, the places not made yet', async ({ page }, info) => {
   await open(page)
@@ -86,4 +86,17 @@ test('character: a viewer sees it as well', async ({ page }) => {
   await open(page, { viewer: true })
   await page.evaluate(() => (location.hash = '#/character'))
   await expect(page.locator('[data-slot]')).toHaveCount(10)
+})
+
+test('character: a gear name too long for its slot is shown whole, in more lines', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => (location.hash = '#/character'))
+  await expect(page.locator('[data-slot]')).toHaveCount(10)
+  for (const [width, height] of [
+    [393, 852],
+    [1280, 800],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    await expectLongNameWhole(page, '[data-gear-name]', `gear ${width}`)
+  }
 })

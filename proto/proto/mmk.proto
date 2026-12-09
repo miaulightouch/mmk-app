@@ -316,6 +316,10 @@ message GameData {
   // The altering facilities' icons (IconKind::Facility names), by AlteringFacility (absent: none read). Since
   // contract 1.20.
   map<uint32, string> altering_facility_icons = 50;
+  // The client's own words for the app's labels (buttons, stats, item and equipment categories), in the client's
+  // language, by the app's term id (`crit`, `cancel`, `cat_weapon`, …; the ids are the core's `UI_TERMS`). A term
+  // the client does not give is absent. Since contract 1.21.
+  map<string, string> ui_terms = 51;
   // Every socketable (a gem or a rune: what EquippedItem.socket_keys, EquippedItem.rune_key and SocketableStock.key
   // name), by its key. Since contract 1.21.
   map<uint32, Socketable> socketables = 52;

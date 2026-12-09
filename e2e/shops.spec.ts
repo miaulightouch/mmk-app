@@ -53,7 +53,7 @@ test('shop stock: pick what to follow, then see what is left', async ({ page }) 
   await expect(page.locator('[data-lack]')).toContainText(/缺 2|Short 2/)
 
   // Not by area: one list, and the order moved by the arrows.
-  await page.getByRole('switch', { name: '依地區' }).click()
+  await page.getByRole('switch', { name: '排列方式' }).click()
   await expect(page.locator('[data-group]')).toHaveCount(1)
   const first = await shops.first().innerText()
   await page.locator('[data-arrange]').click()

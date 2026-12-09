@@ -212,15 +212,24 @@ test('altering: a long name takes two lines on a phone, shared evenly, the works
     names.map((n) => n.over),
     'work wider than its column',
   ).toEqual(names.map(() => false))
+  // A name is never cut: the one too long for two lines (the fifth) takes more, and its card grows; the others keep two
+  // lines of height, and the times of their works sit level.
+  const LONG = 4
+  const rest = names.filter((_, i) => i !== LONG)
   expect(new Set(names.map((n) => n.percentTop)).size, 'percents level').toBe(1)
-  expect(new Set(names.map((n) => n.leftTop)).size, 'times level').toBe(1)
+  expect(new Set(rest.map((n) => n.leftTop)).size, 'times level').toBe(1)
   expect(new Set(names.map((n) => n.top)).size, 'names level').toBe(1)
-  expect(new Set(names.map((n) => n.height)).size, 'names alike in height').toBe(1)
-  // Two lines of height for all (a short name on one line); a longer one on two, its characters shared evenly (the
-  // lines differ by no more than one character, 12 px, and a little); one too long for two ends in an ellipsis.
+  expect(new Set(rest.map((n) => n.height)).size, 'names alike in height').toBe(1)
   expect(names[0]!.height, 'two lines of height').toBe(32)
+  expect(
+    names.map((n) => n.cut),
+    'no name cut',
+  ).toEqual(names.map(() => false))
+  expect(names[LONG]!.height, 'the long name has the room it needs').toBeGreaterThanOrEqual(32)
   expect(names.map((n) => n.lines.length).filter((_, i) => [0, 3, 5].includes(i))).toEqual([1, 1, 1])
-  for (const n of names.filter((n) => !n.cut)) {
+  // The others in two lines at most, the characters shared evenly (the lines differ by no more than one character,
+  // 12 px, and a little).
+  for (const n of rest) {
     expect(n.lines.length, `${n.text} in two lines at most`).toBeLessThanOrEqual(2)
     if (n.lines.length === 2) {
       expect(Math.abs(n.lines[0]! - n.lines[1]!), `${n.text} shared evenly`).toBeLessThanOrEqual(13)
@@ -228,11 +237,6 @@ test('altering: a long name takes two lines on a phone, shared evenly, the works
   }
   if (phone) {
     expect(names.map((n) => n.lines.length).slice(0, 4), 'long names in two lines on a phone').toEqual([1, 2, 2, 1])
-    expect(names.map((n) => n.cut)).toEqual([false, false, false, false, true, false])
-  } else {
-    expect(
-      names.map((n) => n.cut).filter((_, i) => i !== 4),
-      'shown whole',
-    ).toEqual([false, false, false, false, false])
+    expect(names[LONG]!.lines.length, 'the longest name in more lines, all shown').toBeGreaterThanOrEqual(3)
   }
 })

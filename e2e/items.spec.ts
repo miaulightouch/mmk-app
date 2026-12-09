@@ -3,7 +3,7 @@
 // the choice of moneys shown (from the page or the settings page), and the fourth tab, the materials still to buy.
 // A wide window gives the page its whole height and the items scroll by themselves; a phone scrolls the page.
 import type { Page } from '@playwright/test'
-import { expect, open, test } from './lib'
+import { expect, expectLongNameWhole, open, test } from './lib'
 
 /** How many lines the weights stand on (their tops, rounded). */
 const rowsOf = (page: Page, kind: 'bars' | 'rings') =>
@@ -137,4 +137,20 @@ test('items: a viewer sees it as well', async ({ page }) => {
   await open(page, { viewer: true })
   await page.evaluate(() => (location.hash = '#/items'))
   await expect(page.locator('[data-item]').first()).toBeVisible()
+})
+
+test('items: an item or money name too long for its place is shown whole, in more lines', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => (location.hash = '#/items'))
+  await expect(page.locator('[data-item]').first()).toBeVisible()
+  for (const [width, height] of [
+    [393, 852],
+    [1280, 800],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    await expectLongNameWhole(page, '[data-item-name]', `items ${width}`)
+  }
+  // A money's name in the choice of moneys shown.
+  await page.locator('[data-currencies]').click()
+  await expectLongNameWhole(page, '[data-money-choice] span:not([role])', 'money choice')
 })

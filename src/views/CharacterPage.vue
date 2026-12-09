@@ -152,7 +152,7 @@ const gearTip = (g: Gear) =>
               <span min-w-0 flex-1>
                 <span class="hint" block truncate>{{ t(SLOT_NAMES[s.slot]) }}</span>
                 <template v-if="s.gear">
-                  <span block truncate text-sm data-gear-name>{{ gearName(s.gear) }}</span>
+                  <span block text-sm break-words data-gear-name>{{ gearName(s.gear) }}</span>
                   <span flex items-center gap-1.5 text-xs>
                     <b v-if="s.gear.enhance" text-accent tabular-nums data-enhance>+{{ s.gear.enhance }}</b>
                     <span v-if="s.gear.sockets" class="hint" tabular-nums data-sockets
