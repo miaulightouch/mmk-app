@@ -249,8 +249,8 @@ export default {
   沒有效果: 'No effects',
   延長破防: 'Break extended',
   '{name}（有新版本 v{v}）': '{name} (v{v} available)',
-  '網卡收到封包到解碼完成（平均 / 最大）':
-    'From the network adapter receiving a packet to finishing decoding (average / max)',
+  '收到封包到解碼完成（平均 / 最大）':
+    'From receiving a packet to finishing decoding (average / max)',
   '{n} 擊': '{n} {n|hit|hits}',
   '匯出數據 {time}': 'Export numbers of {time}',
   限制更新頻率: 'Limit update rate',
