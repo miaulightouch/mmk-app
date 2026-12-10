@@ -59,6 +59,7 @@ const SPECS = {
   'e2e/push.spec.ts': ['src/views/SettingsPage.vue', 'src/views/ViewerSettingsPage.vue', 'src/lib/push.ts', 'public/sw.js'],
   'e2e/zoom.spec.ts': ['src/views/MeterPage.vue', 'src/views/CharacterPage.vue'],
   'e2e/smoothing.spec.ts': ['src/views/MeterPage.vue', 'src/views/ViewerSettingsPage.vue'],
+  'e2e/left-out.spec.ts': ['src/views/MeterPage.vue', 'src/views/AnalysisPage.vue'],
 }
 /** Changes to these reach every page, or the tests themselves: all specs run. UnoCSS makes one style sheet out of
  * every file's classes, but a class only adds its own rule, so a component's classes reach no other page; its

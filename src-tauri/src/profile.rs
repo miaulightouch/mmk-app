@@ -51,7 +51,7 @@ pub fn barter(dir: &Path) -> PathBuf {
 
 /// What a profile says of itself (`meta.json`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct Meta {
     pub region: String,
     /// The game server group; 0: not known.
@@ -60,8 +60,10 @@ pub struct Meta {
     pub characters: Vec<String>,
 }
 
-pub fn read_meta(dir: &Path) -> Meta {
-    crate::fs::read_json("profile", &dir.join(META)).unwrap_or_default()
+/// `meta.json` of the profile in `dir` ([`crate::fs::load_json`]: one that does not read is set aside, one that cannot
+/// be opened is left as it is and not written over).
+pub fn read_meta(dir: &Path) -> crate::fs::Kept<Meta> {
+    crate::fs::load_json("profile meta", &dir.join(META))
 }
 
 fn write_meta(dir: &Path, m: &Meta) {
@@ -129,17 +131,38 @@ pub fn is_account(dir: &Path) -> bool {
     })
 }
 
-/// The largest fight id in a fights folder's index.
+/// The largest fight id in a fights folder: of those its index lists and of its fight files' names (`<start>_<id>.…`,
+/// history.rs), so ids are not given again when the index is gone or does not read.
 fn max_id(fights: &Path) -> u32 {
-    let Some(v) =
-        crate::fs::read_json::<Vec<serde_json::Value>>("profile", &fights.join("index.json"))
-    else {
-        return 0;
-    };
-    v.iter()
-        .filter_map(|s| s.pointer("/summary/id")?.as_u64())
+    let listed = crate::fs::read("profile", &fights.join("index.json"))
+        .and_then(|b| {
+            serde_json::from_slice::<Vec<serde_json::Value>>(&b)
+                .map_err(|e| {
+                    crate::log::warn(format_args!(
+                        "profile: {}: {e}; ids from the fight files only",
+                        fights.display()
+                    ))
+                })
+                .ok()
+        })
+        .map_or(0, |v| {
+            v.iter()
+                .filter_map(|s| s.pointer("/summary/id")?.as_u64())
+                .max()
+                .unwrap_or(0) as u32
+        });
+    let named = crate::fs::read_dir("profile", fights)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let n = e.file_name();
+            let stem = n.to_str()?.split('.').next()?;
+            stem.rsplit_once('_')?.1.parse::<u32>().ok()
+        })
         .max()
-        .unwrap_or(0) as u32
+        .unwrap_or(0);
+    listed.max(named)
 }
 
 /// Move what `from` holds into `to` (made if need be), leaving `from` gone. Fights, guild channel lines and missions are joined with what `to` has; a world, the newer;
@@ -170,14 +193,14 @@ pub fn merge_into(from: &Path, to: &Path) -> std::io::Result<()> {
                         move_or_aside(&src, &aside.join(&name), &aside.join(&name))?
                     }
                     (into, Kept::SetAside(bad)) => {
-                        save(&dst, &into.progress());
+                        save(&dst, &into.or_default());
                         if let Some(bad) = bad {
                             let n = bad.file_name().map(|n| n.to_owned()).unwrap_or_default();
                             move_or_aside(&bad, &to.join(&n), &aside.join(&n))?;
                         }
                     }
                     (into, from) => {
-                        let joined = crate::progress::join(into.progress(), from.progress());
+                        let joined = crate::progress::join(into.or_default(), from.or_default());
                         match crate::progress::try_save(&dst, &joined) {
                             Ok(()) => std::fs::remove_file(&src)?,
                             // Not written (logged): what came is kept aside as it is, and the rest still moves.
@@ -197,7 +220,24 @@ pub fn merge_into(from: &Path, to: &Path) -> std::io::Result<()> {
                 }
             }
             META => {
-                let (mut a, b) = (read_meta(to), read_meta(from));
+                use crate::fs::Kept;
+                let (a, b) = match (read_meta(to), read_meta(from)) {
+                    // One could not be opened: nothing is joined, and what came is kept aside as it is.
+                    (a, b) if !a.writable() || !b.writable() => {
+                        move_or_aside(&src, &aside.join(&name), &aside.join(&name))?;
+                        continue;
+                    }
+                    // What came did not read: set aside beside it; that copy goes with the rest, nothing is joined.
+                    (_, Kept::SetAside(bad)) => {
+                        if let Some(bad) = bad {
+                            let n = bad.file_name().map(|n| n.to_owned()).unwrap_or_default();
+                            move_or_aside(&bad, &to.join(&n), &aside.join(&n))?;
+                        }
+                        continue;
+                    }
+                    (a, b) => (a, b),
+                };
+                let (mut a, b) = (a.or_default(), b.or_default());
                 if a.region.is_empty() {
                     a.region = b.region;
                 }
@@ -239,10 +279,14 @@ fn move_or_aside(src: &Path, dst: &Path, aside: &Path) -> std::io::Result<()> {
 /// which are not given twice).
 fn merge_fights(from: &Path, to: &Path, aside: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
-    let index = |d: &Path| -> Vec<serde_json::Value> {
-        crate::fs::read_json("profile", &d.join("index.json")).unwrap_or_default()
+    // An index that does not read is set aside (logged); one that cannot be opened is not written over. Either way the
+    // fights it lists are still found: a fights folder lists the files its index lacks from their trailers (history.rs).
+    let index = |d: &Path| {
+        crate::fs::load_json::<Vec<serde_json::Value>>("fights index", &d.join("index.json"))
     };
-    let (mut kept, theirs) = (index(to), index(from));
+    let (kept, theirs) = (index(to), index(from));
+    let to_writable = kept.writable();
+    let (mut kept, theirs) = (kept.or_default(), theirs.or_default());
     for e in std::fs::read_dir(from)?.flatten() {
         let name = e.file_name();
         if name == "index.json" {
@@ -267,10 +311,13 @@ fn merge_fights(from: &Path, to: &Path, aside: &Path) -> std::io::Result<()> {
         };
         start(a).total_cmp(&start(b))
     });
-    crate::fs::write_atomic(
-        &to.join("index.json"),
-        &serde_json::to_vec(&kept).map_err(std::io::Error::other)?,
-    )?;
+    if to_writable {
+        crate::fs::write_atomic(
+            &to.join("index.json"),
+            &serde_json::to_vec(&kept).map_err(std::io::Error::other)?,
+        )?;
+    }
+    // Gone already when it did not read (set aside, and moved with the rest).
     crate::fs::remove("profile", &from.join("index.json"), false);
     crate::fs::remove("profile", from, true);
     Ok(())
@@ -464,7 +511,11 @@ impl Store {
         if !self.known() {
             return;
         }
-        let mut m = read_meta(&self.current.dir);
+        let kept = read_meta(&self.current.dir);
+        if !kept.writable() {
+            return;
+        }
+        let mut m = kept.or_default();
         m.region = self.region.into();
         if self.current.realm != 0 {
             m.realm = self.current.realm;
@@ -616,7 +667,7 @@ mod tests {
             std::fs::read_to_string(b.join("guild-chat").join("7.jsonl")).unwrap(),
             "{\"id\":\"1\"}\n{\"id\":\"2\"}\n"
         );
-        let p = crate::progress::load(&progress(&b)).progress();
+        let p = crate::progress::load(&progress(&b)).or_default();
         assert_eq!(
             p.characters
                 .iter()
@@ -646,8 +697,41 @@ mod tests {
         assert!(!a.exists(), "nothing is left pending");
         assert_eq!(std::fs::read(b.join("progress.json.bad")).unwrap(), old);
         assert_eq!(std::fs::read(barter(&b)).unwrap(), b"b");
-        let p = crate::progress::load(&progress(&b)).progress();
+        let p = crate::progress::load(&progress(&b)).or_default();
         assert_eq!(p.characters.len(), 1);
+    }
+
+    #[test]
+    fn a_meta_or_fights_index_that_does_not_read_is_set_aside_not_read_as_empty() {
+        let t = tempfile::tempdir().unwrap();
+        let (a, b) = (t.path().join("tw-pending"), t.path().join("tw-abc"));
+        for d in [&a, &b] {
+            std::fs::create_dir_all(fights(d)).unwrap();
+        }
+        // Of another shape (a value missing): not read in part.
+        std::fs::write(a.join(META), br#"{"region":"tw"}"#).unwrap();
+        std::fs::write(
+            b.join(META),
+            br#"{"region":"tw","realm":3,"characters":["x"]}"#,
+        )
+        .unwrap();
+        std::fs::write(fights(&b).join("1_1.mmkr"), b"x").unwrap();
+        std::fs::write(fights(&b).join("index.json"), b"[{").unwrap();
+        std::fs::write(fights(&a).join("5_2.mmkr"), b"y").unwrap();
+        merge_into(&a, &b).unwrap();
+
+        assert!(!a.exists());
+        assert_eq!(read_meta(&b).or_default().characters, ["x"]);
+        assert_eq!(
+            std::fs::read(b.join("meta.json.bad")).unwrap(),
+            br#"{"region":"tw"}"#
+        );
+        assert_eq!(
+            std::fs::read(fights(&b).join("index.json.bad")).unwrap(),
+            b"[{"
+        );
+        // Ids are not given again: the fight files' names tell them.
+        assert_eq!(max_id(&fights(&b)), 2);
     }
 
     #[test]
@@ -732,12 +816,12 @@ mod tests {
         assert!(!root.join("tw-pending").exists());
         assert_eq!(
             crate::progress::load(&progress(&root.join("tw-abc")))
-                .progress()
+                .or_default()
                 .characters
                 .len(),
             1
         );
-        assert_eq!(read_meta(s.dir()).realm, 3);
+        assert_eq!(read_meta(s.dir()).or_default().realm, 3);
         // Another character of the same account: no move.
         s.identity(0xabc_0002, 3);
         assert!(!s.settle(&mut tr));
@@ -792,7 +876,7 @@ mod tests {
         s.settle(&mut tr);
         s.named("甲");
         s.named("乙");
-        assert_eq!(read_meta(s.dir()).characters, ["乙", "甲"]);
+        assert_eq!(read_meta(s.dir()).or_default().characters, ["乙", "甲"]);
         assert!(s.info().known);
         assert_eq!(s.info().name, "乙");
     }
@@ -941,7 +1025,7 @@ mod tests {
             !root.join("tw-pending").exists(),
             "what was pending went to the profile"
         );
-        let p = crate::progress::load(&progress(&target)).progress();
+        let p = crate::progress::load(&progress(&target)).or_default();
         assert_eq!(
             p.characters
                 .iter()
@@ -949,7 +1033,7 @@ mod tests {
                 .collect::<std::collections::BTreeSet<_>>(),
             ["乙", "甲"].into_iter().collect()
         );
-        assert_eq!(read_meta(&target).realm, 3);
+        assert_eq!(read_meta(&target).or_default().realm, 3);
         assert_eq!(std::fs::read(data.join("notify.json")).unwrap(), b"{}");
     }
 }

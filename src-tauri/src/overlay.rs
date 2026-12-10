@@ -102,7 +102,7 @@ impl Widget {
 /// Where a floating window is and how it is held.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct OverlayFrame {
     /// The handle is hidden and the mouse goes through the window.
     pub pinned: bool,
@@ -142,7 +142,7 @@ impl OverlayFrame {
 /// The floating windows' settings.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct OverlayConfig {
     pub notice: OverlayFrame,
     /// Seconds a notice stays (0: until closed).
@@ -220,7 +220,7 @@ impl OverlayConfig {
 /// What the altering (加工) facilities are making.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct AlteringConfig {
     pub on: bool,
     pub frame: OverlayFrame,
@@ -229,7 +229,7 @@ pub struct AlteringConfig {
 /// The damage ranking of the fight going on.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct MeterConfig {
     pub on: bool,
     pub frame: OverlayFrame,
@@ -253,7 +253,7 @@ impl Default for MeterConfig {
 /// The minimap drawn over the game's own.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct MinimapConfig {
     pub on: bool,
     pub frame: OverlayFrame,
@@ -1174,9 +1174,12 @@ mod tests {
             share: 0.0,
             active: 0.0,
             skills: vec![],
+            skills_left_out: 0,
             targets: vec![],
+            targets_left_out: 0,
             timeline: vec![],
             casts: vec![],
+            casts_left_out: 0,
             hit_timeline: vec![],
         }
     }
@@ -1197,6 +1200,7 @@ mod tests {
             actors,
             zone: None,
             breaks: vec![],
+            breaks_left_out: 0,
             personal_only: false,
         }
     }

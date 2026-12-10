@@ -31,7 +31,7 @@ test('shop stock: pick what to follow, then see what is left', async ({ page }) 
   await expect(picker.locator('[data-product] mark')).toHaveCount(1)
   await page.locator('[data-search]').fill('米')
   await expect(picker.locator('[data-product] mark')).toHaveCount(2)
-  await page.locator('[data-search]').fill('沒有這個')
+  await page.locator('[data-search]').fill('no-such-product')
   await expect(picker.locator('[data-shop]')).toHaveCount(0)
   await page.locator('[data-search]').fill('')
   // A whole shop at once.
