@@ -1055,10 +1055,10 @@ fn unreadable_warning(unreadable: u64, messages: u64) -> Option<String> {
         .then(|| format!("{unreadable} / {messages}"))
 }
 
-/// A fight is going on at `now`: `current` has hits, the last less than `idle` seconds ago (a fight is closed only
-/// by the first hit after that, or a change of zone).
+/// A fight is going on at `now`: `current` has hits, the last that keeps it going less than `idle` seconds ago (a
+/// fight is closed only by the first hit after that, or a change of zone).
 fn in_combat(current: &mmk_meter::Fight, idle: f64, now: f64) -> bool {
-    !current.is_empty() && now - current.last < idle
+    !current.is_empty() && now - current.active < idle
 }
 
 #[cfg(test)]
@@ -1109,10 +1109,11 @@ mod tests {
     }
 
     #[test]
-    fn a_fight_goes_on_until_the_idle_time_after_its_last_hit() {
+    fn a_fight_goes_on_until_the_idle_time_after_its_last_hit_that_keeps_it_going() {
         let mut f = mmk_meter::Fight::new(1, None);
         assert!(!super::in_combat(&f, 20.0, 100.0), "no hits yet");
-        (f.start, f.last) = (Some(100.0), 105.0);
+        // A later hit that does not keep it going (another player's, in a field) counts for nothing here.
+        (f.start, f.active, f.last) = (Some(100.0), 105.0, 115.0);
         assert!(super::in_combat(&f, 20.0, 124.9));
         assert!(!super::in_combat(&f, 20.0, 125.0));
     }
