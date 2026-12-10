@@ -381,6 +381,8 @@ const zhTW = {
   'err.extra.manifestInvalid': 'extra-latest.json 格式錯誤',
   'err.fight.noHitData': '戰鬥存檔後才有逐擊資料',
   'err.fight.notFound': '找不到這場戰鬥的紀錄',
+  'err.progress.unreadable': '進度檔打不開，暫不寫入；能開啟後會合併補寫',
+  'err.progress.unwritable': '進度檔寫不進去（磁碟已滿或沒有權限？），這段期間的進度只留在記憶體',
   'err.push.badDevice': '裝置代號不對',
   'err.push.badSubscription': '這個推播訂閱不能用',
   'err.push.expired': '手機的推播已失效，請重新啟用',
