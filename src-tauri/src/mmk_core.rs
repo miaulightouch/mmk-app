@@ -164,6 +164,24 @@ impl EndFeed for Core {
     }
 }
 
+/// Requests to the core and their answers: [`Core`], or a test's stand-in where what is done with the answers is
+/// tested (game.rs).
+pub trait Requests {
+    /// One request; an Error response is `Err`.
+    fn call(&self, k: request::Kind) -> Result<response::Kind, String>;
+
+    /// A request answered with an Ack.
+    fn ask(&self, k: request::Kind) -> Result<(), String> {
+        self.call(k).map(|_| ())
+    }
+}
+
+impl Requests for Core {
+    fn call(&self, k: request::Kind) -> Result<response::Kind, String> {
+        Core::call(self, k)
+    }
+}
+
 pub struct Core {
     handle: *mut c_void,
     call: abi::CallFn,
