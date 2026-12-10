@@ -34,7 +34,7 @@ const cards = computed(() => {
       { label: t('common.critRate'), text: has ? pct(s.crits / s.hits) : '—', spark: 'crit' },
       { label: t('meter.strongRate'), text: rate('powerful') },
       { label: t('meter.rapidRate'), text: rate('rapid') },
-      { label: t('meter.doubleRate'), text: rate('double'), sub: t('analysis.inferred'), note: t('meter.doubleRateNote') },
+      { label: t('meter.doubleRate'), text: rate('double') },
     ] as StatCard[],
   }
 })
