@@ -107,7 +107,8 @@ test('the status bar tells of game data rows whose opening times were not read',
   await expect(mark).toBeVisible()
   await expect(mark).toHaveClass(/text-warn/)
   await bar.click()
-  await expect(page.locator('.pop')).toContainText('AbyssDungeonSchedule ×1、NPCShopProduct ×2')
+  // By kind, in the UI's words; a kind this build has no words for counts as "other".
+  await expect(page.locator('.pop')).toContainText('深淵排程 ×1、NPC 商店商品 ×2、其他 ×3')
 })
 
 test('no word of unread rows when every opening time was read', async ({ page }) => {

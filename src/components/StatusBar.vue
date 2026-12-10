@@ -18,13 +18,37 @@ const latency = computed(() =>
 )
 const u = computed(() => s.value.usage)
 const names = useNamesStore()
-/** The game data's tables whose rows' opening times were not all read ("table ×rows"); empty: all read. */
-const unreadStart = computed(() =>
-  Object.entries(names.names.unreadStartRows ?? {})
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([table, n]) => `${table} ×${fmt(n)}`)
-    .join(t('common.listSeparator')),
-)
+/** The kinds of game data `GameData.unread_start_rows` names, in the UI's words. */
+const UNREAD_KIND: Record<string, Key> = {
+  abyss_schedule: N('status.unreadKind.abyssSchedule'),
+  abyss_season: N('status.unreadKind.abyssSeason'),
+  altering: N('status.unreadKind.altering'),
+  cash_shop: N('status.unreadKind.cashShop'),
+  crafting_recipe: N('status.unreadKind.craftingRecipe'),
+  daily_mission: N('status.unreadKind.dailyMission'),
+  enchant_scroll: N('status.unreadKind.enchantScroll'),
+  part_time_job: N('status.unreadKind.partTimeJob'),
+  raid_schedule: N('status.unreadKind.raidSchedule'),
+  rune: N('status.unreadKind.rune'),
+  rune_season: N('status.unreadKind.runeSeason'),
+  shop_product: N('status.unreadKind.shopProduct'),
+  shop_tab: N('status.unreadKind.shopTab'),
+  skill_slot: N('status.unreadKind.skillSlot'),
+}
+/** The kinds of game data whose entries' opening times were not all read ("kind ×n"), a kind this build has no
+ *  words for as "other"; empty: all read. */
+const unreadStart = computed(() => {
+  const by = new Map<string, number>()
+  for (const [kind, n] of Object.entries(names.names.unreadStartRows ?? {})) {
+    const label = UNREAD_KIND[kind] ? t(UNREAD_KIND[kind]) : t('status.unreadKind.other')
+    by.set(label, (by.get(label) ?? 0) + n)
+  }
+  const other = t('status.unreadKind.other')
+  return [...by]
+    .sort(([a], [b]) => (a === other ? 1 : b === other ? -1 : a.localeCompare(b)))
+    .map(([label, n]) => `${label} ×${fmt(n)}`)
+    .join(t('common.listSeparator'))
+})
 
 const STATE_TEXT: Record<EngineState, Key> = { idle: N('status.notStarted'), waiting: N('status.waitingGame'), live: N('status.capturing'), error: N('status.error') }
 const stateText = computed(() =>
@@ -46,7 +70,7 @@ const rows = computed(() => {
   if (profileName.value) out.push([t('status.account'), profileName.value])
   if (loss.value) out.push([t('status.packetLoss'), LOSS_TEXT.value])
   out.push([t('status.captureLatency'), `${LATENCY_TEXT.value}：${latency.value}`])
-  if (unreadStart.value) out.push([t('status.gameData'), t('status.unreadStart', { tables: unreadStart.value })])
+  if (unreadStart.value) out.push([t('status.gameData'), t('status.unreadStart', { kinds: unreadStart.value })])
   if (u.value) out.push(['CPU', cpuText.value!], ['RAM', ramText.value!])
   return out
 })
@@ -78,7 +102,7 @@ const rows = computed(() => {
         <span inline-flex items-center gap-1 shrink-0 text-text :title="stateTitle"><span size-2 rounded-full :class="DOT[s.state]"></span>{{ stateText }}</span>
         <span v-if="profileName" min-w-0 truncate text-text data-account>{{ profileName }}</span>
         <span v-if="s.state === 'error' && s.error" min-w-0 truncate text-bad>{{ host(s.error) }}</span>
-        <span v-if="unreadStart" class="text-warn" shrink-0 data-unread-start :title="t('status.unreadStart', { tables: unreadStart })">⚠ {{ t('status.unreadStartShort') }}</span>
+        <span v-if="unreadStart" class="text-warn" shrink-0 data-unread-start :title="t('status.unreadStart', { kinds: unreadStart })">⚠ {{ t('status.unreadStartShort') }}</span>
         <span v-if="loss" :title="LOSS_TEXT">
           {{ t('status.packetLoss') }} <b font-mono font-medium text-text>{{ fmt(s.dropped || 0) }} / {{ fmt(s.gaps || 0) }}</b>
         </span>

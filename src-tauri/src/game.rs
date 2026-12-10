@@ -301,8 +301,9 @@ pub struct GameNames {
     pub recipes: HashMap<u32, Vec<Recipe>>,
     /// Gems and runes (`Gear.socketKeys`, `Gear.runeKey`, `SocketableStock.key`) by key.
     pub socketables: HashMap<u32, Socketable>,
-    /// The client's tables whose rows' start times (when they open) were not all read, by table name: how many rows
-    /// (`GameData.unread_start_rows`). An official build left those rows out, a local build kept them.
+    /// The kinds of game data whose entries' start times (when they open) were not all read, by kind
+    /// (`GameData.unread_start_rows`: `raid_schedule`, `shop_product`, …): how many. An official build left those
+    /// entries out, a local build kept them.
     pub unread_start_rows: HashMap<String, u32>,
 }
 
