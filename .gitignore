@@ -18,5 +18,8 @@
 /test-results
 /*.zip
 
+# The e2e data generator's raw output: real names and keys (src-tauri/src/e2e_fixtures.rs)
+/.fixture-raw/
+
 # Real data copied from an install for previews (src/dev/fixture.ts)
 src/dev/local/

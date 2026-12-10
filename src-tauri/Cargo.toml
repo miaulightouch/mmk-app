@@ -15,6 +15,8 @@ name = "mmk_lib"
 # ones made for release, which turn it off: `tauri build -- --no-default-features`.
 default = ["dev"]
 dev = ["parking_lot/deadlock_detection"]
+# The e2e test data's generator (src/e2e_fixtures.rs): an ignored test, run by hand on a machine with records.
+fixture-gen = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
