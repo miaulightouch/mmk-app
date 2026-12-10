@@ -38,7 +38,7 @@ const effectText = (effects: readonly GearEffect[] | undefined) =>
   (effects ?? [])
     .map((e) => e.text)
     .filter(Boolean)
-    .join(t('character.listSep'))
+    .join(t('common.listSeparator'))
 const gearName = (g: Gear) => names.names.equipment[g.key] || t('character.equipment', { key: g.key })
 
 const KIND_NAME: Record<GearEffectKind, Key | ''> = {
