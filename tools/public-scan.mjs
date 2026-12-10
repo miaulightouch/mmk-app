@@ -41,6 +41,14 @@ const RULES = [
     why: 'no docs/ directory: rules live in README / CONTRIBUTING',
   },
   {
+    // The e2e data generator's raw output (src-tauri/src/e2e_fixtures.rs): real names and keys. Ignored by git; a path
+    // there must never be committed (a forced add). Matches a path from the root, not text that names the folder.
+    id: 'fixture-raw',
+    tier: 'block',
+    re: /^\.fixture-raw\//,
+    why: 'the e2e generator raw output (real names): never committed',
+  },
+  {
     id: 'extension-manual',
     tier: 'block',
     re: /(^|[^\w])(examples|sdk)[\\/]/i,

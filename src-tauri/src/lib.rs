@@ -5,6 +5,9 @@ mod config;
 mod core_dl;
 mod debugging;
 mod dev;
+// The raw material of the e2e test data, from saved fights (a test, run by hand: e2e_fixtures.rs).
+#[cfg(all(test, feature = "fixture-gen"))]
+mod e2e_fixtures;
 mod engine;
 mod ext;
 mod extra_dl;
