@@ -193,10 +193,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: node tools/public-scan.mjs
+      # Commit author / committer / trailer emails of every commit (see tools/public-scan.mjs).
+      - run: node tools/public-scan.mjs --history
+      - run: node --test tools/public-scan-emails.test.mjs
 
   # The project's "no shortcut" rules a machine can check (tools/shortcut-lint.mjs; the same script runs on the core's
   # repository). Warning mode: the hits are listed and the job passes, while the script's own tests must pass. A

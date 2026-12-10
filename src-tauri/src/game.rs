@@ -301,6 +301,9 @@ pub struct GameNames {
     pub recipes: HashMap<u32, Vec<Recipe>>,
     /// Gems and runes (`Gear.socketKeys`, `Gear.runeKey`, `SocketableStock.key`) by key.
     pub socketables: HashMap<u32, Socketable>,
+    /// The client's tables whose rows' start times (when they open) were not all read, by table name: how many rows
+    /// (`GameData.unread_start_rows`). An official build left those rows out, a local build kept them.
+    pub unread_start_rows: HashMap<String, u32>,
 }
 
 /// One way to make an item: what it takes, and how many it gives.
@@ -583,7 +586,7 @@ pub struct ArbeitInfo {
     pub reward: String,
 }
 
-/// A fixed place in a field zone (metres on the zone's plane, as `Character.x` and `y` are).
+/// A fixed place in a field zone (metres on the zone's plane, as `PlaceBook.at` is).
 #[derive(Default, Debug, Clone, serde::Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -592,6 +595,16 @@ pub struct PlaceSpot {
     pub zone: u32,
     pub x: f32,
     pub y: f32,
+}
+
+/// The places known and where we stand (`place_spots` command).
+#[derive(Default, Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct PlaceBook {
+    pub spots: HashMap<String, PlaceSpot>,
+    /// Our own place (none until the zone tells it).
+    pub at: Option<PlaceSpot>,
 }
 
 /// A part-time job's kind (`dayOfWeek`: offered on given days of the week).
@@ -970,6 +983,7 @@ impl From<&v1::GameData> for GameNames {
                     (*k, list)
                 })
                 .collect(),
+            unread_start_rows: g.unread_start_rows.clone(),
         }
     }
 }
@@ -1055,9 +1069,22 @@ pub(crate) fn load_game(
             let mut t = tracker.lock();
             t.use_game(&g);
             // What was seen of the places is kept per service, beside the game data.
-            t.character
-                .places
-                .attach(dir.join(format!("places-{region}.json")));
+            t.character.places.attach(
+                dir.join(format!("places-{region}.json")),
+                g.place_spots
+                    .iter()
+                    .map(|(k, p)| {
+                        (
+                            k.clone(),
+                            PlaceSpot {
+                                zone: p.zone,
+                                x: p.x,
+                                y: p.y,
+                            },
+                        )
+                    })
+                    .collect(),
+            );
         }
         let game = Arc::new(Game::from(g));
         let _ = slot.set(game.clone());

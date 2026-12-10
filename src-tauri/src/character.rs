@@ -219,9 +219,6 @@ pub fn dye_of(name: &str) -> Option<Vec<u32>> {
         .flatten()
 }
 
-/// The grid our position is told on (metres).
-const GRID: f32 = 2.0;
-
 /// Our character now (`character` command, `character` web event).
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -236,10 +233,6 @@ pub struct Character {
     pub combat_score: Option<u32>,
     /// Zone key (`GameNames.zones`; 0: in a zone not known).
     pub zone: Option<u32>,
-    /// Where it stands in that zone, in metres on the zone's plane, on a 2 m grid (so a walk tells little: what it
-    /// is for, a part-time job's distance, needs no more); none until the zone tells it.
-    pub x: Option<f32>,
-    pub y: Option<f32>,
     pub bag: Option<Load>,
     pub account_storage: Option<Load>,
     pub character_storage: Option<Load>,
@@ -253,6 +246,8 @@ pub struct Book {
     pub now: Character,
     /// The fixed places the core saw (places.rs).
     pub places: crate::places::Places,
+    /// Where we stand in the zone (metres), asked for apart from `now`: a walk must not re-send the character.
+    pub at: Option<(f32, f32)>,
 }
 
 impl Book {
@@ -264,8 +259,7 @@ impl Book {
             Some(Kind::Zone(z)) => {
                 c.zone = Some(z.zone);
                 // The plane starts over with the zone.
-                c.x = None;
-                c.y = None;
+                self.at = None;
             }
             Some(Kind::PlaceSeen(p)) => {
                 // Kept, not shown: the character page does not change with it.
@@ -278,8 +272,8 @@ impl Book {
                 let Some(me) = p.positions.iter().rev().find(|e| e.is_self) else {
                     return false;
                 };
-                c.x = Some((me.x / GRID).round() * GRID);
-                c.y = Some((me.y / GRID).round() * GRID);
+                self.at = Some((me.x, me.y));
+                return false;
             }
             Some(Kind::Actor(a)) if a.kind == ActorKind::Self_ as i32 => {
                 if let Some(n) = &a.name {
@@ -434,12 +428,11 @@ mod tests {
         };
         let mut b = Book::default();
         assert!(!b.event(&at(12.0, 9.0, false)));
-        assert!(b.event(&at(12.4, -9.0, true)));
-        assert_eq!((b.now.x, b.now.y), (Some(12.0), Some(-10.0)));
-        // A step within the grid tells nothing new.
-        assert!(!b.event(&at(12.8, -9.5, true)));
+        // A walk does not change what is shown (the character is not sent again), only where we stand.
+        assert!(!b.event(&at(12.4, -9.0, true)));
+        assert_eq!(b.at, Some((12.4, -9.0)));
         assert!(b.event(&ev(Kind::Zone(v1::Zone { t: 0.0, zone: 7 }))));
-        assert_eq!((b.now.x, b.now.y), (None, None));
+        assert_eq!(b.at, None);
     }
 
     #[test]
