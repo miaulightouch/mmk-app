@@ -12,7 +12,7 @@ import type { Gear, GearEffect, GearEffectKind, HitView, Socketable, SocketableS
 
 const props = defineProps<{
   gear: Gear[]
-  held: (Pick<SocketableStockState, 'key' | 'count'> & Partial<SocketableStockState>)[]
+  held: SocketableStockState[]
 }>()
 const names = useNamesStore()
 
@@ -38,7 +38,7 @@ const effectText = (effects: readonly GearEffect[] | undefined) =>
   (effects ?? [])
     .map((e) => e.text)
     .filter(Boolean)
-    .join('、')
+    .join(t('common.listSeparator'))
 const gearName = (g: Gear) => names.names.equipment[g.key] || t('character.equipment', { key: g.key })
 
 const KIND_NAME: Record<GearEffectKind, Key | ''> = {
@@ -64,6 +64,8 @@ const total = computed(() => {
   })
 })
 
+/** A held stock's own effects; where the core gives none (a rune carries no rolls of its own), the effects of the gem or rune as the game has it. */
+const heldEffects = (h: SocketableStockState) => (h.effects.length ? h.effects : info(h.key)?.effects)
 const heldRows = computed(() => [...props.held].filter((h) => h.count > 0).sort((a, b) => b.count - a.count))
 
 // Suggestions, from the latest saved fights.
@@ -144,21 +146,11 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
               <span v-else w-6 shrink-0 text-center class="hint" aria-hidden="true">✦</span>
               <span min-w-0 break-words>
                 {{ label(g.runeKey) }}<template v-if="g.enhance"> +{{ g.enhance }}</template>
-                <span class="hint">{{
-                  g.runeEffects
-                    .map((e) => e.text)
-                    .filter(Boolean)
-                    .join('、')
-                }}</span>
+                <span class="hint">{{ effectText(g.runeEffects) }}</span>
               </span>
             </li>
             <li v-if="g.enchantEffects.length" text-sm class="hint" break-words data-enchant>
-              {{ t('character.enchantment') }}：{{
-                g.enchantEffects
-                  .map((e) => e.text)
-                  .filter(Boolean)
-                  .join('、')
-              }}
+              {{ t('character.enchantment') }}：{{ effectText(g.enchantEffects) }}
             </li>
           </ul>
         </li>
@@ -185,7 +177,7 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
             />
             <span min-w-0 break-words>
               {{ label(h.key) }} ×{{ h.count }}
-              <span class="hint">{{ effectText(h.effects?.length ? h.effects : info(h.key)?.effects) }}</span>
+              <span class="hint">{{ effectText(heldEffects(h)) }}</span>
             </span>
           </li>
         </ul>
