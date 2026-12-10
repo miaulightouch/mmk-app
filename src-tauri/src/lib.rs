@@ -3,6 +3,7 @@ mod chat;
 mod commands;
 mod config;
 mod core_dl;
+mod debugging;
 mod dev;
 mod engine;
 mod ext;
@@ -1202,6 +1203,7 @@ pub fn run() {
         );
         return;
     }
+    let debugging = debugging::guard();
     update::after_start();
     tauri::Builder::default()
         // One instance: a second one would capture and save the same fights again, and its WebView
@@ -1232,7 +1234,7 @@ pub fn run() {
         .register_uri_scheme_protocol("ext", |ctx, req| {
             ext::response(ctx.app_handle(), req.uri().path())
         })
-        .setup(|app| {
+        .setup(move |app| {
             // `--web on|off` and `--quit` are for an MMK already running; with none, there is nothing to do.
             let args: Vec<String> = std::env::args().collect();
             if web_arg(&args).is_some() || quit_arg(&args) {
@@ -1240,6 +1242,9 @@ pub fn run() {
             }
             let data_dir = data_dir(app.handle())?;
             log::init(&data_dir);
+            if let Some(line) = debugging::told(&debugging) {
+                log::warn(format_args!("{line}"));
+            }
             let config_path = data_dir.join("config.json");
             let mut config = load_config(&config_path).clamped();
             let new_key = config.web_key.is_empty();
