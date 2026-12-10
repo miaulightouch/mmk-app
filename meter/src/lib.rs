@@ -4,6 +4,7 @@
 //! The core tells what happened; everything made of it is here.
 
 pub mod calc;
+pub mod feed;
 mod fight;
 pub mod hits;
 pub mod record;

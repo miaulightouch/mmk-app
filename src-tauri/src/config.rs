@@ -353,7 +353,8 @@ pub struct Setting {
     /// recordings: what is kept and where, files are deleted there; the extensions: code that runs in MMK), and the
     /// floating windows on this PC's own screen.
     pub remote: bool,
-    /// Capture starts again when it changes (what is captured, and how recordings are kept).
+    /// Capture starts again when it changes: what is captured (the adapter, the port). The recording's settings are
+    /// not among them: a capture running follows them (`Engine::set_recording`).
     pub restarts_capture: bool,
 }
 
@@ -380,11 +381,11 @@ pub const SETTINGS: &[Setting] = &[
     s("gpuAcceleration", true, false),
     s("historyDays", true, false),
     s("recordFields", true, false),
-    s("saveCaptures", false, true),
-    s("captureLimitBy", false, true),
-    s("captureDays", false, true),
-    s("captureCount", false, true),
-    s("captureDir", false, true),
+    s("saveCaptures", false, false),
+    s("captureLimitBy", false, false),
+    s("captureDays", false, false),
+    s("captureCount", false, false),
+    s("captureDir", false, false),
     s("webEnabled", false, false),
     s("webPort", false, false),
     s("webKey", false, false),
@@ -580,9 +581,23 @@ mod remote_tests {
         let c = Config::default();
         let with = |v| c.with_changes(&changes(v), false).unwrap();
         assert!(c.restarts_capture(&with(serde_json::json!({ "port": 16001 }))));
-        assert!(c.restarts_capture(&with(serde_json::json!({ "captureDays": 3 }))));
         assert!(c.restarts_capture(&with(serde_json::json!({ "deviceManual": true }))));
+        assert!(c.restarts_capture(&with(serde_json::json!({ "device": "nic" }))));
         assert!(!c.restarts_capture(&with(serde_json::json!({ "idleSecs": 30.0 }))));
+        // The recording follows its settings while capture goes on (`Engine::set_recording`).
+        for v in [
+            serde_json::json!({ "captureDays": 3 }),
+            serde_json::json!({ "captureCount": 3 }),
+            serde_json::json!({ "captureLimitBy": "count" }),
+            serde_json::json!({ "saveCaptures": !c.save_captures }),
+            serde_json::json!({ "captureDir": "C:\\x" }),
+        ] {
+            assert!(!c.restarts_capture(&with(v.clone())), "{v}");
+        }
+        // The settings that only notices use (the change seen restarting capture in 0.1.0 399f607).
+        let mut notify = c.notify.clone();
+        notify.enabled = !notify.enabled;
+        assert!(!c.restarts_capture(&with(serde_json::json!({ "notify": notify }))));
         assert!(!c.restarts_capture(&c.clone()));
     }
 

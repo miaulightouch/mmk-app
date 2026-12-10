@@ -5,9 +5,14 @@ mod config;
 mod core_dl;
 mod debugging;
 mod dev;
+// The raw material of the e2e test data, from saved fights (a test, run by hand: e2e_fixtures.rs).
+#[cfg(all(test, feature = "fixture-gen"))]
+mod e2e_fixtures;
 mod engine;
 mod ext;
 mod extra_dl;
+#[cfg(test)]
+mod fixture_shape;
 mod fs;
 mod game;
 mod gamewin;
@@ -28,6 +33,8 @@ mod rebuild;
 mod region;
 mod replay;
 mod rules;
+mod starter;
+mod starts;
 mod sysstat;
 mod tailscale;
 mod texts;
@@ -139,12 +146,18 @@ struct App {
     ext_ui: std::collections::HashMap<String, PathBuf>,
     /// What the game's rules could not work out so far, logged once each (`rules::Drift`).
     drift: Mutex<rules::Drift>,
+    /// Capture is started one start at a time (`start_capture`).
+    starter: starter::Starter,
 }
 
 impl App {
     /// The folder recordings are saved to now.
     fn captures_dir(&self) -> PathBuf {
-        let c = self.config.lock();
+        self.captures_dir_of(&self.config.lock())
+    }
+
+    /// The folder recordings are saved to with the settings `c`.
+    fn captures_dir_of(&self, c: &Config) -> PathBuf {
         if c.capture_dir.is_empty() {
             self.default_captures_dir.clone()
         } else {
@@ -306,9 +319,16 @@ fn change_config(
     if follow != state.region.region {
         log::info(format_args!("service: {} set; starting again", follow));
         update::restart(app);
-    } else if before.restarts_capture(&config)
-        || state.engine.status.lock().state != engine::State::Live
-    {
+    } else {
+        // The recording follows its settings without capture starting again.
+        state.engine.set_recording(recording(state, &config));
+        let restart = before.restarts_capture(&config);
+        if restart {
+            state.starter.changed();
+        }
+        if !restart && state.engine.status.lock().state == engine::State::Live {
+            return Ok(config);
+        }
         let a = app.clone();
         tauri::async_runtime::spawn(async move {
             if let Err(e) = start_live(a.clone()).await {
@@ -427,10 +447,35 @@ const START_LIVE: &str = "startLive";
 /// Start capturing again (after the settings changed: `change_config`).
 async fn start_live(app: AppHandle) -> Result<(), Msg> {
     let a = app.clone();
-    tauri::async_runtime::spawn_blocking(move || begin(&a))
+    tauri::async_runtime::spawn_blocking(move || start_capture(&a))
         .await
         .map_err(Msg::text)?
         .map(|_| ())
+}
+
+/// Where packets are recorded with the settings `c` (`None`: not recorded). Raw packets are kept in dev builds only.
+fn recording(st: &App, c: &Config) -> Option<Recording> {
+    (cfg!(feature = "dev") && c.save_captures).then(|| Recording {
+        dir: st.captures_dir_of(c),
+        keep: c.keep(),
+    })
+}
+
+/// [`begin`], one at a time ([`starter`]): asked while another start runs, it runs once more after that one if the
+/// settings capture uses changed meanwhile, else not at all. Ok(true): capture runs with the settings as they are.
+fn start_capture(app: &AppHandle) -> Result<bool, Msg> {
+    let st = app.state::<App>();
+    match st.starter.run(
+        || st.engine.is_running(),
+        || {
+            let r = begin(app);
+            (matches!(r, Ok(true)), r)
+        },
+    ) {
+        starter::Asked::Ran(r) => r,
+        starter::Asked::Current => Ok(true),
+        starter::Asked::Queued => Ok(false),
+    }
 }
 
 /// Start capturing if the game runs, detecting the adapter unless one was picked by hand.
@@ -480,17 +525,12 @@ fn begin(app: &AppHandle) -> Result<bool, Msg> {
         .device_description
         .clone()
         .unwrap_or_else(|| device.clone());
-    // Raw packets are kept in dev builds only.
-    let record = (cfg!(feature = "dev") && c.save_captures).then(|| Recording {
-        dir: st.captures_dir(),
-        keep: c.keep(),
-    });
+    st.engine.set_recording(recording(&st, &c));
     st.engine.start(
         app.clone(),
         Source::Live {
             device,
             description,
-            record,
         },
         c.port,
     );
@@ -961,7 +1001,7 @@ fn place_spots(state: State<'_, App>) -> game::PlaceBook {
     let t = state.engine.tracker.lock();
     let b = &t.character;
     let at = match (b.now.zone, b.at) {
-        (Some(zone), Some((x, y))) => Some(game::PlaceSpot { zone, x, y }),
+        (Some(zone), Some((x, y))) => Some(game::Standing { zone, x, y }),
         _ => None,
     };
     game::PlaceBook {
@@ -1169,7 +1209,7 @@ fn watch_game(app: AppHandle) {
                 let st = app.state::<App>();
                 if !st.engine.is_running() && st.engine.status.lock().state != engine::State::Error
                 {
-                    if let Err(e) = begin(&app) {
+                    if let Err(e) = start_capture(&app) {
                         crate::log::error(format_args!("replay: cannot start: {e:?}"));
                     }
                 }
@@ -1192,7 +1232,7 @@ fn watch_game(app: AppHandle) {
             }
             let failed = st.engine.status.lock().state == engine::State::Error;
             if up && (started || !failed) && !st.engine.is_running() {
-                if let Err(e) = begin(&app) {
+                if let Err(e) = start_capture(&app) {
                     crate::log::warn(format_args!("capture: {e}"));
                 }
             }
@@ -1324,9 +1364,7 @@ pub fn run() {
             }
             let data_dir = data_dir(app.handle())?;
             log::init(&data_dir);
-            // Kept files found not to read or open, from the first read on: told to pages as they are found, and
-            // asked for by those that start later (`problems`).
-            let found = Arc::new(fs::Found::default());
+            let found = open_data(&data_dir);
             found.listen(app.handle());
             app.manage(found.clone());
             if let Some(line) = debugging::told(&debugging) {
@@ -1458,6 +1496,7 @@ pub fn run() {
                 replays: Default::default(),
                 ext_ui,
                 drift: Default::default(),
+                starter: Default::default(),
             };
             app.manage(st);
             // Only now: requests from pages left open (the app restarting) use the state above.
@@ -1510,9 +1549,60 @@ pub fn run() {
         });
 }
 
+/// What this run keeps in `data_dir` is begun: kept files found not to read or open, from the first read on, are kept
+/// in the `Found` returned (told to pages once it listens, and asked for by those that start later: `problems`),
+/// and the start is noted for `--rebuild`, which tells by it whether the app started again between two captures.
+fn open_data(data_dir: &std::path::Path) -> Arc<fs::Found> {
+    let found = Arc::new(fs::Found::default());
+    starts::record(data_dir, &found);
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every start of capture goes through the starter (`start_capture`), so two never run at once: the game watch
+    /// and a save each starting it was capture starting twice after every save. Whatever calls `begin` by itself,
+    /// or starts the engine outside `begin`, fails here.
+    #[test]
+    fn capture_is_started_only_through_the_starter() {
+        // The code of every file that may start capture, comments and spaces left out.
+        let code = |src: &str| -> String {
+            // Not the tests (these lines name what they look for).
+            let src = src.split("#[cfg(test)]\nmod tests {").next().unwrap_or(src);
+            src.lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .flat_map(|l| l.chars().filter(|c| !c.is_whitespace()))
+                .collect()
+        };
+        let (lib, dev) = (code(include_str!("lib.rs")), code(include_str!("dev.rs")));
+        let n = |needle: &str| lib.matches(needle).count() + dev.matches(needle).count();
+        // `begin(app)` in `start_capture`, the one place it is called.
+        assert_eq!(
+            n("begin("),
+            2,
+            "`fn begin(` and the call in `start_capture`"
+        );
+        assert_eq!(n("letr=begin(app);"), 1);
+        // The engine is started in `begin` only (live, and the dev replay).
+        assert_eq!(n("engine.start("), 2);
+    }
+
+    /// Each start of the app is noted where `--rebuild` reads it.
+    #[test]
+    fn opening_the_data_folder_notes_the_start() {
+        let dir = tempfile::tempdir().unwrap();
+        open_data(dir.path());
+        open_data(dir.path());
+        assert_eq!(
+            starts::read(&dir.path().join(starts::FILE))
+                .unwrap()
+                .at
+                .len(),
+            2
+        );
+    }
 
     #[test]
     fn the_build_says_its_core_version() {

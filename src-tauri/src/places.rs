@@ -20,6 +20,8 @@ struct Learned {
     zone: u32,
     x: f32,
     y: f32,
+    /// A moon gate (`PlaceSpot.gate`).
+    gate: bool,
     /// Visits it was seen at this spot in a row (once per visit to a zone, however often it is told on one: the
     /// core tells it again when its position differs by any amount).
     seen: u32,
@@ -98,8 +100,9 @@ impl Places {
         }
     }
 
-    /// A place seen in `zone` (0: not known, which tells nothing). True if what is kept changed.
-    pub fn seen(&mut self, zone: u32, name: &str, x: f32, y: f32) -> bool {
+    /// A place seen where `at` says (zone 0: not known, which tells nothing). True if what is kept changed.
+    pub fn seen(&mut self, name: &str, at: PlaceSpot) -> bool {
+        let PlaceSpot { zone, x, y, gate } = at;
         if zone == 0 || name.is_empty() {
             return false;
         }
@@ -118,7 +121,7 @@ impl Places {
         // Counted once per visit: later sightings on this visit only say where it stands now.
         if self
             .here
-            .insert(name.to_string(), PlaceSpot { zone, x, y })
+            .insert(name.to_string(), PlaceSpot { zone, x, y, gate })
             .is_some()
         {
             return false;
@@ -131,6 +134,7 @@ impl Places {
                         zone,
                         x,
                         y,
+                        gate,
                         seen: 1,
                         moves: 0,
                     },
@@ -147,6 +151,7 @@ impl Places {
                     zone,
                     x,
                     y,
+                    gate,
                     seen: 1,
                     moves: l.moves + 1,
                 };
@@ -188,6 +193,7 @@ impl Places {
                         zone: l.zone,
                         x: l.x,
                         y: l.y,
+                        gate: l.gate,
                     },
                 );
             }
@@ -205,20 +211,58 @@ impl Places {
 mod tests {
     use super::*;
 
+    fn npc(zone: u32, x: f32, y: f32) -> PlaceSpot {
+        PlaceSpot {
+            zone,
+            x,
+            y,
+            gate: false,
+        }
+    }
+
     #[test]
     fn a_place_is_used_once_seen_twice_and_this_visit_comes_first() {
         let mut p = Places::default();
         let none = HashMap::new();
-        assert!(!p.seen(0, "Nerys", 1.0, 2.0));
-        assert!(p.seen(7, "Nerys", 1.0, 2.0));
+        assert!(!p.seen("Nerys", npc(0, 1.0, 2.0)));
+        assert!(p.seen("Nerys", npc(7, 1.0, 2.0)));
         // Seen on this visit: used.
         assert_eq!(p.merged(&none)["Nerys"].x, 1.0);
         // Next visit, not seen yet: one sighting is not enough to go by.
         p.visit();
         assert!(!p.merged(&none).contains_key("Nerys"));
-        assert!(p.seen(7, "Nerys", 1.5, 2.0));
+        assert!(p.seen("Nerys", npc(7, 1.5, 2.0)));
         p.visit();
         assert_eq!(p.merged(&none)["Nerys"].x, 1.0);
+    }
+
+    #[test]
+    fn a_moon_gate_seen_stays_a_moon_gate() {
+        let mut p = Places::default();
+        let none = HashMap::new();
+        let gate = PlaceSpot {
+            gate: true,
+            ..npc(7, 3.0, 4.0)
+        };
+        p.seen("Gate", gate.clone());
+        // This visit's sighting, and the learned place once trusted.
+        assert!(p.merged(&none)["Gate"].gate);
+        p.visit();
+        p.seen("Gate", gate);
+        p.visit();
+        assert!(p.merged(&none)["Gate"].gate);
+        assert!(!p.merged(&none).get("Nerys").is_some_and(|n| n.gate));
+        // Seen elsewhere on later visits (it starts over there): still a gate once trusted again.
+        let moved = PlaceSpot {
+            gate: true,
+            ..npc(7, 30.0, 40.0)
+        };
+        for _ in 0..3 {
+            p.seen("Gate", moved.clone());
+            p.visit();
+        }
+        assert_eq!(p.merged(&none)["Gate"].x, 30.0);
+        assert!(p.merged(&none)["Gate"].gate);
     }
 
     #[test]
@@ -227,42 +271,38 @@ mod tests {
         let mut p = Places::default();
         let none = HashMap::new();
         for (x, y) in [(-66.0, -16.0), (-66.0, -16.0)] {
-            p.seen(7, "Lassar", x, y);
+            p.seen("Lassar", npc(7, x, y));
             p.visit();
         }
         assert_eq!(p.merged(&none)["Lassar"].x, -66.0);
-        p.seen(7, "Lassar", 66.0, 82.0);
+        p.seen("Lassar", npc(7, 66.0, 82.0));
         // Seen there now: shown there.
         assert_eq!(p.merged(&none)["Lassar"].x, 66.0);
         p.visit();
         assert!(!p.merged(&none).contains_key("Lassar"));
         // Having moved twice (to here, then on), four visits in a row at one spot to go by it again.
         for _ in 0..3 {
-            p.seen(7, "Lassar", 84.0, -128.0);
+            p.seen("Lassar", npc(7, 84.0, -128.0));
             p.visit();
             assert!(!p.merged(&none).contains_key("Lassar"));
         }
-        p.seen(7, "Lassar", 84.0, -128.0);
+        p.seen("Lassar", npc(7, 84.0, -128.0));
         p.visit();
         assert_eq!(p.merged(&none)["Lassar"].x, 84.0);
     }
 
     #[test]
     fn a_shipped_place_wins_and_a_different_sighting_is_counted() {
-        let spot = PlaceSpot {
-            zone: 9,
-            x: 5.0,
-            y: 6.0,
-        };
+        let spot = npc(9, 5.0, 6.0);
         let shipped = HashMap::from([("Alvin".to_string(), spot)]);
         let mut p = Places {
             shipped: shipped.clone(),
             ..Default::default()
         };
-        assert!(!p.seen(9, "Alvin", 5.5, 6.0));
+        assert!(!p.seen("Alvin", npc(9, 5.5, 6.0)));
         assert_eq!(p.drift, 0);
-        assert!(!p.seen(9, "Alvin", 50.0, 6.0));
-        assert!(!p.seen(8, "Alvin", 5.0, 6.0));
+        assert!(!p.seen("Alvin", npc(9, 50.0, 6.0)));
+        assert!(!p.seen("Alvin", npc(8, 5.0, 6.0)));
         assert_eq!(p.drift, 2);
         assert_eq!(p.merged(&shipped)["Alvin"].zone, 9);
     }
@@ -272,9 +312,9 @@ mod tests {
         let mut p = Places::default();
         let none = HashMap::new();
         // Told twice on one visit with slightly different positions (the core tells each change).
-        assert!(p.seen(7, "Nerys", 1.0, 2.0));
-        assert!(!p.seen(7, "Nerys", 1.2, 2.0));
-        assert!(!p.seen(7, "Nerys", 1.4, 2.1));
+        assert!(p.seen("Nerys", npc(7, 1.0, 2.0)));
+        assert!(!p.seen("Nerys", npc(7, 1.2, 2.0)));
+        assert!(!p.seen("Nerys", npc(7, 1.4, 2.1)));
         assert_eq!(p.learned["Nerys"].seen, 1);
         // Shown where it stands now on this visit.
         assert_eq!(p.merged(&none)["Nerys"].x, 1.4);
@@ -293,8 +333,8 @@ mod tests {
         let mut p = Places::default();
         p.attach(path.clone(), HashMap::new());
         assert!(p.path.is_none());
-        p.seen(7, "Nerys", 1.0, 2.0);
-        p.seen(7, "Nerys", 1.0, 2.0);
+        p.seen("Nerys", npc(7, 1.0, 2.0));
+        p.seen("Nerys", npc(7, 1.0, 2.0));
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert_eq!(std::fs::read(&path).unwrap(), b"not json");
         // Still used while the app runs.
@@ -311,9 +351,9 @@ mod tests {
         let mut p = Places::default();
         p.attach(path.clone(), HashMap::new());
         assert!(dir.join("places-tw.json.bad").exists());
-        p.seen(7, "Nerys", 1.0, 2.0);
+        p.seen("Nerys", npc(7, 1.0, 2.0));
         p.visit();
-        p.seen(7, "Nerys", 1.0, 2.0);
+        p.seen("Nerys", npc(7, 1.0, 2.0));
         // The file is written in the background, the latest copy last.
         let mut kept = None;
         for _ in 0..100 {

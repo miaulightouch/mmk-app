@@ -22,6 +22,25 @@ test('saving keeps the settings open', async ({ page }) => {
   await expect.poll(() => page.evaluate(() => location.hash)).not.toBe('#/settings')
 })
 
+test('a change that starts capture again is said before saving, and others are not', async ({ page }) => {
+  await open(page)
+  test.skip(await page.evaluate(() => new URLSearchParams(location.search).has('viewer')), 'viewers have no settings')
+  await page.evaluate(() => (location.hash = '#/settings'))
+  const note = page.getByRole('status').filter({ hasText: L('settings.capture.restartsOnSave') })
+  // A setting capture does not use (the change that restarted capture in 0.1.0 was one of the notices').
+  await page.getByRole('tab', { name: L('common.display') }).click()
+  await page.getByRole('switch', { name: L('settings.general.startInTray') }).click()
+  await expect(note).toHaveCount(0)
+  // The port: capture starts again.
+  await page.getByRole('tab', { name: L('settings.tab.capture') }).click()
+  const port = page.getByRole('spinbutton', { name: L('settings.general.serverPort') })
+  await port.fill(String(Number(await port.inputValue()) + 1))
+  await expect(note).toBeVisible()
+  await page.getByRole('button', { name: L('settings.general.save') }).click()
+  await expect(page.getByRole('status').filter({ hasText: L('settings.general.saved') })).toBeVisible()
+  await expect(note).toHaveCount(0)
+})
+
 test('the extension tab: the load setting’s text stops short of its switch', async ({ page }) => {
   await open(page, { viewer: true, hostSettings: true })
   await page.evaluate(() => (location.hash = '#/settings'))

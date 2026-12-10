@@ -165,6 +165,12 @@ fn trailer(summary: &FightSummary, count: u32) -> Vec<u8> {
 }
 
 /// A whole record file.
+/// A record file of `meta` and `summary`, with no events: for the e2e data generator's tests (records to read).
+#[cfg(all(test, feature = "fixture-gen"))]
+pub(crate) fn encoded(meta: &Meta, summary: &FightSummary) -> Vec<u8> {
+    encode(meta, &[], &[], 0, summary)
+}
+
 fn encode(
     meta: &Meta,
     snapshot: &[u8],
@@ -1797,5 +1803,206 @@ mod tests {
     fn checksums() {
         assert_eq!(crc32(&[b"123456789"]), 0xCBF4_3926);
         assert_eq!(crc32(&[b"1234", b"56789"]), 0xCBF4_3926);
+    }
+
+    /// When `path` was last written: `ago` before now.
+    fn written_ago(path: &Path, ago: Duration) {
+        let when = std::time::SystemTime::now() - ago;
+        #[cfg(not(windows))]
+        let f = std::fs::File::open(path);
+        // A folder opens only with the flag for one; its times are set with the right to write attributes.
+        #[cfg(windows)]
+        let f = {
+            use std::os::windows::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new()
+                .access_mode(0x100) // FILE_WRITE_ATTRIBUTES
+                .custom_flags(0x0200_0000) // FILE_FLAG_BACKUP_SEMANTICS
+                .open(path)
+        };
+        f.unwrap().set_modified(when).unwrap();
+    }
+
+    const DAY: Duration = Duration::from_secs(86_400);
+
+    /// Record files of another codec are deleted once older than the days kept; the rest stay (they are the
+    /// user's fights).
+    #[test]
+    fn only_records_of_another_codec_older_than_the_days_kept_are_deleted() {
+        let tmp = temp_dir();
+        let dir = tmp.path().to_path_buf();
+        let meta = Meta {
+            app: String::new(),
+            rules: RULES_VERSION,
+            id: 1,
+            start: 0.0,
+            zone: None,
+            idle: 20.0,
+            record_fields: false,
+            anonymized: false,
+            region: "tw".into(),
+        };
+        let other = header(&meta, CODEC_VERSION - 1, &[]);
+        let ours = header(&meta, CODEC_VERSION, &[]);
+        for (name, data, ago) in [
+            ("other-old.mmkr", &other, 3 * DAY),
+            ("other-new.mmkr", &other, Duration::ZERO),
+            ("ours-old.mmkr", &ours, 3 * DAY),
+        ] {
+            std::fs::write(dir.join(name), data).unwrap();
+            written_ago(&dir.join(name), ago);
+        }
+        crate::log::take_logged();
+        let h = History::open(dir.clone(), 1, "tw", &crate::fs::Found::default());
+        h.wait();
+        drop(h);
+        let left: Vec<String> = files(&dir)
+            .into_iter()
+            .filter(|f| f.ends_with(".mmkr"))
+            .collect();
+        assert_eq!(left, ["other-new.mmkr", "ours-old.mmkr"]);
+        let logged = crate::log::take_logged();
+        assert!(
+            logged.iter().any(|l| l.contains(
+                "history: 1 record files of another codec are not read (1 deleted, older than the 1 days kept)"
+            )),
+            "{logged:?}"
+        );
+    }
+
+    /// The same for record files the index lists (as a kept folder has one, the path a new codec takes on real
+    /// data): those of another codec older than the days kept are deleted; this codec's stay however old.
+    #[test]
+    fn listed_records_of_another_codec_older_than_the_days_kept_are_deleted() {
+        let tmp = temp_dir();
+        let dir = tmp.path().to_path_buf();
+        let h = History::open(dir.clone(), 1, "tw", &crate::fs::Found::default());
+        let mut tracker = tracker(&h);
+        feed(
+            &h,
+            &mut tracker,
+            &[
+                (t(0), dmg(1, 4)),
+                (t(1), dmg(1, 6)),
+                (t(60_000_000), dmg(1, 2)),
+                (t(60_000_001), dmg(1, 3)),
+                (t(120_000_000), dmg(2, 7)),
+            ],
+        );
+        h.wait();
+        drop(h);
+        let mut index: Vec<Saved> =
+            serde_json::from_slice(&std::fs::read(dir.join(INDEX)).unwrap()).unwrap();
+        let ours: Vec<String> = index.iter().map(|s| s.file.clone()).collect();
+        assert_eq!(ours.len(), 2);
+        for f in &ours {
+            written_ago(&dir.join(f), 3 * DAY);
+        }
+        let meta = Meta {
+            app: String::new(),
+            rules: RULES_VERSION,
+            id: 1,
+            start: 0.0,
+            zone: None,
+            idle: 20.0,
+            record_fields: false,
+            anonymized: false,
+            region: "tw".into(),
+        };
+        let other = header(&meta, CODEC_VERSION - 1, &[]);
+        for (name, ago) in [
+            ("other-old-1.mmkr", 3 * DAY),
+            ("other-old-2.mmkr", 3 * DAY),
+            ("other-new.mmkr", Duration::ZERO),
+        ] {
+            std::fs::write(dir.join(name), &other).unwrap();
+            written_ago(&dir.join(name), ago);
+            index.push(Saved {
+                file: name.into(),
+                codec: CODEC_VERSION - 1,
+                ..index[0].clone()
+            });
+        }
+        std::fs::write(dir.join(INDEX), serde_json::to_vec(&index).unwrap()).unwrap();
+        crate::log::take_logged();
+        let again = History::open(dir.clone(), 1, "tw", &crate::fs::Found::default());
+        again.wait();
+        assert_eq!(again.summaries(vec![]).len(), 2);
+        drop(again);
+        let mut want = ours.clone();
+        want.push("other-new.mmkr".into());
+        want.sort();
+        let left: Vec<String> = files(&dir)
+            .into_iter()
+            .filter(|f| f.ends_with(".mmkr"))
+            .collect();
+        assert_eq!(left, want);
+        // One left, two deleted: told apart.
+        let logged = crate::log::take_logged();
+        assert!(
+            logged.iter().any(|l| l.contains(
+                "history: 1 record files of another codec are not read (2 deleted, older than the 1 days kept)"
+            )),
+            "{logged:?}"
+        );
+    }
+
+    /// A file that fails to be deleted is counted as left, and the failure is logged.
+    #[test]
+    fn an_old_file_that_is_not_deleted_is_counted_as_left() {
+        let tmp = temp_dir();
+        let gone = tmp.path().join("gone.mmkr");
+        let fresh = tmp.path().join("fresh.mmkr");
+        // A folder in a file's place: removing it as a file fails.
+        let stuck = tmp.path().join("stuck.mmkr");
+        std::fs::write(&gone, b"").unwrap();
+        std::fs::write(&fresh, b"").unwrap();
+        std::fs::create_dir(&stuck).unwrap();
+        written_ago(&gone, 3 * DAY);
+        written_ago(&stuck, 3 * DAY);
+        crate::log::take_logged();
+        let left = drop_old(&[gone.clone(), fresh.clone(), stuck.clone()], DAY);
+        assert_eq!(left, 2);
+        assert!(!gone.exists() && fresh.exists() && stuck.exists());
+        let logged = crate::log::take_logged();
+        assert!(
+            logged
+                .iter()
+                .any(|l| l.starts_with("WARN") && l.contains(&*stuck.to_string_lossy())),
+            "{logged:?}"
+        );
+    }
+
+    /// The `.part` files are written straight with `std::fs` (kept open between blocks): each way checks that no
+    /// [`Lock`] is held (E21).
+    #[test]
+    fn a_part_file_reached_with_a_lock_held_panics() {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+        let tmp = temp_dir();
+        let dir = tmp.path().to_path_buf();
+        let h = History::open(dir.clone(), 30, "tw", &crate::fs::Found::default());
+        let part = dir.join("a.mmkr.part");
+        let jobs: [(&str, &dyn Fn() -> Job); 2] = [
+            ("Open", &|| Job::Open {
+                part: part.clone(),
+                header: b"head".to_vec(),
+            }),
+            ("Append", &|| Job::Append {
+                part: part.clone(),
+                block: b"block".to_vec(),
+            }),
+        ];
+        let lock = Lock::new(());
+        let mut parts = HashMap::new();
+        for (name, job) in jobs {
+            let held = lock.lock();
+            assert!(
+                catch_unwind(AssertUnwindSafe(|| h.run(job(), &mut parts))).is_err(),
+                "{name}: no panic with a lock held"
+            );
+            drop(held);
+            h.run(job(), &mut parts);
+        }
+        drop(parts);
+        assert_eq!(std::fs::read(&part).unwrap(), b"headblock");
     }
 }

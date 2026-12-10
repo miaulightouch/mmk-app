@@ -293,7 +293,7 @@ export async function createFixture(): Promise<Backend> {
     // `?standing`: our character stands 5 m from the first sample job's giver (NpcA).
     place_spots: () =>
       params.has('standing')
-        ? { spots: { NpcA: { zone: 1, x: 3, y: 4 } }, at: { zone: 1, x: 0, y: 0 } }
+        ? { spots: { NpcA: { zone: 1, x: 3, y: 4, gate: false } }, at: { zone: 1, x: 0, y: 0 } }
         : { spots: {}, at: null },
     game_names: () => ({
       ...names,

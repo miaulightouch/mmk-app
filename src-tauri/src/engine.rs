@@ -19,7 +19,7 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -41,12 +41,8 @@ const KEEP_IN_MEMORY: usize = 4;
 /// Where packets come from.
 #[derive(Clone, Debug)]
 pub enum Source {
-    /// A network adapter; `record`: also save the raw packets as a .pcap.
-    Live {
-        device: String,
-        description: String,
-        record: Option<Recording>,
-    },
+    /// A network adapter; the raw packets are also saved as a .pcap while [`Engine::set_recording`] says so.
+    Live { device: String, description: String },
     /// A recording played at `speed` times its pace, as if live (`MMK_REPLAY`, for measuring and
     /// testing; dev builds only, see the `dev` feature). A folder plays its recordings one after
     /// another, waiting at most `MAX_GAP_SECS` between them.
@@ -55,7 +51,7 @@ pub enum Source {
 }
 
 /// Where live captures are saved, and how many are kept.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Recording {
     pub dir: PathBuf,
     pub keep: Keep,
@@ -159,6 +155,15 @@ pub struct Engine {
     pub status: Arc<Mutex<Status>>,
     /// Who-is-who kept from the last run, until the core has it.
     resume: Arc<Mutex<Option<v1::Resume>>>,
+    /// The recording asked for ([`Engine::set_recording`]); the capture running follows it.
+    recording: Arc<Mutex<Wanted>>,
+}
+
+/// The recording asked for, and how many times that changed (the capture loop opens it again when it did).
+#[derive(Default)]
+struct Wanted {
+    generation: u64,
+    recording: Option<Recording>,
 }
 
 /// Older saved worlds are not resumed.
@@ -218,6 +223,16 @@ impl Engine {
         self.store.lock().set_keep_days(c.history_days);
     }
 
+    /// Record live packets to `r` (`None`: not at all), from now on: a capture running ends its recording and begins
+    /// this one without starting again.
+    pub fn set_recording(&self, r: Option<Recording>) {
+        let mut w = self.recording.lock();
+        if w.recording != r {
+            w.recording = r;
+            w.generation += 1;
+        }
+    }
+
     /// The fights of the profile in use.
     pub fn history(&self) -> Arc<History> {
         self.store.lock().history()
@@ -255,6 +270,7 @@ impl Engine {
                 state: State::Idle,
                 ..Default::default()
             })),
+            recording: Default::default(),
         }
     }
 
@@ -343,6 +359,8 @@ impl Engine {
             port,
             resume: self.resume.clone(),
             heartbeat: Arc::new(Default::default()),
+            recording: self.recording.clone(),
+            recording_seen: Default::default(),
         };
         let h = std::thread::Builder::new()
             .name("mmk-capture".into())
@@ -365,6 +383,9 @@ struct Ctx {
     resume: Arc<Mutex<Option<v1::Resume>>>,
     /// Beaten by the capture loop; the watchdog says when it stops.
     heartbeat: Arc<crate::watchdog::Heartbeat>,
+    recording: Arc<Mutex<Wanted>>,
+    /// The generation of [`Wanted`] the recording open now was opened for.
+    recording_seen: AtomicU64,
 }
 
 /// Where packets come from: the core's own capture (and the recording made of it), or a recording played.
@@ -589,6 +610,45 @@ impl Ctx {
         crate::web::emit(&self.app, "status", s.clone());
     }
 
+    /// The recording asked for now, opened (`None`: none asked for, or it could not be opened: said).
+    fn open_wanted(&self) -> Option<pcapfile::Writer<BufWriter<File>>> {
+        let (generation, record) = {
+            let w = self.recording.lock();
+            (w.generation, w.recording.clone())
+        };
+        self.recording_seen.store(generation, Ordering::Relaxed);
+        let out = record.as_ref().and_then(|rec| {
+            open_recording(rec, LINKTYPE_ETHERNET)
+                .map_err(|e| self.recording_failed("open", &e))
+                .ok()
+        });
+        if out.is_some() || record.is_none() {
+            // A recording that failed before is not this one's trouble.
+            let mut s = self.status.lock();
+            set_warning(&mut s.warnings, WarnKind::Recording, None);
+            crate::web::emit(&self.app, "status", s.clone());
+        }
+        out
+    }
+
+    /// The recording asked for changed while capturing: the one open ends, the new one begins, and the core hands
+    /// over raw packets only while one is open. Capture goes on.
+    fn follow_recording(&self, dec: &Core, out: &mut Option<pcapfile::Writer<BufWriter<File>>>) {
+        if self.recording.lock().generation == self.recording_seen.load(Ordering::Relaxed) {
+            return;
+        }
+        if let Some(mut w) = out.take()
+            && let Err(e) = w.flush()
+        {
+            self.recording_failed("flush", &e.to_string());
+        }
+        *out = self.open_wanted();
+        let options = Tracker::options(&self.tracker, out.is_some());
+        if let Err(e) = dec.ask(request::Kind::SetOptions(options)) {
+            crate::log::warn(format_args!("core: options: {e}"));
+        }
+    }
+
     fn set_error(&self, e: Msg) {
         crate::log::error(format_args!("capture: {e}"));
         let mut s = self.status.lock();
@@ -636,17 +696,8 @@ impl Ctx {
             crate::log::warn(format_args!("capture: resume: {e}"));
         }
         match source {
-            Source::Live { device, record, .. } => {
-                let out = record.as_ref().and_then(|rec| {
-                    open_recording(rec, LINKTYPE_ETHERNET)
-                        .map_err(|e| self.recording_failed("open", &e))
-                        .ok()
-                });
-                if out.is_some() || record.is_none() {
-                    // A recording that failed in an earlier run is not this run's trouble.
-                    let mut s = self.status.lock();
-                    set_warning(&mut s.warnings, WarnKind::Recording, None);
-                }
+            Source::Live { device, .. } => {
+                let out = self.open_wanted();
                 self.pump(&dec, Packets::Live(out), Some(device))
             }
             #[cfg(feature = "dev")]
@@ -831,6 +882,9 @@ impl Ctx {
             }
             if let Some(st) = status {
                 core = st;
+            }
+            if let Packets::Live(out) = &mut *src {
+                self.follow_recording(dec, out);
             }
             if let Packets::Live(Some(w)) = &mut *src
                 && let Some(e) = raw.iter().find_map(|p| w.write(p.ts, &p.data).err())

@@ -454,33 +454,50 @@ mod version_tests {
     /// Two events, each its length then the event (`SkillGrades`: field 11, one map entry 7 → 3).
     const ENCODED: &[u8] = &[8, 90, 6, 10, 4, 8, 7, 16, 3, 8, 90, 6, 10, 4, 8, 7, 16, 3];
 
+    /// Enums a recorded field holds by number rather than as its type (so no field names them), with the field:
+    /// their values are part of what is recorded.
+    const BY_NUMBER: [(&str, &str); 1] = [("Hit.flags", "HitMark")];
+    /// Enums the recorded messages' comments name that no recorded field holds, by number or otherwise (an
+    /// `IconKind` names which icons a name is of; the name is recorded, not the kind).
+    const NAMED_ONLY: [&str; 1] = ["IconKind"];
+
     /// What a record's bytes mean is the contract's `Event` and every message it holds: for each, its fields by
-    /// number with their wire kind (a scalar's type, `enum`, `message <name>`, or a map's), read from mmk.proto.
-    /// Names of fields do not count (renaming one keeps the bytes); a field moved, removed, retyped or added does.
+    /// number with their wire kind (a scalar's type, `enum <name>`, `message <name>`, or a map's), read from
+    /// mmk.proto, and each enum those fields use, its values by number with their names. Names of fields do not
+    /// count (renaming one keeps the bytes); a field moved, removed, retyped or added does, and so does an enum value
+    /// renumbered (its number in old records now means another), added, removed or renamed (whether a renamed value
+    /// still means the same, this cannot tell).
     fn record_schema(proto: &str) -> String {
-        let enums: HashSet<&str> = proto
-            .lines()
-            .filter_map(|l| l.trim().strip_prefix("enum ")?.split_whitespace().next())
-            .collect();
-        // Each top-level message's lines (Event's messages hold no nested ones).
+        schema_and_named(proto).0
+    }
+
+    /// [`record_schema`], and the enums the recorded messages' comments name that no recorded field has as its type.
+    fn schema_and_named(proto: &str) -> (String, std::collections::BTreeSet<String>) {
+        // Each top-level message's and enum's lines (none of them nests another).
         let mut bodies = std::collections::BTreeMap::<&str, Vec<&str>>::new();
-        let mut cur = None;
+        let mut enums = std::collections::BTreeMap::<&str, Vec<&str>>::new();
+        let mut cur: Option<(bool, &str)> = None;
         for l in proto.lines() {
-            if let Some(name) = l
-                .strip_prefix("message ")
-                .and_then(|r| r.split_whitespace().next())
-            {
-                cur = Some(name);
+            let head = |kw: &str| l.strip_prefix(kw).and_then(|r| r.split_whitespace().next());
+            if let Some(name) = head("message ") {
+                cur = Some((false, name));
                 bodies.insert(name, vec![]);
+            } else if let Some(name) = head("enum ") {
+                cur = Some((true, name));
+                enums.insert(name, vec![]);
             } else if l == "}" {
                 cur = None;
-            } else if let Some(m) = cur {
-                bodies.get_mut(m).unwrap().push(l.trim());
+            } else if let Some((is_enum, m)) = cur {
+                let to = if is_enum { &mut enums } else { &mut bodies };
+                to.get_mut(m).unwrap().push(l.trim());
             }
         }
-        let kind = |t: &str| -> String {
-            if enums.contains(t) {
-                "enum".into()
+        let mut used_enums = std::collections::BTreeSet::new();
+        let mut named = std::collections::BTreeSet::new();
+        let mut kind = |t: &str| -> String {
+            if enums.contains_key(t) {
+                used_enums.insert(t.to_string());
+                format!("enum {t}")
             } else if bodies.contains_key(t) {
                 format!("message {t}")
             } else {
@@ -496,6 +513,17 @@ mod version_tests {
             let body = bodies
                 .get(m.as_str())
                 .unwrap_or_else(|| panic!("mmk.proto: no message {m}"));
+            // An enum a field holds by number rather than as its type (`Hit.flags`: bit n for HitMark n) is named
+            // in the message's comments ([`BY_NUMBER`] says which are recorded).
+            for l in body {
+                if let Some((_, said)) = l.split_once("//") {
+                    named.extend(
+                        said.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                            .filter(|w| enums.contains_key(w))
+                            .map(str::to_string),
+                    );
+                }
+            }
             let mut fields: Vec<(u32, String)> = vec![];
             for (ty, num) in body.iter().filter_map(|l| field_of(l)) {
                 let (label, inner, close) =
@@ -520,7 +548,24 @@ mod version_tests {
             fields.sort();
             out += &format!("{m}: {fields:?}\n");
         }
-        out
+        let named: std::collections::BTreeSet<String> =
+            named.difference(&used_enums).cloned().collect();
+        used_enums.extend(BY_NUMBER.iter().map(|(_, e)| e.to_string()));
+        for e in &used_enums {
+            let mut values: Vec<(i32, &str)> = enums[e.as_str()]
+                .iter()
+                .filter_map(|l| {
+                    let l = l.split("//").next()?.trim();
+                    let (name, num) = l.strip_suffix(';')?.split_once('=')?;
+                    let name = name.trim();
+                    (!name.starts_with("reserved") && !name.starts_with("option "))
+                        .then_some((num.trim().parse().ok()?, name))
+                })
+                .collect();
+            values.sort();
+            out += &format!("enum {e}: {values:?}\n");
+        }
+        (out, named)
     }
 
     /// `<type> <name> = <number>;` (with `repeated`/`optional`, or a map): the type and the number.
@@ -554,7 +599,7 @@ mod version_tests {
             "the messages records hold changed: raise CODEC_VERSION, then set RECORD_SCHEMA_FNV to the new value.\n{schema}"
         );
     }
-    const RECORD_SCHEMA_FNV: &str = "083aa4c74503b7fa";
+    const RECORD_SCHEMA_FNV: &str = "5551ebc6a28884ed";
 
     /// The guard above notices what moved C2: `Hit.skill` (5) as 1.21 had it.
     #[test]
@@ -567,5 +612,31 @@ mod version_tests {
         let renamed =
             record_schema(&proto.replacen("HitSource source = 10;", "HitSource from = 10;", 1));
         assert_eq!(now, renamed);
+        // An enum's values renumbered (two swapped): old records' numbers now mean the other.
+        let swapped = record_schema(
+            &proto
+                .replacen("ACTOR_KIND_PLAYER = 2;", "ACTOR_KIND_PLAYER = 3;", 1)
+                .replacen("ACTOR_KIND_NPC = 3;", "ACTOR_KIND_NPC = 2;", 1),
+        );
+        assert_ne!(now, swapped);
+        // Every enum the recorded messages' comments name, with no recorded field of its type, is either recorded
+        // by number (its values in the guard) or said not to be recorded: a new one is decided here.
+        let (_, named) = schema_and_named(proto);
+        let decided: std::collections::BTreeSet<String> = BY_NUMBER
+            .iter()
+            .map(|(_, e)| e.to_string())
+            .chain(NAMED_ONLY.iter().map(|e| e.to_string()))
+            .collect();
+        assert_eq!(
+            named, decided,
+            "enums named in the recorded messages: add each to BY_NUMBER or NAMED_ONLY"
+        );
+        // An enum recorded by number, not as a field's type: Hit.flags holds bit n for HitMark n.
+        let marks_swapped = record_schema(
+            &proto
+                .replacen("HIT_MARK_ON_BROKEN = 1;", "HIT_MARK_ON_BROKEN = 2;", 1)
+                .replacen("HIT_MARK_BREAK = 2;", "HIT_MARK_BREAK = 1;", 1),
+        );
+        assert_ne!(now, marks_swapped);
     }
 }
