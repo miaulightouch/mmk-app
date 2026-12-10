@@ -279,6 +279,8 @@ export async function createFixture(): Promise<Backend> {
       equipmentIcons: SAMPLE_EQUIPMENT_ICONS,
       ...LOCAL_ALTERING?.names,
       ...LOCAL_NAMES,
+      // `?unreadStart`: some rows' opening times were not read (GameData.unread_start_rows).
+      ...(params.has('unreadStart') ? { unreadStartRows: { NPCShopProduct: 2, AbyssDungeonSchedule: 1 } } : {}),
     }),
     progress: () => {
       let p = LOCAL_PROGRESS ?? sampleProgress()

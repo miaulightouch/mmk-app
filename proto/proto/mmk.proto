@@ -332,6 +332,10 @@ message GameData {
   // Where the NPCs who give part-time jobs and the moon gates they send you to stand, by the internal name a job
   // names them with (ArbeitJob.npc, or `$moongate, <name>$` in its title). Since contract 1.21.
   map<string, PlaceSpot> place_spots = 55;
+  // The client's tables whose rows say when they open, where a row's start time could not be read: by table name,
+  // how many rows. An official build leaves those rows out (a row it cannot date is not shown); a local build keeps
+  // them. Empty: every row read. Since contract 1.21.
+  map<string, uint32> unread_start_rows = 56;
 }
 
 // A fixed place in a field zone. Since contract 1.21.
