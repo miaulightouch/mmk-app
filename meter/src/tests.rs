@@ -236,6 +236,40 @@ fn elsewhere_or_while_ours_is_not_known_every_hit_keeps_a_fight_going() {
 }
 
 #[test]
+fn a_fields_boss_map_is_counted_whatever_the_setting_and_split_as_a_field_is() {
+    let mine = |seq, t| hit(seq, t, 1, 9, 5, 10, 0);
+    let others = |seq, t| hit(seq, t, 2, 9, 5, 10, 0);
+    let mut f = Fights::new(20.0);
+    f.fields.insert(8);
+    f.field_boss_zones.insert(7);
+    assert!(!f.record_fields);
+    run(
+        &mut f,
+        &[
+            zone(0.0, 7),
+            ev(Kind::Actor(actor(1, ActorKind::Self_, Some("me")))),
+            mine(1, 0.0),
+            mine(2, 1.0),
+            others(3, 12.0),
+            hit(4, 18.0, 9, 1, 5, 10, 0),
+            others(5, 30.0),
+            mine(6, 35.0),
+            mine(7, 36.0),
+        ],
+    );
+    // As in a field: 29 s after our last hit, the next hit starts a new fight.
+    assert_eq!(
+        f.all()
+            .map(|x| (x.start, x.hit_count()))
+            .collect::<Vec<_>>(),
+        [(Some(0.0), 4), (Some(30.0), 3)]
+    );
+    // A field, the setting off: not counted.
+    run(&mut f, &[zone(40.0, 8), mine(8, 41.0), mine(9, 42.0)]);
+    assert!(f.current.is_empty());
+}
+
+#[test]
 fn in_a_field_a_fight_is_over_the_idle_time_after_our_own_last_hit() {
     let mut f = Fights::new(20.0);
     f.record_fields = true;
@@ -254,6 +288,101 @@ fn in_a_field_a_fight_is_over_the_idle_time_after_our_own_last_hit() {
     // One hit of ours, and 20 s since it, others still fighting: dropped.
     assert!(f.close_idle(21.0));
     assert!(f.current.is_empty() && f.done.is_empty());
+}
+
+/// Field fights in zone 7, recorded, with our character (1) known: a pet of ours is 3, of another player 4.
+fn field_fights() -> Fights {
+    let mut f = Fights::new(20.0);
+    f.record_fields = true;
+    f.fields.insert(7);
+    f.set_recording(true);
+    let pet = |id, owner| {
+        ev(Kind::Actor(v1::Actor {
+            pet: Some(50),
+            owner: Some(owner),
+            ..actor(id, ActorKind::Pet, None)
+        }))
+    };
+    run(
+        &mut f,
+        &[
+            zone(0.0, 7),
+            ev(Kind::Actor(actor(1, ActorKind::Self_, Some("me")))),
+            pet(3, 1),
+            pet(4, 2),
+        ],
+    );
+    f
+}
+
+#[test]
+fn in_a_field_our_pets_hits_keep_a_fight_going_and_other_pets_do_not() {
+    let mut f = field_fights();
+    // Ours at 0, our pet at 15 and 30, ours again at 45: no pause of 20 s on our side.
+    run(
+        &mut f,
+        &[
+            hit(1, 0.0, 1, 9, 5, 10, 0),
+            hit(2, 15.0, 3, 9, 5, 10, 0),
+            hit(3, 30.0, 3, 9, 5, 10, 0),
+            hit(4, 45.0, 1, 9, 5, 10, 0),
+        ],
+    );
+    assert_eq!(f.current.active, 45.0);
+    assert!(f.done.is_empty());
+    // Another player's pet at 50 keeps nothing going: ours at 70, 25 s after our last, is a new fight's.
+    run(
+        &mut f,
+        &[hit(5, 50.0, 4, 9, 5, 10, 0), hit(6, 70.0, 1, 9, 5, 10, 0)],
+    );
+    assert_eq!(f.current.active, 70.0);
+    assert_eq!(f.current.start, Some(70.0));
+    assert_eq!(f.done.len(), 1);
+}
+
+#[test]
+fn in_a_field_what_comes_after_the_idle_time_is_not_the_fights() {
+    let mut f = field_fights();
+    // Ours at 0 and 1, another player's at 12: the idle time ends at 21, not 32.
+    run(
+        &mut f,
+        &[
+            hit(1, 0.0, 1, 9, 5, 10, 0),
+            hit(2, 1.0, 1, 9, 5, 10, 0),
+            hit(3, 12.0, 2, 9, 5, 10, 0),
+        ],
+    );
+    let recorded = |f: &mut Fights| -> u32 {
+        f.take_records()
+            .iter()
+            .map(|o| match o {
+                record::Out::Events { count, .. } => *count,
+                _ => 0,
+            })
+            .sum()
+    };
+    assert_eq!(recorded(&mut f), 3);
+    // A skill use and an effect at 25: after the idle time, so neither the fight's skill use nor in its record.
+    run(
+        &mut f,
+        &[
+            ev(Kind::Cast(v1::Cast {
+                t: 25.0,
+                src: 1,
+                skill: 6,
+            })),
+            ev(Kind::Effect(v1::Effect {
+                t: 25.0,
+                entity: 9,
+                instance: 1,
+                key: 5,
+                stacks: 1,
+                caster: 1,
+            })),
+        ],
+    );
+    assert!(!f.current.casts.contains_key(&1));
+    assert_eq!(recorded(&mut f), 0);
 }
 
 #[test]
