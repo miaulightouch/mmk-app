@@ -3,7 +3,7 @@
 //!
 //! - `<dir>/game.pb`: one line with `GameData.version`, then the contract's `GameData`.
 //! - `<dir>/icons/<skill|job>/<name>.png`, and `<dir>/icons/stamp` = `GameData.icons_version`.
-use crate::mmk_core::Core;
+use crate::mmk_core::{Core, Requests};
 use crate::progress::AlterStation;
 use crate::{log, tracker, web};
 use mmk_proto::Message;
@@ -17,9 +17,15 @@ use tauri::AppHandle;
 
 const FILE: &str = "game.pb";
 
-/// The game data of the installed client: from the cache in `dir` while the client is unchanged (handed to the
-/// core), otherwise read by the core (a few seconds) and cached.
-pub fn load(dec: &Core, dir: &Path, region: &str) -> Result<v1::GameData, String> {
+/// The game data of `region`'s installed client: from the cache in `dir` while the client is unchanged (handed to
+/// the core), otherwise read by the core (a few seconds) and cached. Game data of another service is refused.
+pub fn load(dec: &impl Requests, dir: &Path, region: &str) -> Result<v1::GameData, String> {
+    let g = read(dec, dir, region)?;
+    of_service(&g, region)?;
+    Ok(g)
+}
+
+fn read(dec: &impl Requests, dir: &Path, region: &str) -> Result<v1::GameData, String> {
     let path = dir.join(FILE);
     let known = crate::fs::read("game data cache", &path)
         .and_then(|b| {
@@ -1233,13 +1239,10 @@ pub(crate) fn load_game(
         let Some(dec) = crate::mmk_core::get() else {
             return;
         };
-        let g = match load(&dec, &dir, region) {
+        let g = match load(&*dec, &dir, region) {
             Ok(g) => g,
             Err(e) => return log::warn(format_args!("game data ({region}): {e}")),
         };
-        if let Err(e) = of_service(&g, region) {
-            return log::warn(format_args!("game data: {e}"));
-        }
         if let Some(c) = &g.calc
             && let Some(r) = &c.rules
         {
@@ -1368,6 +1371,34 @@ mod tests {
         assert!(of_service(&v1::GameData::default(), "tw").is_err());
         // No service told, for one not known: not taken as a match.
         assert!(of_service(&v1::GameData::default(), "kr").is_err());
+    }
+
+    /// A core that answers LoadGameData with `0` and acks the rest.
+    struct Answers(v1::GameData);
+
+    impl Requests for Answers {
+        fn call(&self, k: request::Kind) -> Result<response::Kind, String> {
+            Ok(match k {
+                request::Kind::LoadGameData(_) => response::Kind::GameData(self.0.clone()),
+                _ => response::Kind::Ack(Default::default()),
+            })
+        }
+    }
+
+    #[test]
+    fn game_data_of_another_service_is_not_loaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let of = |r: v1::Region| {
+            Answers(v1::GameData {
+                version: "v1".into(),
+                service: r as i32,
+                ..Default::default()
+            })
+        };
+        let g = load(&of(v1::Region::Tw), dir.path(), "tw").unwrap();
+        assert_eq!(g.service(), v1::Region::Tw);
+        let e = load(&of(v1::Region::Jp), dir.path(), "tw").unwrap_err();
+        assert!(e.contains("not the tw one"), "{e}");
     }
 
     #[test]

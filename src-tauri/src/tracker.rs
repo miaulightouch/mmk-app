@@ -441,6 +441,19 @@ mod tests {
         );
         assert!(a.change.closed && a.change.world);
         assert_eq!(t.fights.zone, None);
+        // Alone in its batch: who is who changed all the same (worth saving).
+        let reset = v1::Event {
+            kind: Some(Kind::CoreReset(v1::CoreReset::default())),
+        };
+        let a = t.apply(
+            [v1::Events {
+                t: 4.0,
+                events: vec![reset],
+                message: None,
+            }],
+            &mut news,
+        );
+        assert!(a.change.world);
     }
 
     #[test]
