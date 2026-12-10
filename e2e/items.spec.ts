@@ -97,16 +97,19 @@ test('items: a picture that did not load is asked for again later, and shown', a
       ? route.fulfill({ contentType: 'image/png', body: 'not a picture' })
       : route.fulfill({ contentType: 'image/png', body: Buffer.from(PNG, 'base64') })
   })
+  // The clock stands still from here: the wait starts at the failure and moves only by the fast-forwards below, not by
+  // the real time the test spends waiting on the page.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
   await page.evaluate(() => (location.hash = '#/items'))
   const missing = page.locator('[data-item][data-key="3"]')
   await expect(missing).toContainText('無圖')
   await expect(missing.locator('img')).toHaveCount(0)
   expect(asked).toBe(1)
-  // Not halfway through the first wait (the names store's ICON_RETRY_MS, 30 s), then again by itself once it is over.
-  // Halves, not 29 s and 1 s: the clock also runs on in real time while the test waits on the page.
-  await page.clock.fastForward(15_000)
+  // Not just before the first wait (the names store's ICON_RETRY_MS, 30 s) is over, then again by itself once it is.
+  await page.clock.fastForward(29_000)
   await expect(missing.locator('img')).toHaveCount(0)
-  await page.clock.fastForward(15_000)
+  expect(asked).toBe(1)
+  await page.clock.fastForward(1_000)
   await expect(missing.locator('img')).toHaveCount(1)
   expect(asked).toBe(2)
 })
