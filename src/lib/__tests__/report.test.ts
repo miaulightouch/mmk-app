@@ -25,11 +25,11 @@ test('only the last few are kept, and a non-Error is shown as text', () => {
 test('a failure the backend tells is kept for the status bar, once while it lasts', () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   report('save', { show: true })(new Error('disk full'))
-  for (let i = 0; i < 5; i++) showProblem({ where: 'err.progress.unreadable', message: 'progress.json' })
-  expect(problems.value.map((p) => [p.where, p.message])).toEqual([
-    ['save', 'disk full'],
-    ['err.progress.unreadable', 'progress.json'],
-  ])
+  for (let i = 0; i < 5; i++)
+    showProblem({ where: 'err.progress.unreadable', message: { key: 'err.progress.unreadable', params: {} } })
+  expect(problems.value.map((p) => p.where)).toEqual(['save', 'err.progress.unreadable'])
+  // Shown in the page's language.
+  expect(problems.value[1]!.message).toMatch(/進度檔/)
 })
 
 test('a failure the backend says is over leaves the list, the others stay', () => {

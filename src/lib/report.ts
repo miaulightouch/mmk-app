@@ -2,6 +2,7 @@
 // It says what failed in the console, and keeps the last few for the status bar to show when the user asked for the
 // action (`show`); a background read that failed is only logged.
 import { shallowRef } from 'vue'
+import { host } from '@/lib/i18n'
 
 export type Problem = { where: string; message: string; at: number }
 
@@ -23,10 +24,12 @@ export function report(where: string, opts: { show?: boolean } = {}): (e: unknow
   }
 }
 
-/** A failure the backend tells (`problem` event; `where` is an `err.…` key): kept for the status bar like a shown
- * `report`. Told again while it lasts, it stays one entry (the newest), so it does not push the others out. */
-export function showProblem(p: { where: string; message: string }) {
-  problems.value = [...problems.value.filter((x) => x.where !== p.where), { ...p, at: Date.now() }].slice(-KEEP)
+/** A failure the backend tells (`problem` event: `where` its kind, `message` a backend text, see `host`): kept for the
+ * status bar like a shown `report`. Told again while it lasts, it stays one entry (the newest), so it does not push
+ * the others out. */
+export function showProblem(p: { where: string; message: unknown }) {
+  const shown = { where: p.where, message: host(p.message), at: Date.now() }
+  problems.value = [...problems.value.filter((x) => x.where !== p.where), shown].slice(-KEEP)
 }
 
 /** A failure the backend told is over (`problem-gone`, with its key): its entry goes. */

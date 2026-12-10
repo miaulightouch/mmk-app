@@ -69,7 +69,7 @@ export async function connect() {
     listen<BarterTrack>('barter', (b) => barter.apply(b)),
     // A notice, in this device's language; the list again after a reconnect (lib/web.ts).
     listen<Notification>('notify', (n) => notify.hear(n)),
-    listen<{ where: string; message: string }>('problem', showProblem),
+    listen<{ where: string; message: unknown }>('problem', showProblem),
     listen<string>('problem-gone', problemGone),
     listen('notices', () => notify.load()),
     // Changed outside the settings page (`MMK.exe --web on|off`).

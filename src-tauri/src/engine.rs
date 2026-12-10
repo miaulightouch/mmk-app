@@ -637,8 +637,8 @@ impl Ctx {
         let mut first = true;
         let mut last_flush = Instant::now();
         let mut stopping = false;
-        // The progress file's trouble told to the page, if any (its `err.…` key): told gone once it is over.
-        let mut progress_problem: Option<&'static str> = None;
+        // The progress file's trouble told to the page, if any: told gone once it is over.
+        let mut progress_problem: Option<crate::msg::Msg> = None;
         loop {
             if self.stop.load(Ordering::Relaxed) && !stopping {
                 // What the core still has comes in after it stops capturing.
@@ -751,21 +751,27 @@ impl Ctx {
                 });
                 let trouble = match now {
                     crate::progress::Saved::Written | crate::progress::Saved::Reopened => None,
-                    crate::progress::Saved::Unreadable => Some("err.progress.unreadable"),
-                    crate::progress::Saved::Unwritable => Some("err.progress.unwritable"),
+                    crate::progress::Saved::Unreadable => {
+                        Some(crate::msg::Msg::key("err.progress.unreadable"))
+                    }
+                    crate::progress::Saved::Unwritable => {
+                        Some(crate::msg::Msg::key("err.progress.unwritable"))
+                    }
                 };
-                if let Some(over) = progress_problem.filter(|k| Some(*k) != trouble) {
-                    crate::web::emit(&self.app, "problem-gone", over);
+                if let Some(over) = progress_problem
+                    .as_ref()
+                    .filter(|m| Some(*m) != trouble.as_ref())
+                {
+                    crate::web::emit(&self.app, "problem-gone", crate::web::Problem::kind(over));
                 }
-                if let Some(k) = trouble {
+                if let Some(m) = &trouble {
+                    // No path in it: it holds the Windows user name, and web clients get it too.
                     crate::web::emit(
                         &self.app,
                         "problem",
-                        // The status bar shows `message` through the page's host texts: the key says it all (no
-                        // path: it holds the Windows user name, and web clients get it too).
                         crate::web::Problem {
-                            r#where: k.into(),
-                            message: k.into(),
+                            r#where: crate::web::Problem::kind(m),
+                            message: m.clone(),
                         },
                     );
                 }

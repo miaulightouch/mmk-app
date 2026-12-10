@@ -92,13 +92,22 @@ impl Hub {
     }
 }
 
-/// A failure the user is to see (the status bar): `where` names it (the page keeps one of each, and drops it on
-/// `problem-gone`), `message` is what is shown, a backend text key (`err.…`) the page translates. No paths: web
-/// clients get it too.
+/// A failure the user is to see (the status bar): `where` names its kind (the page keeps one of each, and drops it on
+/// `problem-gone`), `message` is what is shown (the page puts it in its language). No paths: web clients get it too.
 #[derive(Clone, Debug, Serialize)]
 pub struct Problem {
     pub r#where: String,
-    pub message: String,
+    pub message: crate::msg::Msg,
+}
+
+impl Problem {
+    /// The kind of a problem told as `m`: its key (a text not ours is its own kind).
+    pub fn kind(m: &crate::msg::Msg) -> String {
+        match m {
+            crate::msg::Msg::Key { key, .. } => key.clone(),
+            crate::msg::Msg::Text(t) => t.clone(),
+        }
+    }
 }
 
 /// Send an event to the app's window and to web clients.
