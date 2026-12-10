@@ -144,7 +144,7 @@ for (const f of git('ls-files', '-z').split('\0').filter(Boolean)) {
 }
 
 if (history) {
-  scanCommitEmails(['--all'], 'history')
+  scanCommitEmails(['HEAD'], 'history') // this checkout's own history: a PR is checked for its commits, other branches by their own PRs
   // Every line ever added on any ref, with the file it went into.
   let file = ''
   for (const l of git('log', '--all', '-p', '-U0', '--no-color', '--format=@@commit %h').split('\n')) {
