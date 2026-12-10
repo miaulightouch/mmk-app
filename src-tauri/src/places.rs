@@ -51,26 +51,50 @@ impl Places {
     /// Keep in `path` from now on, taking in what is there (what was seen before it was attached stays); `shipped`:
     /// what the core ships with. A file that cannot be read is moved aside (`.bad`), not written over.
     pub fn attach(&mut self, path: PathBuf, shipped: HashMap<String, PlaceSpot>) {
-        match std::fs::read(&path) {
+        self.shipped = shipped;
+        // Only written to once what is there was taken in or moved aside: never written over unread.
+        let writable = match std::fs::read(&path) {
             Ok(b) => match serde_json::from_slice::<HashMap<String, Learned>>(&b) {
                 Ok(kept) => {
                     for (k, v) in kept {
                         self.learned.entry(k).or_insert(v);
                     }
+                    true
                 }
                 Err(e) => {
-                    log::warn(format_args!(
-                        "places: {} is not readable ({e}); moved aside",
-                        path.display()
-                    ));
-                    let _ = std::fs::rename(&path, path.with_extension("json.bad"));
+                    let bad = path.with_extension("json.bad");
+                    match std::fs::rename(&path, &bad) {
+                        Ok(()) => {
+                            log::warn(format_args!(
+                                "places: {} is not readable ({e}); moved to {}",
+                                path.display(),
+                                bad.display()
+                            ));
+                            true
+                        }
+                        Err(r) => {
+                            log::warn(format_args!(
+                                "places: {} is not readable ({e}) and could not be moved aside ({r}); \
+                                 places seen are not kept this time",
+                                path.display()
+                            ));
+                            false
+                        }
+                    }
                 }
             },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => log::warn(format_args!("places: {}: {e}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+            Err(e) => {
+                log::warn(format_args!(
+                    "places: {}: {e}; places seen are not kept this time",
+                    path.display()
+                ));
+                false
+            }
+        };
+        if writable {
+            self.path = Some(path);
         }
-        self.shipped = shipped;
-        self.path = Some(path);
     }
 
     /// A place seen in `zone` (0: not known, which tells nothing). True if what is kept changed.
@@ -258,6 +282,25 @@ mod tests {
         assert!(!p.seen(8, "Alvin", 5.0, 6.0));
         assert_eq!(p.drift, 2);
         assert_eq!(p.merged(&shipped)["Alvin"].zone, 9);
+    }
+
+    #[test]
+    fn a_bad_file_that_cannot_be_moved_aside_is_not_written_over() {
+        let dir = std::env::temp_dir().join(format!("mmk-places-stuck-{}", std::process::id()));
+        // A folder (with something in it) where the bad file would go: the move fails.
+        std::fs::create_dir_all(dir.join("places-tw.json.bad").join("x")).unwrap();
+        let path = dir.join("places-tw.json");
+        std::fs::write(&path, b"not json").unwrap();
+        let mut p = Places::default();
+        p.attach(path.clone(), HashMap::new());
+        assert!(p.path.is_none());
+        p.seen(7, "Nerys", 1.0, 2.0);
+        p.seen(7, "Nerys", 1.0, 2.0);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!(std::fs::read(&path).unwrap(), b"not json");
+        // Still used while the app runs.
+        assert!(p.merged(&HashMap::new()).contains_key("Nerys"));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
