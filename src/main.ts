@@ -21,7 +21,7 @@ if (!inTauri) {
   // Saved fights the app produced: `npm run dev:ui`, and the UI's tests (e2e/). With ?k=, the web view of a running MMK.
   if (import.meta.env.DEV && !q.has('k')) useBackend(await (await import('./dev/fixture')).createFixture())
   else {
-    useBackend((await import('./lib/web')).createWeb())
+    useBackend(await (await import('./lib/web')).createWeb())
     ;(await import('./lib/awake')).keepAwake()
   }
 }

@@ -2,7 +2,9 @@
 //!
 //! Off unless turned on in the settings. Listens on every interface (LAN, Tailscale, ...).
 //! `/api/<command>` answers the read-only commands and `/api/events` streams the UI events as
-//! server-sent events; both, and `/icon/...`, need the access key (`?k=` or `x-mmk-key`).
+//! server-sent events; both, and `/icon/...` and `/ext/...`, need the access key: commands in `x-mmk-key`, and what a
+//! page loads by address in the cookie `/api/session` sets for a page that gave it. Never in an address: the link that
+//! opens the page has it (`?k=`), and the page moves it out of the address bar first thing (src/lib/web.ts).
 //! `/health` says what is running (version, commit, capture state, whether a fight is going on) without the key,
 //! to this PC only. Everything else is the app's own frontend, served from the binary.
 //!
@@ -789,7 +791,7 @@ async fn serve(listener: tokio::net::TcpListener, router: Router, app: AppHandle
                 return;
             };
             if first[0] != 0x16 {
-                return serve_connection(stream, router).await;
+                return serve_connection(stream, router.layer(Extension(Tls(false)))).await;
             }
             let config = match app.state::<Hub>().https.lock().as_ref() {
                 Some(crate::tailscale::Https::Ready { config, .. }) => config.clone(),
@@ -797,7 +799,7 @@ async fn serve(listener: tokio::net::TcpListener, router: Router, app: AppHandle
             };
             let accept = tokio_rustls::TlsAcceptor::from(config).accept(stream);
             if let Ok(Ok(s)) = tokio::time::timeout(Duration::from_secs(10), accept).await {
-                serve_connection(s, router).await;
+                serve_connection(s, router.layer(Extension(Tls(true)))).await;
             }
         });
     }
@@ -819,6 +821,7 @@ fn router(app: AppHandle) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/api/events", get(events))
+        .route("/api/session", post(session))
         .route("/api/{cmd}", post(call))
         .route("/icon/{kind}/{name}", get(icon))
         .route("/ext/{id}/{*path}", get(ext_file))
@@ -847,25 +850,91 @@ fn same_key(given: &str, key: &str) -> bool {
             == 0
 }
 
-fn role(app: &AppHandle, headers: &HeaderMap, query: &HashMap<String, String>) -> Role {
-    let hub = app.state::<Hub>();
-    let given = headers
-        .get("x-mmk-key")
-        .and_then(|v| v.to_str().ok())
-        .or(query.get("k").map(String::as_str))
-        .unwrap_or("");
+/// The cookie `/api/session` sets: the key, for what a page loads by address.
+const COOKIE: &str = "mmk_key";
+/// How long the cookie is kept (400 days, the most browsers keep one); each page opened sets it again.
+const COOKIE_SECS: u64 = 400 * 24 * 3600;
+
+/// How a request may carry the key. Never in its address: an address ends up in logs, a browser's history and a copied
+/// link.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Carried {
+    /// `x-mmk-key` only: commands, which a page sends itself. A cookie is not taken for them, so a page of another
+    /// site (another port of this PC is the same site to a browser) cannot send one with ours.
+    Header,
+    /// `x-mmk-key`, or the cookie: what a page loads by address (events, icons, an extension's files), which carries
+    /// no header.
+    HeaderOrCookie,
+}
+
+/// The value of cookie `name` in a request's `Cookie` headers.
+fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .find_map(|pair| {
+            let (k, v) = pair.trim().split_once('=')?;
+            (k == name).then_some(v)
+        })
+}
+
+/// The key a request gives, as `carried` allows.
+fn given_key(headers: &HeaderMap, carried: Carried) -> &str {
+    let header = headers.get("x-mmk-key").and_then(|v| v.to_str().ok());
+    match carried {
+        Carried::Header => header,
+        Carried::HeaderOrCookie => header.or_else(|| cookie(headers, COOKIE)),
+    }
+    .unwrap_or("")
+}
+
+/// What `given` lets a request do.
+fn role_of(given: &str, view: &str, admin: &str) -> Role {
     // Checked both, so the time taken does not say which key was near.
-    let admin = same_key(given, &hub.admin_key.lock());
-    let view = same_key(given, &hub.key.lock());
-    match (admin, view) {
+    match (same_key(given, admin), same_key(given, view)) {
         (true, _) => Role::Admin,
         (_, true) => Role::View,
         _ => Role::None,
     }
 }
 
-fn authorized(app: &AppHandle, headers: &HeaderMap, query: &HashMap<String, String>) -> bool {
-    role(app, headers, query) != Role::None
+fn role(app: &AppHandle, headers: &HeaderMap, carried: Carried) -> Role {
+    let hub = app.state::<Hub>();
+    let (view, admin) = (hub.key.lock().clone(), hub.admin_key.lock().clone());
+    role_of(given_key(headers, carried), &view, &admin)
+}
+
+fn authorized(app: &AppHandle, headers: &HeaderMap) -> bool {
+    role(app, headers, Carried::HeaderOrCookie) != Role::None
+}
+
+/// Whether a connection came over https (the tailnet's), on each of its requests: a cookie set over it is `Secure`.
+#[derive(Clone, Copy)]
+struct Tls(bool);
+
+/// The cookie that lets what a page loads by address in, for a request that gave a key in `x-mmk-key`.
+fn session_cookie(key: &str, tls: bool) -> String {
+    let secure = if tls { "; Secure" } else { "" };
+    format!("{COOKIE}={key}; Path=/; Max-Age={COOKIE_SECS}; HttpOnly; SameSite=Strict{secure}")
+}
+
+/// A page opened with a key: answers with the cookie its events, icons and extension pages are loaded with.
+async fn session(
+    AxState(app): AxState<AppHandle>,
+    Extension(Tls(tls)): Extension<Tls>,
+    headers: HeaderMap,
+) -> Response {
+    if role(&app, &headers, Carried::Header) == Role::None {
+        return denied();
+    }
+    let key = given_key(&headers, Carried::Header);
+    (
+        StatusCode::NO_CONTENT,
+        [(header::SET_COOKIE, session_cookie(key, tls))],
+    )
+        .into_response()
 }
 
 /// Where a connection comes from, on each of its requests.
@@ -934,7 +1003,7 @@ async fn events(
     headers: HeaderMap,
     Query(q): Query<HashMap<String, String>>,
 ) -> Response {
-    if !authorized(&app, &headers, &q) {
+    if !authorized(&app, &headers) {
         return denied();
     }
     let hub = app.state::<Hub>();
@@ -977,11 +1046,10 @@ async fn call(
     AxState(app): AxState<AppHandle>,
     Path(cmd): Path<String>,
     headers: HeaderMap,
-    Query(q): Query<HashMap<String, String>>,
     body: String,
 ) -> Response {
     use crate::commands::{Args, Refused};
-    let who = role(&app, &headers, &q);
+    let who = role(&app, &headers, Carried::Header);
     if who == Role::None {
         return denied();
     }
@@ -1008,9 +1076,8 @@ async fn icon(
     AxState(app): AxState<AppHandle>,
     Path((kind, name)): Path<(String, String)>,
     headers: HeaderMap,
-    Query(q): Query<HashMap<String, String>>,
 ) -> Response {
-    if !authorized(&app, &headers, &q) {
+    if !authorized(&app, &headers) {
         return denied();
     }
     match crate::game::icon_bytes(&format!("{kind}/{name}")) {
@@ -1031,9 +1098,8 @@ async fn ext_file(
     AxState(app): AxState<AppHandle>,
     Path((id, path)): Path<(String, String)>,
     headers: HeaderMap,
-    Query(q): Query<HashMap<String, String>>,
 ) -> Response {
-    if !authorized(&app, &headers, &q) {
+    if !authorized(&app, &headers) {
         return denied();
     }
     match crate::ext::file(&app, &format!("/{id}/{path}")) {
@@ -1161,6 +1227,63 @@ mod tests {
         assert!(!same_key("", "") && !same_key("abc", ""));
     }
 
+    fn headers(pairs: &[(&'static str, &str)]) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        for (k, v) in pairs {
+            h.append(*k, HeaderValue::from_str(v).unwrap());
+        }
+        h
+    }
+
+    #[test]
+    fn a_cookie_is_found_by_its_whole_name_among_others() {
+        let h = headers(&[
+            ("cookie", "a=1; mmk_key_old=x"),
+            ("cookie", " b=2 ;mmk_key=abc; c=3"),
+        ]);
+        assert_eq!(cookie(&h, "mmk_key"), Some("abc"));
+        assert_eq!(cookie(&h, "b"), Some("2"));
+        assert_eq!(cookie(&h, "mmk"), None);
+        assert_eq!(cookie(&headers(&[]), "mmk_key"), None);
+    }
+
+    #[test]
+    fn commands_take_the_key_from_the_header_only_and_what_is_loaded_by_address_from_the_cookie_too()
+     {
+        let both = headers(&[("x-mmk-key", "h"), ("cookie", "mmk_key=c")]);
+        assert_eq!(given_key(&both, Carried::Header), "h");
+        assert_eq!(given_key(&both, Carried::HeaderOrCookie), "h");
+        let cookie_only = headers(&[("cookie", "mmk_key=c")]);
+        assert_eq!(given_key(&cookie_only, Carried::Header), "");
+        assert_eq!(given_key(&cookie_only, Carried::HeaderOrCookie), "c");
+        assert_eq!(
+            role_of(given_key(&cookie_only, Carried::Header), "c", "a"),
+            Role::None
+        );
+        assert_eq!(
+            role_of(given_key(&cookie_only, Carried::HeaderOrCookie), "c", "a"),
+            Role::View
+        );
+    }
+
+    #[test]
+    fn the_admin_key_wins_and_a_wrong_or_empty_one_is_nothing() {
+        assert_eq!(role_of("a", "v", "a"), Role::Admin);
+        assert_eq!(role_of("v", "v", "a"), Role::View);
+        assert_eq!(role_of("x", "v", "a"), Role::None);
+        // Admin mode off: no admin key.
+        assert_eq!(role_of("", "v", ""), Role::None);
+    }
+
+    #[test]
+    fn the_cookie_is_for_the_server_only_and_secure_over_https() {
+        let c = session_cookie("k1", false);
+        assert_eq!(
+            c,
+            format!("mmk_key=k1; Path=/; Max-Age={COOKIE_SECS}; HttpOnly; SameSite=Strict")
+        );
+        assert_eq!(session_cookie("k1", true), format!("{c}; Secure"));
+    }
     #[test]
     fn health_is_for_this_pc_only() {
         let ip = |s: &str| s.parse::<std::net::IpAddr>().unwrap();
