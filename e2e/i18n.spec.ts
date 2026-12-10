@@ -3,7 +3,7 @@
 // each page in each language is kept there (for a look at how long texts fit).
 import { mkdirSync } from 'node:fs'
 import zhTW from '../src/locales/zh-TW'
-import { EFFECTS, expect, open, show, test } from './lib'
+import { EFFECTS, expect, go, open, settle, show, test } from './lib'
 
 const LANGS = [
   { id: 'ja', nav: ['ダメージメーター', '戦闘分析', 'デイリー／ウィークリー'], settings: '設定' },
@@ -31,8 +31,8 @@ for (const l of LANGS) {
     await open(page, { fights: [EFFECTS], viewer: true })
     await show(page, EFFECTS)
     for (const p of PAGES) {
-      await page.evaluate((h) => (location.hash = h), p)
-      await page.waitForTimeout(600)
+      await go(page, p)
+      await settle(page)
       await page.screenshot({ path: `${dir}/${l.id}-${info.project.name}-${p.replace(/\W/g, '') || 'meter'}.png` })
     }
   })
@@ -197,22 +197,9 @@ test('no page shows a key where its text should be, in any language', async ({ p
     await page.evaluate((id) => localStorage.setItem('mmk.lang', JSON.stringify(id)), lang)
     await page.reload()
     for (const r of ROUTES) {
-      await page.evaluate((h) => (location.hash = h), r)
-      // The router changes its route only once the page's code is loaded: then the page read below is the one asked
-      // for, and no import is in flight when the next language reloads. (A fixed 250 ms wait failed on WebKit with
-      // "Importing a module script failed"; that an import cut off by the reload is the cause is my inference: WebKit
-      // was not available to reproduce it.)
-      await page.waitForFunction((h) => {
-        const app = (
-          document.querySelector('#app') as {
-            __vue_app__?: {
-              config: { globalProperties: { $router?: { currentRoute: { value: { fullPath: string } } } } }
-            }
-          } | null
-        )?.__vue_app__
-        const router = app?.config.globalProperties.$router
-        return !!router && `#${router.currentRoute.value.fullPath}` === (h || '#/')
-      }, r)
+      // go(): no import is in flight when the next language reloads. (A fixed 250 ms wait failed on WebKit with
+      // "Importing a module script failed"; that an import cut off by the reload is the cause is my inference.)
+      await go(page, r)
       // What a person can read: text, and the attributes that carry words.
       const seen = await page.evaluate((ks) => {
         const known = new Set(ks)

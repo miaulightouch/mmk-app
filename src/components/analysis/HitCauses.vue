@@ -95,6 +95,9 @@ const { schedule } = useCanvas(canvas, ({ w, h, begin }) => {
   const ya = yaxis(h)
   const Y = ya.Y
   const plot = { left: PAD.l, right: w - PAD.r, top: PAD.t, height: ph }
+  // Where it drew, for tests to find a hit's dot with the chart's own geometry (e2e/lib.ts plotOf): the plot in CSS
+  // px of the canvas, as drawn at this size, and the seconds and damage at its edges.
+  canvas.value!.dataset.plot = JSON.stringify({ w, h, ...plot, from: ax.from, to: ax.to, lo: ya.lo, hi: ya.hi })
   drawYGrid(ctx, plot, ya.hi, 3, t, ya.lo)
   drawXLabels(ctx, ax.from, ax.to, Math.max(3, Math.floor(w / 70)), X, h - PAD.b + 6, t)
   ctx.save()
