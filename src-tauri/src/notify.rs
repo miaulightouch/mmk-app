@@ -440,10 +440,7 @@ fn altering(
             };
             if let Some(lead) = all {
                 out.push(Planned {
-                    key: format!(
-                        "alteringAll:{}:{:?}:{}",
-                        c.name, q.facility, last.end as i64
-                    ),
+                    key: format!("alteringAll:{}:{:?}:{}", c.id, q.facility, last.end as i64),
                     at: last.end - lead,
                     until: last.end + LATE,
                     character: c.name.clone(),
@@ -463,7 +460,7 @@ fn altering(
                 out.push(Planned {
                     key: format!(
                         "altering:{}:{:?}:{}:{}",
-                        c.name, q.facility, w.item, w.end as i64
+                        c.id, q.facility, w.item, w.end as i64
                     ),
                     at: w.end - lead,
                     until: w.end + LATE,
@@ -541,7 +538,7 @@ fn missions(
             Subject::Weekly { left, reset }
         };
         out.push(Planned {
-            key: format!("{name}:{}:{}", c.name, reset as i64),
+            key: format!("{name}:{}:{}", c.id, reset as i64),
             at,
             until: reset + GRACE,
             character: c.name.clone(),
@@ -576,7 +573,7 @@ fn restock(p: &Progress, names: &GameNames, tracked: &[u32], now: f64, out: &mut
         let by_reset = sold_out(names, &tracked, c, now, |pr| {
             (pr.scope != BarterScope::Account).then(|| own.get(&pr.key).copied())
         });
-        push_restock(by_reset, &c.name, out);
+        push_restock(by_reset, &c.id, &c.name, out);
     }
     // The resets are the game's, the same for every character: those of the one told of last.
     if let Some(c) = p
@@ -588,7 +585,7 @@ fn restock(p: &Progress, names: &GameNames, tracked: &[u32], now: f64, out: &mut
         let by_reset = sold_out(names, &tracked, c, now, |pr| {
             (pr.scope == BarterScope::Account).then(|| latest.get(&pr.key).copied())
         });
-        push_restock(by_reset, "", out);
+        push_restock(by_reset, "", "", out);
     }
 }
 
@@ -646,8 +643,14 @@ fn sold_out(
     by_reset
 }
 
-/// One notice per reset; `who` is the character, or empty for the account (no character is named so: its key is its own).
-fn push_restock(by_reset: HashMap<i64, Vec<String>>, who: &str, out: &mut Vec<Planned>) {
+/// One notice per reset; `who` is the character's key and `name` its name, both empty for the account (no character's
+/// key is empty: the account's notice key is its own).
+fn push_restock(
+    by_reset: HashMap<i64, Vec<String>>,
+    who: &str,
+    name: &str,
+    out: &mut Vec<Planned>,
+) {
     for (reset, mut items) in by_reset {
         items.dedup();
         let at = reset as f64;
@@ -655,7 +658,7 @@ fn push_restock(by_reset: HashMap<i64, Vec<String>>, who: &str, out: &mut Vec<Pl
             key: format!("barter:{who}:{reset}"),
             at,
             until: at + LATE,
-            character: who.to_string(),
+            character: name.to_string(),
             subject: Subject::Barter { items },
         });
     }
@@ -683,7 +686,7 @@ fn quests(p: &Progress, names: &GameNames, lead: f64, out: &mut Vec<Planned>) {
             push_quest(
                 out,
                 c,
-                format!("quest:{}:{}:{}", c.name, q.instance, q.deadline as i64),
+                format!("quest:{}:{}:{}", c.id, q.instance, q.deadline as i64),
                 title,
                 q.deadline,
                 lead,
@@ -705,7 +708,7 @@ fn quests(p: &Progress, names: &GameNames, lead: f64, out: &mut Vec<Planned>) {
             push_quest(
                 out,
                 c,
-                format!("job:{}:{}:{}", c.name, j.quest, j.deadline as i64),
+                format!("job:{}:{}:{}", c.id, j.quest, j.deadline as i64),
                 game_text(title, names),
                 j.deadline,
                 lead,
@@ -1296,13 +1299,24 @@ mod tests {
         n
     }
 
+    /// The character `name`, of the key `id(name)`.
     fn character(name: &str) -> CharacterProgress {
         CharacterProgress {
+            id: id(name).into(),
             name: name.into(),
             updated: NOW - 100.0,
             daily_reset: NOW + 3600.0,
             weekly_reset: NOW + 3.0 * DAY,
             ..Default::default()
+        }
+    }
+
+    /// The sample characters' keys: told apart by these, not by their names.
+    fn id(name: &str) -> &'static str {
+        match name {
+            "甲" => "101",
+            "乙" => "102",
+            _ => "199",
         }
     }
 
@@ -1347,7 +1361,7 @@ mod tests {
             ..Default::default()
         };
         let plan = plan(&p, &names(), None, &rules, NOW);
-        assert_eq!(keys(&plan), ["altering:甲:Metal:5:1800000600"]);
+        assert_eq!(keys(&plan), ["altering:101:Metal:5:1800000600"]);
         assert_eq!(plan[0].at, NOW + 600.0);
         assert_eq!(
             words(&plan[0].subject, "甲", plan[0].at, Language::ZhTw),
@@ -1421,9 +1435,9 @@ mod tests {
         assert_eq!(
             keys(&both),
             [
-                "altering:甲:Metal:5:1800000600",
-                "altering:甲:Metal:5:1800001200",
-                "alteringAll:甲:Metal:1800001800",
+                "altering:101:Metal:5:1800000600",
+                "altering:101:Metal:5:1800001200",
+                "alteringAll:101:Metal:1800001800",
             ]
         );
         assert_eq!(
@@ -1438,7 +1452,7 @@ mod tests {
         let one = plan(&p, &names(), None, &only_altering(Some(0), None), NOW);
         assert_eq!(one.len(), 3);
         let all = plan(&p, &names(), None, &only_altering(None, Some(0)), NOW);
-        assert_eq!(keys(&all), ["alteringAll:甲:Metal:1800001800"]);
+        assert_eq!(keys(&all), ["alteringAll:101:Metal:1800001800"]);
         // Other leads: the last work's notice is its own moment, so both are told.
         let apart = plan(&p, &names(), None, &only_altering(Some(5), Some(0)), NOW);
         assert_eq!(apart.len(), 4);
@@ -1450,7 +1464,7 @@ mod tests {
             &only_altering(Some(0), Some(0)),
             NOW,
         );
-        assert_eq!(keys(&lone), ["alteringAll:甲:Metal:1800000060"]);
+        assert_eq!(keys(&lone), ["alteringAll:101:Metal:1800000060"]);
         // Ahead of time, in each language.
         let soon = plan(&p, &names(), None, &only_altering(None, Some(10)), NOW);
         assert_eq!(
@@ -1563,7 +1577,7 @@ mod tests {
         barter.sort_by_key(|x| x.character.is_empty());
         assert_eq!(
             barter.iter().map(|x| x.key.as_str()).collect::<Vec<_>>(),
-            ["barter:甲:1800003600", "barter::1800003600"],
+            ["barter:101:1800003600", "barter::1800003600"],
             "{barter:?}"
         );
         assert_eq!(barter[0].character, "甲");
@@ -1660,7 +1674,7 @@ mod tests {
             .collect();
         assert_eq!(
             keys(&plan),
-            ["quest:甲:4:1800003600", "job:甲:8:1800007200"]
+            ["quest:101:4:1800003600", "job:101:8:1800007200"]
         );
         assert_eq!(plan[0].at, NOW + 1800.0);
         assert_eq!(
@@ -1671,6 +1685,52 @@ mod tests {
             words(&plan[1].subject, "甲", plan[1].at, Language::En).0,
             "Part-time job ending soon: 送信"
         );
+    }
+
+    #[test]
+    fn two_characters_of_one_name_are_told_apart_by_their_keys() {
+        let job = |deadline: f64| ArbeitJobState {
+            quest: 8,
+            title: "送信".into(),
+            status: ArbeitStatus::Accepted,
+            deadline,
+            ..Default::default()
+        };
+        let with_job = |c: CharacterProgress| {
+            with_records(
+                c,
+                Records {
+                    arbeit: Some(ArbeitBoardState {
+                        jobs: vec![job(NOW + 7200.0)],
+                        renewed: 0.0,
+                    }),
+                    ..Default::default()
+                },
+            )
+        };
+        let a = with_job(character("甲"));
+        // Another character (its own key) of the same name, with the same job due at the same time.
+        let b = with_job(CharacterProgress {
+            id: id("乙").into(),
+            ..character("甲")
+        });
+        let p = Progress {
+            characters: vec![a, b],
+        };
+        let plan = plan(&p, &names(), None, &NotifyConfig::default(), NOW);
+        assert_eq!(
+            keys(&plan),
+            ["job:101:8:1800007200", "job:102:8:1800007200"],
+            "one notice each, not one for the name"
+        );
+        let mut s = Store::default();
+        let sent = s.due(
+            &plan,
+            &NotifyConfig::default(),
+            NOW + 7200.0 - 1800.0,
+            false,
+        );
+        assert_eq!(sent.len(), 2);
     }
 
     fn planned(key: &str, at: f64, until: f64) -> Planned {
