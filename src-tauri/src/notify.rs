@@ -1158,8 +1158,8 @@ pub struct Notifier {
 impl Notifier {
     /// What was kept at `path` (a file that does not read is set aside, one that does not open is left: see
     /// `fs::load_json`), sent to `sinks`.
-    pub fn new(path: PathBuf, sinks: Vec<Box<dyn Sink>>) -> Self {
-        let kept = crate::fs::load_json::<Store>("notify", &path);
+    pub fn new(path: PathBuf, sinks: Vec<Box<dyn Sink>>, found: &crate::fs::Found) -> Self {
+        let kept = crate::fs::load_json::<Store>("notify", &path, found);
         let writable = kept.writable();
         Self {
             store: Mutex::new(kept.or_default()),
@@ -1945,7 +1945,8 @@ mod tests {
         let path = tmp.path().join("notify.json");
         std::fs::write(&path, serde_json::to_vec(&s).unwrap()).unwrap();
         assert_eq!(
-            crate::fs::load_json::<Store>("notify", &path).or_default(),
+            crate::fs::load_json::<Store>("notify", &path, &crate::fs::Found::default())
+                .or_default(),
             s
         );
     }
@@ -1988,7 +1989,8 @@ mod tests {
     /// Wait for the background writer to have written `path` as `s` is now.
     fn written(path: &std::path::Path, s: &Store) -> Store {
         for _ in 0..200 {
-            if let crate::fs::Kept::Read(got) = crate::fs::load_json::<Store>("notify", path)
+            if let crate::fs::Kept::Read(got) =
+                crate::fs::load_json::<Store>("notify", path, &crate::fs::Found::default())
                 && got == *s
             {
                 return got;
@@ -2011,6 +2013,7 @@ mod tests {
                 Box::new(Kept::new(&kept)),
                 Box::new(Kept(kept.clone(), Channel::Push, down.clone())),
             ],
+            &crate::fs::Found::default(),
         );
         let rules = NotifyConfig::default();
         let plan = vec![planned("a", NOW, NOW + 3600.0)];
@@ -2054,6 +2057,7 @@ mod tests {
         let n = Notifier::new(
             tmp.path().join("notify.json"),
             vec![Box::new(Kept(kept.clone(), Channel::Native, down))],
+            &crate::fs::Found::default(),
         );
         let rules = NotifyConfig::default();
         let plan = vec![planned("a", NOW, NOW + 100.0)];
@@ -2072,7 +2076,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("notify.json");
         std::fs::write(&path, b"{").unwrap();
-        let n = Notifier::new(path.clone(), vec![]);
+        let n = Notifier::new(path.clone(), vec![], &crate::fs::Found::default());
         assert!(n.writable);
         assert_eq!(
             std::fs::read(tmp.path().join("notify.json.bad")).unwrap(),
@@ -2081,7 +2085,7 @@ mod tests {
         // A folder in its place cannot be read as a file: left, and nothing written there.
         let dir = tmp.path().join("dir.json");
         std::fs::create_dir(&dir).unwrap();
-        let n = Notifier::new(dir.clone(), vec![]);
+        let n = Notifier::new(dir.clone(), vec![], &crate::fs::Found::default());
         assert!(!n.writable);
         let rules = NotifyConfig::default();
         n.tick(&[planned("a", NOW, NOW + 100.0)], &rules, NOW, false);
@@ -2141,6 +2145,7 @@ mod tests {
         let n = Notifier::new(
             tmp.path().join("notify.json"),
             vec![Box::new(Kept::new(&kept))],
+            &crate::fs::Found::default(),
         );
         let plan = plan(&p, &names(), None, &rules, NOW);
         n.tick(&plan, &rules, NOW - 1.0, false);

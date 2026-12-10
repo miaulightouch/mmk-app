@@ -2,6 +2,7 @@
 import { convertFileSrc, invoke as tauriInvoke } from '@tauri-apps/api/core'
 import type { Tail } from '@/lib/tail'
 import type {
+  ProgressNow,
   BarterTrack,
   BuildInfo,
   Character,
@@ -29,7 +30,7 @@ import type {
   Status,
   Subscription,
   TimelineDetail,
-  UpdateState,
+  UpdaterState,
   WebAccess,
   PlaceBook,
 } from '@/types'
@@ -111,10 +112,14 @@ export const api = {
   gameNames: () => call<GameNames | null>('game_names'),
   placeSpots: () => call<PlaceBook>('place_spots'),
   iconsReady: () => call<boolean>('icons_ready'),
+  /** Kept files found not to read or open since MMK started (the status bar shows them; later ones come as `problem` events). */
+  keptProblems: () => call<{ where: string; message: unknown }[]>('kept_problems'),
   /** Item icons drawn in grey with no dye though dyeable: their colours are not known. */
   dyeUnknownIcons: () => call<string[]>('dye_unknown_icons'),
   /** Our characters' daily and weekly missions as last heard (changes: `progress` events). */
   progress: () => call<Progress>('progress'),
+  /** How our characters' progress stands now, by the game's rules (null until the game's names are read). */
+  progressNow: () => call<ProgressNow | null>('progress_now'),
   /** Our character now (changes: `character` events). */
   character: () => call<Character>('character'),
   /** The guild channel's lines heard (new ones come as `guild-chat` events). */
@@ -162,9 +167,9 @@ export const api = {
   /** What the host runs: the app's build and its core (a viewer gets the host's). */
   buildInfo: () => call<BuildInfo>('build_info'),
   /** What the app's last look for an update found (it looks at start and every few hours; changes come as `update-state` events). */
-  updateState: () => call<UpdateState>('update_state'),
+  updateState: () => call<UpdaterState>('update_state'),
   /** Look for an update now. */
-  checkUpdate: () => call<UpdateState>('check_update'),
+  checkUpdate: () => call<UpdaterState>('check_update'),
   /** Install the newer version and restart into it (progress: `update-progress` events). False: installed,
    * but it could not be started; MMK has to be opened again by hand. */
   installUpdate: () => call<boolean>('install_update'),

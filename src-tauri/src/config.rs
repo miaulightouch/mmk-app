@@ -346,8 +346,8 @@ impl Config {
 /// The saved settings ([`crate::fs::load_json`]). A file that does not read as these settings (damaged, or of another
 /// build: a value missing, retyped or renamed) is set aside as `config.json.bad`, logged, and the defaults are used; one
 /// that cannot be opened is left as it is ([`crate::fs::Kept::Unreadable`]: not to be written over).
-pub(crate) fn load_config(path: &Path) -> crate::fs::Kept<Config> {
-    crate::fs::load_json("config", path)
+pub(crate) fn load_config(path: &Path, found: &crate::fs::Found) -> crate::fs::Kept<Config> {
+    crate::fs::load_json("config", path, found)
 }
 
 #[cfg(test)]

@@ -6,7 +6,6 @@ import Toggle from '@/components/ui/Toggle.vue'
 import { iconUrl } from '@/lib/backend'
 import { seenMoneys } from '@/lib/character'
 import { t } from '@/lib/i18n'
-import { questText } from '@/lib/quests'
 import { useNamesStore } from '@/stores/names'
 import { usePrefsStore } from '@/stores/prefs'
 import { useProgressStore } from '@/stores/progress'
@@ -21,9 +20,7 @@ const moneys = computed(() =>
     const info = names.names.moneys?.[money]
     return {
       money,
-      name:
-        (info && questText(info.name, names.names.npcs, names.names.questWords ?? {})) ||
-        t('common.currencyLabel', { key: money }),
+      name: info?.name || t('common.currencyLabel', { key: money }),
       icon: names.iconsReady && info?.icon ? iconUrl(info.rune ? 'rune' : 'item', info.icon) : undefined,
     }
   }),

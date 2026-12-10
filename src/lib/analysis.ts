@@ -13,7 +13,7 @@ export const TEAM_LINES = 5
 export const BEST_SECS = 10
 
 /** Points of one skill name: stages of a combo have ids of their own but one name. */
-export interface SkillGroup {
+export interface SkillSeries {
   name: string
   /** Its skill ids, for icon and slot. */
   ids: number[]
@@ -38,7 +38,7 @@ export interface Who {
   dmg: Float64Array
   hits: Uint32Array
   crits: Uint32Array
-  skills: SkillGroup[]
+  skills: SkillSeries[]
   /** Skill uses (combo stages merged); empty when the backend did not send them. */
   uses: { t: number; name: string }[]
   /** Biggest hit over the whole fight, and its skill. */
@@ -88,7 +88,7 @@ export function buildFight(d: TimelineDetail, v: MeterView, shown: ActorView[], 
     const dmg = new Float64Array(n),
       hits = new Uint32Array(n),
       crits = new Uint32Array(n)
-    const groups = new Map<string, SkillGroup & { total: number }>()
+    const groups = new Map<string, SkillSeries & { total: number }>()
     const maxOf = new Map(a.skills.map((x) => [x.id, x.max]))
     for (const sk of s.skills) {
       const name = k.skillName(sk.id)

@@ -4,7 +4,7 @@
 import { mkdirSync } from 'node:fs'
 import zhTW from '../src/locales/zh-TW'
 import { EFFECTS, expect, go, open, settle, show, test } from './lib'
-import { type Lang, text } from '../src/lib/localeText'
+import { type Lang, nativeName, text } from '../src/lib/localeText'
 
 const LANG_IDS: Lang[] = ['zh-TW', 'ja', 'en']
 const NAV = ['nav.damageMeter', 'nav.combatAnalysis', 'nav.dailyWeekly'] as const
@@ -144,12 +144,12 @@ test('in the app’s window the side menu sets the app’s language, and saving 
   test.skip((page.viewportSize()?.width ?? 0) < 900, 'phones are always viewers')
   await open(page, { fights: [EFFECTS] })
   await page.getByRole('combobox', { name: text('zh-TW', 'settings.general.language') }).click()
-  await page.getByRole('option', { name: '日本語' }).click()
+  await page.getByRole('option', { name: nativeName('ja') }).click()
   await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
   await page.evaluate(() => (location.hash = '#/settings'))
   await page.getByRole('tab', { name: text('ja', 'common.display'), exact: true }).click()
   await expect(page.getByRole('combobox', { name: text('ja', 'settings.general.language') }).last()).toContainText(
-    '日本語',
+    nativeName('ja'),
   )
   // Saving the form (opened before or after) does not bring back an older choice.
   await page.getByRole('button', { name: text('ja', 'settings.general.save'), exact: true }).click()

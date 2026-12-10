@@ -13,7 +13,16 @@
 import { SAMPLE_DYE_UNKNOWN, SAMPLE_EQUIPMENT_ICONS, SAMPLE_EQUIPMENT_NAMES, sampleCharacter } from '@/dev/character'
 import { queryChat, sampleChat, sampleGuilds } from '@/dev/chat'
 import { deviceLang, sampleNotices, TRY_WORDS } from '@/dev/notify'
-import { SAMPLE_BARTER_SHOPS, SAMPLE_MISSIONS, SAMPLE_RECORD_NAMES, sampleProgress } from '@/dev/progress'
+import {
+  RULES_AT,
+  SAMPLE_BARTER_SHOPS,
+  SAMPLE_MISSIONS,
+  SAMPLE_RECORD_NAMES,
+  sampleProgress,
+  withSameName,
+  type SampleKind,
+} from '@/dev/progress'
+import PROGRESS_NOW from '@/dev/progress-now.json'
 import type { Backend } from '@/lib/backend'
 import { UI_COMMIT } from '@/lib/build'
 import { DEFAULT_CONFIG } from '@/types'
@@ -36,6 +45,7 @@ import type {
   HitLog,
   MeterView,
   Progress,
+  ProgressNow,
   ReplayFrame,
   Status,
   Subscription,
@@ -275,13 +285,19 @@ export async function createFixture(): Promise<Backend> {
       // `?unreadStart`: some rows' opening times were not read (GameData.unread_start_rows).
       ...(params.has('unreadStart') ? { unreadStartRows: { shop_product: 2, abyss_schedule: 1, some_new_kind: 3 } } : {}),
     }),
+    // What the app's own rules make of the samples (src/dev/progress-now.json, `npm run fixture:rules`), moved from
+    // when it was made to now. Not of the local copies (src/dev/local/): none is made of them.
+    progress_now: () => {
+      if (LOCAL_PROGRESS || LOCAL_BARTER || LOCAL_NAMES) {
+        console.warn('progress_now: not made of src/dev/local/; the pages that use it show nothing')
+        return null
+      }
+      const kind: SampleKind = params.has('sameName') ? 'sameName' : 'plain'
+      return movedTo(PROGRESS_NOW[kind] as unknown as ProgressNow, Date.now() / 1000 - RULES_AT)
+    },
     progress: () => {
       let p = LOCAL_PROGRESS ?? sampleProgress()
-      // `?sameName`: the characters share the first one's name and records (they are told apart by their keys).
-      if (params.has('sameName')) {
-        const first = p.characters[0]!
-        p = { ...p, characters: p.characters.map((c) => ({ ...c, name: first.name, records: c.records ?? first.records })) }
-      }
+      if (params.has('sameName')) p = withSameName(p)
       const b = LOCAL_BARTER
       if (b) {
         p = {
@@ -315,6 +331,8 @@ export async function createFixture(): Promise<Backend> {
     guild_chat_guilds: () => LOCAL_CHAT?.guilds ?? sampleGuilds(),
     character: () => LOCAL_CHARACTER ?? sampleCharacter(),
     icons_ready: () => true,
+    // Kept files the app found not to read before the page started; the e2e tests set them (__fixtureKept).
+    kept_problems: () => (window as unknown as { __fixtureKept?: unknown[] }).__fixtureKept ?? [],
     dye_unknown_icons: () => SAMPLE_DYE_UNKNOWN,
     region_info: () => ({ active: params.get('region') === 'jp' ? 'jp' : 'tw', setting: 'auto', running: [params.get('region') === 'jp' ? 'jp' : 'tw'] }),
     web_access: () => ({ running: false, error: null, urls: [] }),
@@ -364,7 +382,17 @@ export async function createFixture(): Promise<Backend> {
     // As the app: shown, not kept.
     notify_try: ({ channels }) => {
       const [title, body] = TRY_WORDS[deviceLang(undefined, navigator.language)]
-      const n: Notification = { id: 0, kind: 'altering', at: Date.now() / 1000, character: '', title, body, quiet: false, channels: channels as Channel[], failed: [] }
+      const n: Notification = {
+        id: 0,
+        kind: 'altering',
+        at: Date.now() / 1000,
+        character: '',
+        title,
+        body,
+        quiet: false,
+        channels: channels as Channel[],
+        failed: [],
+      }
       ;(handlers.notify || []).forEach((h) => h(n))
       // `?notifyFails=push,…`: those channels are not reached.
       return (params.get('notifyFails') || '').split(',').filter((c) => (channels as Channel[]).includes(c as Channel))
@@ -393,5 +421,28 @@ export async function createFixture(): Promise<Backend> {
     // Pages of extensions are not played in the dev server.
     ext: (id, path) => `/ext/${id}/${path}`,
     readOnly: params.has('viewer'),
+  }
+}
+
+/** `p` with every moment in it `by` seconds later (0 stays 0: not known). */
+function movedTo(p: ProgressNow, by: number): ProgressNow {
+  const at = (t: number) => (t > 0 ? t + by : t)
+  const list = (l: ProgressNow['characters'][number]['daily']) => ({ ...l, reset: at(l.reset) })
+  return {
+    ...p,
+    at: at(p.at),
+    memberships: p.memberships?.map((m) => ({ ...m, start: at(m.start), expire: at(m.expire) })) ?? null,
+    characters: p.characters.map((c) => ({
+      ...c,
+      daily: list(c.daily),
+      weekly: list(c.weekly),
+      quests: c.quests?.map((q) => ({ ...q, deadline: at(q.deadline) })) ?? null,
+      arbeit: c.arbeit && {
+        ...c.arbeit,
+        next: at(c.arbeit.next),
+        rows: c.arbeit.rows.map((j) => ({ ...j, deadline: at(j.deadline) })),
+      },
+      shops: c.shops.map((x) => ({ ...x, reset: at(x.reset) })),
+    })),
   }
 }

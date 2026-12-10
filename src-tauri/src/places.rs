@@ -54,7 +54,7 @@ impl Places {
     pub fn attach(&mut self, path: PathBuf, shipped: HashMap<String, PlaceSpot>) {
         self.shipped = shipped;
         // Only written to once what is there was taken in or moved aside: never written over unread.
-        let writable = match std::fs::read(&path) {
+        let writable = match crate::fs::read_file(&path) {
             Ok(b) => match serde_json::from_slice::<HashMap<String, Learned>>(&b) {
                 Ok(kept) => {
                     for (k, v) in kept {

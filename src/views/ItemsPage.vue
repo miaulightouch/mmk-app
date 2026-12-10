@@ -3,19 +3,18 @@
 // and what is in each, the game's way (the icon with its count, the name under it). The page keeps its own height: the tabs stay where they are and the items scroll.
 import { computed, ref } from 'vue'
 import DyeUnknownMark from '@/components/character/DyeUnknownMark.vue'
-import IconImg from '@/components/IconImg.vue'
+import IconOrSlot from '@/components/IconOrSlot.vue'
 import { iconUrl } from '@/lib/backend'
 import { type Place, heldItems, known, loadShare, loadText } from '@/lib/character'
 import { useCurrentCharacter } from '@/lib/currentCharacter'
 import { N, t, type Key } from '@/lib/i18n'
-import { questText } from '@/lib/quests'
 import { tileStyle } from '@/lib/rarity'
 import { useNamesStore } from '@/stores/names'
 
 const names = useNamesStore()
 const { c, records } = useCurrentCharacter()
 
-/** Its icon (where the app has none, or it does not load, the item's name stands in: `IconImg`). */
+/** Its icon (where the app has none, or it does not load, the item's name stands in: `IconOrSlot`). */
 const itemIcon = (x: { icon: string; rune: boolean }) =>
   names.iconsReady && x.icon ? iconUrl(x.rune ? 'rune' : 'item', x.icon) : undefined
 
@@ -26,9 +25,8 @@ const TABS: { key: Place; text: Key }[] = [
   { key: 'characterStorage', text: N('items.characterStorage') },
 ]
 const items = computed(() => heldItems(records.value?.inventory, tab.value, names.names.items ?? {}))
-/** As the game shows it: a name can hold the game's markers (a rune's tier). */
-const shown = (x: string) => questText(x, names.names.npcs, names.names.questWords ?? {})
-const itemName = (x: { key: number; name: string }) => shown(x.name) || t('items.itemLabel', { key: x.key })
+/** As the game shows it (the app fills in the game's markers in it; empty: a marker it could not, or no name). */
+const itemName = (x: { key: number; name: string }) => x.name || t('items.itemLabel', { key: x.key })
 
 /** How full the place shown is (the character's bag and storages as last told; none told: not shown). */
 const load = computed(() => {
@@ -108,9 +106,9 @@ const barTone = (s: number | null) =>
                 data-tile
                 :data-rarity="x.rarity"
               >
-                <IconImg :src="itemIcon(x)" w-full h-full object-contain>
+                <IconOrSlot :src="itemIcon(x)" w-full h-full object-contain>
                   <span text-xs text-muted truncate px-0.5>{{ itemName(x).slice(0, 2) }}</span>
-                </IconImg>
+                </IconOrSlot>
                 <DyeUnknownMark v-if="names.iconShown(itemIcon(x)) && names.dyeUnknown.has(x.icon)" />
                 <b
                   absolute

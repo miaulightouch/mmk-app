@@ -110,7 +110,7 @@ pub fn dye_unknown_icons(dir: &Path) -> Vec<String> {
 /// The list written by `extract_icons`. Not there yet (icons not extracted) is an empty list; any other read or
 /// parse failure is an error, so the caller logs it instead of passing it off as "no dyed icons".
 fn read_dye_unknown(path: &Path) -> Result<Vec<String>, String> {
-    let b = match std::fs::read(path) {
+    let b = match crate::fs::read_file(path) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e.to_string()),
@@ -548,7 +548,7 @@ pub struct AlteringItem {
 
 /// One NPC's barter shop.
 #[derive(Default, Debug, Clone, serde::Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, derive(ts_rs::TS, serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub struct BarterShop {
     /// Tells the shop apart (the game's key); the page keeps which ones it follows by it.
@@ -566,7 +566,7 @@ pub struct BarterShop {
 
 /// How often a barter shop's stock comes back.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, derive(ts_rs::TS, serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub enum BarterCycle {
     #[default]
@@ -577,7 +577,7 @@ pub enum BarterCycle {
 
 /// Who a purchase limit counts for.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, derive(ts_rs::TS, serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub enum BarterScope {
     #[default]
@@ -587,7 +587,7 @@ pub enum BarterScope {
 }
 
 #[derive(Default, Debug, Clone, serde::Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, derive(ts_rs::TS, serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub struct BarterProduct {
     /// As in `BarterPurchaseState.product`.
@@ -617,7 +617,7 @@ pub struct BarterProduct {
 
 /// A part-time job as the client describes it.
 #[derive(Default, Debug, Clone, serde::Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, derive(ts_rs::TS, serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub struct ArbeitInfo {
     /// As the game shows it (it may hold the game's own `$...$` markers).
@@ -655,7 +655,7 @@ pub struct PlaceBook {
 
 /// A part-time job's kind (`dayOfWeek`: offered on given days of the week).
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, derive(ts_rs::TS, serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub enum ArbeitKind {
     #[default]
@@ -666,7 +666,7 @@ pub enum ArbeitKind {
 }
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, derive(ts_rs::TS, serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub enum ArbeitDifficulty {
     #[default]
@@ -762,7 +762,7 @@ pub struct RaidInfo {
 
 /// A daily or weekly mission as the client describes it.
 #[derive(Default, Debug, Clone, serde::Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, derive(ts_rs::TS, serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub struct MissionInfo {
     pub title: String,

@@ -2346,6 +2346,7 @@ dependencies = [
  "qrcode",
  "ring",
  "rustls-pki-types",
+ "semver",
  "serde",
  "serde_json",
  "tauri",

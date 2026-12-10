@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Damage by skill, or by target, of the actor selected in the ranking (or of everyone in it).
 import { computed, ref } from 'vue'
-import IconImg from '@/components/IconImg.vue'
+import IconOrSlot from '@/components/IconOrSlot.vue'
 import Icon from '@/components/Icon.vue'
 import LabelSwitch from '@/components/LabelSwitch.vue'
 import { compact, fmt, pct } from '@/lib/format'
@@ -111,7 +111,9 @@ const views = computed(() => {
   return panes.value.map((kind) => {
     const rows = rowsOf(kind)
     const top = Math.max(1, ...rows.map((r) => r.total))
-    return { kind, rows: rows.map((r) => ({ ...r, width: (r.total / top) * 100 + '%', amount: fmt(r.total), share: pct(r.total / total) })) }
+    // What the view's lists leave out of each actor (core of the meter: meter/src/view.rs).
+    const leftOut = sources.value.reduce((s, a) => s + (kind === 'skills' ? a.skillsLeftOut : a.targetsLeftOut), 0)
+    return { kind, leftOut, rows: rows.map((r) => ({ ...r, width: (r.total / top) * 100 + '%', amount: fmt(r.total), share: pct(r.total / total) })) }
   })
 })
 </script>
@@ -145,7 +147,7 @@ const views = computed(() => {
                   :title="r.owner"
                 >{{ r.slot }}</b>
                 <b v-else shrink-0 size-3 min-w-3 mx-0.5 rounded border-2 :style="{ borderColor: r.color }" :title="r.owner"></b>
-                <IconImg v-if="names.iconShown(r.icon)" :class="ICON" rounded-full :src="r.icon" />
+                <IconOrSlot v-if="names.iconShown(r.icon)" :class="ICON" rounded-full :src="r.icon" />
                 <i v-else-if="names.iconsReady" :class="ICON"></i>
                 <span :class="WRAP" :title="r.name">{{ r.name }}</span>
               </span>
@@ -163,6 +165,7 @@ const views = computed(() => {
           </tr>
         </tbody>
       </table>
+      <p v-if="v.leftOut" class="hint" px-2 py-1 data-left-out>{{ t(v.kind === 'skills' ? 'meter.skillsLeftOut' : 'meter.targetsLeftOut', { n: fmt(v.leftOut) }) }}</p>
       <p v-if="!v.rows.length" class="empty">{{ t('meter.waitingData') }}</p>
     </div>
   </section>

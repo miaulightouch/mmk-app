@@ -78,7 +78,9 @@ function settings() {
                   <time shrink-0 text-xs text-muted>{{ ago(n.at, now) }}</time>
                 </div>
                 <span text-xs text-muted wrap-anywhere>{{ n.body }}<template v-if="n.quiet">{{ t('notify.quietSuffix') }}</template></span>
-                <span v-if="n.failed.length" text-xs text-bad wrap-anywhere data-undelivered>{{ t('notify.notDeliveredTo', { channels: channelNames(n.failed) }) }}</span>
+                <span v-if="n.failed.length" text-xs text-bad wrap-anywhere data-undelivered>
+                  {{ t('notify.notDeliveredTo', { channels: channelNames(n.failed) }) }}
+                </span>
               </div>
             </li>
           </ul>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // A game icon (an item's, a merchant's portrait) in a fixed square; a plain tile (or what the slot holds) where it has none or does not load.
-import IconImg from '@/components/IconImg.vue'
+import IconOrSlot from '@/components/IconOrSlot.vue'
 import { iconUrl } from '@/lib/backend'
 import { useNamesStore } from '@/stores/names'
 
@@ -16,12 +16,12 @@ const names = useNamesStore()
     :class="[bare ? '' : 'bg-raised border border-line', round ? 'rounded-full' : 'rounded-md']"
     :style="{ width: `${size ?? 32}px`, height: `${size ?? 32}px` }"
   >
-    <IconImg
+    <IconOrSlot
       :src="names.iconsReady && name ? iconUrl(kind, name) : undefined"
       size-full
       :class="kind === 'npc' ? 'object-cover' : 'object-contain'"
     >
       <slot />
-    </IconImg>
+    </IconOrSlot>
   </span>
 </template>
