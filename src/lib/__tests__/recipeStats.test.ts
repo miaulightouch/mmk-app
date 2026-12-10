@@ -1,0 +1,58 @@
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, describe, expect, it } from 'vitest'
+import { recipeStats } from '../../../tools/recipe-stats'
+import type { Recipe } from '@/types'
+
+const r = (amount: number, ...ing: [number, number][]): Recipe => ({
+  ingredients: ing.map(([key, n]) => ({ key, amount: n })),
+  amount,
+  facility: 0,
+  start: 0,
+})
+
+// Built here, nothing from a client. 10: a loop (via 11, made from 10) listed first, and a real way of 1210 (11 of 20,
+// each 110 of 30). 12: through 11 (whose own cost is 10's, 1210) or 2000 of 21. 13: both ways loop through 14 (made
+// from 13 only). 15: 3 of 22 make 2 (1.5), or 2 of 23. 10, 11 and 12 tie as the costliest: the lowest key is named.
+const recipes: Record<number, Recipe[]> = {
+  10: [r(1, [11, 1]), r(1, [20, 11])],
+  11: [r(1, [10, 1])],
+  12: [r(1, [11, 1]), r(1, [21, 2000])],
+  13: [r(1, [14, 1]), r(1, [14, 2])],
+  14: [r(1, [13, 1])],
+  15: [r(2, [22, 3]), r(1, [23, 2])],
+  20: [r(1, [30, 110])],
+}
+
+const want = [
+  'recipes.items_with_several 4',
+  'recipes.several 10 default 1: 0/1/11x1 = inf; 0/1/20x11 = 1210',
+  'recipes.several 12 default 0: 0/1/11x1 = 1210; 0/1/21x2000 = 2000',
+  'recipes.several 13 default 0: 0/1/14x1 = inf; 0/1/14x2 = inf',
+  'recipes.several 15 default 0: 0/2/22x3 = 1.5; 0/1/23x2 = 2',
+  'recipes.items_only_through_loops 2',
+  'recipes.items_costing_over_1000 3',
+  'recipes.costliest 10 1210',
+]
+
+describe('tools/recipe-stats', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'recipe-stats-'))
+  afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('works the counts out with the app’s own rules', () => {
+    expect(recipeStats(recipes)).toEqual(want)
+  })
+
+  it('prints them, run on a recipes file', () => {
+    const file = join(dir, 'recipes.json')
+    writeFileSync(file, JSON.stringify(recipes))
+    const out = execFileSync(
+      process.execPath,
+      ['--experimental-strip-types', '--no-warnings', 'tools/recipe-stats.ts', file],
+      { encoding: 'utf8' },
+    )
+    expect(out.trimEnd().split(/\r?\n/)).toEqual(want)
+  })
+})
