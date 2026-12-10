@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { host, pickLang, setLangPref, t, table } from '@/lib/i18n'
+import { asMsg, host, own, pickLang, setLangPref, t, table } from '@/lib/i18n'
 
 const SRC = fileURLToPath(new URL('../..', import.meta.url))
 const TAURI = fileURLToPath(new URL('../../../src-tauri/src', import.meta.url))
@@ -16,7 +16,10 @@ function sources(dir: string, exts: RegExp): string[] {
   })
 }
 
-/** Every string literal of the sources shaped like a key (`page.thing`): what the UI and the backend refer to. */
+/** Every string literal of the sources shaped like a key (`page.thing`): what the UI and the backend refer to.
+ * Limits (known): a key put together at run time is not found (the types stop that in the UI: `t()` takes a `Key`,
+ * and a table holds `Key`s; the Rust side has none, see `texts.rs`); a key written in a comment at the end of a line,
+ * or inside a string that is not a use, counts as used. */
 function mentioned(): Set<string> {
   const out = new Set<string>()
   for (const p of [...sources(SRC, /\.(vue|ts)$/), ...sources(TAURI, /\.rs$/)])
@@ -75,17 +78,29 @@ describe('i18n', () => {
   })
 
   it('translates the backend’s texts, also those with a varying part', () => {
+    const key = (k: string, params: Record<string, string> = {}) => ({ key: k, params })
     setLangPref('en')
-    expect(host('err.capture.noNic')).toBe('No network adapter selected')
-    expect(host('err.tailscale.noResponse {"e":"boom"}')).toBe('Tailscale did not respond: boom')
-    expect(host('err.update.signatureVersion {"a":"1.2.0","b":"1.3.0"}')).toBe(
+    expect(host(key('err.capture.noNic'))).toBe('No network adapter selected')
+    expect(host(key('err.tailscale.noResponse', { e: 'boom' }))).toBe('Tailscale did not respond: boom')
+    expect(host(key('err.update.signatureVersion', { a: '1.2.0', b: '1.3.0' }))).toBe(
       'Signature check failed: the file is v1.2.0, not v1.3.0',
     )
+    // A text that is not ours is shown as it is, even one that looks like a key; one of ours with no text is its key.
     expect(host('unknown message')).toBe('unknown message')
-    expect(host('err.no.such.key')).toBe('err.no.such.key')
-    expect(host('err.tailscale.noResponse {broken')).toBe('err.tailscale.noResponse {broken')
+    expect(host('err.capture.noNic')).toBe('err.capture.noNic')
+    expect(host(key('err.no.such.key'))).toBe('err.no.such.key')
+    expect(host(new Error('os error 5'))).toBe('os error 5')
+    expect(host(null)).toBe('')
     setLangPref('zh-TW')
-    expect(host('err.capture.noNic')).toBe('尚未選擇網路卡')
+    expect(host(key('err.capture.noNic'))).toBe('尚未選擇網路卡')
+  })
+
+  it('keeps what a failed call threw as a Msg', () => {
+    expect(asMsg('x')).toBe('x')
+    expect(asMsg(new Error('y'))).toBe('y')
+    expect(asMsg({ key: 'err.capture.noNic', params: {} })).toEqual({ key: 'err.capture.noNic', params: {} })
+    expect(asMsg(5)).toBe('5')
+    expect(host(own('common.loading'))).toBe(t('common.loading'))
   })
 })
 

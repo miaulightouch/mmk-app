@@ -40,7 +40,7 @@ useEscape(back)
 
 const UNITS = computed<{ value: Units; text: string }[]>(() => [
   { value: 'cjk', text: t('common.cjkUnits') },
-  { value: 'en', text: 'K、M、B' },
+  { value: 'en', text: t('common.enUnits') },
 ])
 const SMOOTH = computed(() => [...[0.25, 0.5, 1, 3, 5].map((n) => ({ value: n, text: t('common.secondsN', { n }) }))])
 const NAV = computed<{ value: NavMode; text: string }[]>(() => [

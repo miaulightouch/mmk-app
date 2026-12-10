@@ -167,7 +167,7 @@ export interface StatCard {
           <span text-muted>{{ c.label }}</span>
           <b font-mono text-strong>{{ c.full ?? c.text }}</b>
           <span v-if="c.sub">{{ c.sub }}</span>
-          <span v-if="c.note" text-muted>{{ c.note }}</span>
+          <span v-if="c.note" text-muted whitespace-normal max-w-72>{{ c.note }}</span>
         </PopoverContent>
       </PopoverPortal>
     </PopoverRoot>

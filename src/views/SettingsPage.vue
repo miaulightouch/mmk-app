@@ -184,10 +184,10 @@ async function detect() {
   msg.value = () => t('settings.capture.detecting')
   try {
     const found = await api.detectDevices()
-    const names = found.map((d) => d.description).join('、')
+    const names = found.map((d) => d.description).join(t('common.listSeparator'))
     msg.value = found.length ? () => t('settings.capture.traffic', { names }) : () => t('settings.capture.noTraffic')
   } catch (e) {
-    msg.value = () => host(String(e))
+    msg.value = () => host(e)
   }
 }
 
@@ -225,7 +225,7 @@ async function save() {
     })
     if (restep) await meter.refresh()
   } catch (e) {
-    error.value = t('settings.general.saveFailed', { e: host(String(e)) })
+    error.value = t('settings.general.saveFailed', { e: host(e) })
     return
   }
   // What was kept (numbers put back in range, the key made), and the page stays where it is.
@@ -267,7 +267,7 @@ async function openCaptures() {
   try {
     await api.openCapturesDir()
   } catch (e) {
-    error.value = t('settings.packets.openFailed', { e: host(String(e)) })
+    error.value = t('settings.packets.openFailed', { e: host(e) })
   }
 }
 
@@ -276,7 +276,7 @@ async function openExtensions() {
   try {
     await api.extOpenDir()
   } catch (e) {
-    error.value = t('settings.extensions.openFailed', { e: host(String(e)) })
+    error.value = t('settings.extensions.openFailed', { e: host(e) })
   }
 }
 
@@ -295,7 +295,7 @@ const STEPS = computed(() => [1, 0.5, 0.25, 0.2, 0.1].map((s) => ({ value: s, te
 const SMOOTH = computed(() => [...[0.25, 0.5, 1, 3, 5].map((n) => ({ value: n, text: t('common.secondsN', { n }) }))])
 const UNITS = computed<{ value: Units; text: string }[]>(() => [
   { value: 'cjk', text: t('common.cjkUnits') },
-  { value: 'en', text: 'K、M、B' },
+  { value: 'en', text: t('common.enUnits') },
 ])
 const CLOSE_ACTIONS = computed(() => [
   { value: 'tray' as const, text: t('settings.general.closeToTray') },
@@ -400,7 +400,7 @@ async function replay(path: string | null) {
     await api.devReplay(path, speed.value)
     replayMsg.value = path ? t('settings.packets.replayStarted') : t('settings.packets.backCapturing')
   } catch (e) {
-    replayMsg.value = host(String(e))
+    replayMsg.value = host(e)
     replayFailed.value = true
   }
 }
@@ -423,7 +423,7 @@ onMounted(async () => {
     .catch(() => (dev.value = null))
   if (remote) return
   devices.value = await api.listDevices().catch((e) => {
-    msg.value = () => host(String(e))
+    msg.value = () => host(e)
     return []
   })
 })

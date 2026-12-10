@@ -85,7 +85,9 @@ mod tests {
         }
     }
 
-    /// The keys the backend's sources ask `text` for exist in every language.
+    /// The keys the backend's sources ask `text` for exist in every language. Limit (known): it reads the sources as
+    /// text, so a key put together at run time (`format!`) would not be found; there is none, and a new one needs a
+    /// list of its own here.
     #[test]
     fn has_every_key_the_sources_use() {
         let mut used = std::collections::BTreeSet::new();
