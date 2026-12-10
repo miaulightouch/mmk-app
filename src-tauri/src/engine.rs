@@ -780,10 +780,15 @@ impl Ctx {
                 crate::log::warn(format_args!("core callback: {l}"));
             }
             if self.stop.load(Ordering::Relaxed) && !stopping {
-                // What the core still has comes in after it stops capturing; fed packets (a replay) end the same
-                // way, so what the core held back for packets to come is handed over.
+                // What the core still has comes in after it stops capturing; fed packets (a replay) are ended
+                // instead, so what the core held back for packets to come is handed over.
                 stopping = true;
-                if let Err(e) = dec.ask(request::Kind::StopCapture(v1::StopCapture {})) {
+                let stop = match &*src {
+                    Packets::Live(_) => dec.ask(request::Kind::StopCapture(v1::StopCapture {})),
+                    #[cfg(feature = "dev")]
+                    Packets::Replay(_) => mmk_core::EndFeed::end_feed(&*dec),
+                };
+                if let Err(e) = stop {
                     crate::log::warn(format_args!("core: stop: {e}"));
                 }
             }
@@ -1173,7 +1178,12 @@ mod tests {
     }
 
     fn flow(client_port: u32) -> v1::Flow {
-        let ep = |ip, port| Some(v1::Endpoint { ip, port });
+        let ep = |ip, port| {
+            Some(v1::Endpoint {
+                addr: Some(v1::endpoint::Addr::V4(ip)),
+                port,
+            })
+        };
         v1::Flow {
             server: ep(0x0a00_0001, 16000),
             client: ep(0x0a00_0002, client_port),

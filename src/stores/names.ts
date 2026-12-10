@@ -5,7 +5,7 @@ import { api, iconUrl, useIconsVersion } from '@/lib/backend'
 import { effectIcon as iconOfEffect } from '@/lib/effectIcon'
 import { setGameTerms } from '@/lib/gameTerms'
 import { t } from '@/lib/i18n'
-import { EXTRA_SKILL, type ActorView, type GameNames, type PlaceSpot } from '@/types'
+import { EXTRA_SKILL, type ActorView, type GameNames, type Standing } from '@/types'
 
 const EMPTY: GameNames = {
   skills: {},
@@ -48,7 +48,6 @@ const EMPTY: GameNames = {
   alteringItems: {},
   alteringFacilities: {},
   alteringFacilityIcons: {},
-  questWords: {},
   questCategories: {},
   uiTerms: {},
   recipes: {},
@@ -108,7 +107,7 @@ export const useNamesStore = defineStore('names', () => {
   }
 
   /** Where we stand in the zone (told once it moved). */
-  const standing = ref<PlaceSpot | null>(null)
+  const standing = ref<Standing | null>(null)
 
   /** The places the core ships with and those the app has seen since, and where we stand (asked for again). */
   async function loadSpots() {

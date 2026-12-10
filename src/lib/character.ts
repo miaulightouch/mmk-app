@@ -7,7 +7,7 @@ import type {
   EquipSlot,
   Gear,
   InventoryState,
-  ItemInfo,
+  ItemLabel,
   Load,
   Rarity,
 } from '@/types'
@@ -88,7 +88,7 @@ export type HeldItem = { key: number; count: number; name: string; icon: string;
 export function heldItems(
   inv: InventoryState | null | undefined,
   place: Place,
-  items: Record<number, ItemInfo>,
+  items: Record<number, ItemLabel>,
 ): HeldItem[] {
   return (inv?.items ?? [])
     .filter((x) => x[place] > 0)
@@ -109,7 +109,7 @@ export function heldItems(
 export type HeldMoney = { money: number; amount: number; name: string; icon: string; rune: boolean }
 
 /** The wallet as told, with each money's name and icon. */
-export function wallet(inv: InventoryState | null | undefined, moneys: Record<number, ItemInfo>): HeldMoney[] {
+export function wallet(inv: InventoryState | null | undefined, moneys: Record<number, ItemLabel>): HeldMoney[] {
   return (inv?.wallet ?? []).map((m) => {
     const info = moneys[m.money]
     return {

@@ -5,9 +5,14 @@ mod config;
 mod core_dl;
 mod debugging;
 mod dev;
+// The raw material of the e2e test data, from saved fights (a test, run by hand: e2e_fixtures.rs).
+#[cfg(all(test, feature = "fixture-gen"))]
+mod e2e_fixtures;
 mod engine;
 mod ext;
 mod extra_dl;
+#[cfg(test)]
+mod fixture_shape;
 mod fs;
 mod game;
 mod gamewin;
@@ -29,6 +34,7 @@ mod region;
 mod replay;
 mod rules;
 mod starter;
+mod starts;
 mod sysstat;
 mod tailscale;
 mod texts;
@@ -988,7 +994,7 @@ fn place_spots(state: State<'_, App>) -> game::PlaceBook {
     let t = state.engine.tracker.lock();
     let b = &t.character;
     let at = match (b.now.zone, b.at) {
-        (Some(zone), Some((x, y))) => Some(game::PlaceSpot { zone, x, y }),
+        (Some(zone), Some((x, y))) => Some(game::Standing { zone, x, y }),
         _ => None,
     };
     game::PlaceBook {
@@ -1356,6 +1362,8 @@ pub fn run() {
             let found = Arc::new(fs::Found::default());
             found.listen(app.handle());
             app.manage(found.clone());
+            // For `--rebuild`: whether the app started again between two captures.
+            starts::record(&data_dir, &found);
             if let Some(line) = debugging::told(&debugging) {
                 log::warn(format_args!("{line}"));
             }

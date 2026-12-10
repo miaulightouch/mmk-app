@@ -28,7 +28,7 @@ import { UI_COMMIT } from '@/lib/build'
 import { TABLES } from '@/lib/localeText'
 import { DEFAULT_CONFIG } from '@/types'
 import type {
-  AlteringState,
+  AlterStationState,
   BarterPurchaseState,
   BarterShop,
   BarterTrack,
@@ -76,7 +76,7 @@ const LOCAL_BARTER = local['./local/barter.json']?.default as
 // Real altering queues as told at `t` (src/dev/local/altering.json, from mmk-cli altering --dump), with their names:
 // shown in place of the samples, moved in time so that `t` is now.
 const LOCAL_ALTERING = local['./local/altering.json']?.default as
-  { t: number; names: Pick<GameNames, 'alteringItems' | 'alteringFacilities'>; altering: AlteringState } | undefined
+  { t: number; names: Pick<GameNames, 'alteringItems' | 'alteringFacilities'>; altering: AlterStationState } | undefined
 /** The guild chat the stand-in answers with (src/dev/chat.ts). */
 const CHAT: Record<string, ChatLine[]> = LOCAL_CHAT?.lines ?? {
   '1': sampleChat(450),
@@ -293,7 +293,7 @@ export async function createFixture(): Promise<Backend> {
     // `?standing`: our character stands 5 m from the first sample job's giver (NpcA).
     place_spots: () =>
       params.has('standing')
-        ? { spots: { NpcA: { zone: 1, x: 3, y: 4 } }, at: { zone: 1, x: 0, y: 0 } }
+        ? { spots: { NpcA: { zone: 1, x: 3, y: 4, gate: false } }, at: { zone: 1, x: 0, y: 0 } }
         : { spots: {}, at: null },
     game_names: () => ({
       ...names,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { gapText, rollPct, triggerName, withinRoll } from '@/lib/hitCalc'
-import { t } from '@/lib/i18n'
+import { t, type Key } from '@/lib/i18n'
+import type { CalcNote } from '@/types'
 
 describe('triggerName', () => {
   it('names the skill when it differs from the effect', () => {
@@ -42,12 +43,31 @@ describe('withinRoll', () => {
 })
 
 describe('a hit calc gap in words', () => {
-  it('says our own gaps in the UI language and the core notes as given', () => {
+  it('says our own gaps and the core notes in the UI language', () => {
     expect(gapText({ kind: 'manyCoefs' })).toBe(t('analysis.gapManyCoefs'))
     expect(gapText({ kind: 'gradeUnknown' })).toBe(t('analysis.gapGradeUnknown'))
     const g = gapText({ kind: 'gradeNotInTable', grade: 5 })
     expect(g).toContain('5')
     expect(g).not.toContain('{g}')
-    expect(gapText({ kind: 'note', note: 'from the core' })).toBe('from the core')
+    expect(gapText({ kind: 'note', note: 'killingHitCappedByHp' })).toBe(t('analysis.noteKillingHitCappedByHp'))
+  })
+
+  it('words each core note as its own', () => {
+    const notes: [CalcNote, Key][] = [
+      ['factorSourceUnknown', 'analysis.noteFactorSourceUnknown'],
+      ['coefFromExplosion', 'analysis.noteCoefFromExplosion'],
+      ['enhanceFromBaseSkill', 'analysis.noteEnhanceFromBaseSkill'],
+      ['seasonModuleRateUnread', 'analysis.noteSeasonModuleRateUnread'],
+      ['basicAttackStagesShareId', 'analysis.noteBasicAttackStagesShareId'],
+      ['killingHitCappedByHp', 'analysis.noteKillingHitCappedByHp'],
+      ['unknown', 'analysis.noteUnknown'],
+    ]
+    const texts = notes.map(([note, key]) => {
+      const text = gapText({ kind: 'note', note })
+      expect(text, note).toBe(t(key))
+      expect(text, note).not.toBe(key)
+      return text
+    })
+    expect(new Set(texts).size).toBe(notes.length)
   })
 })

@@ -25,9 +25,40 @@ pub(crate) const LEAD_IN: f64 = 3.0;
 /// for everyone to come in, which the idle time alone does not always tell from a pause.
 pub const BOSS_WAIT: f64 = 10.0;
 /// Hit flag: the hit killed its target.
-const KILLED: u64 = 1 << v1::HitFlag::Killed as u64;
+const KILLED: u64 = 1 << v1::HitMark::Killed as u64;
 /// Seconds past the idle time that [`Fights::close_idle`] waits (the clock there is not the packets').
 const IDLE_GRACE: f64 = 0.5;
+
+/// The skill id the meter keeps a hit under (`Hit.skill`, views, the UI's names) for extra damage of no skill or
+/// status effect ([`v1::HitSource`]'s `extra`).
+pub const EXTRA_SKILL: u32 = 1;
+/// Set in the skill id the meter keeps a status effect's damage under: the other bits are the effect's key.
+pub const EFFECT_SKILL: u32 = 1 << 31;
+
+/// The skill id the meter keeps a hit under, from where the core says its damage comes from (0: not known).
+pub fn skill_of(source: Option<&v1::HitSource>) -> u32 {
+    use v1::hit_source::Of;
+    match source.and_then(|s| s.of.as_ref()) {
+        Some(Of::Skill(k)) => *k,
+        Some(Of::Effect(k)) => EFFECT_SKILL | k,
+        Some(Of::Extra(_)) => EXTRA_SKILL,
+        None => 0,
+    }
+}
+
+/// Where a hit's damage comes from, for a skill id the meter keeps (the other way from [`skill_of`]). Only tests
+/// make hits by the meter's skill id; the app only reads the core's.
+#[cfg(test)]
+pub(crate) fn source_of(skill: u32) -> Option<v1::HitSource> {
+    use v1::hit_source::Of;
+    let of = match skill {
+        0 => return None,
+        EXTRA_SKILL => Of::Extra(v1::ExtraDamage {}),
+        s if s & EFFECT_SKILL != 0 => Of::Effect(s & !EFFECT_SKILL),
+        s => Of::Skill(s),
+    };
+    Some(v1::HitSource { of: Some(of) })
+}
 
 /// What an event changed.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +76,9 @@ pub struct Fights {
     /// Open-world field zones, whose hits are not counted unless `record_fields`.
     pub fields: HashSet<u32>,
     pub record_fields: bool,
+    /// Zones of the fields' boss maps: always counted, whatever `record_fields`; the idle time counts as in a field
+    /// ([`Fights::keeps_going`]).
+    pub field_boss_zones: HashSet<u32>,
     /// Monster keys the game ranks as a boss. What was fought on the way to one and the boss are two fights:
     /// the current fight closes when one is first hit `BOSS_WAIT` or longer after our side's last hit. Once a
     /// boss was hit in a fight, pauses (to dodge what it does) split nothing but by the idle time.
@@ -94,6 +128,7 @@ impl Fights {
             idle,
             fields: HashSet::new(),
             record_fields: false,
+            field_boss_zones: HashSet::new(),
             bosses: HashSet::new(),
             field_bosses: HashSet::new(),
             ours_last: None,
@@ -241,6 +276,23 @@ impl Fights {
                 self.lead.clear();
                 self.effects.clear();
             }
+            Some(Kind::CoreReset(_)) => {
+                // The core forgot who is who and where we are (as at the start of a capture): what it tells next
+                // cannot be tied to what came before, so the fight going on closes, as when the app starts anew.
+                // The skill grades are the character's, kept as with a zone.
+                c.updated = true;
+                c.closed = self.split();
+                self.zone = None;
+                self.current.zone = None;
+                let grades = std::mem::take(&mut Arc::make_mut(&mut self.roster).grades);
+                self.roster = Arc::new(Roster {
+                    grades,
+                    ..Default::default()
+                });
+                self.lead.clear();
+                self.effects.clear();
+                self.unnamed.clear();
+            }
             Some(Kind::Actor(a)) => {
                 Arc::make_mut(&mut self.roster).learn(a);
                 c.updated =
@@ -349,7 +401,7 @@ impl Fights {
                 self.effects.remove(&(x.entity, x.instance));
             }
             Some(Kind::HitCorrected(x)) => {
-                if self.current.correct(x.seq, x.skill) {
+                if self.current.correct(x.seq, skill_of(x.source.as_ref())) {
                     *corrected = true;
                     c.updated = true;
                 } else {
@@ -370,12 +422,19 @@ impl Fights {
         self.zone.is_some_and(|z| self.fields.contains(&z))
     }
 
+    /// We are on a field's boss map.
+    fn in_field_boss_zone(&self) -> bool {
+        self.zone
+            .is_some_and(|z| self.field_boss_zones.contains(&z))
+    }
+
     /// Whether `h` keeps the current fight going (the idle time counts from the last such hit). In an open-world
-    /// field only our own character's hits do, once which one is ours is known: other players fighting nearby,
-    /// and monsters hitting us, do not keep a fight of ours going. Elsewhere every hit does.
+    /// field or on a field's boss map only the hits of our own character and its pets do, once which one is ours
+    /// is known: other players fighting nearby, and monsters hitting us, do not keep a fight of ours going.
+    /// Elsewhere every hit does.
     fn keeps_going(&self, h: &v1::Hit) -> bool {
-        !(self.in_field() && self.self_known(&self.current))
-            || self.roster.self_ids.contains(&h.src)
+        let open = self.in_field() || self.in_field_boss_zone();
+        !(open && self.self_known(&self.current)) || self.roster.is_ours(h.src)
     }
 
     fn close_if_idle(&mut self, t: f64) -> bool {

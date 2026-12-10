@@ -6,11 +6,11 @@
 //! file in the data folder (`push.json`), never in a profile and never in the log (an endpoint is a secret: whoever has
 //! it can send to that phone).
 
+use crate::fs::Lock;
 use crate::msg::Msg;
 use crate::notify::{Channel, Device, Notice, Sink, Undelivered};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
-use parking_lot::Mutex;
 use ring::signature as ecdsa;
 use ring::{aead, agreement, hkdf, rand::SecureRandom, rand::SystemRandom};
 use serde::{Deserialize, Serialize};
@@ -113,11 +113,12 @@ pub struct PushStatus {
 
 /// The host's key and the subscriptions, kept in `path`.
 pub struct Push {
-    path: PathBuf,
+    /// Writes `push.json` with no lock held while the disk is written.
+    out: crate::fs::Writer,
     pair: ecdsa::EcdsaKeyPair,
     /// The public key (uncompressed): what a browser subscribes against (`applicationServerKey`).
     public: Vec<u8>,
-    file: Mutex<File>,
+    file: Lock<File>,
     /// `path` was there but could not be opened: it is not written over this run (its key and subscriptions would be
     /// lost). Pushes go with a key of this run only.
     unreadable: bool,
@@ -156,31 +157,43 @@ impl Push {
             });
         let public = ecdsa::KeyPair::public_key(&pair).as_ref().to_vec();
         let push = Self {
-            path,
+            out: crate::fs::Writer::new(path),
             pair,
             public,
-            file: Mutex::new(file),
+            file: Lock::new(file),
             unreadable,
         };
         if made {
-            push.save(&push.file.lock());
+            let taken = push.take(&push.file.lock());
+            push.save(taken);
         }
         push
     }
 
-    fn save(&self, f: &File) {
+    /// What to write of `f`, taken while its lock is held (the content and its place in the order of writes); None
+    /// when the file is not to be written over (logged).
+    fn take(&self, f: &File) -> Option<(u64, Vec<u8>)> {
         if self.unreadable {
             crate::log::warn(format_args!(
                 "push: {} could not be opened at start; not written over",
-                self.path.display()
+                self.out.path().display()
             ));
-            return;
+            return None;
         }
-        if let Err(e) = serde_json::to_vec(f)
-            .map_err(std::io::Error::other)
-            .and_then(|b| crate::fs::write_atomic(&self.path, &b))
-        {
-            crate::log::warn(format_args!("push: {}: {e}", self.path.display()));
+        match serde_json::to_vec(f) {
+            Ok(b) => Some((self.out.ticket(), b)),
+            Err(e) => {
+                crate::log::warn(format_args!("push: not kept: {e}"));
+                None
+            }
+        }
+    }
+
+    /// Write what [`Push::take`] took, after the lock is let go; a failure is logged.
+    fn save(&self, taken: Option<(u64, Vec<u8>)>) {
+        let Some((n, b)) = taken else { return };
+        if let Err(e) = self.out.write(n, b) {
+            crate::log::warn(format_args!("push: {}: {e}", self.out.path().display()));
         }
     }
 
@@ -207,14 +220,18 @@ impl Push {
             };
             f.subs.remove(&old);
         }
-        self.save(&f);
+        let taken = self.take(&f);
+        drop(f);
+        self.save(taken);
         true
     }
 
     pub fn unsubscribe(&self, id: &str) {
         let mut f = self.file.lock();
         if f.subs.remove(id).is_some() {
-            self.save(&f);
+            let taken = self.take(&f);
+            drop(f);
+            self.save(taken);
         }
     }
 

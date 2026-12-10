@@ -129,22 +129,22 @@ pub struct RuneEnhanceStep {
     /// What one try costs.
     #[cfg_attr(test, ts(type = "number"))]
     pub gold: u64,
-    pub materials: Vec<EnhanceMaterial>,
+    pub materials: Vec<UpgradeMaterial>,
     /// What a try may also use (not part of its cost); missing: this step cannot use one.
-    pub catalyst: Option<EnhanceMaterial>,
+    pub catalyst: Option<UpgradeMaterial>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub struct EnhanceMaterial {
+pub struct UpgradeMaterial {
     /// The item's key (`GameNames.items`).
     pub key: u32,
     pub amount: u32,
 }
 
-impl From<&v1::EquippedItem> for Gear {
-    fn from(i: &v1::EquippedItem) -> Self {
+impl From<&v1::WornGear> for Gear {
+    fn from(i: &v1::WornGear) -> Self {
         Self {
             slot: i.slot().into(),
             key: i.key,
@@ -182,12 +182,12 @@ impl From<&v1::EquippedItem> for Gear {
                         materials: x
                             .materials
                             .iter()
-                            .map(|m| EnhanceMaterial {
+                            .map(|m| UpgradeMaterial {
                                 key: m.key,
                                 amount: m.amount,
                             })
                             .collect(),
-                        catalyst: x.catalyst.as_ref().map(|m| EnhanceMaterial {
+                        catalyst: x.catalyst.as_ref().map(|m| UpgradeMaterial {
                             key: m.key,
                             amount: m.amount,
                         }),
@@ -271,7 +271,15 @@ impl Book {
             Some(Kind::PlaceSeen(p)) => {
                 // Kept, not shown: the character page does not change with it.
                 if let Some(z) = c.zone {
-                    self.places.seen(z, &p.name, p.x, p.y);
+                    self.places.seen(
+                        &p.name,
+                        crate::game::PlaceSpot {
+                            zone: z,
+                            x: p.x,
+                            y: p.y,
+                            gate: p.gate,
+                        },
+                    );
                 }
                 return false;
             }
@@ -373,13 +381,13 @@ mod tests {
                 capacity: Some(1230.0),
             }),
             equipment: vec![
-                v1::EquippedItem {
+                v1::WornGear {
                     slot: v1::EquipSlot::Shoes as i32,
                     key: 2,
                     enhance: 3,
                     ..Default::default()
                 },
-                v1::EquippedItem {
+                v1::WornGear {
                     slot: v1::EquipSlot::Weapon as i32,
                     key: 1,
                     enhance: 9,

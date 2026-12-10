@@ -11,7 +11,7 @@ fn hit(seq: u64, t: f64, src: u64, dst: u64, skill: u32, amount: u64, flags: u64
         t,
         src,
         dst,
-        skill,
+        source: crate::source_of(skill),
         amount,
         flags,
         ..Default::default()
@@ -65,7 +65,10 @@ fn a_skill_named_later_moves_the_hit() {
         &[
             hit(1, 0.0, 1, 9, 0, 50, 1),
             hit(2, 0.1, 1, 9, 0, 60, 0),
-            ev(Kind::HitCorrected(v1::HitCorrected { seq: 2, skill: 77 })),
+            ev(Kind::HitCorrected(v1::HitCorrected {
+                seq: 2,
+                source: crate::source_of(77),
+            })),
         ],
     );
     let a = &f.current.actors[&1];
@@ -79,7 +82,10 @@ fn a_skill_named_later_moves_the_hit() {
         &mut f,
         &[
             hit(3, 30.0, 1, 9, 5, 1, 0),
-            ev(Kind::HitCorrected(v1::HitCorrected { seq: 1, skill: 78 })),
+            ev(Kind::HitCorrected(v1::HitCorrected {
+                seq: 1,
+                source: crate::source_of(78),
+            })),
         ],
     );
     assert_eq!((f.late, f.done[0].actors[&1].skills[&0].total), (1, 50));
@@ -87,14 +93,17 @@ fn a_skill_named_later_moves_the_hit() {
 
 #[test]
 fn hit_kinds_follow_a_hit_named_later() {
-    use mmk_proto::v1::HitFlag as F;
+    use mmk_proto::v1::HitMark as F;
     let (p, d) = (1u64 << F::Powerful as u64, 1u64 << F::DoubleHit as u64);
     let mut f = Fights::new(20.0);
     run(
         &mut f,
         &[
             hit(1, 0.0, 1, 9, 0, 50, p | d),
-            ev(Kind::HitCorrected(v1::HitCorrected { seq: 1, skill: 77 })),
+            ev(Kind::HitCorrected(v1::HitCorrected {
+                seq: 1,
+                source: crate::source_of(77),
+            })),
         ],
     );
     let a = &f.current.actors[&1];
@@ -158,7 +167,10 @@ fn a_new_id_mid_fight_is_the_same_one() {
                 old: 2,
                 new: 12,
             })),
-            ev(Kind::HitCorrected(v1::HitCorrected { seq: 2, skill: 66 })),
+            ev(Kind::HitCorrected(v1::HitCorrected {
+                seq: 2,
+                source: crate::source_of(66),
+            })),
         ],
     );
     assert!(!f.current.actors.contains_key(&1));
@@ -224,6 +236,40 @@ fn elsewhere_or_while_ours_is_not_known_every_hit_keeps_a_fight_going() {
 }
 
 #[test]
+fn a_fields_boss_map_is_counted_whatever_the_setting_and_split_as_a_field_is() {
+    let mine = |seq, t| hit(seq, t, 1, 9, 5, 10, 0);
+    let others = |seq, t| hit(seq, t, 2, 9, 5, 10, 0);
+    let mut f = Fights::new(20.0);
+    f.fields.insert(8);
+    f.field_boss_zones.insert(7);
+    assert!(!f.record_fields);
+    run(
+        &mut f,
+        &[
+            zone(0.0, 7),
+            ev(Kind::Actor(actor(1, ActorKind::Self_, Some("me")))),
+            mine(1, 0.0),
+            mine(2, 1.0),
+            others(3, 12.0),
+            hit(4, 18.0, 9, 1, 5, 10, 0),
+            others(5, 30.0),
+            mine(6, 35.0),
+            mine(7, 36.0),
+        ],
+    );
+    // As in a field: 29 s after our last hit, the next hit starts a new fight.
+    assert_eq!(
+        f.all()
+            .map(|x| (x.start, x.hit_count()))
+            .collect::<Vec<_>>(),
+        [(Some(0.0), 4), (Some(30.0), 3)]
+    );
+    // A field, the setting off: not counted.
+    run(&mut f, &[zone(40.0, 8), mine(8, 41.0), mine(9, 42.0)]);
+    assert!(f.current.is_empty());
+}
+
+#[test]
 fn in_a_field_a_fight_is_over_the_idle_time_after_our_own_last_hit() {
     let mut f = Fights::new(20.0);
     f.record_fields = true;
@@ -242,6 +288,101 @@ fn in_a_field_a_fight_is_over_the_idle_time_after_our_own_last_hit() {
     // One hit of ours, and 20 s since it, others still fighting: dropped.
     assert!(f.close_idle(21.0));
     assert!(f.current.is_empty() && f.done.is_empty());
+}
+
+/// Field fights in zone 7, recorded, with our character (1) known: a pet of ours is 3, of another player 4.
+fn field_fights() -> Fights {
+    let mut f = Fights::new(20.0);
+    f.record_fields = true;
+    f.fields.insert(7);
+    f.set_recording(true);
+    let pet = |id, owner| {
+        ev(Kind::Actor(v1::Actor {
+            pet: Some(50),
+            owner: Some(owner),
+            ..actor(id, ActorKind::Pet, None)
+        }))
+    };
+    run(
+        &mut f,
+        &[
+            zone(0.0, 7),
+            ev(Kind::Actor(actor(1, ActorKind::Self_, Some("me")))),
+            pet(3, 1),
+            pet(4, 2),
+        ],
+    );
+    f
+}
+
+#[test]
+fn in_a_field_our_pets_hits_keep_a_fight_going_and_other_pets_do_not() {
+    let mut f = field_fights();
+    // Ours at 0, our pet at 15 and 30, ours again at 45: no pause of 20 s on our side.
+    run(
+        &mut f,
+        &[
+            hit(1, 0.0, 1, 9, 5, 10, 0),
+            hit(2, 15.0, 3, 9, 5, 10, 0),
+            hit(3, 30.0, 3, 9, 5, 10, 0),
+            hit(4, 45.0, 1, 9, 5, 10, 0),
+        ],
+    );
+    assert_eq!(f.current.active, 45.0);
+    assert!(f.done.is_empty());
+    // Another player's pet at 50 keeps nothing going: ours at 70, 25 s after our last, is a new fight's.
+    run(
+        &mut f,
+        &[hit(5, 50.0, 4, 9, 5, 10, 0), hit(6, 70.0, 1, 9, 5, 10, 0)],
+    );
+    assert_eq!(f.current.active, 70.0);
+    assert_eq!(f.current.start, Some(70.0));
+    assert_eq!(f.done.len(), 1);
+}
+
+#[test]
+fn in_a_field_what_comes_after_the_idle_time_is_not_the_fights() {
+    let mut f = field_fights();
+    // Ours at 0 and 1, another player's at 12: the idle time ends at 21, not 32.
+    run(
+        &mut f,
+        &[
+            hit(1, 0.0, 1, 9, 5, 10, 0),
+            hit(2, 1.0, 1, 9, 5, 10, 0),
+            hit(3, 12.0, 2, 9, 5, 10, 0),
+        ],
+    );
+    let recorded = |f: &mut Fights| -> u32 {
+        f.take_records()
+            .iter()
+            .map(|o| match o {
+                record::Out::Events { count, .. } => *count,
+                _ => 0,
+            })
+            .sum()
+    };
+    assert_eq!(recorded(&mut f), 3);
+    // A skill use and an effect at 25: after the idle time, so neither the fight's skill use nor in its record.
+    run(
+        &mut f,
+        &[
+            ev(Kind::Cast(v1::Cast {
+                t: 25.0,
+                src: 1,
+                skill: 6,
+            })),
+            ev(Kind::Effect(v1::Effect {
+                t: 25.0,
+                entity: 9,
+                instance: 1,
+                key: 5,
+                stacks: 1,
+                caster: 1,
+            })),
+        ],
+    );
+    assert!(!f.current.casts.contains_key(&1));
+    assert_eq!(recorded(&mut f), 0);
 }
 
 #[test]
@@ -433,7 +574,7 @@ fn timelines_are_per_tick_from_the_first_hit() {
 
 #[test]
 fn powerful_and_rapid_hits_are_counted() {
-    use mmk_proto::v1::HitFlag as F;
+    use mmk_proto::v1::HitMark as F;
     let (p, r) = (1u64 << F::Powerful as u64, 1u64 << F::Rapid as u64);
     let mut f = Fights::new(20.0);
     run(
@@ -450,7 +591,7 @@ fn powerful_and_rapid_hits_are_counted() {
 
 #[test]
 fn hit_kinds_are_counted_per_skill() {
-    use mmk_proto::v1::HitFlag as F;
+    use mmk_proto::v1::HitMark as F;
     let (p, r, d) = (
         1u64 << F::Powerful as u64,
         1u64 << F::Rapid as u64,
@@ -521,7 +662,10 @@ mod records {
             effect(3.1, 9),
             effect(3.1, 8),
             hit(2, 3.2, 4, 9, 0, 10, 4),
-            ev(Kind::HitCorrected(v1::HitCorrected { seq: 2, skill: 66 })),
+            ev(Kind::HitCorrected(v1::HitCorrected {
+                seq: 2,
+                source: crate::source_of(66),
+            })),
             ev(Kind::Actor(v1::Actor {
                 name: Some("you".into()),
                 job: Some(4),
@@ -885,7 +1029,7 @@ fn a_boss_killed_ends_its_fight() {
         }))
     };
     let me = ev(Kind::Actor(actor(1, ActorKind::Self_, Some("me"))));
-    let killed = 1u64 << v1::HitFlag::Killed as u64;
+    let killed = 1u64 << v1::HitMark::Killed as u64;
     let mut f = Fights::new(20.0);
     f.bosses.extend([900, 901]);
     f.field_bosses.insert(900);
@@ -1093,4 +1237,54 @@ fn the_fights_waiting_for_our_name_are_only_those_still_kept() {
     let kept: Vec<u32> = f.done.iter().map(|d| d.id).collect();
     assert_eq!(kept.len(), 2);
     assert_eq!(f.unjudged, kept);
+}
+
+#[test]
+fn a_hit_is_kept_under_the_skill_of_where_its_damage_comes_from() {
+    use v1::hit_source::Of;
+    let of = |o: Of| skill_of(Some(&v1::HitSource { of: Some(o) }));
+    assert_eq!(of(Of::Skill(5)), 5);
+    assert_eq!(of(Of::Effect(5)), EFFECT_SKILL | 5);
+    assert_eq!(of(Of::Extra(v1::ExtraDamage {})), EXTRA_SKILL);
+    assert_eq!(skill_of(Some(&v1::HitSource { of: None })), 0);
+    assert_eq!(skill_of(None), 0);
+    // The other way (tests' hits): each back to where it came from.
+    for skill in [5, EFFECT_SKILL | 5, EXTRA_SKILL] {
+        assert_eq!(skill_of(source_of(skill).as_ref()), skill);
+    }
+    assert_eq!(
+        source_of(EFFECT_SKILL | 5).and_then(|s| s.of),
+        Some(Of::Effect(5))
+    );
+    assert_eq!(source_of(0), None);
+}
+
+#[test]
+fn a_core_reset_closes_the_fight_and_forgets_who_is_who_but_not_the_grades() {
+    let mut f = Fights::new(20.0);
+    run(
+        &mut f,
+        &[
+            zone(0.0, 8),
+            ev(Kind::Actor(actor(1, ActorKind::Self_, Some("me")))),
+            ev(Kind::SkillGrades(v1::SkillGrades {
+                grades: [(5, 3)].into(),
+            })),
+            hit(1, 1.0, 1, 9, 5, 10, 0),
+            hit(2, 1.5, 1, 9, 5, 10, 0),
+        ],
+    );
+    let id = f.current.id;
+    let c = f.event(&ev(Kind::CoreReset(v1::CoreReset {
+        t: 2.0,
+        error: "x".into(),
+    })));
+    assert!(c.closed && c.updated);
+    assert_eq!(f.done.last().map(|d| d.id), Some(id));
+    assert_eq!((f.zone, f.current.zone), (None, None));
+    assert!(f.roster.self_ids.is_empty() && f.roster.names.is_empty());
+    assert_eq!(f.roster.grades, [(5, 3)].into());
+    // Nothing going on: nothing to close.
+    let c = f.event(&ev(Kind::CoreReset(v1::CoreReset::default())));
+    assert!(!c.closed);
 }

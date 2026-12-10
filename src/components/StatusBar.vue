@@ -39,13 +39,16 @@ const UNREAD_KIND: Record<string, Key> = {
   crafting_recipe: N('status.unreadKind.craftingRecipe'),
   daily_mission: N('status.unreadKind.dailyMission'),
   enchant_scroll: N('status.unreadKind.enchantScroll'),
+  equipment: N('status.unreadKind.equipment'),
   part_time_job: N('status.unreadKind.partTimeJob'),
+  pet: N('status.unreadKind.pet'),
   raid_schedule: N('status.unreadKind.raidSchedule'),
   rune: N('status.unreadKind.rune'),
   rune_season: N('status.unreadKind.runeSeason'),
   shop_product: N('status.unreadKind.shopProduct'),
   shop_tab: N('status.unreadKind.shopTab'),
   skill_slot: N('status.unreadKind.skillSlot'),
+  socketable: N('status.unreadKind.socketable'),
 }
 /** The kinds of game data whose entries' opening times were not all read ("kind ×n"), a kind this build has no
  *  words for as "other"; empty: all read. */

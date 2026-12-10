@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! MMK.exe --rebuild <file.pcap | folder>... --out <folder>
-//!         [--config <config.json>] [--log <mmk.log>]... [--first-id <n>] [--idle <seconds>] [--fields on|off]
+//!         [--config <config.json>] [--starts <starts.json>] [--first-id <n>] [--idle <seconds>] [--fields on|off]
 //!         [--region tw|jp]
 //! ```
 //!
@@ -14,14 +14,15 @@
 //!   shares with the one before (captures made at the same time) are skipped.
 //! - The app starts a new capture each time it starts capturing, which is not always a new run of the app (the
 //!   game started again, say): one capture goes on from the one before, a fight going on included, unless the
-//!   app's log says the app started between the two. Then it goes on as the app starts: the fight going on closes,
-//!   and who is who (the zone too) is taken over as the run before left it, as world.pb does.
+//!   app's record of its starts (starts.rs) has one between the two. Then it goes on as the app starts: the fight
+//!   going on closes, and who is who (the zone too) is taken over as the run before left it, as world.pb does. Two
+//!   captures from before the record begins are an error: whether the app started again between them is not known.
 //! - Settings: the app's config.json (`--config` for another), else its defaults: the idle seconds that end a
 //!   fight (`--idle` instead), whether open-world fights are kept (`--fields` instead; leaving them out needs the
 //!   game's field zones, so the game client installed here) and the game's port.
 //! - The game's service the captures are of (`--region`, default tw): its client's game data is read, and the
 //!   fights carry it.
-//! - The log: the app's mmk.log and mmk.old.log (`--log` for others).
+//! - The app's starts: its starts.json (`--starts` for another).
 //! - Extensions: as the settings say, from the app's extensions folder; unpacked into, and their data kept in,
 //!   `.mmk-ext` inside the output folder, so the app's own are left alone.
 //! - The core: as the app finds it (core_dl.rs: `MMK_CORE_DLL`, beside the exe, or the one downloaded).
@@ -29,7 +30,7 @@
 //! It runs without a window and leaves the running MMK alone; it will not write into the app's own data folder. What
 //! it does goes to `rebuild.log` in the output folder (no account's number), and the exit code is 0 when it finished.
 use crate::config::Config;
-use crate::mmk_core::Core;
+use crate::mmk_core::{Core, EndFeed};
 use crate::profile::{self, Store};
 use crate::tracker::{Applied, News, Tracker};
 use mmk_proto::v1::{self, request, response};
@@ -37,6 +38,7 @@ use parking_lot::Mutex;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::mpsc::Receiver;
 
 const IDENTIFIER: &str = "net.lightouch.mmk";
 
@@ -45,7 +47,7 @@ pub struct Args {
     pub captures: Vec<PathBuf>,
     pub out: PathBuf,
     pub config: Option<PathBuf>,
-    pub logs: Vec<PathBuf>,
+    pub starts: Option<PathBuf>,
     pub first_id: Option<u32>,
     pub idle: Option<f64>,
     pub fields: Option<bool>,
@@ -68,7 +70,7 @@ fn parse(rest: &[String]) -> Result<Args, String> {
         match x.as_str() {
             "--out" => out = Some(PathBuf::from(val("--out")?)),
             "--config" => a.config = Some(PathBuf::from(val("--config")?)),
-            "--log" => a.logs.push(PathBuf::from(val("--log")?)),
+            "--starts" => a.starts = Some(PathBuf::from(val("--starts")?)),
             "--region" => {
                 a.region = crate::region::known(&val("--region")?)
                     .ok_or("--region: tw or jp")?
@@ -291,14 +293,16 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
         };
     let mut rx = ready(&dec, v1::Resume::default())?;
     let mut dec = dec;
-    let starts = app_starts(
-        if a.logs.is_empty() {
-            vec![data_dir.join("mmk.log"), data_dir.join("mmk.old.log")]
-        } else {
-            a.logs.clone()
-        },
-        say,
-    );
+    let starts_path = a
+        .starts
+        .clone()
+        .unwrap_or_else(|| data_dir.join(crate::starts::FILE));
+    let starts = crate::starts::read(&starts_path)?;
+    say(&format!(
+        "app starts from {}: {}",
+        starts_path.display(),
+        starts.at.len()
+    ));
     let mut files = crate::pcap::Files::new(pcaps)?;
     let mut news = News::default();
     // The last packet's time, once one was read.
@@ -309,7 +313,9 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
                 crate::engine::local_stamp(prev),
                 crate::engine::local_stamp(ts),
             );
-            let restarted = starts.iter().any(|s| a <= *s && *s <= b);
+            let restarted = starts
+                .between(prev, ts)
+                .map_err(|e| format!("{a} → {b}: {e}"))?;
             say(&format!(
                 "{a} → {b}: {}",
                 if restarted {
@@ -322,9 +328,9 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
                 // As the app restarts: the fight going on is saved and closed, and a new core takes over who is
                 // who as the last one left it (world.pb) when that is recent enough. It tells the zone again once
                 // the game's connection shows it is the same one; until then, as live, the zone is not known.
-                // Capturing stops first, as when the app quits: the core hands over what it held back.
-                dec.ask(request::Kind::StopCapture(v1::StopCapture {}))?;
-                let got = tracker.lock().apply(rx.try_iter(), &mut news);
+                // The packets fed end first, as capturing stops when the app quits: the core hands over what it
+                // held back.
+                let got = hand_over(&dec, &rx, &tracker, &mut news)?;
                 keep(&mut store, &tracker, got);
                 let world = dec
                     .resume_state()
@@ -351,8 +357,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
         }
     }
     // The last recording ends as capturing does: the core hands over what it held back.
-    dec.ask(request::Kind::StopCapture(v1::StopCapture {}))?;
-    let got = tracker.lock().apply(rx.try_iter(), &mut news);
+    let got = hand_over(&dec, &rx, &tracker, &mut news)?;
     keep(&mut store, &tracker, got);
     let got = tracker.lock().finish();
     keep(&mut store, &tracker, got);
@@ -390,6 +395,17 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
 }
 
 /// What the facts made, saved in the profile in use; then the profile follows whose game it is, as live.
+/// The packets fed end (as capturing stops): the core hands over what it held back, taken in here.
+fn hand_over(
+    dec: &impl EndFeed,
+    rx: &Receiver<v1::Events>,
+    tracker: &Mutex<Tracker>,
+    news: &mut News,
+) -> Result<Applied, String> {
+    dec.end_feed()?;
+    Ok(tracker.lock().apply(rx.try_iter(), news))
+}
+
 fn keep(store: &mut Store, tracker: &Mutex<Tracker>, mut got: Applied) {
     got.save(&store.history());
     profile::follow(store, &mut tracker.lock());
@@ -410,41 +426,11 @@ fn own_data(out: &Path, data_dir: &Path) -> bool {
         })
 }
 
-/// When the app started, as its logs tell, as local times YYYYMMDD-HHMMSS (`engine::local_stamp`), sorted. A log
-/// not there is left out (mmk.old.log is there only once mmk.log grew past its size).
 /// What the core's callbacks could not pass on since last told, said (rebuild.log and stderr).
 fn lost(dec: &Core, say: &mut dyn FnMut(&str)) {
     for l in dec.lost_news() {
         say(&format!("core callback: {l}"));
     }
-}
-
-fn app_starts(logs: Vec<PathBuf>, say: &mut dyn FnMut(&str)) -> Vec<String> {
-    let mut v = vec![];
-    for p in logs {
-        match crate::fs::read_file(&p) {
-            Ok(text) => v.extend(
-                String::from_utf8_lossy(&text)
-                    .lines()
-                    .filter_map(start_stamp),
-            ),
-            Err(e) => say(&format!("log {}: {e}", p.display())),
-        }
-    }
-    v.sort();
-    say(&format!("app starts in the log: {}", v.len()));
-    v
-}
-
-/// The local time of a log line telling the app started (log.rs: "MMK <version> started"), as YYYYMMDD-HHMMSS.
-fn start_stamp(line: &str) -> Option<String> {
-    // "<YYYY-MM-DD HH:MM:SS.mmm> <LEVEL> <message>"
-    let (time, msg) = (line.get(..19)?, line.get(24..)?.split_once(' ')?.1);
-    if !(msg.starts_with("MMK ") && msg.ends_with(" started")) {
-        return None;
-    }
-    let d: String = time.chars().filter(char::is_ascii_digit).collect();
-    (d.len() == 14).then(|| format!("{}-{}", &d[..8], &d[8..]))
 }
 
 /// The settings captures are read with, as live: `path` (which has to be there when `named`), else the app's
@@ -464,18 +450,38 @@ fn settings(path: PathBuf, named: bool, say: &mut dyn FnMut(&str)) -> Result<Con
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::mpsc::{Sender, channel};
+
+    /// A core whose held-back facts (a zone at `t` 5) come when fed packets end.
+    struct HeldBack(Sender<v1::Events>, Result<(), String>);
+
+    impl EndFeed for HeldBack {
+        fn end_feed(&self) -> Result<(), String> {
+            let zone = v1::Event {
+                kind: Some(v1::event::Kind::Zone(v1::Zone { t: 5.0, zone: 3 })),
+            };
+            self.0
+                .send(v1::Events {
+                    t: 5.0,
+                    events: vec![zone],
+                    message: None,
+                })
+                .unwrap();
+            self.1.clone()
+        }
+    }
 
     #[test]
-    fn app_starts_are_read_from_the_log() {
-        assert_eq!(
-            start_stamp("2026-12-07 11:35:31.042 INFO MMK 0.1.0 started").as_deref(),
-            Some("20261207-113531")
-        );
-        assert_eq!(
-            start_stamp("2026-12-07 11:35:31.042 INFO build: commit abc, pid 1"),
-            None
-        );
-        assert_eq!(start_stamp("short"), None);
+    fn what_the_core_held_back_is_taken_in_once_fed_packets_end() {
+        let (tx, rx) = channel();
+        let tracker = Mutex::new(Tracker::new(20.0));
+        let mut news = News::default();
+        let got = hand_over(&HeldBack(tx.clone(), Ok(())), &rx, &tracker, &mut news).unwrap();
+        assert_eq!(got.last_t, Some(5.0));
+        assert_eq!(tracker.lock().fights.zone, Some(3));
+        // The core refusing it is the rebuild's failure.
+        let e = hand_over(&HeldBack(tx, Err("no".into())), &rx, &tracker, &mut news);
+        assert_eq!(e.err().as_deref(), Some("no"));
     }
 
     #[test]
@@ -489,8 +495,8 @@ mod tests {
             "caps",
             "--out",
             "o",
-            "--log",
-            "x.log",
+            "--starts",
+            "s.json",
             "--first-id",
             "7",
             "--fields",
@@ -503,10 +509,10 @@ mod tests {
             vec![PathBuf::from("a.pcap"), PathBuf::from("caps")]
         );
         assert_eq!(
-            (a.out, a.logs, a.first_id, a.fields, a.idle),
+            (a.out, a.starts, a.first_id, a.fields, a.idle),
             (
                 PathBuf::from("o"),
-                vec![PathBuf::from("x.log")],
+                Some(PathBuf::from("s.json")),
                 Some(7),
                 Some(false),
                 None

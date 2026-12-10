@@ -39,7 +39,13 @@ impl Change {
         self.closed |= c.closed;
         self.world |= matches!(
             e.kind,
-            Some(Kind::Zone(_) | Kind::Actor(_) | Kind::IdChanged(_) | Kind::SelfNamed(_))
+            Some(
+                Kind::Zone(_)
+                    | Kind::Actor(_)
+                    | Kind::IdChanged(_)
+                    | Kind::SelfNamed(_)
+                    | Kind::CoreReset(_)
+            )
         );
     }
 }
@@ -146,10 +152,14 @@ impl Tracker {
             }
             _ => true,
         });
-        let raw = b
-            .message
-            .as_ref()
-            .map(|m| (m.t, m.flow.unwrap_or_default(), m.kind, m.body.as_deref()));
+        let raw = b.message.as_ref().map(|m| {
+            (
+                m.t,
+                m.flow.clone().unwrap_or_default(),
+                m.kind,
+                m.body.as_deref(),
+            )
+        });
         self.ext.process(raw, &mut evs);
         let mut c = self.count(&mut evs);
         c.progress |= told;
@@ -172,14 +182,16 @@ impl Tracker {
             let tracker = this.clone();
             dec.set_rewriter(Some(Box::new(move |m: v1::GameMessage| {
                 let flow = m.flow.unwrap_or_default();
-                let out = tracker
-                    .lock()
-                    .ext
-                    .rewrite_message(m.t, flow, m.kind, m.body.as_deref());
+                let out = tracker.lock().ext.rewrite_message(
+                    m.t,
+                    flow.clone(),
+                    m.kind,
+                    m.body.as_deref(),
+                );
                 Some(
                     out.into_iter()
                         .map(|(kind, body)| v1::GameMessage {
-                            flow: Some(flow),
+                            flow: Some(flow.clone()),
                             kind,
                             body: Some(body),
                             t: m.t,
@@ -247,6 +259,11 @@ impl Tracker {
                     news.ended = Some(std::mem::take(&mut c.error));
                     false
                 }
+                Some(Kind::CoreReset(r)) => {
+                    // Kept for the meter and the minimap: each forgets who is who.
+                    crate::log::warn(format_args!("core: started over: {}", r.error));
+                    true
+                }
                 _ => true,
             });
             if b.events.is_empty() && b.message.is_none() {
@@ -299,12 +316,14 @@ impl Tracker {
         }
     }
 
-    /// The game's tables came: which zones are open-world fields (not counted unless `record_fields`), and which
+    /// The game's tables came: which zones are open-world fields (not counted unless `record_fields`), which are the
+    /// fields' boss maps (always counted; split as fields are, see `Fights::keeps_going`), and which
     /// monsters are bosses (a fight starts anew at one, see `Fights::bosses`). Live
     /// (game.rs) and rebuild.rs both go through here, so a history made again from captures leaves out the
     /// fights live leaves out.
     pub fn use_game(&mut self, g: &v1::GameData) {
         self.fights.fields = g.field_zones.iter().copied().collect();
+        self.fights.field_boss_zones = g.field_boss_zones.iter().copied().collect();
         self.fights.bosses = g.boss_monsters.iter().copied().collect();
         self.fights.field_bosses = g.field_boss_monsters.iter().copied().collect();
     }
@@ -378,7 +397,9 @@ mod tests {
                 t,
                 src: 1,
                 dst: 9,
-                skill: 5,
+                source: Some(v1::HitSource {
+                    of: Some(v1::hit_source::Of::Skill(5)),
+                }),
                 amount: 10,
                 ..Default::default()
             })),
@@ -403,5 +424,72 @@ mod tests {
         t.fights.record_fields = true;
         t.facts(vec![zone(0.0, 7), hit(1, 1.0)]);
         assert_eq!(t.fights.current.total(), 10);
+    }
+
+    #[test]
+    fn a_core_reset_reaches_the_meter() {
+        let mut t = Tracker::new(20.0);
+        let mut news = News::default();
+        let reset = v1::Event {
+            kind: Some(Kind::CoreReset(v1::CoreReset {
+                t: 3.0,
+                error: "x".into(),
+            })),
+        };
+        let a = t.apply(
+            [v1::Events {
+                t: 3.0,
+                events: vec![zone(0.0, 8), hit(1, 1.0), hit(2, 2.0), reset],
+                message: None,
+            }],
+            &mut news,
+        );
+        assert!(a.change.closed && a.change.world);
+        assert_eq!(t.fights.zone, None);
+        // Alone in its batch: who is who changed all the same (worth saving).
+        let reset = v1::Event {
+            kind: Some(Kind::CoreReset(v1::CoreReset::default())),
+        };
+        let a = t.apply(
+            [v1::Events {
+                t: 4.0,
+                events: vec![reset],
+                message: None,
+            }],
+            &mut news,
+        );
+        assert!(a.change.world);
+    }
+
+    #[test]
+    fn the_games_field_boss_maps_are_counted_and_split_as_fields_are() {
+        let game = v1::GameData {
+            field_zones: vec![7],
+            field_boss_zones: vec![9],
+            ..Default::default()
+        };
+        let mut t = Tracker::new(20.0);
+        t.use_game(&game);
+        assert!(!t.fights.record_fields);
+        let by = |seq, t, src| {
+            let mut e = hit(seq, t);
+            if let Some(Kind::Hit(h)) = &mut e.kind {
+                h.src = src;
+            }
+            e
+        };
+        let me = v1::Event {
+            kind: Some(Kind::Actor(v1::Actor {
+                id: 1,
+                kind: v1::ActorKind::Self_ as i32,
+                ..Default::default()
+            })),
+        };
+        // Counted with the setting off; another player's hit 14 s after our last does not keep the fight going, so
+        // ours 29 s after it starts a new one.
+        t.facts(vec![zone(0.0, 9), me, by(1, 1.0, 1), by(2, 2.0, 1)]);
+        assert_eq!(t.fights.current.total(), 20);
+        t.facts(vec![by(3, 16.0, 2), by(4, 31.0, 1), by(5, 32.0, 1)]);
+        assert_eq!(t.fights.current.start, Some(31.0));
     }
 }

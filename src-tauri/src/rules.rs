@@ -5,9 +5,10 @@
 
 use crate::game::{BarterCycle, BarterProduct, BarterScope, BarterShop, GameNames};
 use crate::progress::{
-    ArbeitStatus, BarterPurchaseState, CharacterProgress, MembershipState, MissionState, Progress,
-    QuestKind, QuestState, QuestStatus, Records,
+    ArbeitStatus, BarterPurchaseState, CharacterProgress, MembershipState, MissionProgress,
+    Progress, QuestKind, QuestState, QuestStatus, Records,
 };
+use mmk_proto::v1::QuestWordKind;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -156,8 +157,36 @@ fn trim(mut t: Text) -> Text {
     t
 }
 
-/// The kinds of marker whose words `GameNames::quest_words` holds, by the arguments that name them: `fakeitem`
-/// (a quest item: its last argument; its quest's name comes first) and the others (all their arguments).
+/// Of a marker's arguments, the one naming its word.
+type NamingArg = fn(&[&str]) -> String;
+
+/// How a marker of `kind` is written in the game's text (`%<marker>,args%`), and which of its arguments names its word:
+/// every kind is matched here, so a kind added to the contract does not build until it is.
+fn quest_marker(kind: QuestWordKind) -> Option<(&'static str, NamingArg)> {
+    let all = |args: &[&str]| args.join(",");
+    let last = |args: &[&str]| args.last().copied().unwrap_or_default().to_string();
+    match kind {
+        QuestWordKind::Unspecified => None,
+        QuestWordKind::World => Some(("world", all)),
+        // A quest item: its quest's name comes first.
+        QuestWordKind::FakeItem => Some(("fakeitem", last)),
+        QuestWordKind::Item => Some(("item", all)),
+    }
+}
+
+/// The kind whose markers are written `marker` (`quest_marker`), of all the contract's kinds.
+fn quest_word_kind(marker: &str) -> Option<(QuestWordKind, NamingArg)> {
+    (1..)
+        .map_while(|i| QuestWordKind::try_from(i).ok())
+        .find_map(|k| {
+            quest_marker(k)
+                .filter(|(m, _)| *m == marker)
+                .map(|(_, arg)| (k, arg))
+        })
+}
+
+/// A marker filled in: an NPC's with its name, a rune's tier as the client's format, one whose word
+/// `GameNames::quest_words` holds (by `quest_word_kind`) with it.
 fn fill_marker(m: &str, names: &GameNames, depth: u32) -> Text {
     let unknown = |k: &str| vec![Piece::Unknown(k.to_string())];
     if !m.contains(',') {
@@ -180,20 +209,14 @@ fn fill_marker(m: &str, names: &GameNames, depth: u32) -> Text {
             "★{}",
             args.last().copied().unwrap_or_default()
         ))],
-        _ => {
-            // The contract keys these words by `<kind>,<args>` (to be made structured: contract 1.22).
-            let key = if kind == "fakeitem" {
-                format!("{kind},{}", args.last().copied().unwrap_or_default())
-            } else {
-                format!("{kind},{}", args.join(","))
-            };
-            match names.quest_words.get(&key) {
-                // A word can hold a marker of its own (a rune's tier), twice at most.
-                Some(w) if depth < 2 => text_at(w, names, depth + 1),
-                Some(w) => vec![Piece::Text(w.clone())],
-                None => unknown(&kind),
-            }
-        }
+        _ => match quest_word_kind(&kind)
+            .and_then(|(k, arg)| names.quest_words.get(&(k, arg(args))))
+        {
+            // A word can hold a marker of its own (a rune's tier), twice at most.
+            Some(w) if depth < 2 => text_at(w, names, depth + 1),
+            Some(w) => vec![Piece::Text(w.clone())],
+            None => unknown(&kind),
+        },
     }
 }
 
@@ -246,7 +269,7 @@ impl MissionKind {
     }
 
     /// The reset `c` was told of for this kind, and its missions as told.
-    pub fn of(self, c: &CharacterProgress) -> (f64, &[MissionState]) {
+    pub fn of(self, c: &CharacterProgress) -> (f64, &[MissionProgress]) {
         match self {
             Self::Daily => (c.daily_reset, &c.daily),
             Self::Weekly => (c.weekly_reset, &c.weekly),
@@ -262,14 +285,14 @@ pub struct MissionRow {
     pub key: u32,
     /// As far as it goes this period (0 once started over, till told again), up to its goal.
     pub count: u32,
-    /// The count it takes (`MissionInfo.goal`); None when the game data does not give it (no such mission, or a goal
+    /// The count it takes (`MissionEntry.goal`); None when the game data does not give it (no such mission, or a goal
     /// of 0): not made up.
     pub goal: Option<u32>,
     /// Reached its goal (false while the goal is not known).
     pub done: bool,
     /// Its reward was taken (this period).
     pub rewarded: bool,
-    /// The membership it needs (`MissionInfo.membership`; 0: none).
+    /// The membership it needs (`MissionEntry.membership`; 0: none).
     pub membership: u32,
     /// It needs a membership the account does not hold then (false while the account's are not known).
     pub locked: bool,
@@ -300,7 +323,7 @@ pub fn memberships(p: &Progress) -> Option<&[MembershipState]> {
 /// The missions of `list` open at `at`, as they stand then, the account holding `held` (None: not known); `fresh`:
 /// none of the period they were told of (started over since, nothing counted or taken yet).
 pub fn mission_rows(
-    list: &[MissionState],
+    list: &[MissionProgress],
     names: &GameNames,
     held: Option<&[MembershipState]>,
     at: f64,
@@ -673,13 +696,15 @@ pub struct ArbeitRow {
     pub npc_icon: String,
     /// Where it is, as the game's job list says (empty: not known).
     pub place: String,
-    /// The place it is at, by the name places are kept by (`PlaceBook.spots`): the moon gate its title names (where a
-    /// scouting job sends you), else its giver's internal name.
+    /// The place the job board counts its distance to, by the name places are kept by (`PlaceBook.spots`): its giver's
+    /// internal name (a scouting job's too, not the moon gate its title names: its 305 m on 12-09 fit only its giver).
+    /// Empty for a job of given weekdays: the board counts those to where it is done (Lassar's on 12-10: 90 m to the
+    /// dungeon's entrance, 40 m to her), which no table gives.
     pub spot: String,
     /// What it is about, as the game shows it (empty for some).
     pub reward: String,
     pub kind: crate::game::ArbeitKind,
-    pub difficulty: crate::game::ArbeitDifficulty,
+    pub difficulty: crate::game::PartTimeLevel,
     pub status: ArbeitStatus,
     pub rewarded: bool,
     /// When it must be done by (Unix seconds; 0: no limit or not accepted).
@@ -702,18 +727,6 @@ pub struct ArbeitBoard {
     pub stale: bool,
 }
 
-/// The moon gate a job's title names (`$moongate, <name>$`): where a scouting job sends you; none for the others.
-pub fn title_gate(title: &str) -> Option<&str> {
-    title.split('$').skip(1).step_by(2).find_map(|m| {
-        let (kind, name) = m.split_once(',')?;
-        let name = name.trim();
-        (kind.trim().eq_ignore_ascii_case("moongate")
-            && !name.is_empty()
-            && !name.contains(|c: char| c == ',' || c.is_whitespace()))
-        .then_some(name)
-    })
-}
-
 /// The job board of `r` as it stands at `at` (None: not told yet).
 pub fn arbeit(r: &Records, names: &GameNames, at: f64) -> Option<ArbeitBoard> {
     let b = r.arbeit.as_ref()?;
@@ -731,7 +744,7 @@ pub fn arbeit(r: &Records, names: &GameNames, at: f64) -> Option<ArbeitBoard> {
                 .map(|i| i.title.as_str())
                 .filter(|t| !t.is_empty())
                 .unwrap_or(&j.title);
-            let gate = title_gate(title);
+            let kind = info.map(|i| i.kind).unwrap_or_default();
             ArbeitRow {
                 quest: j.quest,
                 title: game_text(title, names),
@@ -741,9 +754,12 @@ pub fn arbeit(r: &Records, names: &GameNames, at: f64) -> Option<ArbeitBoard> {
                     .unwrap_or_default(),
                 npc_icon: j.npc_icon.clone(),
                 place: info.map(|i| i.place.clone()).unwrap_or_default(),
-                spot: gate.unwrap_or(&j.npc).to_string(),
+                spot: match kind {
+                    crate::game::ArbeitKind::DayOfWeek => String::new(),
+                    _ => j.npc.clone(),
+                },
                 reward: info.map(|i| i.reward.clone()).unwrap_or_default(),
-                kind: info.map(|i| i.kind).unwrap_or_default(),
+                kind,
                 difficulty: info.map(|i| i.difficulty).unwrap_or_default(),
                 status: j.status,
                 rewarded: j.rewarded,
@@ -895,16 +911,15 @@ pub fn shown_names(mut names: GameNames) -> (GameNames, BTreeMap<String, u32>) {
 #[cfg(test)]
 mod fixture {
     use super::*;
-    use crate::game::{ArbeitInfo, BarterShop, MissionInfo};
+    use crate::game::{ArbeitInfo, BarterShop, MissionEntry};
     use std::path::PathBuf;
 
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Names {
-        missions: HashMap<u32, MissionInfo>,
+        missions: HashMap<u32, MissionEntry>,
         barter_shops: Vec<BarterShop>,
         npcs: HashMap<String, String>,
-        quest_words: HashMap<String, String>,
         quest_categories: HashMap<String, String>,
         arbeits: HashMap<u64, ArbeitInfo>,
         arbeit_renew_minutes: u32,
@@ -934,7 +949,6 @@ mod fixture {
             missions: n.missions,
             barter_shops: n.barter_shops,
             npcs: n.npcs,
-            quest_words: n.quest_words,
             quest_categories: n.quest_categories,
             arbeits: n.arbeits,
             arbeit_renew_minutes: n.arbeit_renew_minutes,
@@ -969,7 +983,7 @@ mod fixture {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::{ArbeitInfo, MissionInfo};
+    use crate::game::{ArbeitInfo, MissionEntry};
     use crate::progress::{ArbeitBoardState, ArbeitJobState, QuestObjectiveState};
 
     fn names() -> GameNames {
@@ -986,12 +1000,16 @@ mod tests {
             .map(|(a, b)| (a.to_string(), b.to_string()))
             .collect(),
             quest_words: [
-                ("world,Tir", "堤爾"),
-                ("fakeitem,Q_Gem", "小珠子"),
-                ("item,Rune_X", "符文：%RuneTier, Season01, 8% 碎片"),
+                (QuestWordKind::World, "Tir", "堤爾"),
+                (QuestWordKind::FakeItem, "Q_Gem", "小珠子"),
+                (
+                    QuestWordKind::Item,
+                    "Rune_X",
+                    "符文：%RUNETIER, Season01, 8% 碎片",
+                ),
             ]
             .into_iter()
-            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .map(|(k, a, b)| ((k, a.to_string()), b.to_string()))
             .collect(),
             ..GameNames::default()
         }
@@ -1022,7 +1040,7 @@ mod tests {
         assert_eq!(game_text("在%甲%與%乙%使用", &n), [t("在甲與乙使用")]);
         assert_eq!(game_text("收集%item,Rune_X%", &n), [t("收集符文：★8 碎片")]);
         assert_eq!(
-            game_text("是%RuneTier,Season01,8%符文", &n),
+            game_text("是%RUNETIER,Season01,8%符文", &n),
             [t("是★8符文")]
         );
         assert_eq!(game_text("<custom=a/>一\\n二", &n), [t("一\n二")]);
@@ -1044,14 +1062,24 @@ mod tests {
     }
 
     #[test]
-    fn a_moon_gate_named_in_a_title_is_found() {
+    fn each_kind_of_quest_word_is_found_by_how_its_markers_are_written() {
+        let kinds: Vec<_> = (1..)
+            .map_while(|i| QuestWordKind::try_from(i).ok())
+            .collect();
+        assert_eq!(kinds.len(), 3, "a new kind needs a test case here");
+        for k in kinds {
+            let (marker, _) = quest_marker(k).expect("every kind is written somehow");
+            assert_eq!(quest_word_kind(marker).map(|(found, _)| found), Some(k));
+        }
+        assert!(quest_word_kind("npc").is_none());
+        let (_, arg) = quest_word_kind("fakeitem").unwrap();
         assert_eq!(
-            title_gate("偵察$moongate, Town_Gate$某門"),
-            Some("Town_Gate")
+            arg(&["Sub_X", "Q_Gem"]),
+            "Q_Gem",
+            "a quest item: by its last argument"
         );
-        assert_eq!(title_gate("偵察$ MOONGATE ,Tir$"), Some("Tir"));
-        assert_eq!(title_gate("$npc,Bird$的一餐"), None);
-        assert_eq!(title_gate("沒有標記"), None);
+        let (_, arg) = quest_word_kind("world").unwrap();
+        assert_eq!(arg(&["Tir"]), "Tir");
     }
 
     #[test]
@@ -1078,7 +1106,7 @@ mod tests {
 
     fn mission_names() -> GameNames {
         let mut n = GameNames::default();
-        let info = |goal, membership, start, end| MissionInfo {
+        let info = |goal, membership, start, end| MissionEntry {
             title: String::new(),
             description: String::new(),
             goal,
@@ -1103,7 +1131,7 @@ mod tests {
             id: "1".into(),
             daily: daily
                 .iter()
-                .map(|&(key, count, rewarded)| MissionState {
+                .map(|&(key, count, rewarded)| MissionProgress {
                     key,
                     count,
                     rewarded,
@@ -1381,15 +1409,25 @@ mod tests {
     fn the_job_board_stands_taken_first_with_where_each_is_and_when_it_is_renewed() {
         let mut n = names();
         n.arbeit_renew_minutes = 720;
-        n.arbeits = [(
-            2,
-            ArbeitInfo {
-                title: "偵察$moongate, Gate_A$".into(),
-                npc: "表上的人".into(),
-                place: "村莊".into(),
-                ..Default::default()
-            },
-        )]
+        n.arbeits = [
+            (
+                2,
+                ArbeitInfo {
+                    title: "偵察$moongate, Gate_A$".into(),
+                    npc: "表上的人".into(),
+                    place: "村莊".into(),
+                    ..Default::default()
+                },
+            ),
+            (
+                4,
+                ArbeitInfo {
+                    title: "週幾".into(),
+                    kind: crate::game::ArbeitKind::DayOfWeek,
+                    ..Default::default()
+                },
+            ),
+        ]
         .into_iter()
         .collect();
         let job = |quest, status, npc: &str| ArbeitJobState {
@@ -1405,6 +1443,7 @@ mod tests {
                     job(1, ArbeitStatus::Done, "Duncan"),
                     job(2, ArbeitStatus::Open, "Nobody"),
                     job(3, ArbeitStatus::Accepted, "Bird"),
+                    job(4, ArbeitStatus::Open, "Lassar"),
                 ],
                 renewed: 1000.0,
             }),
@@ -1413,12 +1452,14 @@ mod tests {
         let b = arbeit(&r, &n, 2000.0).unwrap();
         assert_eq!(
             b.rows.iter().map(|x| x.quest).collect::<Vec<_>>(),
-            [3, 2, 1]
+            [3, 2, 4, 1]
         );
         assert_eq!(b.rows[0].title, [t("小鳥的一餐")]);
-        // The moon gate its title names, before its giver.
-        assert_eq!(b.rows[1].spot, "Gate_A");
+        // Counted to its giver, a scouting job too (not the moon gate its title names).
+        assert_eq!(b.rows[1].spot, "Nobody");
         assert_eq!(b.rows[0].spot, "Bird");
+        // One of given weekdays is counted to where it is done, which no table gives: none.
+        assert_eq!(b.rows[2].spot, "");
         // Its giver as the game names it, else as the job table does.
         assert_eq!(b.rows[1].npc, "表上的人");
         assert_eq!(b.rows[1].place, "村莊");
@@ -1457,14 +1498,14 @@ mod tests {
         let mut n = names();
         n.items.insert(
             1,
-            crate::game::ItemInfo {
-                name: "%RuneTier,S,3%符文".into(),
+            crate::game::ItemLabel {
+                name: "%RUNETIER,S,3%符文".into(),
                 ..Default::default()
             },
         );
         n.items.insert(
             2,
-            crate::game::ItemInfo {
+            crate::game::ItemLabel {
                 name: "%item,Nope%".into(),
                 ..Default::default()
             },
