@@ -45,7 +45,7 @@ test('a notice goes after the seconds the settings say', async ({ page }) => {
   await page.clock.install()
   await page.clock.resume()
   await page.goto('/?fixture=102#/overlay/notice')
-  await page.waitForFunction(() => '__fixtureEmit' in window)
+  await page.waitForFunction(() => '__fixtureEmit' in window && (window as unknown as { __overlayReady?: boolean }).__overlayReady)
   await send(page, '加工完成：皮革')
   await expect(page.locator('[data-overlay-toast]')).toHaveCount(1)
   await page.clock.fastForward(9000)

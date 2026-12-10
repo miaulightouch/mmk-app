@@ -332,7 +332,11 @@ export async function createFixture(): Promise<Backend> {
       ;(w.__fixturePushTests ||= []).push(String(id))
     },
     // The floating notice window: the page opened by itself (#/overlay/notice) shows what `notify` events bring.
-    overlay_take: () => [],
+    // The page is up and listening once it asks (a window's own page asks last): the tests wait for this.
+    overlay_take: () => {
+      ;(window as unknown as { __overlayReady?: boolean }).__overlayReady = true
+      return []
+    },
     overlay_edit: () => {},
     overlay_pin: () => {},
     overlay_fit: () => {},
