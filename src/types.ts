@@ -1911,6 +1911,258 @@ export type QuestKind = 'unknown' | 'main' | 'side' | 'lowMain' | 'event'
 export type QuestStatus = 'open' | 'accepted' | 'done'
 
 /**
+ * How every character's progress stands at a moment (`progress_now`), as the pages show it.
+ */
+export type ProgressNow = {
+  /**
+   * The moment (Unix seconds).
+   */
+  at: number
+  /**
+   * In the order of `Progress.characters`.
+   */
+  characters: Array<CharacterNow>
+  /**
+   * The account's memberships (None: not told).
+   */
+  memberships: Array<MembershipState> | null
+  /**
+   * The game's markers left unknown in the texts, by kind: how many (a new kind of marker, or a word the game
+   * data lacks).
+   */
+  unknownMarkers: { [key in string]: number }
+}
+
+/**
+ * How a character's progress stands at a moment.
+ */
+export type CharacterNow = {
+  /**
+   * `CharacterProgress.id`.
+   */
+  id: string
+  daily: MissionList
+  weekly: MissionList
+  /**
+   * The quest log, once told.
+   */
+  quests: Array<QuestRow> | null
+  /**
+   * The job board, once told.
+   */
+  arbeit: ArbeitBoard | null
+  /**
+   * Every barter shop's products on sale, with what is left (the page shows those followed).
+   */
+  shops: Array<ShopStock>
+}
+
+export type MissionKind = 'daily' | 'weekly'
+
+/**
+ * A character's missions of one kind as they stand.
+ */
+export type MissionList = {
+  /**
+   * The missions open then (the game shows only those), in the order told.
+   */
+  rows: Array<MissionRow>
+  /**
+   * When they start over next (Unix seconds; 0: not known).
+   */
+  reset: number
+  /**
+   * Started over since last told: counts are the new period's, not told yet.
+   */
+  stale: boolean
+}
+
+/**
+ * A mission as it stands.
+ */
+export type MissionRow = {
+  key: number
+  /**
+   * As far as it goes this period (0 once started over, till told again), up to its goal.
+   */
+  count: number
+  goal: number
+  /**
+   * Reached its goal.
+   */
+  done: boolean
+  /**
+   * Its reward was taken (this period).
+   */
+  rewarded: boolean
+  /**
+   * The membership it needs (`MissionInfo.membership`; 0: none).
+   */
+  membership: number
+  /**
+   * It needs a membership the account does not hold then (false while the account's are not known).
+   */
+  locked: boolean
+}
+
+/**
+ * A shop's products on sale at a moment, with what is left of each.
+ */
+export type ShopStock = {
+  /**
+   * `BarterShop.key`.
+   */
+  shop: number
+  /**
+   * Its products on sale then, in the shop's order.
+   */
+  rows: Array<ProductLeft>
+  /**
+   * When the cycle ends (Unix seconds; 0: not known).
+   */
+  reset: number
+}
+
+/**
+ * What is left of a product in its shop's cycle.
+ */
+export type ProductLeft = {
+  /**
+   * `BarterProduct.key`.
+   */
+  key: number
+  /**
+   * Times it can still be bought this cycle: 1 when it has no limit (nothing to count); None when the shop's cycle
+   * is not known (a purchase cannot be told to be of this cycle or an earlier one).
+   */
+  left: number | null
+}
+
+/**
+ * A quest of the log as it stands.
+ */
+export type QuestRow = {
+  quest: number
+  instance: number
+  kind: QuestKind
+  status: QuestStatus
+  phase: QuestPhase
+  title: Array<Piece>
+  description: Array<Piece>
+  /**
+   * Who gives it, as the game shows it (empty: not known).
+   */
+  npc: string
+  stepTitle: Array<Piece>
+  objectives: Array<ObjectiveRow>
+  /**
+   * Its giver's portrait (`IconKind::Npc`; empty: none).
+   */
+  icon: string
+  /**
+   * When it must be done by (Unix seconds; 0: no limit or not accepted).
+   */
+  deadline: number
+  /**
+   * Past its deadline at the moment asked, still in progress.
+   */
+  expired: boolean
+  repeatable: boolean
+  rewarded: boolean
+  /**
+   * The filter it falls under; none for one that is not a side quest.
+   */
+  filter: QuestFilter | null
+}
+
+export type ObjectiveRow = {
+  text: Array<Piece>
+  count: number
+  /**
+   * What it takes (0: not known).
+   */
+  goal: number
+  done: boolean
+}
+
+/**
+ * Where a quest or a job is: `ready` (every objective met, not yet finished) is ours: the client's log has none.
+ */
+export type QuestPhase = 'open' | 'accepted' | 'ready' | 'done'
+
+/**
+ * The quest log's own filters by a side quest's category, as the client's (QuestCardFilterItem; its
+ * QuestSideCategory: `Epic`, `Character`, `Guide`, `Repeat`, any other `etc`).
+ */
+export type QuestFilter = 'epic' | 'character' | 'guide' | 'repeat' | 'etc'
+
+/**
+ * The job board as it stands.
+ */
+export type ArbeitBoard = {
+  /**
+   * Taken first, then open, then done (each in the board's order).
+   */
+  rows: Array<ArbeitRow>
+  done: number
+  /**
+   * When it is renewed next (Unix seconds; 0: not known).
+   */
+  next: number
+  /**
+   * Renewed since it was told: what is here is of the board before.
+   */
+  stale: boolean
+}
+
+/**
+ * A part-time job on the board as it stands.
+ */
+export type ArbeitRow = {
+  quest: number
+  title: Array<Piece>
+  /**
+   * Who gives it, as the game shows it (empty: not known).
+   */
+  npc: string
+  /**
+   * Its giver's portrait (`IconKind::Npc`; empty: none).
+   */
+  npcIcon: string
+  /**
+   * Where it is, as the game's job list says (empty: not known).
+   */
+  place: string
+  /**
+   * The place it is at, by the name places are kept by (`PlaceBook.spots`): the moon gate its title names (where a
+   * scouting job sends you), else its giver's internal name.
+   */
+  spot: string
+  /**
+   * What it is about, as the game shows it (empty for some).
+   */
+  reward: string
+  kind: ArbeitKind
+  difficulty: ArbeitDifficulty
+  status: ArbeitStatus
+  rewarded: boolean
+  /**
+   * When it must be done by (Unix seconds; 0: no limit or not accepted).
+   */
+  deadline: number
+  /**
+   * Past its deadline at the moment asked, still taken.
+   */
+  expired: boolean
+}
+
+/**
+ * A piece of a game text as shown: text, or a marker of the game's that is not known (its kind, as the text has
+ * it): the page and the notices put their own word for it.
+ */
+export type Piece = { text: string } | { unknown: string }
+
+/**
  * One line said in a guild channel.
  */
 export type ChatLine = {
@@ -2349,6 +2601,7 @@ export type Command =
   | 'icons_ready'
   | 'dye_unknown_icons'
   | 'progress'
+  | 'progress_now'
   | 'character'
   | 'guild_chat'
   | 'guild_chat_guilds'

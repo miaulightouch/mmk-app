@@ -545,6 +545,7 @@ export default {
   'notice.quest.title': 'Quest ending soon: {title}',
   'notice.test.body': 'Notifications look like this.',
   'notice.test.title': 'MMK notification',
+  'notice.unknownWord': '(unknown)',
   'notice.weekly.title': 'Weekly missions unfinished',
 
   // notify
