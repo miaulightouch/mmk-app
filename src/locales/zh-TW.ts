@@ -541,6 +541,7 @@ const zhTW = {
   'notice.quest.title': '任務快結束：{title}',
   'notice.test.body': '通知會像這樣顯示。',
   'notice.test.title': 'MMK 通知',
+  'notice.unknownWord': '（不明）',
   'notice.weekly.title': '每週任務還沒完成',
 
   // notify
@@ -821,6 +822,7 @@ const zhTW = {
   'status.waitingGame': '等待遊戲',
   'status.warnRecording': '封包未被記錄：{detail}',
   'status.warnStalled': '擷取停住 {detail}，請重啟 MMK 並回報',
+  'status.warnDrifted': '有 {detail} 種訊息疑似因遊戲更新而改變，MMK 可能需要更新',
   'status.warnUnreadable': '部分遊戲訊息無法解讀（{detail}）',
   'status.unreadable': '無法解讀的訊息',
 

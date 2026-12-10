@@ -3,12 +3,10 @@
 // in the warning colour, until it is known. With MMK_SHOTS=<folder>, a picture of the bar either way is kept there.
 import { mkdirSync } from 'node:fs'
 import { BOSS, expect, open, test } from './lib'
+import { L, text } from './text'
 
-const WARNING = {
-  'zh-TW': '警告：無法取得角色資料',
-  ja: '警告：キャラクターデータを取得できません',
-  en: 'Warning: Character data unavailable',
-} as const
+/** The warning, whole (it is shown whole, on a second line if need be). */
+const WARNING = Object.fromEntries((['zh-TW', 'ja', 'en'] as const).map((l) => [l, text(l, 'status.noCharacterWarning')]))
 
 test('the status bar names the character whose account the data is kept in', async ({ page }) => {
   await open(page, { fights: [BOSS] })
@@ -18,7 +16,7 @@ test('the status bar names the character whose account the data is kept in', asy
   await expect(bar).toContainText('CPU')
 })
 
-for (const [lang, text] of Object.entries(WARNING)) {
+for (const [lang, warning] of Object.entries(WARNING)) {
   test(`an account not known: the bar is a warning and nothing else (${lang}) @smoke`, async ({ page }, info) => {
     await page.addInitScript((id) => localStorage.setItem('mmk.lang', JSON.stringify(id)), lang)
     // A viewer keeps its own language (the app's window takes the host's).
@@ -26,7 +24,7 @@ for (const [lang, text] of Object.entries(WARNING)) {
     const warn = page.locator('footer[data-unidentified]')
     await expect(warn).toBeVisible()
     await expect(warn).toHaveAttribute('role', 'alert')
-    await expect(warn).toContainText(text)
+    await expect(warn).toContainText(warning)
     // One bar, with none of the usual: no state, latency, CPU, RAM, nor any character.
     await expect(page.locator('footer.statusbar')).toHaveCount(1)
     for (const s of ['CPU', 'RAM']) await expect(warn).not.toContainText(s)
@@ -107,6 +105,15 @@ test('a capture problem is shown in the bar, with its reason', async ({ page }) 
   await expect(page.locator('footer.statusbar')).toContainText('CPU')
 })
 
+test('kinds of message moved by a game update are shown in the bar, with how many', async ({ page }) => {
+  await open(page, { fights: [BOSS], drift: true })
+  const warn = page.locator('footer.statusbar [data-warning]')
+  await expect(warn).toHaveCount(1)
+  // The count the core gave, in the words of the language shown (zh-TW by default).
+  await expect(warn).toContainText('2')
+  await expect(warn).toContainText('MMK')
+})
+
 // The game data's rows whose opening times were not read are told: in the bar, in the warning colour, and their
 // tables and counts in the details. None: nothing of it.
 test('the status bar tells of game data rows whose opening times were not read', async ({ page }) => {
@@ -117,7 +124,13 @@ test('the status bar tells of game data rows whose opening times were not read',
   await expect(mark).toHaveClass(/text-warn/)
   await bar.click()
   // By kind, in the UI's words; a kind this build has no words for counts as "other".
-  await expect(page.locator('.pop')).toContainText('深淵排程 ×1、NPC 商店商品 ×2、其他 ×3')
+  await expect(page.locator('.pop')).toContainText(
+    [
+      L('common.countOf', { name: L('status.unreadKind.abyssSchedule'), n: 1 }),
+      L('common.countOf', { name: 'NPC 商店商品', n: 2 }),
+      L('common.countOf', { name: L('status.unreadKind.other'), n: 3 }),
+    ].join(L('common.listSeparator')),
+  )
 })
 
 test('no word of unread rows when every opening time was read', async ({ page }) => {

@@ -49,7 +49,7 @@ const items = computed(() => {
 
 <template>
   <div class="@container">
-    <table w-full text-xs class="border-separate border-spacing-0">
+    <table w-full text-xs class="border-separate border-spacing-0" data-detail-table>
       <thead>
         <tr text-muted>
           <th :class="[TH, 'w-px']">{{ t('common.skill') }}</th>

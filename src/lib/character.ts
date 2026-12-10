@@ -12,9 +12,18 @@ import type {
   Rarity,
 } from '@/types'
 
+/** Whether the kept character `kept` is `c` (the one the game tells of now): by its key, never its name; not while
+ * `c`'s key is not told. */
+export function isCharacter(
+  c: Pick<Character, 'id'> | null | undefined,
+  kept: Pick<CharacterProgress, 'id'> | null | undefined,
+) {
+  return c?.id != null && kept?.id === c.id
+}
+
 /** `c`'s entry among the characters kept, by its key: none while its key is not told (never another's). */
 export function progressOf(c: Character | null | undefined, all: CharacterProgress[]) {
-  return c?.id != null ? all.find((x) => x.id === c.id) : undefined
+  return all.find((x) => isCharacter(c, x))
 }
 
 /** The gear's two columns, top to bottom. */
@@ -119,4 +128,3 @@ export function seenMoneys(characters: { records?: { inventory: InventoryState |
   for (const c of characters) for (const m of c.records?.inventory?.wallet ?? []) s.add(m.money)
   return [...s].sort((a, b) => a - b)
 }
-

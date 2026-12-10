@@ -158,7 +158,11 @@ export async function createFixture(): Promise<Backend> {
     profile: { known: !params.has('unidentified'), name: params.has('unidentified') ? '' : 'Tester' },
     unidentified: params.has('unidentified'),
     // `?warn`: what the bar shows when recording fails.
-    warnings: params.has('warn') ? [{ kind: 'recording', detail: 'disk full' }] : [],
+    warnings: params.has('warn')
+      ? [{ kind: 'recording', detail: 'disk full' }]
+      : params.has('drift')
+        ? [{ kind: 'drifted', detail: '2' }]
+        : [],
     unreadable: 0,
     usage,
   })
@@ -254,7 +258,11 @@ export async function createFixture(): Promise<Backend> {
     ext_open_dir: () => {},
     open_captures_dir: () => {},
     has_captures: () => params.has('captures'),
-    place_spots: () => ({ spots: {}, at: null }),
+    // `?standing`: our character stands 5 m from the first sample job's giver (NpcA).
+    place_spots: () =>
+      params.has('standing')
+        ? { spots: { NpcA: { zone: 1, x: 3, y: 4 } }, at: { zone: 1, x: 0, y: 0 } }
+        : { spots: {}, at: null },
     game_names: () => ({
       ...names,
       missions: SAMPLE_MISSIONS,
@@ -269,8 +277,11 @@ export async function createFixture(): Promise<Backend> {
     }),
     progress: () => {
       let p = LOCAL_PROGRESS ?? sampleProgress()
-      // `?sameName`: the characters share the first one's name (they are told apart by their keys).
-      if (params.has('sameName')) p = { ...p, characters: p.characters.map((c) => ({ ...c, name: p.characters[0]!.name })) }
+      // `?sameName`: the characters share the first one's name and records (they are told apart by their keys).
+      if (params.has('sameName')) {
+        const first = p.characters[0]!
+        p = { ...p, characters: p.characters.map((c) => ({ ...c, name: first.name, records: c.records ?? first.records })) }
+      }
       const b = LOCAL_BARTER
       if (b) {
         p = {

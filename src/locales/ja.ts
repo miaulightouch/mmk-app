@@ -544,6 +544,7 @@ export default {
   'notice.quest.title': 'クエスト期限間近：{title}',
   'notice.test.body': '通知はこのように表示されます。',
   'notice.test.title': 'MMK の通知',
+  'notice.unknownWord': '（不明）',
   'notice.weekly.title': 'ウィークリーミッション未完了',
 
   // notify
@@ -829,6 +830,7 @@ export default {
   'status.waitingGame': 'ゲーム待機中',
   'status.warnRecording': 'パケットが記録されていません：{detail}',
   'status.warnStalled': 'キャプチャが {detail} 停止しています。MMK を再起動して報告してください',
+  'status.warnDrifted': 'ゲーム更新で {detail} 種類のメッセージ形式が変わった可能性があります。MMK の更新が必要かもしれません',
   'status.warnUnreadable': '読み取れないゲームメッセージがあります（{detail}）',
   'status.unreadable': '読み取れないメッセージ',
 

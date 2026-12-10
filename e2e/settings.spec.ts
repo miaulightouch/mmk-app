@@ -1,33 +1,34 @@
 // The settings page: saving stays on the page, in the tab it was in, and says it saved.
 import { expect, open, test } from './lib'
+import { L } from './text'
 
 test('saving keeps the settings open', async ({ page }) => {
   await open(page)
   test.skip(await page.evaluate(() => new URLSearchParams(location.search).has('viewer')), 'viewers have no settings')
   await page.evaluate(() => (location.hash = '#/settings'))
-  await page.getByRole('tab', { name: '顯示' }).click()
-  const toggle = page.getByRole('switch', { name: '啟動時收進系統匣' })
+  await page.getByRole('tab', { name: L('common.display') }).click()
+  const toggle = page.getByRole('switch', { name: L('settings.general.startInTray') })
   const was = await toggle.getAttribute('aria-checked')
   await toggle.click()
-  await page.getByRole('button', { name: '儲存' }).click()
-  await expect(page.getByRole('status').filter({ hasText: '已儲存' })).toBeVisible()
+  await page.getByRole('button', { name: L('settings.general.save') }).click()
+  await expect(page.getByRole('status').filter({ hasText: L('settings.general.saved') })).toBeVisible()
   expect(await page.evaluate(() => location.hash)).toBe('#/settings')
-  await expect(page.getByRole('tab', { name: '顯示' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tab', { name: L('common.display') })).toHaveAttribute('aria-selected', 'true')
   await expect(toggle).not.toHaveAttribute('aria-checked', was ?? '')
   // Changed again: no longer saved.
   await toggle.click()
-  await expect(page.getByRole('status').filter({ hasText: '已儲存' })).toHaveCount(0)
-  await page.getByRole('button', { name: '關閉' }).click()
+  await expect(page.getByRole('status').filter({ hasText: L('settings.general.saved') })).toHaveCount(0)
+  await page.getByRole('button', { name: L('common.close') }).click()
   await expect.poll(() => page.evaluate(() => location.hash)).not.toBe('#/settings')
 })
 
 test('the extension tab: the load setting’s text stops short of its switch', async ({ page }) => {
   await open(page, { viewer: true, hostSettings: true })
   await page.evaluate(() => (location.hash = '#/settings'))
-  await page.getByRole('switch', { name: '主機設定' }).click()
-  await page.getByRole('tab', { name: '擴充元件' }).click()
+  await page.getByRole('switch', { name: L('common.hostSettings') }).click()
+  await page.getByRole('tab', { name: L('common.extensionComponents') }).click()
   // The long folder path in the first row's text ran under its switch.
-  const first = page.locator('label', { hasText: '載入擴充元件' })
+  const first = page.locator('label', { hasText: L('settings.extensions.load') })
   const hint = (await first.locator('small').boundingBox())!
   const sw = (await first.getByRole('switch').boundingBox())!
   expect(hint.x + hint.width).toBeLessThanOrEqual(sw.x)

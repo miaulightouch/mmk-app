@@ -26,6 +26,7 @@ mod push;
 mod rebuild;
 mod region;
 mod replay;
+mod rules;
 mod sysstat;
 mod tailscale;
 mod texts;
@@ -129,6 +130,8 @@ struct App {
     replays: replay::Replays,
     /// The folders of the extensions' pages, by id (ext.rs).
     ext_ui: std::collections::HashMap<String, PathBuf>,
+    /// The kinds of the game's markers left unknown so far (`rules::MarkerDrift`).
+    markers: Mutex<rules::MarkerDrift>,
 }
 
 impl App {
@@ -608,6 +611,27 @@ fn progress(state: State<'_, App>) -> progress::Progress {
     state.engine.tracker.lock().progress.progress.clone()
 }
 
+/// How our characters' progress stands now, by the game's rules (rules.rs): missions open and left, shops' stock
+/// left, quests and jobs with their texts as the game shows them. None until the game's names are read.
+#[tauri::command]
+fn progress_now(state: State<'_, App>) -> Option<rules::ProgressNow> {
+    let game = state.game.get()?.clone();
+    let progress = state.engine.tracker.lock().progress.progress.clone();
+    let now = rules::progress_now(&progress, &game.names, notify::unix_now());
+    note_markers(&state, &now.unknown_markers);
+    Some(now)
+}
+
+/// Logs the kinds of the game's markers left unknown in `unknown` not logged before this run.
+fn note_markers(state: &App, unknown: &std::collections::BTreeMap<String, u32>) {
+    let new = state.markers.lock().new_kinds(unknown);
+    for (kind, n) in new {
+        log::warn(format_args!(
+            "rules: {n} of the game's markers of kind '{kind}' could not be filled in (a kind not known, or a word the game data lacks)"
+        ));
+    }
+}
+
 /// Our character now (see character.rs).
 #[tauri::command]
 fn character(state: State<'_, App>) -> character::Character {
@@ -657,13 +681,15 @@ fn notice_plan(app: &AppHandle, now: f64) -> Option<Vec<notify::Planned>> {
         (c.notify.clone(), c.barter.clone())
     };
     let progress = st.engine.tracker.lock().progress.progress.clone();
-    Some(notify::plan(
-        &progress,
-        &game.names,
-        barter.as_ref(),
-        &rules,
-        now,
-    ))
+    let plan = notify::plan(&progress, &game.names, barter.as_ref(), &rules, now);
+    let mut unknown = std::collections::BTreeMap::new();
+    for p in &plan {
+        if let notify::Subject::Quest { title, .. } = &p.subject {
+            rules::count_unknown(title, &mut unknown);
+        }
+    }
+    note_markers(&st, &unknown);
+    Some(plan)
 }
 
 /// The language notices go to `device` in (one that has not said what it is: the app's).
@@ -852,7 +878,10 @@ fn place_spots(state: State<'_, App>) -> game::PlaceBook {
 /// Display names by table key, empty until read from the game client.
 #[tauri::command]
 fn game_names(state: State<'_, App>) -> Option<game::GameNames> {
-    state.game.get().map(|g| g.names.clone())
+    state
+        .game
+        .get()
+        .map(|g| rules::shown_names(g.names.clone()))
 }
 
 commands::commands! {
@@ -899,6 +928,7 @@ commands::commands! {
     icons_ready => |app, args| commands::ok(icons_ready(app.state())),
     dye_unknown_icons,
     progress => |app, args| commands::ok(progress(app.state())),
+    progress_now => |app, args| commands::ok(progress_now(app.state())),
     character => |app, args| commands::ok(character(app.state())),
     guild_chat => |app, args| commands::ok(guild_chat(app.state(), args.get("q")?)),
     guild_chat_guilds => |app, _args| commands::ok(guild_chat_guilds(app.state())),
@@ -1311,6 +1341,7 @@ pub fn run() {
                 gpu,
                 replays: Default::default(),
                 ext_ui,
+                markers: Default::default(),
             };
             app.manage(st);
             // Only now: requests from pages left open (the app restarting) use the state above.

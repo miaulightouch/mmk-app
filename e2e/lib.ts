@@ -5,6 +5,7 @@ import { deflateSync } from 'node:zlib'
 import { test as base, expect, type Locator, type Page } from '@playwright/test'
 import type { Fixture } from '../src/dev/fixture'
 import { timeAxis, valueAxis } from '../src/lib/chart/view'
+import { L } from './text'
 
 /** Fights the tests use (e2e/fixtures/<id>.json): field boss (38–39 players), dungeon parties, one with status effects,
  * one whose hits are worked out (recorded with the attack power and skill grades that needs). */
@@ -126,10 +127,14 @@ export async function open(
     unidentified?: boolean
     /** The capture reports a problem (the packets are not being recorded). */
     warn?: boolean
+    /** The core says kinds of the game's messages look moved by an update (Status.drifted_kinds: 2). */
+    drift?: boolean
     /** The game data says some entries' opening times were not read (GameData.unread_start_rows). */
     unreadStart?: boolean
     /** Our two sample characters share one name (told apart by their keys). */
     sameName?: boolean
+    /** Our character stands 5 m from the first sample job's giver (`place_spots`). */
+    standing?: boolean
   } = {},
 ) {
   const q = new URLSearchParams({ fixture: (opts.fights ?? [BOSS]).join(',') })
@@ -141,8 +146,10 @@ export async function open(
   if (opts.region) q.set('region', opts.region)
   if (opts.unidentified) q.set('unidentified', '')
   if (opts.warn) q.set('warn', '')
+  if (opts.drift) q.set('drift', '')
   if (opts.unreadStart) q.set('unreadStart', '')
   if (opts.sameName) q.set('sameName', '')
+  if (opts.standing) q.set('standing', '')
   if (opts.font) await useFont(page, opts.font)
   // Icons arrive after the page is laid out, as from the app over the network.
   await page.route('**/__e2e_icon/**', async (route) => {
@@ -158,6 +165,7 @@ export async function open(
         .replace('oldui=', 'oldui')
         .replace('unidentified=', 'unidentified')
         .replace('warn=', 'warn')
+        .replace('drift=', 'drift')
         .replace('unreadStart=', 'unreadStart'),
   )
   // The dev server's first page waits for Vite to bundle the dependencies (and may reload once).
@@ -318,7 +326,7 @@ export async function toAnalysis(page: Page) {
   await page.evaluate(() => (location.hash = '#/analysis'))
   await page.locator('[role=tablist]').waitFor()
   await settle(page)
-  const roster = page.getByRole('tab', { name: '名單' })
+  const roster = page.getByRole('tab', { name: L('analysis.roster') })
   if (await roster.count()) await roster.click()
   await settle(page)
 }
@@ -407,12 +415,8 @@ export function measureRanking(sel: { head: string[]; who: string }) {
 /** The skill (or target) table beside the ranking: each row's name, whether it is cut, and the room its damage
  * bar had to spare. */
 export function measureDetail() {
-  const t = [...document.querySelectorAll<HTMLTableElement>('main table')].find(
-    (x) =>
-      x.tHead &&
-      /技能|目標/.test(x.tHead.textContent!) &&
-      x.tBodies[0]?.rows.length &&
-      x.getBoundingClientRect().width > 0,
+  const t = [...document.querySelectorAll<HTMLTableElement>('main table[data-detail-table]')].find(
+    (x) => x.tBodies[0]?.rows.length && x.getBoundingClientRect().width > 0,
   )
   if (!t) return null
   const rng = document.createRange()
@@ -441,16 +445,8 @@ export function measureDetail() {
 
 /** Groups of number cards (the meter's and the analysis page's): rows they take, and any text cut in them. */
 export function measureCards() {
-  const LABELS = /^(DPS|總傷害|暴擊率|最高一擊|最強\s?10\s?秒|沒打到|時間|參戰)$/
-  const groups = [...document.querySelectorAll('main section')].filter(
-    (s) => [...s.children].filter((c) => c.classList.contains('card') || c.querySelector('.card')).length >= 4,
-  )
-  return groups
-    .filter(
-      (g) =>
-        g.getBoundingClientRect().width > 0 &&
-        [...g.querySelectorAll('span')].some((s) => LABELS.test(s.textContent!.trim())),
-    )
+  return [...document.querySelectorAll('main [data-stat-cards]')]
+    .filter((g) => g.getBoundingClientRect().width > 0)
     .map((g) => {
       const cards = [...g.querySelectorAll('.card')].filter((c) => c.getBoundingClientRect().width > 0)
       const tops = cards.map((c) => Math.round(c.getBoundingClientRect().top))
@@ -512,9 +508,9 @@ export function measurePage() {
 
 /** The "before this hit" list of the hits tab: each row one line, nothing but a target cut. */
 export function measureBefore() {
-  const head = [...document.querySelectorAll('main h3')].find((e) => /^前 \d+ 秒$/.test(e.textContent!.trim()))
-  if (!head) return null
-  const items = [...head.parentElement!.querySelectorAll('li')]
+  const list = document.querySelector('main [data-before]')
+  if (!list) return null
+  const items = [...list.querySelectorAll('li')]
   return {
     rows: items.length,
     heights: [...new Set(items.map((r) => +r.getBoundingClientRect().height.toFixed(1)))],
