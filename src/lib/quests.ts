@@ -45,6 +45,9 @@ export type QuestRow = {
   tags: string[]
   /** The line under the title: who gives it, and where it is at. */
   sub: string
+  /** How far a job is, marked as estimated ('': not known, or a quest): the game does not send it, the
+   * distance is worked out by a rule INFERRED from its readings (see `distance`). */
+  far: string
   status: QuestStatus
   objectives: QuestGoal[]
   /** When it must be done by (Unix seconds; 0: no limit or not accepted). */
@@ -88,6 +91,7 @@ function row(q: QuestNow): QuestRow {
     icon: q.icon,
     tags: [FILTERS.find((f) => f.key === q.filter)?.title].filter((x): x is Key => !!x).map((x) => t(x)),
     sub: [q.npc, shownText(q.stepTitle)].filter(Boolean).join(t('common.sep')),
+    far: '',
     status: q.status,
     objectives: q.objectives.map((o) => ({ text: shownText(o.text), count: o.count, goal: o.goal, done: o.done })),
     deadline: q.deadline,
@@ -137,7 +141,8 @@ export function arbeitLog(
     job: true,
     title: shownText(j.title),
     description: '',
-    sub: [j.npc, j.place, metres(far(j))].filter(Boolean).join(t('common.sep')),
+    sub: [j.npc, j.place].filter(Boolean).join(t('common.sep')),
+    far: metres(far(j)),
     status: j.status === 'accepted' ? 'accepted' : j.status === 'done' ? 'done' : 'open',
     phase: j.status,
     icon: j.npcIcon,
@@ -184,7 +189,8 @@ export function distance(spot: PlaceSpot | null, at: Standing | null, gates: Pla
   return through == null ? straight : Math.min(straight, through)
 }
 
-/** The distance as shown: down to 5 m, as the game's own board shows it (INFERRED from the readings: see `distance`). */
+/** The distance as shown: down to 5 m, as the game's own board shows it (INFERRED from the readings: see `distance`),
+ * and said to be an estimate. */
 function metres(d: number | null): string {
-  return d == null ? '' : `${Math.floor(d / 5) * 5}m`
+  return d == null ? '' : t('quests.distanceAbout', { m: Math.floor(d / 5) * 5 })
 }

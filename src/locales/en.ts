@@ -623,6 +623,8 @@ export default {
   // quests
   'quests.boardRenewed': 'The job board was renewed; it updates when this character is next online.',
   'quests.completed': 'Completed',
+  'quests.distanceAbout': '≈{m}m',
+  'quests.distanceTip': 'An estimate; it may differ from what the game shows.',
   'quests.easy': 'Easy',
   'quests.empty': 'No quests.',
   'quests.epic': 'Epic',
