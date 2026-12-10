@@ -7,6 +7,8 @@
 //   node tools/public-scan.mjs --strict     the "pending" list fails too (it is only reported by default)
 //   node tools/public-scan.mjs --pre-push [remote url]   git pre-push hook mode (reads the refs from stdin): only what the
 //                                           push would send is scanned: added lines, new paths, commit messages, ref names; always strict
+//   node tools/public-scan.mjs --text <file|->   a PR body or comment before posting it: every rule and tier, path limits
+//                                           ignored, emails checked; needs the local rules
 // Rules that name specific things stay out of this repository. A local rules module is loaded when the environment
 // variable MMK_SCAN_RULES, or `git config mmk.scanRules`, is a path to a .mjs that exports `RULES` (same shape as below).
 // "block" rules fail the build. "pending" rules are reported, not failed.
@@ -17,7 +19,10 @@ import { resolve } from 'node:path'
 import { addedLines } from './diff-added.mjs'
 
 const prePush = process.argv.includes('--pre-push')
-const strict = process.argv.includes('--strict') || prePush
+// --text <file|->: a pull request's body or a comment, before it is posted. Every rule, every tier, no path limits.
+const textAt = process.argv.indexOf('--text')
+const textMode = textAt !== -1
+const strict = process.argv.includes('--strict') || prePush || textMode
 const history = process.argv.includes('--history')
 const SELF = 'tools/public-scan.mjs'
 
@@ -69,6 +74,9 @@ if (extraPath) {
     console.error(`public-scan: cannot load rules from ${extraPath}: ${e.message}`)
     process.exit(2)
   }
+} else if (textMode) {
+  console.error('public-scan: --text needs the local rules (MMK_SCAN_RULES / git config mmk.scanRules). See CONTRIBUTING.md.')
+  process.exit(1)
 } else if (prePush) {
   // The hook passes the remote's URL: a push to this public repository itself needs the private rules, elsewhere (a fork)
   // the generic rules are enough.
@@ -86,7 +94,7 @@ if (extraPath) {
 
 // Emails in commit metadata (author, committer, and every address in the message, e.g. Co-authored-by trailers): only placeholder, GitHub-noreply
 // and bot addresses may appear; a personal address in a commit is public once pushed (a squash merge copies trailers).
-const EMAIL_RULE = { id: 'email', tier: 'block', re: /(?!)/, why: 'personal email in commit metadata (allowed: users.noreply.github.com, noreply@github.com, noreply@anthropic.com)' }
+const EMAIL_RULE = { id: 'email', tier: 'block', re: /(?!)/, why: 'personal email in commit metadata or posted text (allowed: users.noreply.github.com, noreply@github.com, noreply@anthropic.com)' }
 RULES.push(EMAIL_RULE)
 const EMAIL_OK = /@users\.noreply\.github\.com$|^(noreply@github\.com|noreply@anthropic\.com)$/i
 // Any address-shaped text; a final alphabetic label keeps `pkg@1.2.3` out.
@@ -145,7 +153,23 @@ const scanPush = () => {
     if (file && !SKIP.test(file)) scan(`push:${file}`, text, () => 0)
 }
 
-if (prePush) scanPush()
+/** Text posted outside git (a PR body, a comment): every rule regardless of its paths, and any email not allowed. */
+const scanText = () => {
+  const src = process.argv[textAt + 1]
+  if (!src) {
+    console.error('public-scan: --text needs a file, or - for stdin')
+    process.exit(2)
+  }
+  readFileSync(src === '-' ? 0 : src, 'utf8')
+    .split('\n')
+    .forEach((l, i) => {
+      for (const r of RULES) if (r.re.test(l)) add(r, 'text', i + 1, l)
+      for (const m of l.matchAll(EMAIL_RE)) if (!EMAIL_OK.test(m[0])) add(EMAIL_RULE, 'text', i + 1, m[0])
+    })
+}
+
+if (textMode) scanText()
+else if (prePush) scanPush()
 else
 for (const f of git('ls-files', '-z').split('\0').filter(Boolean)) {
   if (f === SELF) continue

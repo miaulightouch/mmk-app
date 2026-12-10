@@ -43,6 +43,8 @@ Commit metadata is checked too: author, committer and trailer (`Co-authored-by` 
 
 The hook always runs the generic rules in `tools/public-scan.mjs`. Rules that name specific private things are not in this repository: point `MMK_SCAN_RULES` (or `git config --global mmk.scanRules <path>`) at a local `.mjs` that exports `RULES` in the same shape. Maintainers get it from the private side; without it, a push to this repository itself is refused, and a push elsewhere (a fork) runs only the generic rules with a warning. `git push --no-verify` skips the hook; CI still scans.
 
+Pull request bodies, review comments and issue comments are public too, and no hook sees them. Before posting one, save it to a file and run `node tools/public-scan.mjs --text <file>` (or pipe it in with `--text -`). It applies every rule, the pending ones included, with no path limits, and checks emails. It needs the local rules. Post only when it prints `public-scan: clean`. When you edit a body later, scan the new text again.
+
 If something public still gets through, **archive the pull request** (right sidebar of the PR → *Archive pull request*; triage role or higher; it closes the PR and returns 404 to everyone else; undo with the `is:archived` search → *Unarchive pull request*) and delete the branch. Archiving hides the PR page; it is not documented to remove `refs/pull/N/head`, so treat anything with a secret in it as leaked and rotate it.
 
 ## Tests and CI

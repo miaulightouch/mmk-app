@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
 const script = resolve(import.meta.dirname, 'public-scan.mjs')
-const env = { ...process.env, MMK_SCAN_RULES: '' }
+// No local rules from the machine running the tests (global or system git config).
+const env = { ...process.env, MMK_SCAN_RULES: '', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
 
 const repoWith = (files) => {
   const repo = mkdtempSync(join(tmpdir(), 'paths-'))
@@ -99,4 +100,25 @@ test('pre-push to this repository with no local rules is refused; to a fork it o
   const fork = spawnSync('node', [script, '--pre-push', 'git@github.com:someone/mmk-app-fork.git'], { cwd: repo, input, encoding: 'utf8', env })
   assert.equal(fork.status, 0, fork.stdout)
   assert.match(fork.stderr, /warning: no local rules/)
+})
+
+// --text: a PR body or comment, before posting.
+test('--text applies every rule and tier with no path limits, checks emails, and needs the local rules', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'text-'))
+  const rules = join(dir, 'rules.mjs')
+  writeFileSync(rules, 'export const RULES = [{ id: "keys", tier: "pending", re: /\\b[1-9]\\d{8,9}\\b/, paths: /^meter\\//, why: "k" }]\n')
+  const body = join(dir, 'body.md')
+  writeFileSync(body, `fine\nitem 123456789 here\nby someone@gmail.com, ok noreply@anthropic.com\nsee ${HOME}/x\n`)
+  const r = spawnSync('node', [script, '--text', body], { cwd: dir, encoding: 'utf8', env: { ...env, MMK_SCAN_RULES: rules } })
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(r.stdout, /FAIL \[keys\][^]*text:2 +item 123456789/)
+  assert.match(r.stdout, /FAIL \[email\][^]*text:3 +someone@gmail\.com/)
+  assert.match(r.stdout, /FAIL \[email\][^\n]*: 1\n/) // the allowed address is not a hit
+  assert.match(r.stdout, /FAIL \[machine\][^]*text:4/)
+  const piped = spawnSync('node', [script, '--text', '-'], { cwd: dir, input: 'nothing to see\n', encoding: 'utf8', env: { ...env, MMK_SCAN_RULES: rules } })
+  assert.equal(piped.status, 0, piped.stdout)
+  assert.match(piped.stdout, /public-scan: clean/)
+  const none = spawnSync('node', [script, '--text', body], { cwd: dir, encoding: 'utf8', env })
+  assert.equal(none.status, 1)
+  assert.match(none.stderr, /--text needs the local rules/)
 })
