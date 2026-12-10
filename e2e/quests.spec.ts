@@ -57,3 +57,18 @@ test("quests: the log, with each quest's progress, and the part-time jobs", asyn
   })
   expect(wide, 'wider than the page').toBe(0)
 })
+
+test('where our character stands counts for it alone, not for another of its name', async ({ page }) => {
+  await open(page, { sameName: true, standing: true })
+  await page.evaluate(() => (location.hash = '#/quests'))
+  const jobs = page.locator('[data-kind="arbeit"]')
+  const buttons = page.locator('[data-character-picker] [data-character]')
+  if ((page.viewportSize()?.width ?? 1280) < 640) await page.getByRole('tab', { name: /兼職/ }).click()
+  // The one the game tells of now (by its key): the distance to the job's giver.
+  await expect(jobs.getByText(/・5m$/).first()).toBeVisible()
+  // The other, of the same name: not where it stands.
+  await buttons.nth(1).click()
+  await expect(buttons.nth(1)).toHaveAttribute('aria-pressed', 'true')
+  await expect(jobs.locator('[data-quest]').first()).toBeVisible()
+  await expect(jobs.getByText(/・5m$/)).toHaveCount(0)
+})
