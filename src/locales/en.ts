@@ -828,6 +828,7 @@ export default {
   'status.waitingGame': 'Waiting for game',
   'status.warnRecording': 'Packets are not being recorded: {detail}',
   'status.warnStalled': 'Capture is stuck for {detail}; restart MMK and report it',
+  'status.warnDrifted': 'The game changed how it sends {detail} kinds of message; MMK needs an update',
   'status.warnUnreadable': 'Some game messages cannot be read ({detail})',
   'status.unreadable': 'Unreadable messages',
 

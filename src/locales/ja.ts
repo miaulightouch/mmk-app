@@ -827,6 +827,7 @@ export default {
   'status.waitingGame': 'ゲーム待機中',
   'status.warnRecording': 'パケットが記録されていません：{detail}',
   'status.warnStalled': 'キャプチャが {detail} 停止しています。MMK を再起動して報告してください',
+  'status.warnDrifted': 'ゲームの {detail} 種類のメッセージ形式が変わりました。MMK の更新が必要です',
   'status.warnUnreadable': '読み取れないゲームメッセージがあります（{detail}）',
   'status.unreadable': '読み取れないメッセージ',
 

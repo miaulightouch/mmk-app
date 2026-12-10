@@ -819,6 +819,7 @@ const zhTW = {
   'status.waitingGame': '等待遊戲',
   'status.warnRecording': '封包未被記錄：{detail}',
   'status.warnStalled': '擷取停住 {detail}，請重啟 MMK 並回報',
+  'status.warnDrifted': '遊戲有 {detail} 種訊息的格式變了，MMK 需要更新',
   'status.warnUnreadable': '部分遊戲訊息無法解讀（{detail}）',
   'status.unreadable': '無法解讀的訊息',
 
