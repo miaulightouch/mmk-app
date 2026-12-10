@@ -58,9 +58,14 @@ fn installed(path: &Path) -> Option<String> {
 
 /// What to do about the offered version `latest`, given what is installed (`have`), whether the zip is there at all,
 /// and whether `extra` was installed here before.
-fn wanted(have: Option<&str>, zip_exists: bool, marked: bool, latest: &str) -> bool {
+fn wanted(
+    have: Option<&semver::Version>,
+    zip_exists: bool,
+    marked: bool,
+    latest: &semver::Version,
+) -> bool {
     match have {
-        Some(h) => update::version_key(latest) > update::version_key(h),
+        Some(h) => latest > h,
         None => !zip_exists && !marked,
     }
 }
@@ -76,7 +81,6 @@ fn offered() -> Result<String, Msg> {
     Ok(v.get("version")
         .and_then(|v| v.as_str())
         .ok_or(Msg::key("err.extra.manifestInvalid"))?
-        .trim_start_matches('v')
         .to_string())
 }
 
@@ -89,7 +93,8 @@ fn download(to: &Path, version: &str, key: &str) -> Result<(), Msg> {
     update::verify(&zip, &sig, key, version)?;
     let m = mmk_ext::host::zip_manifest(std::io::Cursor::new(&zip))?;
     if m.id != ID
-        || update::version_key(&m.version) != update::version_key(version)
+        // Both are written MAJOR.MINOR.PATCH (`version` was read as one), so the same version is the same text.
+        || m.version != version
         || m.contract != CONTRACT_MAJOR
     {
         return Err(Msg::text(format!(
@@ -118,7 +123,19 @@ fn check(data_dir: &Path, key: &str) -> Result<Option<(String, bool)>, Msg> {
         return Ok(None);
     }
     let latest = offered()?;
-    if !wanted(have.as_deref(), zip.exists(), marked, &latest) {
+    let l = update::version(&latest).ok_or(Msg::key("err.extra.manifestInvalid"))?;
+    // An installed `extra` whose manifest's version is not one: not updated (and said each time) rather than taken
+    // for some version.
+    let h = match &have {
+        Some(h) => Some(update::version(h).ok_or_else(|| {
+            Msg::text(format!(
+                "{}: version {h:?} is not MAJOR.MINOR.PATCH",
+                zip.display()
+            ))
+        })?),
+        None => None,
+    };
+    if !wanted(h.as_ref(), zip.exists(), marked, &l) {
         return Ok(None);
     }
     download(&zip, &latest, key)?;
@@ -159,13 +176,14 @@ mod tests {
     #[test]
     fn installed_once_updated_while_it_is_there() {
         // Never installed: install. Removed after: no. A newer one on offer replaces it, a same or older one not.
-        assert!(wanted(None, false, false, "1.0.0"));
-        assert!(!wanted(None, false, true, "1.0.0"));
-        assert!(!wanted(None, true, false, "1.0.0"));
-        assert!(wanted(Some("1.0.0"), true, true, "1.0.1"));
-        assert!(wanted(Some("1.9.0"), true, true, "1.10.0"));
-        assert!(!wanted(Some("1.0.1"), true, true, "1.0.1"));
-        assert!(!wanted(Some("2.0.0"), true, true, "1.9.9"));
+        let v = |s: &str| update::version(s).unwrap();
+        assert!(wanted(None, false, false, &v("1.0.0")));
+        assert!(!wanted(None, false, true, &v("1.0.0")));
+        assert!(!wanted(None, true, false, &v("1.0.0")));
+        assert!(wanted(Some(&v("1.0.0")), true, true, &v("1.0.1")));
+        assert!(wanted(Some(&v("1.9.0")), true, true, &v("1.10.0")));
+        assert!(!wanted(Some(&v("1.0.1")), true, true, &v("1.0.1")));
+        assert!(!wanted(Some(&v("2.0.0")), true, true, &v("1.9.9")));
     }
 
     #[test]

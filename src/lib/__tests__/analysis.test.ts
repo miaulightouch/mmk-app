@@ -4,7 +4,7 @@ import type { ActorView, MeterView, TimelineDetail } from '@/types'
 
 const actor = (id: number, over: Partial<ActorView> = {}): ActorView => ({
   id, name: null, kind: 'player', job: null, npc: null, companion: null, pet: null,
-  total: 0, hits: 0, crits: 0, powerful: 0, rapid: 0, double: 0, maxHit: 0, dps: 0, share: 0, active: 0, skills: [], targets: [], hitTimeline: [], timeline: [], casts: [],
+  total: 0, hits: 0, crits: 0, powerful: 0, rapid: 0, double: 0, maxHit: 0, dps: 0, share: 0, active: 0, skills: [], skillsLeftOut: 0, targets: [], targetsLeftOut: 0, hitTimeline: [], timeline: [], casts: [], castsLeftOut: 0,
   ...over,
 })
 const a1 = actor(1, {
@@ -20,11 +20,12 @@ const a1 = actor(1, {
 const a2 = actor(2, { skills: [{ id: 20, total: 70, hits: 1, crits: 0, powerful: 0, rapid: 0, double: 0, max: 70 }] })
 const view: MeterView = {
   id: 1, start: 0, duration: 6, total: 0, hits: 0, crits: 0, dps: 0, actorCount: 2, step: 1,
-  timeline: [], hitTimeline: [], zone: null, breaks: [[2, 5]], personalOnly: false,
+  timeline: [], hitTimeline: [], zone: null, breaks: [[2, 5]], breaksLeftOut: 0, personalOnly: false,
   actors: [a1, a2],
 }
 const detail: TimelineDetail = {
   step: 1,
+  actorsLeftOut: 0,
   actors: [
     {
       id: 1,
