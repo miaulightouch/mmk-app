@@ -1075,11 +1075,26 @@ message Status {
   double latency_max_ms = 8;
   // Messages of known kinds that could not be read: rising after a game update means the core needs one too.
   uint64 unreadable = 9;
-  // Kinds of message the core reads that look moved by a game update, by the core's own names for them (each with
-  // why: "<kind> silent", one every session has came not once in a long run; "<kind> empty", every one that came
-  // read as nothing). Any: the core needs an update. The names are for the log and a report, not for the user.
-  // Since contract 1.21.
-  repeated string drifted_kinds = 10;
+  // Kinds of message the core reads that look moved by a game update: any, and the core may need an update (the
+  // core infers it, see DriftWhy). Since contract 1.21.
+  repeated DriftedKind drifted_kinds = 10;
+}
+
+// A kind of message the core reads that looks moved by a game update. Since contract 1.21.
+message DriftedKind {
+  // The core's own name for the kind: for the log and a report, not for the user.
+  string kind = 1;
+  DriftWhy why = 2;
+}
+
+// Why a kind looks moved. Inferred by the core, not known: a session of an unusual sort can look the same.
+// Since contract 1.21.
+enum DriftWhy {
+  DRIFT_WHY_UNSPECIFIED = 0;
+  // A kind every session the core was measured on has came not once in a long run.
+  DRIFT_WHY_SILENT = 1;
+  // Every message of the kind that came (many of them) read as nothing.
+  DRIFT_WHY_EMPTY = 2;
 }
 
 // We entered a zone: entity ids start over. Told each time one is entered, also the one we were in (the same

@@ -704,7 +704,7 @@ impl Ctx {
         let mut last_emit = Instant::now() - EMIT_MIN;
         let mut last_status = Instant::now();
         // The kinds the core last said look moved (`Status.drifted_kinds`).
-        let mut drifted: Vec<String> = vec![];
+        let mut drifted: Vec<v1::DriftedKind> = vec![];
         let (mut lat_sum, mut lat_n, mut lat_max) = (0.0f64, 0u32, 0.0f64);
         let mut core = v1::Status::default();
         #[cfg(feature = "dev")]
@@ -991,22 +991,31 @@ impl Ctx {
 /// how many unreadable messages a recording of a game this build understands has is unknown (listed in the PR).
 pub(crate) const UNREADABLE_SHARE: u64 = 100;
 
-/// The bar's words for `unreadable` of `messages` unread ("n / m"), when that is at least 1 in [`UNREADABLE_SHARE`].
 /// The bar's words for `drifted` kinds of message that look moved (the number), when there are any: the core
 /// judges it (contract `Status.drifted_kinds`), so any is told.
 fn drift_warning(drifted: usize) -> Option<String> {
     (drifted > 0).then(|| drifted.to_string())
 }
 
-/// The kinds for the log: "none" when the list is empty (the drift is over).
-fn drift_list(kinds: &[String]) -> String {
+/// The kinds for the log, each with why ("<kind> silent", "<kind> empty"); "none" when the list is empty (the
+/// drift is over).
+fn drift_list(kinds: &[v1::DriftedKind]) -> String {
     if kinds.is_empty() {
-        "none".into()
-    } else {
-        kinds.join(", ")
+        return "none".into();
     }
+    let why = |w: i32| match v1::DriftWhy::try_from(w) {
+        Ok(v1::DriftWhy::Silent) => "silent",
+        Ok(v1::DriftWhy::Empty) => "empty",
+        _ => "unspecified",
+    };
+    kinds
+        .iter()
+        .map(|k| format!("{} {}", k.kind, why(k.why)))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
+/// The bar's words for `unreadable` of `messages` unread ("n / m"), when that is at least 1 in [`UNREADABLE_SHARE`].
 fn unreadable_warning(unreadable: u64, messages: u64) -> Option<String> {
     (unreadable > 0 && unreadable * UNREADABLE_SHARE >= messages.max(1))
         .then(|| format!("{unreadable} / {messages}"))
@@ -1028,8 +1037,12 @@ mod tests {
         assert_eq!(super::drift_warning(0), None);
         assert_eq!(super::drift_warning(3), Some("3".into()));
         assert_eq!(super::drift_list(&[]), "none");
+        let k = |kind: &str, why: v1::DriftWhy| v1::DriftedKind {
+            kind: kind.into(),
+            why: why as i32,
+        };
         assert_eq!(
-            super::drift_list(&["A silent".into(), "B empty".into()]),
+            super::drift_list(&[k("A", v1::DriftWhy::Silent), k("B", v1::DriftWhy::Empty)]),
             "A silent, B empty"
         );
         assert_eq!(super::unreadable_warning(0, 0), None);
