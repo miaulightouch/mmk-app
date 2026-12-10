@@ -1,4 +1,4 @@
-# Commits already public before the commit-email rule (tools/public-scan.mjs --history skips them). Rewriting public history is not done.
+# Commits already public before the commit-email rule or added while it was being introduced (tools/public-scan.mjs --history skips them). Rewriting public history is not done.
 357225e0b5800c94339184783474d8830fdc6687
 b6a41b5aeb4d680fa81f84dcfef86bbebe86d848
 3f18fb6012a46200ed2ef323d0b01d255978853d
