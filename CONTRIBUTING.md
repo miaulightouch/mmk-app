@@ -39,6 +39,8 @@ Everything pushed here is public, and a pushed ref stays reachable on GitHub eve
 git config core.hooksPath .githooks
 ```
 
+Commit metadata is checked too: author, committer and trailer (`Co-authored-by` …) emails must be `@example.com`, `@users.noreply.github.com`, `noreply@github.com` or `noreply@anthropic.com`; set `git config user.email <id>+<login>@users.noreply.github.com` in a clone. A squash merge copies the trailers of every commit into the public history, so check them before merging.
+
 The hook always runs the generic rules in `tools/public-scan.mjs`. Rules that name specific private things are not in this repository: point `MMK_SCAN_RULES` (or `git config --global mmk.scanRules <path>`) at a local `.mjs` that exports `RULES` in the same shape. Maintainers get it from the private side; without it the hook prints a warning and only the generic rules run. `git push --no-verify` skips the hook; CI still scans.
 
 If something public still gets through, **archive the pull request** (right sidebar of the PR → *Archive pull request*; triage role or higher; it closes the PR and returns 404 to everyone else; undo with the `is:archived` search → *Unarchive pull request*) and delete the branch. Archiving hides the PR page; it is not documented to remove `refs/pull/N/head`, so treat anything with a secret in it as leaked and rotate it.
