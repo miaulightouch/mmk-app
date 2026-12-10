@@ -125,7 +125,7 @@ export async function open(
     unidentified?: boolean
     /** The capture reports a problem (the packets are not being recorded). */
     warn?: boolean
-    /** The game data says some tables' rows' opening times were not read (GameData.unread_start_rows). */
+    /** The game data says some entries' opening times were not read (GameData.unread_start_rows). */
     unreadStart?: boolean
   } = {},
 ) {

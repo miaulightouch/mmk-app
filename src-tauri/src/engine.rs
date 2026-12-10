@@ -700,6 +700,8 @@ impl Ctx {
         let mut first = true;
         let mut last_flush = Instant::now();
         let mut stopping = false;
+        // The progress file's trouble told to the page, if any: told gone once it is over.
+        let mut progress_problem: Option<crate::msg::Msg> = None;
         loop {
             self.heartbeat.beat();
             if self.stop.load(Ordering::Relaxed) && !stopping {
@@ -741,7 +743,14 @@ impl Ctx {
             // Whose game it is, told: the profile in use follows (once no fight is being recorded).
             let moved = {
                 let mut tracker = self.tracker.lock();
-                crate::profile::follow(&mut self.store.lock(), &mut tracker)
+                let moved = crate::profile::follow(&mut self.store.lock(), &mut tracker);
+                if moved {
+                    // What `apply_at` took was the profile left behind: what is kept now is the new profile's
+                    // (and whether its file may be written), so that is what is saved and shown.
+                    applied.progress = Some(tracker.progress.progress.clone());
+                    applied.progress_writable = tracker.progress.writable();
+                }
+                moved
             };
             if moved {
                 history_dirty = true;
@@ -800,18 +809,47 @@ impl Ctx {
             // A fight dropped once idle comes with no packet.
             dirty |= applied.change.closed;
             history_dirty |= applied.history_changed();
+            // Also in a batch with no facts: the profile may change once a fight ends, with no packet.
+            if let Some(p) = applied.progress.take() {
+                let path = self.store.lock().progress();
+                let (p, now) = crate::progress::keep(&path, p, applied.progress_writable, |k| {
+                    self.tracker.lock().progress.reread(k)
+                });
+                let trouble = match now {
+                    crate::progress::Saved::Written | crate::progress::Saved::Reopened => None,
+                    crate::progress::Saved::Unreadable => {
+                        Some(crate::msg::Msg::key("err.progress.unreadable"))
+                    }
+                    crate::progress::Saved::Unwritable => {
+                        Some(crate::msg::Msg::key("err.progress.unwritable"))
+                    }
+                };
+                if let Some(over) = progress_problem
+                    .as_ref()
+                    .filter(|m| Some(*m) != trouble.as_ref())
+                {
+                    crate::web::emit(&self.app, "problem-gone", crate::web::Problem::kind(over));
+                }
+                if let Some(m) = &trouble {
+                    // No path in it: it holds the Windows user name, and web clients get it too.
+                    crate::web::emit(
+                        &self.app,
+                        "problem",
+                        crate::web::Problem {
+                            r#where: crate::web::Problem::kind(m),
+                            message: m.clone(),
+                        },
+                    );
+                }
+                progress_problem = trouble;
+                crate::overlay::progress(&self.app, &p);
+                crate::web::emit(&self.app, "progress", p);
+            }
             if let Some(ts) = applied.last_t {
                 let c = applied.change;
                 dirty |= c.updated;
                 if let Some(w) = (c.world || c.closed).then(|| dec.resume_state()).flatten() {
                     save_world(&self.store.lock().world(), &w);
-                }
-                if let Some(p) = applied.progress.take() {
-                    if applied.progress_writable {
-                        crate::progress::save(&self.store.lock().progress(), &p);
-                    }
-                    crate::overlay::progress(&self.app, &p);
-                    crate::web::emit(&self.app, "progress", p);
                 }
                 if let Some(c) = applied.character.take() {
                     crate::web::emit(&self.app, "character", c);
