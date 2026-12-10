@@ -91,8 +91,9 @@ impl Hub {
     }
 }
 
-/// A failure the user is to see (the status bar): `where` is its `err.…` locale key, `message` its detail (no paths:
-/// web clients get it too).
+/// A failure the user is to see (the status bar): `where` names it (the page keeps one of each, and drops it on
+/// `problem-gone`), `message` is what is shown, a backend text key (`err.…`) the page translates. No paths: web
+/// clients get it too.
 #[derive(Clone, Debug, Serialize)]
 pub struct Problem {
     pub r#where: String,

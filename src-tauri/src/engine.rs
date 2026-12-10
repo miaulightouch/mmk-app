@@ -760,13 +760,11 @@ impl Ctx {
                     crate::web::emit(
                         &self.app,
                         "problem",
+                        // The status bar shows `message` through the page's host texts: the key says it all (no
+                        // path: it holds the Windows user name, and web clients get it too).
                         crate::web::Problem {
                             r#where: k.into(),
-                            // The file's name only: the path holds the Windows user name, and web clients get it too.
-                            message: path
-                                .file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_default(),
+                            message: k.into(),
                         },
                     );
                 }
