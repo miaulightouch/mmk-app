@@ -46,7 +46,7 @@ export type QuestRow = {
   filter: QuestFilter | null
 }
 
-/** The quest log's own filters by kind of quest, as the client names them (its QuestCardFilterItem). Essential (an epic
+/** The quest log's own filters by kind of quest, as the client names them. Essential (an epic
  * quest that others need first) is not told apart from epic: which they are is not read yet. */
 /** `open` is not a kind: it picks the quests not accepted yet, whatever their kind. */
 export type QuestFilter = 'open' | 'epic' | 'character' | 'guide' | 'repeat' | 'etc'
@@ -58,7 +58,7 @@ export const FILTERS: { key: QuestFilter; title: Key }[] = [
   { key: 'repeat', title: N('quests.quests') },
   { key: 'etc', title: N('quests.regular') },
 ]
-/** What the client does with a side quest's category (QuestSideCategory), as its filter does (read from its code). */
+/** What the client does with a side quest's category, as its filter does (read from its code). */
 const FILTER_OF: Record<string, QuestFilter> = {
   Epic: 'epic',
   Character: 'character',
@@ -95,7 +95,7 @@ export function questText(
       const k = kind.toLowerCase()
       if (k === 'npc') return (args[0] && npcName(npcs, args[0])) || '…'
       // A quest item is named by the last of its arguments (its quest's name comes first).
-      // A rune's tier is a star and its number (the client's `NoRichText_RuneTierFormat`: `★{0}`).
+      // A rune's tier is a star and its number (as the client formats it: `★{0}`).
       if (k === 'runetier') return `★${args.at(-1) ?? ''}`
       const w = words[`${k},${k === 'fakeitem' ? args.at(-1) : args.join(',')}`]
       // An item's name can hold a marker of its own (a rune's tier).
