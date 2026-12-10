@@ -13,7 +13,15 @@
 import { SAMPLE_DYE_UNKNOWN, SAMPLE_EQUIPMENT_ICONS, SAMPLE_EQUIPMENT_NAMES, sampleCharacter } from '@/dev/character'
 import { queryChat, sampleChat, sampleGuilds } from '@/dev/chat'
 import { deviceLang, sampleNotices, TRY_WORDS } from '@/dev/notify'
-import { RULES_AT, SAMPLE_BARTER_SHOPS, SAMPLE_MISSIONS, SAMPLE_RECORD_NAMES, sampleProgress } from '@/dev/progress'
+import {
+  RULES_AT,
+  SAMPLE_BARTER_SHOPS,
+  SAMPLE_MISSIONS,
+  SAMPLE_RECORD_NAMES,
+  sampleProgress,
+  withSameName,
+  type SampleKind,
+} from '@/dev/progress'
 import PROGRESS_NOW from '@/dev/progress-now.json'
 import type { Backend } from '@/lib/backend'
 import { UI_COMMIT } from '@/lib/build'
@@ -284,15 +292,12 @@ export async function createFixture(): Promise<Backend> {
         console.warn('progress_now: not made of src/dev/local/; the pages that use it show nothing')
         return null
       }
-      return movedTo(PROGRESS_NOW as unknown as ProgressNow, Date.now() / 1000 - RULES_AT)
+      const kind: SampleKind = params.has('sameName') ? 'sameName' : 'plain'
+      return movedTo(PROGRESS_NOW[kind] as unknown as ProgressNow, Date.now() / 1000 - RULES_AT)
     },
     progress: () => {
       let p = LOCAL_PROGRESS ?? sampleProgress()
-      // `?sameName`: the characters share the first one's name and records (they are told apart by their keys).
-      if (params.has('sameName')) {
-        const first = p.characters[0]!
-        p = { ...p, characters: p.characters.map((c) => ({ ...c, name: first.name, records: c.records ?? first.records })) }
-      }
+      if (params.has('sameName')) p = withSameName(p)
       const b = LOCAL_BARTER
       if (b) {
         p = {

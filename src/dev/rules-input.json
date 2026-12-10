@@ -1,616 +1,1582 @@
 {
   "at": 1800000000,
   "progress": {
-    "characters": [
-      {
-        "id": "81604378624",
-        "name": "角色甲",
-        "updated": 1799999880,
-        "daily": [
-          {
-            "key": 101,
-            "count": 1,
-            "rewarded": true
-          },
-          {
-            "key": 102,
-            "count": 3,
-            "rewarded": true
-          },
-          {
-            "key": 103,
-            "count": 5,
-            "rewarded": true
-          },
-          {
-            "key": 104,
-            "count": 7,
-            "rewarded": true
-          },
-          {
-            "key": 105,
-            "count": 1,
-            "rewarded": false
-          },
-          {
-            "key": 106,
-            "count": 3,
-            "rewarded": false
-          },
-          {
-            "key": 107,
-            "count": 0,
-            "rewarded": false
-          },
-          {
-            "key": 108,
-            "count": 1,
-            "rewarded": false
-          },
-          {
-            "key": 109,
-            "count": 0,
-            "rewarded": false
-          },
-          {
-            "key": 110,
-            "count": 1,
-            "rewarded": false
-          }
-        ],
-        "weekly": [
-          {
-            "key": 201,
-            "count": 3,
-            "rewarded": true
-          },
-          {
-            "key": 202,
-            "count": 8,
-            "rewarded": true
-          },
-          {
-            "key": 203,
-            "count": 13,
-            "rewarded": true
-          },
-          {
-            "key": 204,
-            "count": 3,
-            "rewarded": true
-          },
-          {
-            "key": 205,
-            "count": 8,
-            "rewarded": true
-          },
-          {
-            "key": 206,
-            "count": 1,
-            "rewarded": false
-          },
-          {
-            "key": 207,
-            "count": 2,
-            "rewarded": false
-          },
-          {
-            "key": 208,
-            "count": 3,
-            "rewarded": false
-          },
-          {
-            "key": 209,
-            "count": 4,
-            "rewarded": false
-          },
-          {
-            "key": 210,
-            "count": 3,
-            "rewarded": false
-          },
-          {
-            "key": 211,
-            "count": 6,
-            "rewarded": false
-          },
-          {
-            "key": 212,
-            "count": 7,
-            "rewarded": false
-          }
-        ],
-        "dailyMilestones": [
-          1
-        ],
-        "weeklyMilestones": [],
-        "dailyReset": 1800050400,
-        "weeklyReset": 1800309600,
-        "records": {
+    "plain": {
+      "characters": [
+        {
+          "id": "81604378624",
+          "name": "角色甲",
           "updated": 1799999880,
-          "abyssSeasons": [
+          "daily": [
             {
-              "key": 1,
-              "cycleStart": 1799704800,
-              "rewardsTaken": 2
+              "key": 101,
+              "count": 1,
+              "rewarded": true
             },
             {
-              "key": 2,
-              "cycleStart": 1799704800,
-              "rewardsTaken": 0
+              "key": 102,
+              "count": 3,
+              "rewarded": true
+            },
+            {
+              "key": 103,
+              "count": 5,
+              "rewarded": true
+            },
+            {
+              "key": 104,
+              "count": 7,
+              "rewarded": true
+            },
+            {
+              "key": 105,
+              "count": 1,
+              "rewarded": false
+            },
+            {
+              "key": 106,
+              "count": 3,
+              "rewarded": false
+            },
+            {
+              "key": 107,
+              "count": 0,
+              "rewarded": false
+            },
+            {
+              "key": 108,
+              "count": 1,
+              "rewarded": false
+            },
+            {
+              "key": 109,
+              "count": 0,
+              "rewarded": false
+            },
+            {
+              "key": 110,
+              "count": 1,
+              "rewarded": false
             }
           ],
-          "abyssDungeons": [],
-          "raidGroups": [
+          "weekly": [
             {
-              "key": 1,
-              "extraRewards": 0,
-              "extraRewardIncrements": 0
+              "key": 201,
+              "count": 3,
+              "rewarded": true
             },
             {
-              "key": 2,
-              "extraRewards": 1,
-              "extraRewardIncrements": 0
+              "key": 202,
+              "count": 8,
+              "rewarded": true
+            },
+            {
+              "key": 203,
+              "count": 13,
+              "rewarded": true
+            },
+            {
+              "key": 204,
+              "count": 3,
+              "rewarded": true
+            },
+            {
+              "key": 205,
+              "count": 8,
+              "rewarded": true
+            },
+            {
+              "key": 206,
+              "count": 1,
+              "rewarded": false
+            },
+            {
+              "key": 207,
+              "count": 2,
+              "rewarded": false
+            },
+            {
+              "key": 208,
+              "count": 3,
+              "rewarded": false
+            },
+            {
+              "key": 209,
+              "count": 4,
+              "rewarded": false
+            },
+            {
+              "key": 210,
+              "count": 3,
+              "rewarded": false
+            },
+            {
+              "key": 211,
+              "count": 6,
+              "rewarded": false
+            },
+            {
+              "key": 212,
+              "count": 7,
+              "rewarded": false
             }
           ],
-          "raids": [
-            {
-              "key": 11,
-              "clears": 4,
-              "rewardsTaken": 1
-            },
-            {
-              "key": 12,
-              "clears": 2,
-              "rewardsTaken": 0
-            },
-            {
-              "key": 21,
-              "clears": 11,
-              "rewardsTaken": 1
-            }
+          "dailyMilestones": [
+            1
           ],
-          "dimension": {
-            "availableToday": 8,
-            "availableTotal": 14,
-            "daily": 0,
-            "weekly": 0
-          },
-          "memberships": [],
-          "summonCircleRewards": 7,
-          "arbeit": {
-            "renewed": 1799996400,
-            "jobs": [
+          "weeklyMilestones": [],
+          "dailyReset": 1800050400,
+          "weeklyReset": 1800309600,
+          "records": {
+            "updated": 1799999880,
+            "abyssSeasons": [
               {
-                "quest": 1,
-                "title": "兼職甲",
-                "status": "accepted",
-                "accepted": 1799998200,
-                "deadline": 1800007200,
-                "rewarded": false,
-                "npc": "NpcA",
-                "npcIcon": "npca"
+                "key": 1,
+                "cycleStart": 1799704800,
+                "rewardsTaken": 2
               },
               {
-                "quest": 2,
-                "title": "兼職乙",
+                "key": 2,
+                "cycleStart": 1799704800,
+                "rewardsTaken": 0
+              }
+            ],
+            "abyssDungeons": [],
+            "raidGroups": [
+              {
+                "key": 1,
+                "extraRewards": 0,
+                "extraRewardIncrements": 0
+              },
+              {
+                "key": 2,
+                "extraRewards": 1,
+                "extraRewardIncrements": 0
+              }
+            ],
+            "raids": [
+              {
+                "key": 11,
+                "clears": 4,
+                "rewardsTaken": 1
+              },
+              {
+                "key": 12,
+                "clears": 2,
+                "rewardsTaken": 0
+              },
+              {
+                "key": 21,
+                "clears": 11,
+                "rewardsTaken": 1
+              }
+            ],
+            "dimension": {
+              "availableToday": 8,
+              "availableTotal": 14,
+              "daily": 0,
+              "weekly": 0
+            },
+            "memberships": [],
+            "summonCircleRewards": 7,
+            "arbeit": {
+              "renewed": 1799996400,
+              "jobs": [
+                {
+                  "quest": 1,
+                  "title": "兼職甲",
+                  "status": "accepted",
+                  "accepted": 1799998200,
+                  "deadline": 1800007200,
+                  "rewarded": false,
+                  "npc": "NpcA",
+                  "npcIcon": "npca"
+                },
+                {
+                  "quest": 2,
+                  "title": "兼職乙",
+                  "status": "open",
+                  "accepted": 0,
+                  "deadline": 0,
+                  "rewarded": false,
+                  "npc": "NpcA",
+                  "npcIcon": "npca"
+                },
+                {
+                  "quest": 3,
+                  "title": "兼職丙",
+                  "status": "done",
+                  "accepted": 1799992800,
+                  "deadline": 0,
+                  "rewarded": true,
+                  "npc": "NpcA",
+                  "npcIcon": "npca"
+                }
+              ]
+            },
+            "quests": [
+              {
+                "instance": 11,
+                "quest": 1101,
+                "kind": "main",
+                "name": "Main_Test",
+                "title": "主線任務甲",
+                "description": "向%npc,NpcA%打聽消息。",
+                "npc": "NpcA",
+                "npcIcon": "npca",
+                "status": "accepted",
+                "accepted": 1799996400,
+                "deadline": 0,
+                "rewarded": false,
+                "step": 0,
+                "stepTitle": "第一步",
+                "objectives": [
+                  {
+                    "text": "收集素材",
+                    "count": 3,
+                    "goal": 5
+                  },
+                  {
+                    "text": "與%npc,NpcA%對話",
+                    "count": 0,
+                    "goal": 1
+                  }
+                ],
+                "repeatable": false
+              },
+              {
+                "instance": 12,
+                "quest": 1102,
+                "kind": "side",
+                "name": "Side_Test",
+                "title": "支線任務乙",
+                "description": "",
+                "npc": "NpcA",
+                "npcIcon": "npca",
+                "status": "accepted",
+                "accepted": 1799999400,
+                "deadline": 1800010800,
+                "rewarded": false,
+                "step": 0,
+                "stepTitle": "",
+                "objectives": [
+                  {
+                    "text": "擊敗怪物",
+                    "count": 5,
+                    "goal": 5
+                  }
+                ],
+                "repeatable": true
+              },
+              {
+                "instance": 13,
+                "quest": 1103,
+                "kind": "side",
+                "name": "Side_Open",
+                "title": "支線任務丙",
+                "description": "聽%npc,NpcA%的故事",
+                "npc": "NpcA",
+                "npcIcon": "npca",
                 "status": "open",
                 "accepted": 0,
                 "deadline": 0,
                 "rewarded": false,
-                "npc": "NpcA",
-                "npcIcon": "npca"
+                "step": -1,
+                "stepTitle": "",
+                "objectives": [],
+                "repeatable": false
               },
               {
-                "quest": 3,
-                "title": "兼職丙",
+                "instance": 14,
+                "quest": 1104,
+                "kind": "lowMain",
+                "name": "LowMain_Done",
+                "title": "每週目標丁",
+                "description": "",
+                "npc": "",
                 "status": "done",
-                "accepted": 1799992800,
+                "accepted": 1799913600,
                 "deadline": 0,
                 "rewarded": true,
-                "npc": "NpcA",
-                "npcIcon": "npca"
+                "step": 2147483647,
+                "stepTitle": "",
+                "objectives": [],
+                "repeatable": false,
+                "npcIcon": ""
               }
-            ]
-          },
-          "quests": [
-            {
-              "instance": 11,
-              "quest": 1101,
-              "kind": "main",
-              "name": "Main_Test",
-              "title": "主線任務甲",
-              "description": "向%npc,NpcA%打聽消息。",
-              "npc": "NpcA",
-              "npcIcon": "npca",
-              "status": "accepted",
-              "accepted": 1799996400,
-              "deadline": 0,
-              "rewarded": false,
-              "step": 0,
-              "stepTitle": "第一步",
-              "objectives": [
+            ],
+            "inventory": {
+              "items": [
                 {
-                  "text": "收集素材",
-                  "count": 3,
-                  "goal": 5
+                  "key": 1,
+                  "bag": 1,
+                  "accountStorage": 1,
+                  "characterStorage": 0
                 },
                 {
-                  "text": "與%npc,NpcA%對話",
-                  "count": 0,
-                  "goal": 1
-                }
-              ],
-              "repeatable": false
-            },
-            {
-              "instance": 12,
-              "quest": 1102,
-              "kind": "side",
-              "name": "Side_Test",
-              "title": "支線任務乙",
-              "description": "",
-              "npc": "NpcA",
-              "npcIcon": "npca",
-              "status": "accepted",
-              "accepted": 1799999400,
-              "deadline": 1800010800,
-              "rewarded": false,
-              "step": 0,
-              "stepTitle": "",
-              "objectives": [
+                  "key": 2,
+                  "bag": 3,
+                  "accountStorage": 0,
+                  "characterStorage": 0
+                },
                 {
-                  "text": "擊敗怪物",
-                  "count": 5,
-                  "goal": 5
+                  "key": 3,
+                  "bag": 2,
+                  "accountStorage": 0,
+                  "characterStorage": 0
                 }
               ],
-              "repeatable": true
+              "wallet": [
+                {
+                  "money": 99,
+                  "amount": 12345
+                }
+              ],
+              "socketables": [
+                {
+                  "key": 900101,
+                  "count": 3,
+                  "effects": []
+                },
+                {
+                  "key": 900102,
+                  "count": 1,
+                  "effects": []
+                },
+                {
+                  "key": 900103,
+                  "count": 2,
+                  "effects": []
+                }
+              ],
+              "equipment": []
+            },
+            "barter": [
+              {
+                "product": 1002,
+                "lastBuy": 1800050400,
+                "count": 2
+              },
+              {
+                "product": 2001,
+                "lastBuy": 1800046800,
+                "count": 1
+              },
+              {
+                "product": 1003,
+                "lastBuy": 1799532000,
+                "count": 1
+              }
+            ],
+            "altering": {
+              "queues": [
+                {
+                  "facility": "metal",
+                  "works": [
+                    {
+                      "item": 1,
+                      "start": 1799992800,
+                      "end": 1799996400
+                    },
+                    {
+                      "item": 2,
+                      "start": 1799996400,
+                      "end": 1800003600
+                    },
+                    {
+                      "item": 2,
+                      "start": 1800003600,
+                      "end": 1800010800
+                    }
+                  ]
+                },
+                {
+                  "facility": "wood",
+                  "works": [
+                    {
+                      "item": 4,
+                      "start": 1799999000,
+                      "end": 1800002600
+                    },
+                    {
+                      "item": 4,
+                      "start": 1800002600,
+                      "end": 1800041833
+                    },
+                    {
+                      "item": 4,
+                      "start": 1800041833,
+                      "end": 1800043633
+                    },
+                    {
+                      "item": 4,
+                      "start": 1800043633,
+                      "end": 1800045433
+                    },
+                    {
+                      "item": 4,
+                      "start": 1800045433,
+                      "end": 1800047233
+                    },
+                    {
+                      "item": 4,
+                      "start": 1800047233,
+                      "end": 1800049033
+                    },
+                    {
+                      "item": 4,
+                      "start": 1800049033,
+                      "end": 1800050833
+                    }
+                  ]
+                },
+                {
+                  "facility": "cloth",
+                  "works": []
+                },
+                {
+                  "facility": "leather",
+                  "works": [
+                    {
+                      "item": 3,
+                      "start": 1799909333,
+                      "end": 1799938133
+                    },
+                    {
+                      "item": 5,
+                      "start": 1799938133,
+                      "end": 1799966933
+                    },
+                    {
+                      "item": 6,
+                      "start": 1799966933,
+                      "end": 1799989733
+                    },
+                    {
+                      "item": 3,
+                      "start": 1799989733,
+                      "end": 1800012533
+                    },
+                    {
+                      "item": 7,
+                      "start": 1800012533,
+                      "end": 1800035333
+                    },
+                    {
+                      "item": 4,
+                      "start": 1800035333,
+                      "end": 1800039233
+                    }
+                  ]
+                },
+                {
+                  "facility": "medicine",
+                  "works": []
+                },
+                {
+                  "facility": "food",
+                  "works": []
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "81604378625",
+          "name": "小號",
+          "updated": 1799827200,
+          "daily": [
+            {
+              "key": 101,
+              "count": 1,
+              "rewarded": true
             },
             {
-              "instance": 13,
-              "quest": 1103,
-              "kind": "side",
-              "name": "Side_Open",
-              "title": "支線任務丙",
-              "description": "聽%npc,NpcA%的故事",
-              "npc": "NpcA",
-              "npcIcon": "npca",
-              "status": "open",
-              "accepted": 0,
-              "deadline": 0,
-              "rewarded": false,
-              "step": -1,
-              "stepTitle": "",
-              "objectives": [],
-              "repeatable": false
+              "key": 102,
+              "count": 3,
+              "rewarded": true
             },
             {
-              "instance": 14,
-              "quest": 1104,
-              "kind": "lowMain",
-              "name": "LowMain_Done",
-              "title": "每週目標丁",
-              "description": "",
-              "npc": "",
-              "status": "done",
-              "accepted": 1799913600,
-              "deadline": 0,
-              "rewarded": true,
-              "step": 2147483647,
-              "stepTitle": "",
-              "objectives": [],
-              "repeatable": false,
-              "npcIcon": ""
+              "key": 103,
+              "count": 5,
+              "rewarded": true
+            },
+            {
+              "key": 104,
+              "count": 7,
+              "rewarded": true
+            },
+            {
+              "key": 105,
+              "count": 1,
+              "rewarded": true
+            },
+            {
+              "key": 106,
+              "count": 3,
+              "rewarded": true
+            },
+            {
+              "key": 107,
+              "count": 5,
+              "rewarded": true
+            },
+            {
+              "key": 108,
+              "count": 7,
+              "rewarded": true
+            },
+            {
+              "key": 109,
+              "count": 1,
+              "rewarded": true
+            },
+            {
+              "key": 110,
+              "count": 3,
+              "rewarded": true
             }
           ],
-          "inventory": {
-            "items": [
+          "weekly": [
+            {
+              "key": 201,
+              "count": 0,
+              "rewarded": false
+            },
+            {
+              "key": 202,
+              "count": 1,
+              "rewarded": false
+            },
+            {
+              "key": 203,
+              "count": 2,
+              "rewarded": false
+            },
+            {
+              "key": 204,
+              "count": 3,
+              "rewarded": false
+            },
+            {
+              "key": 205,
+              "count": 4,
+              "rewarded": false
+            },
+            {
+              "key": 206,
+              "count": 5,
+              "rewarded": false
+            },
+            {
+              "key": 207,
+              "count": 6,
+              "rewarded": false
+            },
+            {
+              "key": 208,
+              "count": 7,
+              "rewarded": false
+            },
+            {
+              "key": 209,
+              "count": 8,
+              "rewarded": false
+            },
+            {
+              "key": 210,
+              "count": 9,
+              "rewarded": false
+            },
+            {
+              "key": 211,
+              "count": 10,
+              "rewarded": false
+            },
+            {
+              "key": 212,
+              "count": 11,
+              "rewarded": false
+            }
+          ],
+          "dailyMilestones": [
+            1,
+            2,
+            3
+          ],
+          "weeklyMilestones": [
+            1
+          ],
+          "dailyReset": 1799877600,
+          "weeklyReset": 1800309600,
+          "records": null
+        }
+      ]
+    },
+    "sameName": {
+      "characters": [
+        {
+          "id": "81604378624",
+          "name": "角色甲",
+          "updated": 1799999880,
+          "daily": [
+            {
+              "key": 101,
+              "count": 1,
+              "rewarded": true
+            },
+            {
+              "key": 102,
+              "count": 3,
+              "rewarded": true
+            },
+            {
+              "key": 103,
+              "count": 5,
+              "rewarded": true
+            },
+            {
+              "key": 104,
+              "count": 7,
+              "rewarded": true
+            },
+            {
+              "key": 105,
+              "count": 1,
+              "rewarded": false
+            },
+            {
+              "key": 106,
+              "count": 3,
+              "rewarded": false
+            },
+            {
+              "key": 107,
+              "count": 0,
+              "rewarded": false
+            },
+            {
+              "key": 108,
+              "count": 1,
+              "rewarded": false
+            },
+            {
+              "key": 109,
+              "count": 0,
+              "rewarded": false
+            },
+            {
+              "key": 110,
+              "count": 1,
+              "rewarded": false
+            }
+          ],
+          "weekly": [
+            {
+              "key": 201,
+              "count": 3,
+              "rewarded": true
+            },
+            {
+              "key": 202,
+              "count": 8,
+              "rewarded": true
+            },
+            {
+              "key": 203,
+              "count": 13,
+              "rewarded": true
+            },
+            {
+              "key": 204,
+              "count": 3,
+              "rewarded": true
+            },
+            {
+              "key": 205,
+              "count": 8,
+              "rewarded": true
+            },
+            {
+              "key": 206,
+              "count": 1,
+              "rewarded": false
+            },
+            {
+              "key": 207,
+              "count": 2,
+              "rewarded": false
+            },
+            {
+              "key": 208,
+              "count": 3,
+              "rewarded": false
+            },
+            {
+              "key": 209,
+              "count": 4,
+              "rewarded": false
+            },
+            {
+              "key": 210,
+              "count": 3,
+              "rewarded": false
+            },
+            {
+              "key": 211,
+              "count": 6,
+              "rewarded": false
+            },
+            {
+              "key": 212,
+              "count": 7,
+              "rewarded": false
+            }
+          ],
+          "dailyMilestones": [
+            1
+          ],
+          "weeklyMilestones": [],
+          "dailyReset": 1800050400,
+          "weeklyReset": 1800309600,
+          "records": {
+            "updated": 1799999880,
+            "abyssSeasons": [
               {
                 "key": 1,
-                "bag": 1,
-                "accountStorage": 1,
-                "characterStorage": 0
+                "cycleStart": 1799704800,
+                "rewardsTaken": 2
               },
               {
                 "key": 2,
-                "bag": 3,
-                "accountStorage": 0,
-                "characterStorage": 0
-              },
-              {
-                "key": 3,
-                "bag": 2,
-                "accountStorage": 0,
-                "characterStorage": 0
+                "cycleStart": 1799704800,
+                "rewardsTaken": 0
               }
             ],
-            "wallet": [
+            "abyssDungeons": [],
+            "raidGroups": [
               {
-                "money": 99,
-                "amount": 12345
-              }
-            ],
-            "socketables": [
-              {
-                "key": 900101,
-                "count": 3,
-                "effects": []
+                "key": 1,
+                "extraRewards": 0,
+                "extraRewardIncrements": 0
               },
               {
-                "key": 900102,
-                "count": 1,
-                "effects": []
-              },
-              {
-                "key": 900103,
-                "count": 2,
-                "effects": []
+                "key": 2,
+                "extraRewards": 1,
+                "extraRewardIncrements": 0
               }
             ],
-            "equipment": []
-          },
-          "barter": [
+            "raids": [
+              {
+                "key": 11,
+                "clears": 4,
+                "rewardsTaken": 1
+              },
+              {
+                "key": 12,
+                "clears": 2,
+                "rewardsTaken": 0
+              },
+              {
+                "key": 21,
+                "clears": 11,
+                "rewardsTaken": 1
+              }
+            ],
+            "dimension": {
+              "availableToday": 8,
+              "availableTotal": 14,
+              "daily": 0,
+              "weekly": 0
+            },
+            "memberships": [],
+            "summonCircleRewards": 7,
+            "arbeit": {
+              "renewed": 1799996400,
+              "jobs": [
+                {
+                  "quest": 1,
+                  "title": "兼職甲",
+                  "status": "accepted",
+                  "accepted": 1799998200,
+                  "deadline": 1800007200,
+                  "rewarded": false,
+                  "npc": "NpcA",
+                  "npcIcon": "npca"
+                },
+                {
+                  "quest": 2,
+                  "title": "兼職乙",
+                  "status": "open",
+                  "accepted": 0,
+                  "deadline": 0,
+                  "rewarded": false,
+                  "npc": "NpcA",
+                  "npcIcon": "npca"
+                },
+                {
+                  "quest": 3,
+                  "title": "兼職丙",
+                  "status": "done",
+                  "accepted": 1799992800,
+                  "deadline": 0,
+                  "rewarded": true,
+                  "npc": "NpcA",
+                  "npcIcon": "npca"
+                }
+              ]
+            },
+            "quests": [
+              {
+                "instance": 11,
+                "quest": 1101,
+                "kind": "main",
+                "name": "Main_Test",
+                "title": "主線任務甲",
+                "description": "向%npc,NpcA%打聽消息。",
+                "npc": "NpcA",
+                "npcIcon": "npca",
+                "status": "accepted",
+                "accepted": 1799996400,
+                "deadline": 0,
+                "rewarded": false,
+                "step": 0,
+                "stepTitle": "第一步",
+                "objectives": [
+                  {
+                    "text": "收集素材",
+                    "count": 3,
+                    "goal": 5
+                  },
+                  {
+                    "text": "與%npc,NpcA%對話",
+                    "count": 0,
+                    "goal": 1
+                  }
+                ],
+                "repeatable": false
+              },
+              {
+                "instance": 12,
+                "quest": 1102,
+                "kind": "side",
+                "name": "Side_Test",
+                "title": "支線任務乙",
+                "description": "",
+                "npc": "NpcA",
+                "npcIcon": "npca",
+                "status": "accepted",
+                "accepted": 1799999400,
+                "deadline": 1800010800,
+                "rewarded": false,
+                "step": 0,
+                "stepTitle": "",
+                "objectives": [
+                  {
+                    "text": "擊敗怪物",
+                    "count": 5,
+                    "goal": 5
+                  }
+                ],
+                "repeatable": true
+              },
+              {
+                "instance": 13,
+                "quest": 1103,
+                "kind": "side",
+                "name": "Side_Open",
+                "title": "支線任務丙",
+                "description": "聽%npc,NpcA%的故事",
+                "npc": "NpcA",
+                "npcIcon": "npca",
+                "status": "open",
+                "accepted": 0,
+                "deadline": 0,
+                "rewarded": false,
+                "step": -1,
+                "stepTitle": "",
+                "objectives": [],
+                "repeatable": false
+              },
+              {
+                "instance": 14,
+                "quest": 1104,
+                "kind": "lowMain",
+                "name": "LowMain_Done",
+                "title": "每週目標丁",
+                "description": "",
+                "npc": "",
+                "status": "done",
+                "accepted": 1799913600,
+                "deadline": 0,
+                "rewarded": true,
+                "step": 2147483647,
+                "stepTitle": "",
+                "objectives": [],
+                "repeatable": false,
+                "npcIcon": ""
+              }
+            ],
+            "inventory": {
+              "items": [
+                {
+                  "key": 1,
+                  "bag": 1,
+                  "accountStorage": 1,
+                  "characterStorage": 0
+                },
+                {
+                  "key": 2,
+                  "bag": 3,
+                  "accountStorage": 0,
+                  "characterStorage": 0
+                },
+                {
+                  "key": 3,
+                  "bag": 2,
+                  "accountStorage": 0,
+                  "characterStorage": 0
+                }
+              ],
+              "wallet": [
+                {
+                  "money": 99,
+                  "amount": 12345
+                }
+              ],
+              "socketables": [
+                {
+                  "key": 900101,
+                  "count": 3,
+                  "effects": []
+                },
+                {
+                  "key": 900102,
+                  "count": 1,
+                  "effects": []
+                },
+                {
+                  "key": 900103,
+                  "count": 2,
+                  "effects": []
+                }
+              ],
+              "equipment": []
+            },
+            "barter": [
+              {
+                "product": 1002,
+                "lastBuy": 1800050400,
+                "count": 2
+              },
+              {
+                "product": 2001,
+                "lastBuy": 1800046800,
+                "count": 1
+              },
+              {
+                "product": 1003,
+                "lastBuy": 1799532000,
+                "count": 1
+              }
+            ],
+            "altering": {
+              "queues": [
+                {
+                  "facility": "metal",
+                  "works": [
+                    {
+                      "item": 1,
+                      "start": 1799992800,
+                      "end": 1799996400
+                    },
+                    {
+                      "item": 2,
+                      "start": 1799996400,
+                      "end": 1800003600
+                    },
+                    {
+                      "item": 2,
+                      "start": 1800003600,
+                      "end": 1800010800
+                    }
+                  ]
+                },
+                {
+                  "facility": "wood",
+                  "works": [
+                    {
+                      "item": 4,
+                      "start": 1799999000,
+                      "end": 1800002600
+                    },
+                    {
+                      "item": 4,
+                      "start": 1800002600,
+                      "end": 1800041833
+                    },
+                    {
+                      "item": 4,
+                      "start": 1800041833,
+                      "end": 1800043633
+                    },
+                    {
+                      "item": 4,
+                      "start": 1800043633,
+                      "end": 1800045433
+                    },
+                    {
+                      "item": 4,
+                      "start": 1800045433,
+                      "end": 1800047233
+                    },
+                    {
+                      "item": 4,
+                      "start": 1800047233,
+                      "end": 1800049033
+                    },
+                    {
+                      "item": 4,
+                      "start": 1800049033,
+                      "end": 1800050833
+                    }
+                  ]
+                },
+                {
+                  "facility": "cloth",
+                  "works": []
+                },
+                {
+                  "facility": "leather",
+                  "works": [
+                    {
+                      "item": 3,
+                      "start": 1799909333,
+                      "end": 1799938133
+                    },
+                    {
+                      "item": 5,
+                      "start": 1799938133,
+                      "end": 1799966933
+                    },
+                    {
+                      "item": 6,
+                      "start": 1799966933,
+                      "end": 1799989733
+                    },
+                    {
+                      "item": 3,
+                      "start": 1799989733,
+                      "end": 1800012533
+                    },
+                    {
+                      "item": 7,
+                      "start": 1800012533,
+                      "end": 1800035333
+                    },
+                    {
+                      "item": 4,
+                      "start": 1800035333,
+                      "end": 1800039233
+                    }
+                  ]
+                },
+                {
+                  "facility": "medicine",
+                  "works": []
+                },
+                {
+                  "facility": "food",
+                  "works": []
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "81604378625",
+          "name": "角色甲",
+          "updated": 1799827200,
+          "daily": [
             {
-              "product": 1002,
-              "lastBuy": 1800050400,
-              "count": 2
+              "key": 101,
+              "count": 1,
+              "rewarded": true
             },
             {
-              "product": 2001,
-              "lastBuy": 1800046800,
-              "count": 1
+              "key": 102,
+              "count": 3,
+              "rewarded": true
             },
             {
-              "product": 1003,
-              "lastBuy": 1799532000,
-              "count": 1
+              "key": 103,
+              "count": 5,
+              "rewarded": true
+            },
+            {
+              "key": 104,
+              "count": 7,
+              "rewarded": true
+            },
+            {
+              "key": 105,
+              "count": 1,
+              "rewarded": true
+            },
+            {
+              "key": 106,
+              "count": 3,
+              "rewarded": true
+            },
+            {
+              "key": 107,
+              "count": 5,
+              "rewarded": true
+            },
+            {
+              "key": 108,
+              "count": 7,
+              "rewarded": true
+            },
+            {
+              "key": 109,
+              "count": 1,
+              "rewarded": true
+            },
+            {
+              "key": 110,
+              "count": 3,
+              "rewarded": true
             }
           ],
-          "altering": {
-            "queues": [
+          "weekly": [
+            {
+              "key": 201,
+              "count": 0,
+              "rewarded": false
+            },
+            {
+              "key": 202,
+              "count": 1,
+              "rewarded": false
+            },
+            {
+              "key": 203,
+              "count": 2,
+              "rewarded": false
+            },
+            {
+              "key": 204,
+              "count": 3,
+              "rewarded": false
+            },
+            {
+              "key": 205,
+              "count": 4,
+              "rewarded": false
+            },
+            {
+              "key": 206,
+              "count": 5,
+              "rewarded": false
+            },
+            {
+              "key": 207,
+              "count": 6,
+              "rewarded": false
+            },
+            {
+              "key": 208,
+              "count": 7,
+              "rewarded": false
+            },
+            {
+              "key": 209,
+              "count": 8,
+              "rewarded": false
+            },
+            {
+              "key": 210,
+              "count": 9,
+              "rewarded": false
+            },
+            {
+              "key": 211,
+              "count": 10,
+              "rewarded": false
+            },
+            {
+              "key": 212,
+              "count": 11,
+              "rewarded": false
+            }
+          ],
+          "dailyMilestones": [
+            1,
+            2,
+            3
+          ],
+          "weeklyMilestones": [
+            1
+          ],
+          "dailyReset": 1799877600,
+          "weeklyReset": 1800309600,
+          "records": {
+            "updated": 1799999880,
+            "abyssSeasons": [
               {
-                "facility": "metal",
-                "works": [
-                  {
-                    "item": 1,
-                    "start": 1799992800,
-                    "end": 1799996400
-                  },
-                  {
-                    "item": 2,
-                    "start": 1799996400,
-                    "end": 1800003600
-                  },
-                  {
-                    "item": 2,
-                    "start": 1800003600,
-                    "end": 1800010800
-                  }
-                ]
+                "key": 1,
+                "cycleStart": 1799704800,
+                "rewardsTaken": 2
               },
               {
-                "facility": "wood",
-                "works": [
-                  {
-                    "item": 4,
-                    "start": 1799999000,
-                    "end": 1800002600
-                  },
-                  {
-                    "item": 4,
-                    "start": 1800002600,
-                    "end": 1800041833
-                  },
-                  {
-                    "item": 4,
-                    "start": 1800041833,
-                    "end": 1800043633
-                  },
-                  {
-                    "item": 4,
-                    "start": 1800043633,
-                    "end": 1800045433
-                  },
-                  {
-                    "item": 4,
-                    "start": 1800045433,
-                    "end": 1800047233
-                  },
-                  {
-                    "item": 4,
-                    "start": 1800047233,
-                    "end": 1800049033
-                  },
-                  {
-                    "item": 4,
-                    "start": 1800049033,
-                    "end": 1800050833
-                  }
-                ]
-              },
-              {
-                "facility": "cloth",
-                "works": []
-              },
-              {
-                "facility": "leather",
-                "works": [
-                  {
-                    "item": 3,
-                    "start": 1799909333,
-                    "end": 1799938133
-                  },
-                  {
-                    "item": 5,
-                    "start": 1799938133,
-                    "end": 1799966933
-                  },
-                  {
-                    "item": 6,
-                    "start": 1799966933,
-                    "end": 1799989733
-                  },
-                  {
-                    "item": 3,
-                    "start": 1799989733,
-                    "end": 1800012533
-                  },
-                  {
-                    "item": 7,
-                    "start": 1800012533,
-                    "end": 1800035333
-                  },
-                  {
-                    "item": 4,
-                    "start": 1800035333,
-                    "end": 1800039233
-                  }
-                ]
-              },
-              {
-                "facility": "medicine",
-                "works": []
-              },
-              {
-                "facility": "food",
-                "works": []
+                "key": 2,
+                "cycleStart": 1799704800,
+                "rewardsTaken": 0
               }
-            ]
+            ],
+            "abyssDungeons": [],
+            "raidGroups": [
+              {
+                "key": 1,
+                "extraRewards": 0,
+                "extraRewardIncrements": 0
+              },
+              {
+                "key": 2,
+                "extraRewards": 1,
+                "extraRewardIncrements": 0
+              }
+            ],
+            "raids": [
+              {
+                "key": 11,
+                "clears": 4,
+                "rewardsTaken": 1
+              },
+              {
+                "key": 12,
+                "clears": 2,
+                "rewardsTaken": 0
+              },
+              {
+                "key": 21,
+                "clears": 11,
+                "rewardsTaken": 1
+              }
+            ],
+            "dimension": {
+              "availableToday": 8,
+              "availableTotal": 14,
+              "daily": 0,
+              "weekly": 0
+            },
+            "memberships": [],
+            "summonCircleRewards": 7,
+            "arbeit": {
+              "renewed": 1799996400,
+              "jobs": [
+                {
+                  "quest": 1,
+                  "title": "兼職甲",
+                  "status": "accepted",
+                  "accepted": 1799998200,
+                  "deadline": 1800007200,
+                  "rewarded": false,
+                  "npc": "NpcA",
+                  "npcIcon": "npca"
+                },
+                {
+                  "quest": 2,
+                  "title": "兼職乙",
+                  "status": "open",
+                  "accepted": 0,
+                  "deadline": 0,
+                  "rewarded": false,
+                  "npc": "NpcA",
+                  "npcIcon": "npca"
+                },
+                {
+                  "quest": 3,
+                  "title": "兼職丙",
+                  "status": "done",
+                  "accepted": 1799992800,
+                  "deadline": 0,
+                  "rewarded": true,
+                  "npc": "NpcA",
+                  "npcIcon": "npca"
+                }
+              ]
+            },
+            "quests": [
+              {
+                "instance": 11,
+                "quest": 1101,
+                "kind": "main",
+                "name": "Main_Test",
+                "title": "主線任務甲",
+                "description": "向%npc,NpcA%打聽消息。",
+                "npc": "NpcA",
+                "npcIcon": "npca",
+                "status": "accepted",
+                "accepted": 1799996400,
+                "deadline": 0,
+                "rewarded": false,
+                "step": 0,
+                "stepTitle": "第一步",
+                "objectives": [
+                  {
+                    "text": "收集素材",
+                    "count": 3,
+                    "goal": 5
+                  },
+                  {
+                    "text": "與%npc,NpcA%對話",
+                    "count": 0,
+                    "goal": 1
+                  }
+                ],
+                "repeatable": false
+              },
+              {
+                "instance": 12,
+                "quest": 1102,
+                "kind": "side",
+                "name": "Side_Test",
+                "title": "支線任務乙",
+                "description": "",
+                "npc": "NpcA",
+                "npcIcon": "npca",
+                "status": "accepted",
+                "accepted": 1799999400,
+                "deadline": 1800010800,
+                "rewarded": false,
+                "step": 0,
+                "stepTitle": "",
+                "objectives": [
+                  {
+                    "text": "擊敗怪物",
+                    "count": 5,
+                    "goal": 5
+                  }
+                ],
+                "repeatable": true
+              },
+              {
+                "instance": 13,
+                "quest": 1103,
+                "kind": "side",
+                "name": "Side_Open",
+                "title": "支線任務丙",
+                "description": "聽%npc,NpcA%的故事",
+                "npc": "NpcA",
+                "npcIcon": "npca",
+                "status": "open",
+                "accepted": 0,
+                "deadline": 0,
+                "rewarded": false,
+                "step": -1,
+                "stepTitle": "",
+                "objectives": [],
+                "repeatable": false
+              },
+              {
+                "instance": 14,
+                "quest": 1104,
+                "kind": "lowMain",
+                "name": "LowMain_Done",
+                "title": "每週目標丁",
+                "description": "",
+                "npc": "",
+                "status": "done",
+                "accepted": 1799913600,
+                "deadline": 0,
+                "rewarded": true,
+                "step": 2147483647,
+                "stepTitle": "",
+                "objectives": [],
+                "repeatable": false,
+                "npcIcon": ""
+              }
+            ],
+            "inventory": {
+              "items": [
+                {
+                  "key": 1,
+                  "bag": 1,
+                  "accountStorage": 1,
+                  "characterStorage": 0
+                },
+                {
+                  "key": 2,
+                  "bag": 3,
+                  "accountStorage": 0,
+                  "characterStorage": 0
+                },
+                {
+                  "key": 3,
+                  "bag": 2,
+                  "accountStorage": 0,
+                  "characterStorage": 0
+                }
+              ],
+              "wallet": [
+                {
+                  "money": 99,
+                  "amount": 12345
+                }
+              ],
+              "socketables": [
+                {
+                  "key": 900101,
+                  "count": 3,
+                  "effects": []
+                },
+                {
+                  "key": 900102,
+                  "count": 1,
+                  "effects": []
+                },
+                {
+                  "key": 900103,
+                  "count": 2,
+                  "effects": []
+                }
+              ],
+              "equipment": []
+            },
+            "barter": [
+              {
+                "product": 1002,
+                "lastBuy": 1800050400,
+                "count": 2
+              },
+              {
+                "product": 2001,
+                "lastBuy": 1800046800,
+                "count": 1
+              },
+              {
+                "product": 1003,
+                "lastBuy": 1799532000,
+                "count": 1
+              }
+            ],
+            "altering": {
+              "queues": [
+                {
+                  "facility": "metal",
+                  "works": [
+                    {
+                      "item": 1,
+                      "start": 1799992800,
+                      "end": 1799996400
+                    },
+                    {
+                      "item": 2,
+                      "start": 1799996400,
+                      "end": 1800003600
+                    },
+                    {
+                      "item": 2,
+                      "start": 1800003600,
+                      "end": 1800010800
+                    }
+                  ]
+                },
+                {
+                  "facility": "wood",
+                  "works": [
+                    {
+                      "item": 4,
+                      "start": 1799999000,
+                      "end": 1800002600
+                    },
+                    {
+                      "item": 4,
+                      "start": 1800002600,
+                      "end": 1800041833
+                    },
+                    {
+                      "item": 4,
+                      "start": 1800041833,
+                      "end": 1800043633
+                    },
+                    {
+                      "item": 4,
+                      "start": 1800043633,
+                      "end": 1800045433
+                    },
+                    {
+                      "item": 4,
+                      "start": 1800045433,
+                      "end": 1800047233
+                    },
+                    {
+                      "item": 4,
+                      "start": 1800047233,
+                      "end": 1800049033
+                    },
+                    {
+                      "item": 4,
+                      "start": 1800049033,
+                      "end": 1800050833
+                    }
+                  ]
+                },
+                {
+                  "facility": "cloth",
+                  "works": []
+                },
+                {
+                  "facility": "leather",
+                  "works": [
+                    {
+                      "item": 3,
+                      "start": 1799909333,
+                      "end": 1799938133
+                    },
+                    {
+                      "item": 5,
+                      "start": 1799938133,
+                      "end": 1799966933
+                    },
+                    {
+                      "item": 6,
+                      "start": 1799966933,
+                      "end": 1799989733
+                    },
+                    {
+                      "item": 3,
+                      "start": 1799989733,
+                      "end": 1800012533
+                    },
+                    {
+                      "item": 7,
+                      "start": 1800012533,
+                      "end": 1800035333
+                    },
+                    {
+                      "item": 4,
+                      "start": 1800035333,
+                      "end": 1800039233
+                    }
+                  ]
+                },
+                {
+                  "facility": "medicine",
+                  "works": []
+                },
+                {
+                  "facility": "food",
+                  "works": []
+                }
+              ]
+            }
           }
         }
-      },
-      {
-        "id": "81604378625",
-        "name": "小號",
-        "updated": 1799827200,
-        "daily": [
-          {
-            "key": 101,
-            "count": 1,
-            "rewarded": true
-          },
-          {
-            "key": 102,
-            "count": 3,
-            "rewarded": true
-          },
-          {
-            "key": 103,
-            "count": 5,
-            "rewarded": true
-          },
-          {
-            "key": 104,
-            "count": 7,
-            "rewarded": true
-          },
-          {
-            "key": 105,
-            "count": 1,
-            "rewarded": true
-          },
-          {
-            "key": 106,
-            "count": 3,
-            "rewarded": true
-          },
-          {
-            "key": 107,
-            "count": 5,
-            "rewarded": true
-          },
-          {
-            "key": 108,
-            "count": 7,
-            "rewarded": true
-          },
-          {
-            "key": 109,
-            "count": 1,
-            "rewarded": true
-          },
-          {
-            "key": 110,
-            "count": 3,
-            "rewarded": true
-          }
-        ],
-        "weekly": [
-          {
-            "key": 201,
-            "count": 0,
-            "rewarded": false
-          },
-          {
-            "key": 202,
-            "count": 1,
-            "rewarded": false
-          },
-          {
-            "key": 203,
-            "count": 2,
-            "rewarded": false
-          },
-          {
-            "key": 204,
-            "count": 3,
-            "rewarded": false
-          },
-          {
-            "key": 205,
-            "count": 4,
-            "rewarded": false
-          },
-          {
-            "key": 206,
-            "count": 5,
-            "rewarded": false
-          },
-          {
-            "key": 207,
-            "count": 6,
-            "rewarded": false
-          },
-          {
-            "key": 208,
-            "count": 7,
-            "rewarded": false
-          },
-          {
-            "key": 209,
-            "count": 8,
-            "rewarded": false
-          },
-          {
-            "key": 210,
-            "count": 9,
-            "rewarded": false
-          },
-          {
-            "key": 211,
-            "count": 10,
-            "rewarded": false
-          },
-          {
-            "key": 212,
-            "count": 11,
-            "rewarded": false
-          }
-        ],
-        "dailyMilestones": [
-          1,
-          2,
-          3
-        ],
-        "weeklyMilestones": [
-          1
-        ],
-        "dailyReset": 1799877600,
-        "weeklyReset": 1800309600,
-        "records": null
-      }
-    ]
+      ]
+    }
   },
   "names": {
     "missions": {

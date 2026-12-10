@@ -913,7 +913,8 @@ mod fixture {
     #[derive(Deserialize)]
     struct Input {
         at: f64,
-        progress: Progress,
+        /// The samples by name (`SampleKind` in src/dev/progress.ts).
+        progress: BTreeMap<String, Progress>,
         names: Names,
     }
 
@@ -939,8 +940,12 @@ mod fixture {
             arbeit_renew_minutes: n.arbeit_renew_minutes,
             ..Default::default()
         };
-        let mut s = serde_json::to_string_pretty(&progress_now(&input.progress, &names, input.at))
-            .expect("progress_now");
+        let made: BTreeMap<&str, ProgressNow> = input
+            .progress
+            .iter()
+            .map(|(kind, p)| (kind.as_str(), progress_now(p, &names, input.at)))
+            .collect();
+        let mut s = serde_json::to_string_pretty(&made).expect("progress_now");
         s.push('\n');
         s
     }
