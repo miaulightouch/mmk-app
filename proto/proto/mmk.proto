@@ -348,9 +348,9 @@ message GameData {
   map<string, PlaceSpot> place_spots = 55;
   // The kinds of game data whose entries say when they open, where an entry's start time could not be read: by kind,
   // how many. The kinds: abyss_schedule, abyss_season, altering, cash_shop, crafting_recipe, daily_mission,
-  // enchant_scroll, part_time_job, raid_schedule, rune, rune_season, shop_product, shop_tab, skill_slot. An official
-  // build leaves those entries out (one it cannot date is not shown); a local build keeps them. Empty: every one
-  // read. Since contract 1.21.
+  // enchant_scroll, equipment, money, part_time_job, pet, raid_schedule, rune, rune_season, shop_product, shop_tab,
+  // skill_slot, socketable. An official build leaves those entries out (one it cannot date is not shown); a local
+  // build keeps them. Empty: every one read. Since contract 1.21.
   map<string, uint32> unread_start_rows = 56;
   // Status effects whose icon the game hides, by key: shown without an icon. Since contract 1.21.
   repeated uint32 hidden_buffs = 57;
