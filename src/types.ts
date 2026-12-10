@@ -1162,8 +1162,9 @@ export type GameNames = {
    */
   socketables: { [key in number]: Socketable }
   /**
-   * The client's tables whose rows' start times (when they open) were not all read, by table name: how many rows
-   * (`GameData.unread_start_rows`). An official build left those rows out, a local build kept them.
+   * The kinds of game data whose entries' start times (when they open) were not all read, by kind
+   * (`GameData.unread_start_rows`: `raid_schedule`, `shop_product`, …): how many. An official build left those
+   * entries out, a local build kept them.
    */
   unreadStartRows: { [key in string]: number }
 }
