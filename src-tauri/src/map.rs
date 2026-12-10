@@ -69,7 +69,8 @@ impl Book {
     /// Take in an event; true if what the minimap shows changed.
     pub fn event(&mut self, e: &v1::Event) -> bool {
         match e.kind.as_ref() {
-            Some(Kind::Zone(_)) => {
+            // A new zone, or the core forgot who is who (and where they are).
+            Some(Kind::Zone(_) | Kind::CoreReset(_)) => {
                 let had = self.me.is_some() || !self.props.is_empty() || !self.members.is_empty();
                 *self = Self::default();
                 had
@@ -238,6 +239,26 @@ mod tests {
         assert!(b.view().party.is_empty());
         assert!(b.event(&ev(Kind::Zone(v1::Zone { t: 2.0, zone: 3 }))));
         assert_eq!(b.view(), MapView::default());
+    }
+
+    #[test]
+    fn a_core_reset_forgets_what_the_minimap_shows() {
+        let mut b = Book::default();
+        assert!(b.event(&ev(Kind::MapObject(v1::MapObject {
+            t: 0.0,
+            id: 1,
+            kind: v1::MapObjectKind::Chest as i32,
+            key: 4,
+            x: 1.0,
+            y: 2.0,
+            rotation: None,
+        }))));
+        assert!(b.event(&ev(Kind::CoreReset(v1::CoreReset {
+            t: 1.0,
+            error: "x".into(),
+        }))));
+        assert_eq!(b.view(), MapView::default());
+        assert!(!b.event(&ev(Kind::CoreReset(v1::CoreReset::default()))));
     }
 
     #[test]

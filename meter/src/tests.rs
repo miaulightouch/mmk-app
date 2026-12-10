@@ -1238,3 +1238,53 @@ fn the_fights_waiting_for_our_name_are_only_those_still_kept() {
     assert_eq!(kept.len(), 2);
     assert_eq!(f.unjudged, kept);
 }
+
+#[test]
+fn a_hit_is_kept_under_the_skill_of_where_its_damage_comes_from() {
+    use v1::hit_source::Of;
+    let of = |o: Of| skill_of(Some(&v1::HitSource { of: Some(o) }));
+    assert_eq!(of(Of::Skill(5)), 5);
+    assert_eq!(of(Of::Effect(5)), EFFECT_SKILL | 5);
+    assert_eq!(of(Of::Extra(v1::ExtraDamage {})), EXTRA_SKILL);
+    assert_eq!(skill_of(Some(&v1::HitSource { of: None })), 0);
+    assert_eq!(skill_of(None), 0);
+    // The other way (tests' hits): each back to where it came from.
+    for skill in [5, EFFECT_SKILL | 5, EXTRA_SKILL] {
+        assert_eq!(skill_of(source_of(skill).as_ref()), skill);
+    }
+    assert_eq!(
+        source_of(EFFECT_SKILL | 5).and_then(|s| s.of),
+        Some(Of::Effect(5))
+    );
+    assert_eq!(source_of(0), None);
+}
+
+#[test]
+fn a_core_reset_closes_the_fight_and_forgets_who_is_who_but_not_the_grades() {
+    let mut f = Fights::new(20.0);
+    run(
+        &mut f,
+        &[
+            zone(0.0, 8),
+            ev(Kind::Actor(actor(1, ActorKind::Self_, Some("me")))),
+            ev(Kind::SkillGrades(v1::SkillGrades {
+                grades: [(5, 3)].into(),
+            })),
+            hit(1, 1.0, 1, 9, 5, 10, 0),
+            hit(2, 1.5, 1, 9, 5, 10, 0),
+        ],
+    );
+    let id = f.current.id;
+    let c = f.event(&ev(Kind::CoreReset(v1::CoreReset {
+        t: 2.0,
+        error: "x".into(),
+    })));
+    assert!(c.closed && c.updated);
+    assert_eq!(f.done.last().map(|d| d.id), Some(id));
+    assert_eq!((f.zone, f.current.zone), (None, None));
+    assert!(f.roster.self_ids.is_empty() && f.roster.names.is_empty());
+    assert_eq!(f.roster.grades, [(5, 3)].into());
+    // Nothing going on: nothing to close.
+    let c = f.event(&ev(Kind::CoreReset(v1::CoreReset::default())));
+    assert!(!c.closed);
+}

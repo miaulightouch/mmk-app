@@ -169,6 +169,7 @@ export default {
   'analysis.noteSeasonModuleRateUnread': 'このスキルのシーズンモジュール倍率は未読',
   'analysis.noteBasicAttackStagesShareId': '通常攻撃の各段は係数 ID を共有',
   'analysis.noteKillingHitCappedByHp': 'とどめの一撃は残り HP で切られることがある',
+  'analysis.noteUnknown': 'この版では表示できない注記（MMK を更新すると表示）',
   'analysis.unresolved': '未解析：{m}',
   'analysis.water': '水',
   'analysis.whoDidHowMuch': '誰がどれだけ',

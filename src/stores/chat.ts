@@ -20,5 +20,7 @@ export const useChatStore = defineStore('chat', () => {
     last.value = { region: h.region, guild: h.guild, name: h.name }
     tick.value++
   }
-  return { heard, tick, last, hear }
+  /** Counts the times lines may have been missed (a viewer's connection came back): a page asks for the log again. */
+  const missed = ref(0)
+  return { heard, tick, last, hear, missed }
 })
