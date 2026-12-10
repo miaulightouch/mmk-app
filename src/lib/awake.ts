@@ -9,6 +9,7 @@
 import { useEventListener } from '@vueuse/core'
 import { ref } from 'vue'
 import { usePersisted } from '@/lib/persisted'
+import { report } from '@/lib/report'
 
 /** The dialog asking to keep the screen on is up (App.vue shows it). */
 export const askAwake = ref(false)
@@ -41,14 +42,14 @@ function playVideo() {
     video.addEventListener('timeupdate', () => {
       if (video && video.currentTime > 5) video.currentTime = 0.5
     })
-    video.addEventListener('ended', () => void video?.play().catch(() => {}))
+    video.addEventListener('ended', () => void video?.play().catch(report('awake.play')))
     video.setAttribute('aria-hidden', 'true')
     video.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:0;top:0'
     document.body.append(video)
   }
   // Started again from within the tap, even when already playing.
   video.pause()
-  video.play().catch(() => {})
+  video.play().catch(report('awake.play'))
 }
 
 /** Keep the screen on. Call from a tap's click handler: the video starts within it, the lock right after. */

@@ -141,7 +141,7 @@ function row(
     ]
       .filter((x): x is Key => !!x)
       .map((x) => t(x)),
-    sub: [npcs[q.npc] || npcName(npcs, q.npc) || '', text(q.stepTitle)].filter(Boolean).join('・'),
+    sub: [npcs[q.npc] || npcName(npcs, q.npc) || '', text(q.stepTitle)].filter(Boolean).join(t('common.sep')),
     status: q.status,
     objectives: q.objectives.map((o) => ({
       text: text(o.text),
@@ -196,7 +196,7 @@ export function arbeitLog(b: ArbeitBoard, now: number, here = '', at: Standing |
     job: true,
     title: j.title,
     description: '',
-    sub: [j.npc, j.place, metres(j, at)].filter(Boolean).join('・'),
+    sub: [j.npc, j.place, metres(j, at)].filter(Boolean).join(t('common.sep')),
     status: j.status === 'accepted' ? 'accepted' : j.status === 'done' ? 'done' : 'open',
     phase: j.status,
     icon: j.npcIcon,

@@ -7,6 +7,7 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 import Modal from '@/components/ui/Modal.vue'
 import { parseLink, type ScannedLink } from '@/lib/scanLink'
 import { t } from '@/lib/i18n'
+import { report } from '@/lib/report'
 
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ scanned: [link: ScannedLink] }>()
@@ -57,7 +58,7 @@ async function start() {
   const v = video.value
   if (!v || mine !== seq) return stop()
   v.srcObject = stream
-  await v.play().catch(() => {})
+  await v.play().catch(report('scan.video'))
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   const tick = () => {

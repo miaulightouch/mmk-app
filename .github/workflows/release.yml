@@ -20,6 +20,9 @@ name: release
 on:
   push:
     tags: ["v*"]
+  # A dry run on any branch: everything up to and including the build and the size line, but no tag check,
+  # no signing, no upload and no publishing. Run it before the first real tag so the release path is exercised.
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -40,10 +43,15 @@ jobs:
 
       - name: Check tag, release and configuration
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
-          echo "$version" | grep -qE '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || { echo "not MAJOR.MINOR.PATCH: $version"; exit 1; }
-          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME != src-tauri/Cargo.toml version $version"; exit 1; }
-          gh release view "$GITHUB_REF_NAME" > /dev/null || { echo "draft the release $GITHUB_REF_NAME with its notes first"; exit 1; }
+          # The version lives in the root Cargo.toml's [workspace.package] (src-tauri inherits it).
+          version=$(awk '/^\[/ { in_pkg = ($0 == "[workspace.package]") } in_pkg && /^version *= *"/ { gsub(/^version *= *"|"$/, ""); print; exit }' Cargo.toml)
+          echo "$version" | grep -qE '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || { echo "not MAJOR.MINOR.PATCH: '$version'"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME != Cargo.toml [workspace.package] version $version"; exit 1; }
+            gh release view "$GITHUB_REF_NAME" > /dev/null || { echo "draft the release $GITHUB_REF_NAME with its notes first"; exit 1; }
+          else
+            echo "dry run (not a tag): version $version, no release is touched"
+          fi
           [ -n "$MMK_UPDATER_PUBKEY" ] || { echo "set repository variable TAURI_UPDATER_PUBKEY"; exit 1; }
           [ -n "$MMK_EXTRA_PUBKEY" ] || { echo "set repository variable EXTRA_UPDATER_PUBKEY"; exit 1; }
           echo "VERSION=$version" >> "$GITHUB_ENV"
@@ -75,6 +83,7 @@ jobs:
           echo "$line" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Sign, upload and publish
+        if: github.ref_type == 'tag'
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}

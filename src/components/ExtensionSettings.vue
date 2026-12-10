@@ -105,7 +105,7 @@ function drop(kind: Exclude<HookKind, 'listen'>) {
         <span v-else-if="!e.enabled" class="hint">{{ t('extension.disabled') }}</span>
         <span v-else-if="e.description" class="hint">{{ e.description }}</span>
         <span v-for="h in e.hooks" :key="h.key" class="hint" data-extension-hook>
-          {{ t(KIND_TEXT[h.kind]) }}・{{ h.name }}<template v-if="h.description">：{{ h.description }}</template>
+          {{ t(KIND_TEXT[h.kind]) }}{{ t('common.sep') }}{{ h.name }}<template v-if="h.description">：{{ h.description }}</template>
         </span>
         <span class="hint" font-mono break-all>{{ e.source }}</span>
       </div>

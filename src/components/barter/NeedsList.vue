@@ -85,7 +85,7 @@ function up() {
         <span flex-1 min-w-0>
           <span block break-words text-sm>{{ n.name }} ×{{ n.need }}</span>
           <span block break-words class="hint"
-            >{{ t('barter.bag', { n: n.bag ?? 0 }) }}・{{ t('barter.storage', { n: n.storage ?? 0 }) }}</span
+            >{{ t('barter.bag', { n: n.bag ?? 0 }) }}{{ t('common.sep') }}{{ t('barter.storage', { n: n.storage ?? 0 }) }}</span
           >
         </span>
         <span shrink-0 tabular-nums text-sm font-semibold text-warn>{{ t('barter.short', { n: n.missing ?? 0 }) }}</span>

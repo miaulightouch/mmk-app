@@ -832,12 +832,15 @@ enum MapObjectKind {
   MAP_OBJECT_KIND_QUEST_ORB = 2;
 }
 
-// Our own character's state: what it is doing, how much it carries, what it wears. Sent whole each time
-// something about it changes; parts not told yet are absent. Since contract 1.20.
+// Our own character's state: how much it carries, what it wears. Sent whole each time something about it changes;
+// parts not told yet are absent. Since contract 1.20.
 message CharacterState {
   // Packet time.
   double t = 1;
-  CharacterActivity activity = 2;
+  // Was "activity" (what the character was busy with, guessed from its actions): wrong too often, no longer sent
+  // (contract 1.21). Its enum, CharacterActivity, is gone with it.
+  reserved 2;
+  reserved "activity";
   // What the bag holds now and can hold (weight), and the same of the two storages; absent: not told yet.
   optional Load bag = 3;
   optional Load account_storage = 4;
@@ -849,23 +852,6 @@ message CharacterState {
   // Level and combat score as the character came into view on its connection (name and job: its Actor).
   optional uint32 level = 8;
   optional uint32 combat_score = 9;
-}
-
-// What the character is busy with, as its last action tells it.
-enum CharacterActivity {
-  // Not told yet.
-  CHARACTER_ACTIVITY_UNSPECIFIED = 0;
-  CHARACTER_ACTIVITY_IDLE = 1;
-  CHARACTER_ACTIVITY_COMBAT = 2;
-  // Gathering of any kind: insects, herbs, wood, ore, water, crops.
-  CHARACTER_ACTIVITY_GATHERING = 3;
-  CHARACTER_ACTIVITY_FISHING = 4;
-  // Crafting, processing and alchemy.
-  CHARACTER_ACTIVITY_CRAFTING = 5;
-  CHARACTER_ACTIVITY_RIDING = 6;
-  // Resting, sitting, eating, playing an instrument.
-  CHARACTER_ACTIVITY_RESTING = 7;
-  CHARACTER_ACTIVITY_DOWN = 8;
 }
 
 // Weight held and how much can be held; either may not be told yet (a storage's weight is told only when it
@@ -927,6 +913,30 @@ message EquippedItem {
   // What each of its sockets gives, one entry for each of `socket_keys` (an empty socket: none): the gem's own
   // effects and the ones it rolled itself, as the game words them. Since contract 1.21.
   repeated GearEffects socket_effects = 18;
+  // What raising the carved rune further takes (absent: no rune, or no table for it). Since contract 1.21.
+  optional RuneEnhance rune_enhance = 19;
+}
+
+// Where a carved rune's enhancement stands and what the steps after it take. Since contract 1.21.
+message RuneEnhance {
+  // The enhancement points collected (the game's own count; the bar shows how far it is toward the next step).
+  int64 points = 1;
+  // The steps still to go, in order: from the one after the item's "+N" up to the last the game has.
+  repeated RuneEnhanceStep steps = 2;
+  // The points the rune's current "+N" began at (the bar runs from this to the next step's points).
+  int64 base = 3;
+}
+
+message RuneEnhanceStep {
+  // The "+N" it raises the rune to.
+  uint32 step = 1;
+  // The chance it succeeds (0 to 1).
+  double success = 2;
+  // The points at which the rune reaches this step (the bar's end while it is the next).
+  int64 points = 3;
+  // What one try costs: gold, and items (GameData.items key and amount).
+  uint64 gold = 4;
+  repeated RecipeIngredient materials = 5;
 }
 
 // Effects listed together. Since contract 1.21.
@@ -1339,6 +1349,29 @@ message InventoryRecords {
   repeated MoneyStock wallet = 2;
   // Gems and runes held. Since contract 1.21.
   repeated SocketableStock socketables = 3;
+  // Every piece of equipment the character holds, worn or not (one entry per piece). Since contract 1.21.
+  repeated HeldEquipment equipment = 4;
+}
+
+// One piece of equipment held. Since contract 1.21.
+message HeldEquipment {
+  // Its instance (no two pieces have the same one).
+  uint64 id = 1;
+  // As in GameData.equipment.
+  uint32 key = 2;
+  // The "+N" of its enhancement.
+  uint32 enhance = 3;
+  ItemPlace place = 4;
+  // It is worn now. A worn piece is among those in the bag (so seen in every recording: CONFIRMED there, not a rule the game states).
+  bool equipped = 5;
+}
+
+// Where an item is held. Since contract 1.21.
+enum ItemPlace {
+  ITEM_PLACE_UNSPECIFIED = 0;
+  ITEM_PLACE_BAG = 1;
+  ITEM_PLACE_ACCOUNT_STORAGE = 2;
+  ITEM_PLACE_CHARACTER_STORAGE = 3;
 }
 
 message SocketableStock {
