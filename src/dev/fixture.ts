@@ -28,7 +28,7 @@ import { UI_COMMIT } from '@/lib/build'
 import { TABLES } from '@/lib/localeText'
 import { DEFAULT_CONFIG } from '@/types'
 import type {
-  AlteringState,
+  AlterStationState,
   BarterPurchaseState,
   BarterShop,
   BarterTrack,
@@ -76,7 +76,7 @@ const LOCAL_BARTER = local['./local/barter.json']?.default as
 // Real altering queues as told at `t` (src/dev/local/altering.json, from mmk-cli altering --dump), with their names:
 // shown in place of the samples, moved in time so that `t` is now.
 const LOCAL_ALTERING = local['./local/altering.json']?.default as
-  { t: number; names: Pick<GameNames, 'alteringItems' | 'alteringFacilities'>; altering: AlteringState } | undefined
+  { t: number; names: Pick<GameNames, 'alteringItems' | 'alteringFacilities'>; altering: AlterStationState } | undefined
 /** The guild chat the stand-in answers with (src/dev/chat.ts). */
 const CHAT: Record<string, ChatLine[]> = LOCAL_CHAT?.lines ?? {
   '1': sampleChat(450),

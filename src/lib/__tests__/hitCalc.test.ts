@@ -42,12 +42,12 @@ describe('withinRoll', () => {
 })
 
 describe('a hit calc gap in words', () => {
-  it('says our own gaps in the UI language and the core notes as given', () => {
+  it('says our own gaps and the core notes in the UI language', () => {
     expect(gapText({ kind: 'manyCoefs' })).toBe(t('analysis.gapManyCoefs'))
     expect(gapText({ kind: 'gradeUnknown' })).toBe(t('analysis.gapGradeUnknown'))
     const g = gapText({ kind: 'gradeNotInTable', grade: 5 })
     expect(g).toContain('5')
     expect(g).not.toContain('{g}')
-    expect(gapText({ kind: 'note', note: 'from the core' })).toBe('from the core')
+    expect(gapText({ kind: 'note', note: 'killingHitCappedByHp' })).toBe(t('analysis.noteKillingHitCappedByHp'))
   })
 })

@@ -14,12 +14,7 @@ pub use prost::Message;
 /// Contract version. A core is loaded only when its major version is this one; what a minor version may change is at
 /// the top of `proto/mmk.proto`.
 pub const CONTRACT_MAJOR: u32 = 1;
-pub const CONTRACT_MINOR: u32 = 21;
-
-/// `Hit.skill` (and `HitCorrected.skill`) of extra damage that belongs to no skill or status effect.
-pub const EXTRA_SKILL: u32 = 1;
-/// Set in `Hit.skill` when the damage is a status effect's: the other bits are the effect's status effect key.
-pub const EFFECT_SKILL: u32 = 1 << 31;
+pub const CONTRACT_MINOR: u32 = 22;
 
 #[cfg(test)]
 mod tests {
