@@ -14,8 +14,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  # Cancel superseded runs on pull requests only: every push to main gets its own full run.
+  # Pull requests: one group per ref, superseded runs cancelled. Everything else (pushes to main): one group per
+  # commit. A group keeps at most one pending run and cancels the older pending one even without
+  # cancel-in-progress, so a shared group for main dropped the runs of merges made in quick succession.
+  group: ${{ github.event_name == 'pull_request' && format('ci-{0}', github.ref) || format('ci-{0}-{1}', github.ref, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
