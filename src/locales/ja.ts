@@ -299,6 +299,7 @@ export default {
   'common.cjkUnits': '万、億',
   'common.close': '閉じる',
   'common.combat': '戦闘',
+  'common.countOf': '{name} ×{n}',
   'common.crit': 'クリ',
   'common.critRate': 'クリティカル率',
   'common.currencyLabel': '財貨 {key}',

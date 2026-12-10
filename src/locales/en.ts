@@ -300,6 +300,7 @@ export default {
   'common.cjkUnits': '萬, 億 (CJK units)',
   'common.close': 'Close',
   'common.combat': 'Combat',
+  'common.countOf': '{name} ×{n}',
   'common.crit': 'Crit',
   'common.critRate': 'Crit rate',
   'common.currencyLabel': 'Currency {key}',

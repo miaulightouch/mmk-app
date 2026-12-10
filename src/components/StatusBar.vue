@@ -46,7 +46,7 @@ const unreadStart = computed(() => {
   const other = t('status.unreadKind.other')
   return [...by]
     .sort(([a], [b]) => (a === other ? 1 : b === other ? -1 : a.localeCompare(b)))
-    .map(([label, n]) => `${label} ×${fmt(n)}`)
+    .map(([label, n]) => t('common.countOf', { name: label, n: fmt(n) }))
     .join(t('common.listSeparator'))
 })
 

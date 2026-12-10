@@ -298,6 +298,7 @@ const zhTW = {
   'common.cjkUnits': '萬、億',
   'common.close': '關閉',
   'common.combat': '戰鬥',
+  'common.countOf': '{name} ×{n}',
   'common.crit': '暴擊',
   'common.critRate': '暴擊率',
   'common.currencyLabel': '貨幣 {key}',
