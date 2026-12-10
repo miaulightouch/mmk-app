@@ -75,8 +75,12 @@ export const useNamesStore = defineStore('names', () => {
     dyeUnknown.value = new Set(await api.dyeUnknownIcons())
   }
 
+  /** How many times the game's names were read (the places seen, `loadSpots`, do not count). */
+  const loads = ref(0)
+
   async function load() {
     const n = await api.gameNames()
+    loads.value++
     useIconsVersion(n?.iconsVersion ?? '')
     names.value = { ...EMPTY, ...n }
     setGameTerms(names.value.uiTerms)
@@ -136,6 +140,7 @@ export const useNamesStore = defineStore('names', () => {
     dyeUnknown,
     loadDyeUnknown,
     load,
+    loads,
     loadSpots,
     standing,
     monsterName,

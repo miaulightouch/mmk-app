@@ -37,10 +37,7 @@ const arranging = ref(false)
 const adding = ref(false)
 
 /** The shops followed, with their stock, and the materials still to buy (shared with the items page). */
-const { stocks, inventory, lacking, unknown, reorder, expanding, made, nextRecipe, canExpand } = useBarterNeeds(
-  char,
-  chars,
-)
+const { stocks, inventory, lacking, unknown, reorder, expanding, made, nextRecipe, canExpand } = useBarterNeeds(char)
 
 const groups = computed(() =>
   byArea.value
@@ -305,7 +302,15 @@ function step(shown: number[], i: number, by: -1 | 1) {
                         font-semibold
                         :class="r.left === 0 ? 'text-muted' : 'text-accent'"
                         data-left
-                        >{{ !r.limit ? t('barter.unlimited') : r.left === 0 ? t('barter.soldOut') : `${r.left}/${r.limit}` }}</span
+                        >{{
+                          !r.limit
+                            ? t('barter.unlimited')
+                            : r.left === null
+                              ? t('barter.leftUnknown', { limit: r.limit })
+                              : r.left === 0
+                                ? t('barter.soldOut')
+                                : `${r.left}/${r.limit}`
+                        }}</span
                       >
                       <button
                         type="button"
