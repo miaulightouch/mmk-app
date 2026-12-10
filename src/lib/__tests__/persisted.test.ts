@@ -52,7 +52,7 @@ describe('readStored', () => {
     store.set('o', '{bad')
     expect(readStored<Record<number, string>>('o', {})).toEqual({})
     expect(warn).toHaveBeenCalledTimes(2)
-    expect(String(warn.mock.calls[0]?.[0])).toContain('\"o\"')
+    expect(String(warn.mock.calls[0]?.[0])).toContain('"o"')
     store.set('o', '{"3":"x"}')
     expect(readStored<Record<number, string>>('o', {})).toEqual({ 3: 'x' })
     expect(warn, 'a usable value is not reported').toHaveBeenCalledTimes(2)

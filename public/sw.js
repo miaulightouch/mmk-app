@@ -11,7 +11,7 @@ function pathOf(url) {
 }
 
 self.addEventListener('push', (event) => {
-  let m = {}
+  let m
   try {
     m = event.data ? event.data.json() : {}
   } catch {

@@ -104,7 +104,7 @@ const title = (p: BarterProduct) =>
         data-search
       />
     </label>
-    <div flex flex-col gap-1 overflow-y-auto min-h-0 h-[60vh] max-sm:h-[65vh] pr-1 data-picker>
+    <div flex flex-col gap-1 overflow-y-auto class="h-[60vh] max-sm:h-[65vh]" min-h-0 pr-1 data-picker>
       <p v-if="!regions.length" class="empty">{{ t('barter.noMatches') }}</p>
       <section v-for="g in regions" :key="g.regionKey" data-region>
         <button

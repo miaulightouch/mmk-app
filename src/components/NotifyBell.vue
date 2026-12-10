@@ -46,7 +46,8 @@ function settings() {
         <Icon name="bell" :size="18" />
         <span
           v-if="notify.unread"
-          absolute top-0 right-0 min-w-4 h-4 px-1 rounded-full bg-accent text-on-accent text-[0.625rem] font-bold leading-4 text-center ring-2 ring-panel
+          absolute top-0 right-0 min-w-4 h-4 px-1 rounded-full bg-accent text-on-accent font-bold leading-4 text-center ring-2 ring-panel
+          class="text-[0.625rem]"
           aria-hidden="true"
         >{{ badge }}</span>
       </button>
