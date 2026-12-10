@@ -382,8 +382,20 @@ export async function createFixture(): Promise<Backend> {
     // As the app: shown, not kept.
     notify_try: ({ channels }) => {
       const [title, body] = TRY_WORDS[deviceLang(undefined, navigator.language)]
-      const n: Notification = { id: 0, kind: 'altering', at: Date.now() / 1000, character: '', title, body, quiet: false, channels: channels as Channel[] }
+      const n: Notification = {
+        id: 0,
+        kind: 'altering',
+        at: Date.now() / 1000,
+        character: '',
+        title,
+        body,
+        quiet: false,
+        channels: channels as Channel[],
+        failed: [],
+      }
       ;(handlers.notify || []).forEach((h) => h(n))
+      // `?notifyFails=push,…`: those channels are not reached.
+      return (params.get('notifyFails') || '').split(',').filter((c) => (channels as Channel[]).includes(c as Channel))
     },
   }
   /** What each device said (notify_device). A notice comes as the app sends it: `__fixtureEmit('notify', …)`. */

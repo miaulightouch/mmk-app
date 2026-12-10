@@ -565,6 +565,7 @@ const zhTW = {
   'notify.hoursAgo': '{n} 小時前',
   'notify.justNow': '剛剛',
   'notify.minutesAgo': '{n} 分鐘前',
+  'notify.notDeliveredTo': '未送達：{channels}',
   'notify.quietSuffix': '（安靜時段）',
   'notify.settings': '通知設定',
   'notify.unreadTitle': '通知（{n} 則未讀）',

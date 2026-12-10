@@ -568,6 +568,7 @@ export default {
   'notify.hoursAgo': '{n} 時間前',
   'notify.justNow': 'たった今',
   'notify.minutesAgo': '{n} 分前',
+  'notify.notDeliveredTo': '未配信：{channels}',
   'notify.quietSuffix': '（おやすみ時間）',
   'notify.settings': '通知設定',
   'notify.unreadTitle': '通知（未読 {n} 件）',
