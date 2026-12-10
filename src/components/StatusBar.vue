@@ -5,6 +5,7 @@ import { computed } from 'vue'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import { fmt } from '@/lib/format'
 import { host, N, t, type Key } from '@/lib/i18n'
+import { problems } from '@/lib/report'
 import { useAppStore } from '@/stores/app'
 import type { EngineState } from '@/types'
 
