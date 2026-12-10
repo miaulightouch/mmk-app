@@ -331,7 +331,7 @@ fn merge_chat(from: &Path, to: &Path) -> std::io::Result<()> {
     for e in std::fs::read_dir(from)?.flatten() {
         let (src, dst) = (e.path(), to.join(e.file_name()));
         if src.extension().is_some_and(|x| x == "jsonl") && dst.exists() {
-            let body = std::fs::read(&src)?;
+            let body = crate::fs::read_file(&src)?;
             std::fs::OpenOptions::new()
                 .append(true)
                 .open(&dst)?

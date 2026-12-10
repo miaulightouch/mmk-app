@@ -49,9 +49,31 @@ pub fn found<T>(what: &str, path: &Path, r: std::io::Result<T>) -> Option<T> {
     }
 }
 
-/// The bytes of the file at `path`, if it can be read (see [`found`]; `what` says whose file it is).
+/// The bytes of the file at `path`. On Windows a file is refused (access denied) for the moment another writer's
+/// [`write_atomic`] is putting a new one in its place; that is tried again for up to about 0.1 s, so a reader is not
+/// told a file it can read is unreadable. A file still refused after that is reported as refused.
+pub fn read_file(path: impl AsRef<Path>) -> std::io::Result<Vec<u8>> {
+    let path = path.as_ref();
+    let mut tries = 0;
+    loop {
+        match std::fs::read(path) {
+            Err(e)
+                if cfg!(windows)
+                    && e.kind() == std::io::ErrorKind::PermissionDenied
+                    && tries < 20 =>
+            {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            r => return r,
+        }
+    }
+}
+
+/// The bytes of the file at `path`, if it can be read (see [`found`] and [`read_file`]; `what` says whose file it
+/// is).
 pub fn read(what: &str, path: &Path) -> Option<Vec<u8>> {
-    found(what, path, std::fs::read(path))
+    found(what, path, read_file(path))
 }
 
 /// The entries of the folder `dir`, if it can be listed (see [`found`]).
@@ -125,7 +147,7 @@ pub fn load_with<T, E: std::fmt::Display>(
     path: &Path,
     parse: impl FnOnce(&[u8]) -> Result<T, E>,
 ) -> Kept<T> {
-    let bytes = match std::fs::read(path) {
+    let bytes = match read_file(path) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Kept::Missing,
         Err(e) => {
@@ -307,7 +329,8 @@ mod tests {
 
     /// Writers of one file at once: each write lands whole (never a mix, never an error from a temporary file another
     /// writer moved away), and no temporary file is left. With one fixed temporary name (`a.json.tmp`, as before)
-    /// writers write into the same file and rename it from under each other.
+    /// writers write into the same file and rename it from under each other. A read meanwhile gets one write whole:
+    /// on Windows, without [`super::read_file`]'s second tries, it was now and then refused (access denied).
     #[test]
     fn writers_of_one_file_at_once_each_land_whole() {
         let dir = tempfile::tempdir().unwrap();
@@ -319,7 +342,7 @@ mod tests {
                 s.spawn(move || {
                     for _ in 0..50 {
                         super::write_atomic(path, body).unwrap();
-                        let now = std::fs::read(path).unwrap();
+                        let now = super::read_file(path).unwrap();
                         assert!(bodies_contains(&now), "a mixed file was read");
                     }
                 });
