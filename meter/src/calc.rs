@@ -7,7 +7,7 @@
 
 use mmk_proto::v1;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// What a status effect changes about a hit ([v1::BuffParam]).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -353,8 +353,8 @@ pub(crate) struct HitIn<'a> {
     /// Defence power of the target.
     pub defence: Option<u64>,
     /// Enhancement grades of our skills, and the skill buttons (by skill key) to find a grade by.
-    pub grades: &'a HashMap<u32, u32>,
-    pub slots: &'a HashMap<u32, String>,
+    pub grades: &'a BTreeMap<u32, u32>,
+    pub slots: &'a BTreeMap<u32, String>,
     /// Effects on the attacker and on the target: (status effect key, stacks), each key once.
     pub on_self: &'a [(u32, u32)],
     pub on_target: &'a [(u32, u32)],
@@ -849,8 +849,8 @@ mod tests {
     #[test]
     fn a_hit_as_a_receipt() {
         let d = data();
-        let grades = HashMap::from([(9, 20)]);
-        let slots = HashMap::from([(7, "4".to_string()), (9, "4".to_string())]);
+        let grades = BTreeMap::from([(9, 20)]);
+        let slots = BTreeMap::from([(7, "4".to_string()), (9, "4".to_string())]);
         let h = HitIn {
             skill: 7,
             flags: flag::CRITICAL,
@@ -906,7 +906,7 @@ mod tests {
         d.rules.ignores_defence_on_kill.insert(KILLER);
         d.rules.skill_notes.insert(KILLER, "note A".into());
         d.rules.flag_notes = vec![(flag::KILLED.trailing_zeros(), "note K".into())];
-        let (none, no_slots) = (HashMap::new(), HashMap::new());
+        let (none, no_slots) = (BTreeMap::new(), BTreeMap::new());
         let hit = |skill, flags| HitIn {
             skill,
             flags,
@@ -981,7 +981,7 @@ mod tests {
     fn without_the_cores_rules_no_rule_applies() {
         let mut d = data();
         d.rules = Rules::default();
-        let (none, no_slots) = (HashMap::new(), HashMap::new());
+        let (none, no_slots) = (BTreeMap::new(), BTreeMap::new());
         let h = HitIn {
             skill: 7,
             flags: flag::CRITICAL | flag::RAPID | flag::KILLED,
@@ -1044,7 +1044,7 @@ mod tests {
                 largest_only: false,
             }],
         );
-        let (g, sl) = (HashMap::new(), HashMap::new());
+        let (g, sl) = (BTreeMap::new(), BTreeMap::new());
         let h = HitIn {
             skill: 7,
             flags: flag::RAPID,
@@ -1086,8 +1086,8 @@ mod tests {
         d.coefs.insert(field, vec![1.0]);
         d.enhance.insert(parent, HashMap::from([(20, 1.5)]));
         d.rules.enhance_as.insert(field, parent);
-        let grades = HashMap::from([(parent, 20)]);
-        let sl = HashMap::new();
+        let grades = BTreeMap::from([(parent, 20)]);
+        let sl = BTreeMap::new();
         let h = HitIn {
             skill: field,
             flags: 0,
@@ -1106,7 +1106,7 @@ mod tests {
     fn a_skills_own_bonus() {
         let mut d = data();
         d.coefs.insert(40, vec![6.0]);
-        let (none, no_slots) = (HashMap::new(), HashMap::new());
+        let (none, no_slots) = (BTreeMap::new(), BTreeMap::new());
         let hit = |flags| HitIn {
             skill: 40,
             flags,
@@ -1135,8 +1135,8 @@ mod tests {
     #[test]
     fn grade_by_button_and_unknown() {
         let d = data();
-        let grades = HashMap::from([(9, 20)]);
-        let slots = HashMap::from([(7, "4".to_string()), (9, "4".to_string())]);
+        let grades = BTreeMap::from([(9, 20)]);
+        let slots = BTreeMap::from([(7, "4".to_string()), (9, "4".to_string())]);
         let h = HitIn {
             skill: 7,
             flags: 0,
@@ -1149,12 +1149,12 @@ mod tests {
             fresh: &[],
         };
         assert_eq!(work_out(&d, &h, 1).unwrap().enhance, 1.5);
-        let none = HashMap::new();
+        let none = BTreeMap::new();
         let c = work_out(&d, &HitIn { grades: &none, ..h }, 1).unwrap();
         assert_eq!(c.enhance, 1.0);
         assert_eq!(c.missing, vec![CalcGap::GradeUnknown]);
         // A grade its table does not have; a skill with two coefficients.
-        let g5 = HashMap::from([(9, 5)]);
+        let g5 = BTreeMap::from([(9, 5)]);
         let c = work_out(&d, &HitIn { grades: &g5, ..h }, 1).unwrap();
         assert_eq!(
             (c.enhance, c.missing),
@@ -1261,7 +1261,7 @@ mod tests {
             ..Default::default()
         };
         d.rules.measured.insert(7, vec![marked, plain]);
-        let (none, no_slots) = (HashMap::new(), HashMap::new());
+        let (none, no_slots) = (BTreeMap::new(), BTreeMap::new());
         let hit = |flags, on_target| HitIn {
             skill: 7,
             flags,
