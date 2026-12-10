@@ -12,8 +12,8 @@ use mmk_proto::{CONTRACT_MAJOR, CONTRACT_MINOR, Message};
 use parking_lot::Mutex;
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Sender;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, OnceLock};
 
 /// Turns one game message into those to decode in its place (`None`: leave it as it is).
@@ -52,13 +52,19 @@ unsafe extern "C" fn on_events(ctx: *mut c_void, ptr: *const u8, len: usize) {
     // SAFETY: `ctx` is the Ctx boxed in Core, alive until the core is closed; the bytes are the call's.
     let ctx = unsafe { &*(ctx as *const Ctx) };
     let Ok(e) = v1::Events::decode(unsafe { abi::slice(ptr, len) }) else {
-        return lost(&ctx.lost.events_undecodable, "events that do not decode, dropped");
+        return lost(
+            &ctx.lost.events_undecodable,
+            "events that do not decode, dropped",
+        );
     };
     // No sink: nobody asked for facts (dropped by design, `set_sink`).
     if let Some(tx) = ctx.sink.lock().as_ref()
         && tx.send(e).is_err()
     {
-        lost(&ctx.lost.events_undelivered, "events with nobody receiving, dropped");
+        lost(
+            &ctx.lost.events_undelivered,
+            "events with nobody receiving, dropped",
+        );
     }
 }
 
@@ -72,7 +78,10 @@ unsafe extern "C" fn on_rewrite(
     // SAFETY: as in `on_events`; `put` and `out` are the core's, for this call.
     let ctx = unsafe { &*(ctx as *const Ctx) };
     let Ok(m) = v1::GameMessage::decode(unsafe { abi::slice(ptr, len) }) else {
-        lost(&ctx.lost.rewrite_undecodable, "a message to rewrite that does not decode, read as it was");
+        lost(
+            &ctx.lost.rewrite_undecodable,
+            "a message to rewrite that does not decode, read as it was",
+        );
         return 1;
     };
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -86,7 +95,10 @@ unsafe extern "C" fn on_rewrite(
         }
         Ok(None) => 1,
         Err(_) => {
-            lost(&ctx.lost.rewriter_panicked, "a rewriter panicked, the message read as it was");
+            lost(
+                &ctx.lost.rewriter_panicked,
+                "a rewriter panicked, the message read as it was",
+            );
             1
         }
     }
@@ -260,14 +272,28 @@ mod tests {
 
     fn events(ctx: &Ctx, bytes: &[u8]) {
         // SAFETY: `ctx` lives for the call; the bytes are this call's.
-        unsafe { on_events(ctx as *const Ctx as *mut c_void, bytes.as_ptr(), bytes.len()) }
+        unsafe {
+            on_events(
+                ctx as *const Ctx as *mut c_void,
+                bytes.as_ptr(),
+                bytes.len(),
+            )
+        }
     }
 
     unsafe extern "C" fn put(_: *mut c_void, _: *const u8, _: usize) {}
 
     fn rewrite(ctx: &Ctx, bytes: &[u8]) -> i32 {
         // SAFETY: as in `events`; `put` ignores what it is given.
-        unsafe { on_rewrite(ctx as *const Ctx as *mut c_void, bytes.as_ptr(), bytes.len(), put, std::ptr::null_mut()) }
+        unsafe {
+            on_rewrite(
+                ctx as *const Ctx as *mut c_void,
+                bytes.as_ptr(),
+                bytes.len(),
+                put,
+                std::ptr::null_mut(),
+            )
+        }
     }
 
     #[test]
