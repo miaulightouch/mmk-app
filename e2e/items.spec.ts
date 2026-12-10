@@ -15,9 +15,11 @@ test('items: how full a place is, what is held', async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   await open(page)
   // The client's picture of item 3 does not load (a 404 would log a console error): its name stands in, not a broken image.
-  await page.route('**/__e2e_icon/item/sample_missing.png', (route) =>
-    route.fulfill({ contentType: 'image/png', body: 'not a picture' }),
-  )
+  let asked = 0
+  await page.route('**/__e2e_icon/item/sample_missing.png', (route) => {
+    asked++
+    return route.fulfill({ contentType: 'image/png', body: 'not a picture' })
+  })
   await page.evaluate(() => (location.hash = '#/items'))
   await expect(page.locator('[data-load]')).toContainText('869.7')
   // What is in the bag, most first; then in the account's storage.
@@ -41,6 +43,13 @@ test('items: how full a place is, what is held', async ({ page }, info) => {
   await expect(page.locator('[data-item]').first().locator('[data-item-name]')).toHaveText('錠塊乙')
   await page.locator('[data-place=accountStorage]').click()
   await expect(page.locator('[data-item]')).toHaveCount(1)
+  // A picture that did not load is not asked for again (the app keeps it as failed), on coming back to the page either.
+  await page.evaluate(() => (location.hash = '#/character'))
+  await expect(page.locator('[data-slot]').first()).toBeVisible()
+  await page.evaluate(() => (location.hash = '#/items'))
+  await expect(missing).toContainText('無圖')
+  expect(asked).toBe(1)
+  await page.locator('[data-place=accountStorage]').click()
   // Storage weight not told yet: capacity only.
   await page.locator('[data-place=characterStorage]').click()
   await expect(page.locator('[data-load-text]')).toHaveAttribute('data-load-weight', 'unknown')

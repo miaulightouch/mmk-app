@@ -8,6 +8,7 @@ import DyeUnknownMark from '@/components/character/DyeUnknownMark.vue'
 import EnhancePanel from '@/components/character/EnhancePanel.vue'
 import RunePanel from '@/components/character/RunePanel.vue'
 import Icon from '@/components/Icon.vue'
+import IconImg from '@/components/IconImg.vue'
 import MoneyChoices from '@/components/MoneyChoices.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { iconUrl } from '@/lib/backend'
@@ -39,16 +40,11 @@ const zoneName = computed(() => {
   return names.zoneName(z) ?? (z ? t('character.zone', { key: z }) : t('character.unknownZone'))
 })
 
-/** Icons the app could not give (the client has none): the slot's letter stands in; not asked for twice. */
-const broken = ref(new Set<string>())
+/** Its icon (where the app has none, or it does not load, the slot's letter stands in: `IconImg`). */
 const gearIcon = (g: Gear) => {
   const n = names.iconsReady ? names.names.equipmentIcons?.[g.key] : undefined
   // A dyed piece's as dyed (made by the app when first asked for).
-  const url = n ? iconUrl('item', g.dye ? `${n}.${g.dye}` : n) : undefined
-  return url && !broken.value.has(url) ? url : undefined
-}
-const failed = (url: string | undefined) => {
-  if (url) broken.value = new Set(broken.value).add(url)
+  return n ? iconUrl('item', g.dye ? `${n}.${g.dye}` : n) : undefined
 }
 /** A dyeable piece whose dye is not told: its icon is the shape in grey, not its colours. */
 const dyeUnknown = (g: Gear) => {
@@ -58,10 +54,8 @@ const dyeUnknown = (g: Gear) => {
 /** The wallet: the moneys chosen to show (here, or on the settings page), as the game names them. */
 const shown = (x: string) => questText(x, names.names.npcs, names.names.questWords ?? {})
 const moneyName = (m: { money: number; name: string }) => shown(m.name) || t('common.currencyLabel', { key: m.money })
-const moneyIcon = (m: { icon: string; rune: boolean }) => {
-  const url = names.iconsReady && m.icon ? iconUrl(m.rune ? 'rune' : 'item', m.icon) : undefined
-  return url && !broken.value.has(url) ? url : undefined
-}
+const moneyIcon = (m: { icon: string; rune: boolean }) =>
+  names.iconsReady && m.icon ? iconUrl(m.rune ? 'rune' : 'item', m.icon) : undefined
 const money = computed(() =>
   wallet(records.value?.inventory, names.names.moneys ?? {}).filter((m) => !prefs.hiddenMoneys.includes(m.money)),
 )
@@ -121,11 +115,9 @@ const gearTip = (g: Gear) =>
               :data-name="s.slot"
               :data-empty="!s.gear || undefined"
             >
-              <span v-if="s.gear && gearIcon(s.gear)" relative shrink-0 w-10 h-10>
-                <img
+              <span v-if="s.gear && names.iconShown(gearIcon(s.gear))" relative shrink-0 w-10 h-10>
+                <IconImg
                   :src="gearIcon(s.gear)"
-                  alt=""
-                  @error="failed(gearIcon(s.gear!))"
                   w-10
                   h-10
                   rounded-md
@@ -241,8 +233,9 @@ const gearTip = (g: Gear) =>
           data-money
           :data-key="m.money"
         >
-          <img v-if="moneyIcon(m)" :src="moneyIcon(m)" alt="" w-5 h-5 object-contain @error="failed(moneyIcon(m))" />
-          <span v-else class="hint">{{ moneyName(m) }}</span>
+          <IconImg :src="moneyIcon(m)" w-5 h-5 object-contain>
+            <span class="hint">{{ moneyName(m) }}</span>
+          </IconImg>
           <span tabular-nums>{{ m.amount.toLocaleString() }}</span>
         </span>
         <span v-if="!money.length" class="hint">—</span>

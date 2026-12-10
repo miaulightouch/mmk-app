@@ -190,9 +190,9 @@ const nameOf = computed(() => {
   const m = new Map<number, string>()
   for (const a of meter.view?.actors ?? []) {
     m.set(a.id, names.actorName(a))
-    for (const [id, , kind] of a.targets) if (!m.has(id)) m.set(id, names.monsterName(kind) ?? `#${id}`)
+    for (const [id, , kind] of a.targets) if (!m.has(id)) m.set(id, names.targetName(id, kind))
   }
-  return (id: number) => m.get(id) ?? `#${id}`
+  return (id: number) => m.get(id) ?? names.targetName(id, null)
 })
 const lanes = computed(() => (who.value ? rotation(who.value) : []))
 // Tabs. Wide (as the @4xl container query), the list is beside them and has none of its own.
