@@ -15,15 +15,30 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
-/// Keep a file that could not be read beside it as `<name>.bad` (in place of an earlier one), so what is written next
-/// does not take its place unseen; both the reason and the outcome are logged (`what` says whose file it is).
+/// Keep a file whose content could not be read beside it as `<name>.bad` (`<name>.bad.2`, `.3` … when one is there
+/// already: none is replaced), so what is written next does not take its place unseen; both the reason and the
+/// outcome are logged (`what` says whose file it is).
 pub fn set_aside(path: &Path, what: &str, why: &dyn std::fmt::Display) {
-    let mut bad = path.as_os_str().to_owned();
-    bad.push(".bad");
+    let named = |n: u32| {
+        let mut bad = path.as_os_str().to_owned();
+        bad.push(".bad");
+        if n > 1 {
+            bad.push(format!(".{n}"));
+        }
+        std::path::PathBuf::from(bad)
+    };
+    let Some(bad) = (1..10_000).map(named).find(|b| !b.exists()) else {
+        crate::log::warn(format_args!(
+            "{what}: {}: {why}; not set aside: too many kept already",
+            path.display()
+        ));
+        return;
+    };
     match std::fs::rename(path, &bad) {
         Ok(()) => crate::log::warn(format_args!(
-            "{what}: {}: {why}; set aside as .bad",
-            path.display()
+            "{what}: {}: {why}; set aside as {}",
+            path.display(),
+            bad.display()
         )),
         Err(e) => crate::log::warn(format_args!(
             "{what}: {}: {why}; could not be set aside: {e}",
@@ -42,6 +57,21 @@ mod tests {
         super::set_aside(&path, "test", &"unreadable");
         assert!(!path.exists());
         assert_eq!(std::fs::read(dir.path().join("a.json.bad")).unwrap(), b"{");
+    }
+
+    #[test]
+    fn a_second_file_set_aside_keeps_the_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.json");
+        std::fs::write(&path, b"1").unwrap();
+        super::set_aside(&path, "test", &"unreadable");
+        std::fs::write(&path, b"2").unwrap();
+        super::set_aside(&path, "test", &"unreadable");
+        assert_eq!(std::fs::read(dir.path().join("a.json.bad")).unwrap(), b"1");
+        assert_eq!(
+            std::fs::read(dir.path().join("a.json.bad.2")).unwrap(),
+            b"2"
+        );
     }
 
     #[test]
