@@ -88,11 +88,8 @@ pub(crate) fn version(v: &str) -> Option<semver::Version> {
 /// `latest` if it is newer than `current`; an error if either is not a release version.
 fn newer(latest: &str, current: &str) -> Result<Option<String>, Msg> {
     let l = version(latest).ok_or(Msg::key("err.update.manifestInvalid"))?;
-    let c = version(current).ok_or_else(|| {
-        Msg::text(format!(
-            "this build's version {current:?} is not MAJOR.MINOR.PATCH"
-        ))
-    })?;
+    let c = version(current)
+        .ok_or_else(|| Msg::with("err.update.badBuildVersion", &[("v", &current)]))?;
     Ok((l > c).then(|| latest.to_string()))
 }
 

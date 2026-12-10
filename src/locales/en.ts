@@ -389,10 +389,12 @@ export default {
   // err
   'err.capture.noNic': 'No network adapter selected',
   'err.config.accountUnknown': 'The game account is not known yet: set it once the account is recognised',
+  'err.core.badVersion': 'The core at hand says its version is {v}, which is not MAJOR.MINOR.PATCH',
   'err.core.manifestInvalid': 'The core manifest is malformed',
   'err.core.missing': 'An internet connection is needed to get the core',
   'err.dev.replayNeedsDir':
     'Replay only works when started with a separate folder set in MMK_DATA_DIR, so it never writes into the real fight records',
+  'err.extra.badVersion': '{path}: its version {v} is not MAJOR.MINOR.PATCH; it is not updated',
   'err.extra.manifestInvalid': 'extra-latest.json is malformed',
   'err.fight.noHitData': 'Per-hit data is available once the fight is saved',
   'err.fight.notFound': 'No record found for this fight',
@@ -415,6 +417,7 @@ export default {
   'err.tailscale.noResponse': 'Tailscale did not respond: {e}',
   'err.tailscale.notConnected': 'Tailscale is not signed in or not connected',
   'err.tailscale.notInstalled': 'Tailscale isn’t installed',
+  'err.update.badBuildVersion': 'This build’s version {v} is not MAJOR.MINOR.PATCH',
   'err.update.badPublicKey': 'Public key is malformed: {e}',
   'err.update.badSignature': 'Signature is malformed: {e}',
   'err.update.busy': 'Already updating',
