@@ -25,6 +25,17 @@ test('items: how full a place is, what is held', async ({ page }, info) => {
   const missing = page.locator('[data-item][data-key="3"]')
   await expect(missing.locator('img')).toHaveCount(0)
   await expect(missing).toContainText('無圖')
+  await expect(missing.locator('[data-dye-unknown]')).toHaveCount(0)
+  // One with a picture shows only it (no name standing in); one drawn in grey for want of a dye is marked so.
+  const plain = page.locator('[data-item][data-key="1"]')
+  const grey = page.locator('[data-item][data-key="2"]')
+  for (const x of [plain, grey]) {
+    await expect(x.locator('img')).toHaveCount(1)
+    // The picture's own box: no name over it.
+    await expect(x.locator('img').locator('xpath=..')).not.toContainText('錠塊')
+  }
+  await expect(plain.locator('[data-dye-unknown]')).toHaveCount(0)
+  await expect(grey.locator('[data-dye-unknown]')).toHaveCount(1)
   await expect(page.locator('[data-item]').first()).toHaveAttribute('data-key', '2')
   await expect(page.locator('[data-item]').first()).toHaveAttribute('title', '錠塊乙 ×3')
   await expect(page.locator('[data-item]').first().locator('[data-item-name]')).toHaveText('錠塊乙')

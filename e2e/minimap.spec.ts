@@ -19,7 +19,9 @@ const view: MapView = {
 }
 
 const send = async (page: Page, v: MapView) => {
-  await page.waitForFunction(() => '__fixtureEmit' in window && (window as unknown as { __overlayReady?: boolean }).__overlayReady)
+  await page.waitForFunction(
+    () => '__fixtureEmit' in window && (window as unknown as { __overlayReady?: boolean }).__overlayReady,
+  )
   await page.evaluate(
     (v) => (window as unknown as { __fixtureEmit: (k: string, p: unknown) => void }).__fixtureEmit('minimap', v),
     v,
@@ -74,4 +76,34 @@ test('chests and orbs stay off unless the settings ask', async ({ page }) => {
   await expect(page.locator('[data-minimap-mate]')).toHaveCount(2)
   await expect(page.locator('[data-minimap-chest]')).toHaveCount(0)
   await expect(page.locator('[data-minimap-orb]')).toHaveCount(0)
+})
+
+test('the wedge turns the short way round, over the time between headings', async ({ page }) => {
+  await page.goto('/?fixture=102#/overlay/minimap')
+  const wedge = page.locator('[data-minimap-wedge]')
+  const deg = (d: number) => (d * Math.PI) / 180
+  const at = (d: number): MapView => ({ ...view, me: { x: 100, y: 200, heading: deg(d) } })
+  /** The angle the wedge is turned to (degrees) and how long the turn takes (ms), from its style. */
+  const turned = async () => {
+    const s = (await wedge.getAttribute('style')) ?? ''
+    const a = Number(s.match(/rotate\((-?[\d.e-]+)rad\)/)?.[1])
+    // A duration of 0 is left out of the style as the browser writes it back.
+    const [, n = '0', unit] = s.match(/transition: transform (?:([\d.]+)(m?s) )?linear/) ?? [, 'NaN']
+    const ms = Number(n) * (unit === 's' ? 1000 : 1)
+    return { deg: Math.round((a * 180) / Math.PI), ms }
+  }
+  await send(page, at(350))
+  await expect(wedge).toHaveCount(1)
+  // The first heading is drawn at once.
+  expect(await turned()).toEqual({ deg: 350, ms: 0 })
+  await page.waitForTimeout(100)
+  await send(page, at(10))
+  // 350° to 10° is 20° on (to 370°), not 340° back; over about the time since the last heading, at most 300 ms.
+  await expect.poll(async () => (await turned()).deg).toBe(370)
+  const { ms } = await turned()
+  expect(ms).toBeGreaterThanOrEqual(90)
+  expect(ms).toBeLessThanOrEqual(300)
+  // And back across north: 10° to 340° is 30° back (to 340° from 370°).
+  await send(page, at(340))
+  await expect.poll(async () => (await turned()).deg).toBe(340)
 })

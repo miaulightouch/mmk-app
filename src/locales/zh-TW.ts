@@ -227,6 +227,7 @@ const zhTW = {
   'character.critDamage': '暴擊傷害',
   'character.currencies': '貨幣',
   'character.durability': '耐久 {n}',
+  'character.dyeUnknown': '染色未知：以灰色顯示形狀，不是遊戲中的顏色',
   'character.emblem': '徽章',
   'character.enchanted': '已附魔',
   'character.enchantmentIs': '附魔：{effects}',

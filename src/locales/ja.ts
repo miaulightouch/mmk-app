@@ -228,6 +228,7 @@ export default {
   'character.critDamage': 'クリティカルダメージ',
   'character.currencies': '財貨',
   'character.durability': '耐久 {n}',
+  'character.dyeUnknown': '染色不明：形だけを灰色で表示（ゲーム内の色ではありません）',
   'character.emblem': 'エンブレム',
   'character.enchanted': 'エンチャント済み',
   'character.enchantmentIs': 'エンチャント：{effects}',

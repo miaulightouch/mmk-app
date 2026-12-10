@@ -59,6 +59,13 @@ export const useNamesStore = defineStore('names', () => {
   const names = shallowRef<GameNames>(EMPTY)
   /** The app has the icons ready to serve. */
   const iconsReady = ref(false)
+  /** Item icons drawn in grey with no dye though dyeable (their colours are not known), by icon name. */
+  const dyeUnknown = shallowRef(new Set<string>())
+
+  /** Which item icons have unknown colours: asked once the icons are ready. */
+  async function loadDyeUnknown() {
+    dyeUnknown.value = new Set(await api.dyeUnknownIcons())
+  }
 
   async function load() {
     const n = await api.gameNames()
@@ -110,6 +117,8 @@ export const useNamesStore = defineStore('names', () => {
   return {
     names,
     iconsReady,
+    dyeUnknown,
+    loadDyeUnknown,
     load,
     loadSpots,
     standing,

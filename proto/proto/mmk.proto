@@ -211,6 +211,9 @@ message Device {
 
 message Png {
   bytes data = 1;
+  // A dyeable item's icon asked for with no dye: its shape drawn in a neutral grey, not the colours the game gives
+  // it (those are not known). Since contract 1.21.
+  bool dye_unknown = 2;
 }
 
 // What the game client says, by table key.

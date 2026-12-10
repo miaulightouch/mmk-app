@@ -24,6 +24,9 @@ export async function connect() {
   const character = useCharacterStore()
   const notify = useNotifyStore()
 
+  // Which item icons have unknown colours (asked once the icons are ready).
+  const loadDyeUnknown = () => void names.loadDyeUnknown().catch(report('dye_unknown_icons'))
+
   let pending: MeterView | null = null
   let frame = 0
   const show = (v: MeterView) => {
@@ -59,7 +62,10 @@ export async function connect() {
     listen<FightSummary[]>('history', (h) => (meter.history = h)),
     listen<Status>('status', (s) => (app.status = s)),
     listen('names', () => names.load()),
-    listen('icons', () => (names.iconsReady = true)),
+    listen('icons', () => {
+      names.iconsReady = true
+      loadDyeUnknown()
+    }),
     listen<Progress>('progress', (p) => (progress.progress = p)),
     listen<ChatHeard>('guild-chat', (h) => chat.hear(h)),
     listen<Character>('character', (c) => (character.now = c)),
@@ -86,6 +92,7 @@ export async function connect() {
   void notify.start()
   void names.load()
   names.iconsReady = await api.iconsReady()
+  if (names.iconsReady) loadDyeUnknown()
   app.status = await api.status()
   character.now = await api.character().catch(() => null)
   meter.history = await api.fights()
