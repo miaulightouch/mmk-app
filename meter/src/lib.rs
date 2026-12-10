@@ -26,10 +26,6 @@ pub(crate) const LEAD_IN: f64 = 3.0;
 pub const BOSS_WAIT: f64 = 10.0;
 /// Hit flag: the hit killed its target.
 const KILLED: u64 = 1 << v1::HitFlag::Killed as u64;
-/// Fights waiting for our character's name, at most (the oldest are left nameless).
-const MAX_UNNAMED: usize = 200;
-/// Fights kept while our own character was not known, to be judged again once it is (at most this many).
-const MAX_UNJUDGED: usize = 200;
 /// Seconds past the idle time that [`Fights::close_idle`] waits (the clock there is not the packets').
 const IDLE_GRACE: f64 = 0.5;
 
@@ -76,10 +72,10 @@ pub struct Fights {
     pub(crate) lead: Vec<(f64, u64, u32)>,
     /// Records each fight, when on (`set_recording`).
     pub(crate) rec: Option<record::Recorder>,
-    /// The fights closed last, oldest first, whose own character has no name yet.
+    /// The fights closed last, oldest first, whose own character has no name yet: of those in `done`.
     unnamed: Vec<u32>,
-    /// The fights kept (in `done`) while which character is ours was not known, oldest first: told once it is
-    /// (`rejudge`).
+    /// The fights kept (in `done`, and only while there) while which character is ours was not known, oldest
+    /// first: told once it is (`rejudge`).
     unjudged: Vec<u32>,
     /// The current fight, when `close_idle` found it worth keeping (not asked again).
     judged_idle: Option<u32>,
@@ -181,9 +177,6 @@ impl Fights {
         closed.roster = Some(self.roster.clone());
         closed.close();
         if !self.self_known(&closed) {
-            if self.unjudged.len() >= MAX_UNJUDGED {
-                self.unjudged.remove(0);
-            }
             self.unjudged.push(closed.id);
         }
         if self
@@ -192,16 +185,16 @@ impl Fights {
             .iter()
             .any(|id| !self.roster.names.contains_key(id))
         {
-            if self.unnamed.len() >= MAX_UNNAMED {
-                self.unnamed.remove(0);
-            }
             self.unnamed.push(closed.id);
         } else {
             self.unnamed.clear();
         }
         self.done.push(closed);
         if self.done.len() > self.keep {
-            self.done.remove(0);
+            // Both lists name fights in `done` only: one dropped from it is nothing to them.
+            let gone = self.done.remove(0).id;
+            self.unnamed.retain(|&id| id != gone);
+            self.unjudged.retain(|&id| id != gone);
         }
         true
     }

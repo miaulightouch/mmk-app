@@ -45,7 +45,7 @@ pub struct Places {
     /// Sightings of shipped places somewhere else than shipped.
     pub drift: u32,
     /// The latest to be written, and whether a writer is at it (one at a time, so an older copy never lands last).
-    writing: std::sync::Arc<parking_lot::Mutex<(Option<Vec<u8>>, bool)>>,
+    writing: crate::fs::Pending,
 }
 
 impl Places {
@@ -54,7 +54,7 @@ impl Places {
     pub fn attach(&mut self, path: PathBuf, shipped: HashMap<String, PlaceSpot>) {
         self.shipped = shipped;
         // Only written to once what is there was taken in or moved aside: never written over unread.
-        let writable = match std::fs::read(&path) {
+        let writable = match crate::fs::read_file(&path) {
             Ok(b) => match serde_json::from_slice::<HashMap<String, Learned>>(&b) {
                 Ok(kept) => {
                     for (k, v) in kept {
@@ -174,32 +174,7 @@ impl Places {
             Ok(b) => b,
             Err(e) => return log::warn(format_args!("places: {e}")),
         };
-        let mut w = self.writing.lock();
-        w.0 = Some(b);
-        if w.1 {
-            return;
-        }
-        w.1 = true;
-        drop(w);
-        let writing = self.writing.clone();
-        std::thread::spawn(move || {
-            loop {
-                let Some(b) = ({
-                    let mut w = writing.lock();
-                    let b = w.0.take();
-                    w.1 = b.is_some();
-                    b
-                }) else {
-                    return;
-                };
-                if let Err(e) = crate::fs::write_atomic(&path, &b) {
-                    log::warn(format_args!(
-                        "places: could not keep {}: {e}",
-                        path.display()
-                    ));
-                }
-            }
-        });
+        crate::fs::write_latest(&self.writing, &path, b, "places");
     }
 
     /// The places the core ships with, and those seen that it lacks.

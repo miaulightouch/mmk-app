@@ -19,6 +19,7 @@ export default {
   'altering.woodProcessing': 'Wood processing',
 
   // analysis
+  'analysis.actorsLeftOut': '{n} more not listed',
   'analysis.actual': 'Actual',
   'analysis.addToTrend': 'Add {name} to the trend chart',
   'analysis.analysis': 'Analysis',
@@ -57,6 +58,7 @@ export default {
   'analysis.doubleHit': 'Double hit',
   'analysis.dpsTrend': 'DPS trend',
   'analysis.earth': 'Earth',
+  'analysis.effectsLeftOut': '{n} more status {n|effect|effects} not followed; hits after them are worked out without them',
   'analysis.enhance': 'enhance',
   'analysis.execute': 'Execute',
   'analysis.fire': 'Fire',
@@ -70,6 +72,7 @@ export default {
   'analysis.hitKindRates': 'Strong {a} · Rapid {b} · Double {c}',
   'analysis.hitRatesNote':
     'Hits {n}. Strong, rapid and double hit rates are shares of the player’s own hits (summons and NPCs not counted)',
+  'analysis.hitsLeftOut': '{n} more {n|hit|hits} not listed',
   'analysis.hitsN': '{n} {n|hit|hits}',
   'analysis.hitsTab': 'Hits',
   'analysis.holy': 'Holy',
@@ -158,6 +161,9 @@ export default {
   'analysis.top': 'Top {n}',
   'analysis.trend': 'Trend',
   'analysis.type': 'Type',
+  'analysis.gapManyCoefs': 'The skill has several coefficients; the first is used',
+  'analysis.gapGradeNotInTable': 'Enhancement level {g} is not in the table; counted as ×1',
+  'analysis.gapGradeUnknown': 'Enhancement level unknown; counted as ×1',
   'analysis.unresolved': 'Unresolved: {m}',
   'analysis.water': 'Water',
   'analysis.whoDidHowMuch': 'Who did how much',
@@ -275,6 +281,8 @@ export default {
   // chart
   'chart.breakMark': 'Brk',
   'chart.breakTime': 'Break: {b}',
+  'chart.breaksLeftOut': '{n} more {n|break|breaks} not marked',
+  'chart.castsLeftOut': '{n} more skill {n|use|uses} not marked',
   'chart.moreItems': '{n} more',
   'chart.moreSkills': '{n} more {n|skill|skills}',
 
@@ -384,6 +392,11 @@ export default {
   // err
   'err.capture.noNic': 'No network adapter selected',
   'err.config.accountUnknown': 'The game account is not known yet: set it once the account is recognised',
+  'err.config.unreadable': 'The settings file could not be opened when MMK started, so it is not written over: close what holds it and start MMK again',
+  'err.kept.setAside': '{file} did not read when MMK opened it (damaged, or of another build): it was kept aside as {aside}, and MMK goes on without it',
+  'err.kept.notSetAside': '{file} did not read and could not be kept aside, so MMK leaves it as it is and does not write over it: look at it and the copies beside it',
+  'err.kept.unreadable': '{file} is there but could not be opened, so MMK does not write over it: close what holds it and start MMK again',
+  'err.barter.unreadable': 'The barter list of this account could not be opened, so it is not written over: close what holds it and try again',
   'err.core.manifestInvalid': 'The core manifest is malformed',
   'err.core.missing': 'An internet connection is needed to get the core',
   'err.dev.replayNeedsDir':
@@ -490,6 +503,7 @@ export default {
   'meter.clearFilterTitle': 'Remove the filter and show the whole team',
   'meter.damageRanking': 'Damage ranking',
   'meter.doubleRate': 'Double hit rate',
+  'meter.immuneHitsNote': 'Attacks on an immune target count as hits of 0 damage, in this rate too. That the game counts them as hits is inferred.',
   'meter.doubleRateNote': 'Counted from the DoubleHit hit flag. Double hit points go with its rate, but the game\'s double hit numbers are not yet matched to it hit by hit, so this is inferred.',
   'meter.fightTime': 'Fight time',
   'meter.markSelf': 'Mark as you',
@@ -499,8 +513,10 @@ export default {
   'meter.rapidRate': 'Rapid hit rate',
   'meter.resetHint': 'Double-click to reset',
   'meter.resizeHint': 'Drag to resize, double-click to reset',
+  'meter.skillsLeftOut': '{n} more {n|skill|skills} not listed',
   'meter.strongRate': 'Strong hit rate',
   'meter.switchBreakdown': 'Switch skill / target breakdown',
+  'meter.targetsLeftOut': '{n} more {n|target|targets} not listed',
   'meter.teamSkillBreakdown': 'Team skill breakdown',
   'meter.teamTargetBreakdown': 'Team target breakdown',
   'meter.uses': 'Uses',
@@ -556,6 +572,7 @@ export default {
   'notify.hoursAgo': '{n} h ago',
   'notify.justNow': 'just now',
   'notify.minutesAgo': '{n} min ago',
+  'notify.notDeliveredTo': 'Not delivered: {channels}',
   'notify.quietSuffix': ' (quiet hours)',
   'notify.settings': 'Settings',
   'notify.unreadTitle': 'Notifications ({n} unread)',

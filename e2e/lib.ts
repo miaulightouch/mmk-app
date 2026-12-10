@@ -135,6 +135,8 @@ export async function open(
     sameName?: boolean
     /** Our character stands 5 m from the first sample job's giver (`place_spots`). */
     standing?: boolean
+    /** Channels a notice tried from the settings does not reach (`notify_try`). */
+    notifyFails?: string[]
   } = {},
 ) {
   const q = new URLSearchParams({ fixture: (opts.fights ?? [BOSS]).join(',') })
@@ -150,6 +152,7 @@ export async function open(
   if (opts.unreadStart) q.set('unreadStart', '')
   if (opts.sameName) q.set('sameName', '')
   if (opts.standing) q.set('standing', '')
+  if (opts.notifyFails) q.set('notifyFails', opts.notifyFails.join(','))
   if (opts.font) await useFont(page, opts.font)
   // Icons arrive after the page is laid out, as from the app over the network.
   await page.route('**/__e2e_icon/**', async (route) => {
@@ -198,13 +201,6 @@ async function useFont(page: Page, font: Font) {
     else document.addEventListener('DOMContentLoaded', add, { once: true })
   }, css)
 }
-
-/**
- * In the page: the app's module at `path` (under src/), as the app itself has it. The dev server serves each module
- * once per page, so this is the instance the app runs, and its stores are reached through their own `use…Store()`
- * (Pinia's public API) rather than through Pinia's internals.
- */
-export const APP_MODULE = (path: string) => import(/* @vite-ignore */ `/src/${path}`)
 
 /** In the page: the app's stores and router, as `window.__e2e` (see `app()`). */
 type E2e = {
@@ -305,12 +301,32 @@ export async function plotOf(canvas: Locator) {
   return { box, at: (t: number, amount: number) => ({ x: box.x + x.X(t), y: box.y + y.Y(amount) }) }
 }
 
-/** Let what changed be laid out, measured (columns, a frame later) and drawn. */
+/** How many frames in a row with nothing changed in the page make it settled. */
+const QUIET_FRAMES = 3
+
+/**
+ * Let what changed be laid out, measured (columns, a frame later) and drawn: icons in (or given up on), then until
+ * QUIET_FRAMES frames in a row pass with nothing in the page changed (elements, attributes, text). What a frame
+ * schedules for the next (a measurement, a chart's drawing) changes the page, or has been done, by then.
+ */
 export async function settle(page: Page) {
   // Icons in (or given up on) first: what is measured is the page as it stays.
   await page.waitForFunction(() => [...document.images].every((i) => i.complete))
   await page.evaluate(
-    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50)))),
+    (frames) =>
+      new Promise<void>((done) => {
+        let quiet = 0
+        const changes = new MutationObserver(() => (quiet = 0))
+        changes.observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
+        const frame = () => {
+          if (++quiet >= frames) {
+            changes.disconnect()
+            done()
+          } else requestAnimationFrame(frame)
+        }
+        requestAnimationFrame(frame)
+      }),
+    QUIET_FRAMES,
   )
 }
 

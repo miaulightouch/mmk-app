@@ -9,7 +9,7 @@
 //!
 //! Three windows so far: the notices' (`Channel::Overlay`: the `Sink` here hands each notice to it), the minimap's
 //! (drawn over the game's own, from where we and our party are: map.rs) and the damage ranking's.
-use crate::notify::{Channel, Device, Notice, Sink};
+use crate::notify::{Channel, Device, Notice, Sink, Undelivered};
 use crate::{App, save_config};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -102,7 +102,7 @@ impl Widget {
 /// Where a floating window is and how it is held.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct OverlayFrame {
     /// The handle is hidden and the mouse goes through the window.
     pub pinned: bool,
@@ -142,7 +142,7 @@ impl OverlayFrame {
 /// The floating windows' settings.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct OverlayConfig {
     pub notice: OverlayFrame,
     /// Seconds a notice stays (0: until closed).
@@ -220,7 +220,7 @@ impl OverlayConfig {
 /// What the altering (加工) facilities are making.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct AlteringConfig {
     pub on: bool,
     pub frame: OverlayFrame,
@@ -229,7 +229,7 @@ pub struct AlteringConfig {
 /// The damage ranking of the fight going on.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct MeterConfig {
     pub on: bool,
     pub frame: OverlayFrame,
@@ -253,7 +253,7 @@ impl Default for MeterConfig {
 /// The minimap drawn over the game's own.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct MinimapConfig {
     pub on: bool,
     pub frame: OverlayFrame,
@@ -665,21 +665,19 @@ fn moved(app: &AppHandle, w: Widget, x: i32, y: i32) {
 }
 
 /// A notice (`shown`: as the page takes it) goes to the window, making it first if it is not there.
-pub fn show(app: &AppHandle, shown: String) {
+pub fn show(app: &AppHandle, shown: String) -> Result<(), String> {
     let w = Widget::Notice;
     let slot = app.state::<Overlay>();
     let slot = slot.of(w);
     if app.get_webview_window(w.label()).is_some() && slot.ready.load(Ordering::SeqCst) {
-        match serde_json::from_str::<serde_json::Value>(&shown) {
-            Ok(v) => {
-                let _ = app.emit_to(w.label(), "notify", v);
-            }
-            Err(e) => crate::log::warn(format_args!("overlay: notice not shown: {e}")),
-        }
-        return;
+        let v = serde_json::from_str::<serde_json::Value>(&shown).map_err(|e| e.to_string())?;
+        return app
+            .emit_to(w.label(), "notify", v)
+            .map_err(|e| e.to_string());
     }
     slot.pending.lock().push(shown);
     open(app, w);
+    Ok(())
 }
 
 /// The latest of what a window shows (not a series of them), to the window if its page listens, else kept for it.
@@ -813,14 +811,21 @@ pub fn meter(app: &AppHandle, v: &mmk_meter::view::MeterView) {
 pub struct Notices(pub AppHandle);
 
 impl Sink for Notices {
-    fn deliver(&self, n: &Notice, _devices: &HashMap<String, Device>) {
+    fn channel(&self) -> Channel {
+        Channel::Overlay
+    }
+
+    fn deliver(
+        &self,
+        n: &Notice,
+        _devices: &HashMap<String, Device>,
+        _targets: Option<&[String]>,
+    ) -> Result<(), Undelivered> {
         if n.quiet || !n.channels.contains(&Channel::Overlay) {
-            return;
+            return Ok(());
         }
-        let Ok(json) = serde_json::to_string(n) else {
-            return;
-        };
-        show(&self.0, crate::notice_for(&self.0, None, &json));
+        let json = serde_json::to_string(n).map_err(Undelivered::whole)?;
+        show(&self.0, crate::notice_for(&self.0, None, &json)).map_err(Undelivered::whole)
     }
 }
 
@@ -1174,9 +1179,12 @@ mod tests {
             share: 0.0,
             active: 0.0,
             skills: vec![],
+            skills_left_out: 0,
             targets: vec![],
+            targets_left_out: 0,
             timeline: vec![],
             casts: vec![],
+            casts_left_out: 0,
             hit_timeline: vec![],
         }
     }
@@ -1197,6 +1205,7 @@ mod tests {
             actors,
             zone: None,
             breaks: vec![],
+            breaks_left_out: 0,
             personal_only: false,
         }
     }

@@ -40,7 +40,7 @@ use crate::rules::{
     Piece, ProductLeft, ProgressNow, QuestFilter, QuestPhase, QuestRow, ShopStock,
 };
 use crate::sysstat::Usage;
-use crate::update::UpdateState;
+use crate::update::UpdaterState;
 use crate::web::{Access, AccessUrl, Update};
 use crate::{
     BarterTrack, BuildInfo, CloseAction, Config as AppConfig, CoreBuild, DeviceInfo, Language,
@@ -49,7 +49,7 @@ use crate::{
 use mmk_ext::host::{
     HookInfo, Info as ExtensionInfo, Order as HookOrder, Page as ExtensionPage, Ui as ExtensionUi,
 };
-use mmk_meter::calc::{CalcSource, CalcStep, HitCalc, StepKind};
+use mmk_meter::calc::{CalcGap, CalcSource, CalcStep, HitCalc, StepKind};
 use mmk_meter::hits::{EffectSpan, HitLog, HitView};
 use mmk_meter::view::{
     ActorSeries, ActorView, FightSummary, MeterView, Role, SkillSeries, SkillView, TimelineDetail,
@@ -85,6 +85,7 @@ fn generate() -> String {
         FightSummary,
         HitView,
         HitCalc,
+        CalcGap,
         CalcStep,
         StepKind,
         CalcSource,
@@ -212,7 +213,7 @@ fn generate() -> String {
         RuneEnhanceStep,
         EnhanceMaterial,
         Character,
-        UpdateState,
+        UpdaterState,
         BuildInfo,
         CoreBuild,
         ReplayFrame,

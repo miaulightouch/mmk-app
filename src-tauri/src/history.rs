@@ -54,7 +54,7 @@ pub struct Meta {
     /// Version of MMK that made it.
     pub app: String,
     /// `mmk_meter::record::RULES_VERSION` of that version.
-    pub rules: u32,
+    pub rules: u64,
     pub id: u32,
     /// Unix seconds of the first hit.
     pub start: f64,
@@ -63,7 +63,6 @@ pub struct Meta {
     pub idle: f64,
     pub record_fields: bool,
     /// Names of other players were taken out (an exported copy).
-    #[serde(default)]
     pub anonymized: bool,
     /// The game's service it was recorded on ("tw", "jp"; `region`).
     pub region: String,
@@ -82,7 +81,7 @@ struct Saved {
     summary: FightSummary,
     /// Codec and rules versions it was made with, its number of events and size.
     codec: u16,
-    rules: u32,
+    rules: u64,
     events: u32,
     bytes: u64,
 }
@@ -423,10 +422,11 @@ pub struct History {
 }
 
 impl History {
-    pub fn open(dir: PathBuf, keep_days: u32, region: &str) -> Arc<Self> {
-        let index: Option<Vec<Saved>> = crate::fs::read_json("history", &dir.join(INDEX));
+    pub fn open(dir: PathBuf, keep_days: u32, region: &str, found: &crate::fs::Found) -> Arc<Self> {
+        // One that does not read is set aside and logged; the fights it listed are found again from their files below.
+        let index = crate::fs::load_json::<Vec<Saved>>("history index", &dir.join(INDEX), found);
         let mut saved: Vec<Saved> = index
-            .unwrap_or_default()
+            .or_default()
             .into_iter()
             .filter(|s| s.file.ends_with(&format!(".{EXT}")) && dir.join(&s.file).is_file())
             .collect();
@@ -446,7 +446,7 @@ impl History {
             if listed.contains(&name) {
                 continue;
             }
-            match std::fs::read(&path)
+            match crate::fs::read_file(&path)
                 .map_err(Msg::text)
                 .and_then(|b| parse(&b).map(|p| (p, b.len())))
             {
@@ -516,7 +516,7 @@ impl History {
             }
         }
         h.prune();
-        if h.saved.lock().iter().any(|s| s.rules < RULES_VERSION) {
+        if h.saved.lock().iter().any(|s| s.rules != RULES_VERSION) {
             let h = h.clone();
             std::thread::spawn(move || h.recount());
         }
@@ -526,7 +526,7 @@ impl History {
     /// Finish the fights MMK was recording when it last ended without closing them.
     fn recover(&self) {
         for part in files_with(&self.dir, &format!(".{PART}")) {
-            let p = match std::fs::read(&part)
+            let p = match crate::fs::read_file(&part)
                 .map_err(Msg::text)
                 .and_then(|b| parse(&b))
             {
@@ -560,22 +560,32 @@ impl History {
         }
     }
 
-    /// Work out the summaries of fights saved by earlier rules again.
+    /// Work out the summaries of fights saved by other rules again. One that does not read is left as it was, logged.
     fn recount(&self) {
         let old: Vec<(u32, String)> = self
             .saved
             .lock()
             .iter()
-            .filter(|s| s.rules < RULES_VERSION)
+            .filter(|s| s.rules != RULES_VERSION)
             .map(|s| (s.summary.id, s.file.clone()))
             .collect();
         let mut done = 0;
         for (id, file) in old {
-            let Some(p) = crate::fs::read_with("history", &self.dir.join(&file), |b| parse(b))
-            else {
+            // Read only: a fight that does not read stays as it is (logged), and keeps its summary.
+            let path = self.dir.join(&file);
+            let Some(b) = crate::fs::read("history", &path) else {
                 continue;
             };
-            let Ok(e) = replay(&p) else { continue };
+            let e = match parse(&b).and_then(|p| replay(&p)) {
+                Ok(e) => e,
+                Err(e) => {
+                    crate::log::warn(format_args!(
+                        "history: {}: not worked out again by the current rules: {e}",
+                        path.display()
+                    ));
+                    continue;
+                }
+            };
             let summary = summary_of(&e, &e.current);
             let mut saved = self.saved.lock();
             if let Some(s) = saved
@@ -902,7 +912,7 @@ impl History {
         else {
             return Ok(());
         };
-        let p = parse(&std::fs::read(self.dir.join(&file)).map_err(Msg::text)?)?;
+        let p = parse(&crate::fs::read_file(self.dir.join(&file)).map_err(Msg::text)?)?;
         if readable(&p).is_err() || p.meta.anonymized {
             return Ok(());
         }
@@ -1057,7 +1067,7 @@ pub struct Playable {
 
 /// Read the record file at `path` for playing it.
 pub fn playable(path: &Path) -> Result<Playable, Msg> {
-    let p = parse(&std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?)?;
+    let p = parse(&crate::fs::read_file(path).map_err(|e| format!("{}: {e}", path.display()))?)?;
     readable(&p)?;
     Ok(Playable {
         snapshot: p.snapshot,
@@ -1206,7 +1216,7 @@ mod tests {
     fn saved_fights_come_back() {
         let tmp = temp_dir();
         let dir = tmp.path().to_path_buf();
-        let h = History::open(dir.clone(), 30, "tw");
+        let h = History::open(dir.clone(), 30, "tw", &crate::fs::Found::default());
         let mut tracker = tracker(&h);
         feed(
             &h,
@@ -1234,7 +1244,7 @@ mod tests {
             1.0,
             view::TIMELINE_ACTORS,
         );
-        let again = History::open(dir.clone(), 30, "tw");
+        let again = History::open(dir.clone(), 30, "tw", &crate::fs::Found::default());
         assert_eq!(again.next_id(), 2);
         let list = again.summaries(vec![]);
         assert_eq!((list.len(), list[0].total, list[0].current), (1, 60, false));
@@ -1254,7 +1264,9 @@ mod tests {
         assert_eq!(again.delete(&[1]), 1);
         assert!(again.load(1, 1.0, view::TIMELINE_ACTORS).is_none());
         assert_eq!(
-            History::open(dir.clone(), 30, "tw").summaries(vec![]).len(),
+            History::open(dir.clone(), 30, "tw", &crate::fs::Found::default())
+                .summaries(vec![])
+                .len(),
             0
         );
     }
@@ -1263,7 +1275,7 @@ mod tests {
     fn a_fight_no_player_hit_in_is_not_saved() {
         let tmp = temp_dir();
         let dir = tmp.path().to_path_buf();
-        let h = History::open(dir.clone(), 30, "tw");
+        let h = History::open(dir.clone(), 30, "tw", &crate::fs::Found::default());
         let mut tracker = tracker(&h);
         let hit_on_us = || Msg::Damage {
             src: 9,
@@ -1308,7 +1320,7 @@ mod tests {
     fn a_fight_of_one_hit_is_not_saved() {
         let tmp = temp_dir();
         let dir = tmp.path().to_path_buf();
-        let h = History::open(dir.clone(), 30, "tw");
+        let h = History::open(dir.clone(), 30, "tw", &crate::fs::Found::default());
         let mut tracker = tracker(&h);
         feed(&h, &mut tracker, &[(t(0), dmg(1, 10))]);
         // Saved as it is so far (as when the app is asked to), then over with nothing more.
@@ -1343,7 +1355,7 @@ mod tests {
     fn saved_fights_keep_only_who_took_part() {
         let tmp = temp_dir();
         let dir = tmp.path().to_path_buf();
-        let h = History::open(dir.clone(), 30, "tw");
+        let h = History::open(dir.clone(), 30, "tw", &crate::fs::Found::default());
         let mut tracker = tracker(&h);
         let who = |id, name: &'static str| Msg::Player(id, name, None);
         feed(
@@ -1381,7 +1393,7 @@ mod tests {
     fn saved_fights_play_again_for_each_viewer() {
         let tmp = temp_dir();
         let dir = tmp.path().to_path_buf();
-        let h = History::open(dir.clone(), 30, "tw");
+        let h = History::open(dir.clone(), 30, "tw", &crate::fs::Found::default());
         let mut tracker = tracker(&h);
         // After its last hit, the fight goes on being recorded (waiting to be over) with nothing new to show
         // but a skill use: hits on us are not shown.
@@ -1468,7 +1480,7 @@ mod tests {
     fn a_fight_deleted_while_being_saved_stays_deleted() {
         let tmp = temp_dir();
         let dir = tmp.path().to_path_buf();
-        let h = History::open(dir.clone(), 30, "tw");
+        let h = History::open(dir.clone(), 30, "tw", &crate::fs::Found::default());
         let mut tracker = tracker(&h);
         // Deleted before its save, still on its way, gets there (as when it is written after).
         feed(&h, &mut tracker, &[(t(0), dmg(1, 10)), (t(1), dmg(1, 10))]);
@@ -1478,13 +1490,80 @@ mod tests {
         assert!(h.summaries(vec![]).is_empty());
         drop(h);
         assert!(
-            History::open(dir.clone(), 30, "tw")
+            History::open(dir.clone(), 30, "tw", &crate::fs::Found::default())
                 .summaries(vec![])
                 .iter()
                 .all(|s| s.id != 1)
         );
         assert!(!files(&dir).iter().any(|f| f.ends_with("_1.mmkr")));
     }
+
+    /// What a record file is made of, around its metadata and summary: a change of it (or of `Meta` or `FightSummary`)
+    /// fails here, to be looked at. A changed layout needs a new `CONTAINER_VERSION`; a field more or less in the
+    /// metadata or the summary does not (the bytes below are set to the new ones).
+    #[test]
+    fn a_change_of_the_file_layout_needs_a_new_container_version() {
+        let meta = Meta {
+            app: "1".into(),
+            rules: 2,
+            id: 3,
+            start: 4.0,
+            zone: Some(5),
+            idle: 6.0,
+            record_fields: true,
+            anonymized: false,
+            region: "tw".into(),
+        };
+        let summary = FightSummary {
+            id: 3,
+            start: 4.0,
+            duration: 7.0,
+            total: 8,
+            hits: 9,
+            actors: 1,
+            zone: Some(5),
+            top_actor: None,
+            top_name: None,
+            player: None,
+            current: false,
+            personal_only: false,
+        };
+        let mut b = header(&meta, 2, b"ss");
+        b.extend(block(b"ee", 1, false));
+        b.extend(trailer(&summary, 1));
+        let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
+        assert_eq!(
+            (CONTAINER_VERSION, hex.as_str()),
+            (1, LAYOUT),
+            "see this test's doc"
+        );
+        let p = parse(&b).unwrap();
+        assert_eq!(
+            (
+                p.snapshot.as_slice(),
+                p.events.as_slice(),
+                p.count,
+                p.damaged
+            ),
+            (&b"ss"[..], &b"ee"[..], 1, false)
+        );
+    }
+    const LAYOUT: &str = concat!(
+        "4d4d4b520100020071000000", // MMKR, container 1, codec 2, metadata length
+        "7b22617070223a2231222c2272756c6573223a322c226964223a332c227374617274223a342e302c227a6f6e65223a35", // metadata JSON
+        "2c2269646c65223a362e302c227265636f72644669656c6473223a747275652c22616e6f6e796d697a6564223a66616c",
+        "73652c22726567696f6e223a227477227d",
+        "020000007373",               // snapshot length, snapshot
+        "7d809ae2",                   // header CRC
+        "020000000001000000ee066273", // block: length, flag (raw), count, CRC
+        "6565",                       // events
+        "ffffffff9c000000",           // trailer: marker, summary length
+        "7b226964223a332c227374617274223a342e302c226475726174696f6e223a372e302c22746f74616c223a382c226869", // summary JSON
+        "7473223a392c226163746f7273223a312c227a6f6e65223a352c22746f704163746f72223a6e756c6c2c22746f704e61",
+        "6d65223a6e756c6c2c22706c61796572223a6e756c6c2c2263757272656e74223a66616c73652c22706572736f6e616c",
+        "4f6e6c79223a66616c73657d",
+        "010000004d4d4b45dbf07f89", // count, MMKE, trailer CRC
+    );
 
     #[test]
     fn files_made_to_unpack_without_end_are_cut_short() {
@@ -1522,7 +1601,7 @@ mod tests {
     fn a_fight_cut_off_is_finished_on_the_next_start() {
         let tmp = temp_dir();
         let dir = tmp.path().to_path_buf();
-        let h = History::open(dir.clone(), 30, "tw");
+        let h = History::open(dir.clone(), 30, "tw", &crate::fs::Found::default());
         let mut tracker = tracker(&h);
         let mut msgs = vec![];
         for i in 0..(BLOCK_EVENTS as i64 * 2 + 10) {
@@ -1546,7 +1625,7 @@ mod tests {
         let n = cut.len();
         cut.truncate(n - 3);
         std::fs::write(&part, &cut).unwrap();
-        let again = History::open(dir.clone(), 30, "tw");
+        let again = History::open(dir.clone(), 30, "tw", &crate::fs::Found::default());
         again.wait();
         assert!(!part.exists());
         let list = again.summaries(vec![]);
@@ -1567,7 +1646,7 @@ mod tests {
         bad[6] ^= 0xff;
         std::fs::write(&part, &bad).unwrap();
         drop(again);
-        let again = History::open(dir.clone(), 30, "tw");
+        let again = History::open(dir.clone(), 30, "tw", &crate::fs::Found::default());
         again.wait();
         assert!(part.with_extension("part.bad").exists());
     }
@@ -1576,7 +1655,7 @@ mod tests {
     fn the_index_is_made_again_from_the_files() {
         let tmp = temp_dir();
         let dir = tmp.path().to_path_buf();
-        let h = History::open(dir.clone(), 30, "tw");
+        let h = History::open(dir.clone(), 30, "tw", &crate::fs::Found::default());
         let mut tracker = tracker(&h);
         feed(
             &h,
@@ -1595,7 +1674,7 @@ mod tests {
         std::fs::remove_file(dir.join(INDEX)).unwrap();
         // Old files are not read, nor removed.
         std::fs::write(dir.join("1_99.json.zlib"), b"old").unwrap();
-        let again = History::open(dir.clone(), 30, "tw");
+        let again = History::open(dir.clone(), 30, "tw", &crate::fs::Found::default());
         let list = again.summaries(vec![]);
         // (The third was still going, with nothing written to its .part file yet.)
         assert_eq!(
@@ -1603,14 +1682,14 @@ mod tests {
             [(1, 10), (2, 5)]
         );
         assert!(dir.join(INDEX).exists() && dir.join("1_99.json.zlib").exists());
-        // Saved by earlier rules: worked out again.
+        // Saved by other rules: worked out again.
         drop(again);
         let mut index: Vec<Saved> =
             serde_json::from_slice(&std::fs::read(dir.join(INDEX)).unwrap()).unwrap();
         index[0].rules = 0;
         index[0].summary.total = 1;
         std::fs::write(dir.join(INDEX), serde_json::to_vec(&index).unwrap()).unwrap();
-        let again = History::open(dir.clone(), 30, "tw");
+        let again = History::open(dir.clone(), 30, "tw", &crate::fs::Found::default());
         for _ in 0..200 {
             if again.summaries(vec![])[0].total == 10 {
                 break;

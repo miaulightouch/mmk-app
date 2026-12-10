@@ -1,10 +1,24 @@
 // A hit's damage as a receipt: the base, then each kind of bonus (with the effects and skills behind it), then what
 // the game's flags add, then what is left (the target's own factor and the ±5% the game rolls). The numbers come
 // from the backend (`HitView.calc`); this only words them.
-import type { HitView, StepKind } from '@/types'
+import type { CalcGap, HitView, StepKind } from '@/types'
 import { N, t, type Key } from '@/lib/i18n'
 
-export type { CalcSource, CalcStep, HitCalc, StepKind } from '@/types'
+export type { CalcGap, CalcSource, CalcStep, HitCalc, StepKind } from '@/types'
+
+/** A known gap in a hit's working out, in words; the core's own notes as it gives them. */
+export function gapText(g: CalcGap): string {
+  switch (g.kind) {
+    case 'manyCoefs':
+      return t('analysis.gapManyCoefs')
+    case 'gradeNotInTable':
+      return t('analysis.gapGradeNotInTable', { g: g.grade })
+    case 'gradeUnknown':
+      return t('analysis.gapGradeUnknown')
+    case 'note':
+      return g.note
+  }
+}
 
 export const STEP_NAME: Record<StepKind, Key> = {
   atk: N('analysis.attackBonus'),
