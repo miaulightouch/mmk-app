@@ -2099,8 +2099,8 @@ export type ObjectiveRow = {
 export type QuestPhase = 'open' | 'accepted' | 'ready' | 'done'
 
 /**
- * The quest log's own filters by a side quest's category, as the client's (QuestCardFilterItem; its
- * QuestSideCategory: `Epic`, `Character`, `Guide`, `Repeat`, any other `etc`).
+ * The quest log's own filters by a side quest's category, as the client's (`Epic`, `Character`, `Guide`, `Repeat`,
+ * any other `etc`).
  */
 export type QuestFilter = 'epic' | 'character' | 'guide' | 'repeat' | 'etc'
 

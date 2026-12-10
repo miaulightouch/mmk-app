@@ -95,7 +95,7 @@ pub fn npc_name<'a>(names: &'a GameNames, internal: &str) -> Option<&'a str> {
 
 /// A text of the game as shown: its `<…>` tags taken out, `\n` (as the client writes it) a line break, and its markers
 /// (`%kind,args%` or `$kind,args$`) filled in: an NPC's with its name (`npc_name`), a rune's tier as the client's
-/// `NoRichText_RuneTierFormat` (`★{0}`), a town's or a quest item's with the word the client names it
+/// format (`★{0}`), a town's or a quest item's with the word the client names it
 /// (`GameNames::quest_words`, which may hold markers of their own), one with no kind with its word. Any other is left
 /// unknown.
 pub fn game_text(s: &str, names: &GameNames) -> Text {
@@ -539,8 +539,8 @@ pub enum QuestPhase {
     Done,
 }
 
-/// The quest log's own filters by a side quest's category, as the client's (QuestCardFilterItem; its
-/// QuestSideCategory: `Epic`, `Character`, `Guide`, `Repeat`, any other `etc`).
+/// The quest log's own filters by a side quest's category, as the client's (`Epic`, `Character`, `Guide`, `Repeat`,
+/// any other `etc`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]

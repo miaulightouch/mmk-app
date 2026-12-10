@@ -13,6 +13,7 @@ import {
   measureRanking,
   open,
   pick,
+  plotOf,
   players,
   show,
   sweep,
@@ -127,31 +128,10 @@ test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the c
   await tab(page, L('analysis.hitsTab'))
   const f = fixture(EFFECTS)
   const log = f.hits.find((h) => h.who[0] === who.id)!.log
-  const end = f.frames.at(-1)!.view.duration
-  const ymax = Math.max(...log.hits.map((h) => h.amount)) * 1.08
   // The first time the target's 25 stacks go: the hit right after the drop.
   const boom = log.hits.find((h) => Math.abs(h.t - 12.687) < 0.001 && h.amount === 120123)!
   const c = page.locator('main [role=tabpanel][data-state=active] canvas')
-  // The canvas can be measured before the page has settled: on CI it has had no height for several seconds (chromium 375:
-  // 357×0, then 160; webkit 375 the same, and then it is 36 px lower than where it was first measured), and a tap at
-  // the place first measured misses. Measure it once it has a height and stands still.
-  const settled = async () => {
-    let last = ''
-    for (let i = 0; i < 100; i++) {
-      const box = await c.boundingBox()
-      const key = JSON.stringify(box)
-      if (box && box.height > 0 && key === last) return box
-      last = key
-      await page.waitForTimeout(200)
-    }
-    return (await c.boundingBox())!
-  }
-  const b = await settled()
-  // The chart's padding: 48 px left, 10 right, 10 top, 22 under.
-  const at = (t: number, amount: number) => ({
-    x: b.x + 48 + (t / end) * (b.width - 58),
-    y: b.y + 10 + (b.height - 32) * (1 - amount / ymax),
-  })
+  const { at, box: b } = await plotOf(c)
   const p = at(boom.t, boom.amount)
   // This tap has missed now and then on CI (chromium, 375 wide) and never where it can be run again and again: what the
   // canvas received, and where it was then, go on the failure, so the next miss says why.
@@ -267,13 +247,12 @@ test(`fight ${CALC}: a hit's damage as a receipt, whole, with the tabs still the
   await tab(page, L('analysis.hitsTab'))
   const f = fixture(CALC)
   const log = f.hits.find((h) => h.who[0] === who.id)!.log
-  const end = f.frames.at(-1)!.view.duration
-  const ymax = Math.max(...log.hits.map((h) => h.amount)) * 1.08
   // A shatter with its receipt, setting off stacks (no other dot near it).
   const boom = log.hits.find((h) => Math.abs(h.t - 42.756) < 0.001 && h.amount === 1008425)!
-  const b = (await page.locator('main [role=tabpanel][data-state=active] canvas').boundingBox())!
-  const x = b.x + 48 + (boom.t / end) * (b.width - 58),
-    y = b.y + 10 + (b.height - 32) * (1 - boom.amount / ymax)
+  const { x, y } = (await plotOf(page.locator('main [role=tabpanel][data-state=active] canvas'))).at(
+    boom.t,
+    boom.amount,
+  )
   if (isPhone(page)) await page.touchscreen.tap(x, y)
   else await page.mouse.click(x, y)
   const receipt = page.locator('main section', { hasText: L('analysis.damageBreakdown') })

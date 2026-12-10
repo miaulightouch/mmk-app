@@ -56,7 +56,7 @@ export type QuestRow = {
   filter: QuestFilter | null
 }
 
-/** The quest log's own filters by kind of quest, as the client names them (its QuestCardFilterItem). Essential (an epic
+/** The quest log's own filters by kind of quest, as the client names them. Essential (an epic
  * quest that others need first) is not told apart from epic: which they are is not read yet. */
 /** `open` is not a kind: it picks the quests not accepted yet, whatever their kind. */
 export type QuestFilter = 'open' | GameFilter

@@ -1,6 +1,6 @@
 // A fight growing live: a number is never drawn wider than its cell, not even for one frame (9.9萬 to 10.1萬 must
 // not be painted once in the old width; lib/columns.ts).
-import { BOSS, BOSS2, expect, fixture, open, test } from './lib'
+import { app, BOSS, BOSS2, expect, fixture, open, test, type WithE2e } from './lib'
 
 const SPEED = 3
 
@@ -47,9 +47,17 @@ test('numbers never outgrow their cells while the fight grows', async ({ page })
     }
     requestAnimationFrame(loop)
   })
-  // Until the fight is over and saved.
+  // Until the fight is over: the stand-in backend's state is live while its frames come, and no longer once the last
+  // has (through the store, app() in lib.ts; it says idle before the first status, so live is seen first). Its frames
+  // take their time at SPEED; then 30 s more at most.
   const f = fixture(BOSS2)
-  await page.waitForTimeout((f.frames[f.frames.length - 1]!.at / SPEED) * 1000 + 2000)
+  await app(page)
+  const state = (s: string) =>
+    page.waitForFunction((s) => (window as unknown as WithE2e).__e2e.app.status?.state === s, s, {
+      timeout: (f.frames[f.frames.length - 1]!.at / SPEED) * 1000 + 30_000,
+    })
+  await state('live')
+  await state('idle')
   const r = await page.evaluate(() => {
     const p = (
       window as unknown as {

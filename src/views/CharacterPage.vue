@@ -175,16 +175,55 @@ const gearTip = (g: Gear) =>
           py-2
           data-profile
         >
-          <span grid place-items-center w-24 h-24 rounded-full border border-line bg-bg overflow-hidden>
-            <img v-if="jobIcon" :src="jobIcon" alt="" w-16 h-16 object-contain />
-            <Icon v-else name="person" :size="40" />
-          </span>
-          <h2 text-lg font-semibold data-name>{{ c?.name ?? t('character.nameUnknown') }}</h2>
-          <p text-sm text-muted>
-            <span v-if="c?.level != null" tabular-nums data-level>Lv.{{ c.level }}</span>
-            <span v-if="c?.level != null && jobName"> · </span>
-            <span v-if="jobName" data-job>{{ jobName }}</span>
-          </p>
+          <!-- Like the game's own HUD: the round portrait (the job's emblem: the app has no picture of the
+               character), the level on a disc at its foot, the name beside it. Left out: the title the game shows
+               over the name (not in the contract yet, 1.22); the ring around the portrait (progress of points
+               other than experience: their maximum is not known); the bars (HP: its current value is not readable;
+               the job's skill resource).
+          -->
+          <div flex items-center gap-3 pb-2 text-left max-w-full data-hud>
+            <span relative shrink-0 w-20 h-20>
+              <span
+                grid
+                place-items-center
+                w-full
+                h-full
+                rounded-full
+                border-4
+                border-hud-frame
+                bg-bg
+                overflow-hidden
+                data-portrait
+              >
+                <img v-if="jobIcon" :src="jobIcon" alt="" w-14 h-14 object-contain />
+                <Icon v-else name="person" :size="36" />
+              </span>
+              <span
+                v-if="c?.level != null"
+                absolute
+                right--1
+                bottom--1
+                grid
+                place-items-center
+                min-w-8
+                h-8
+                px-1
+                rounded-full
+                bg-hud-level
+                text-hud-frame
+                font-bold
+                tabular-nums
+                data-level
+                >{{ c.level }}</span
+              >
+            </span>
+            <span grid gap-0.5 min-w-0>
+              <h2 text-lg font-bold text-strong text-shadow-sm break-words data-name>
+                {{ c?.name ?? t('character.nameUnknown') }}
+              </h2>
+              <span v-if="jobName" text-sm text-muted data-job>{{ jobName }}</span>
+            </span>
+          </div>
           <p v-if="c?.combatScore != null" data-combat-score>
             <span class="hint" block>{{ t('character.combatScore') }}</span>
             <span text-2xl font-semibold tabular-nums>{{ c.combatScore.toLocaleString() }}</span>
