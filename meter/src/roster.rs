@@ -1,7 +1,7 @@
 //! Who is who in a zone, as the core tells it (`Actor` events).
 
 use mmk_proto::v1::{self, ActorKind};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Who is who in the zone we are in. Entity ids are given per zone, so this starts over in each one.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -25,7 +25,7 @@ pub struct Roster {
     /// Monsters whose hit points the game hides from us: hits by others on them are not known.
     pub hp_hidden: HashSet<u64>,
     /// Enhancement grade of our own skills, by skill key. Kept across zones (they are the character's).
-    pub grades: HashMap<u32, u32>,
+    pub grades: BTreeMap<u32, u32>,
 }
 
 impl Roster {
