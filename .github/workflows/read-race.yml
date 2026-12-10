@@ -20,3 +20,52 @@ jobs:
         run: tools/read-race/target/release/read-race.exe 4 2000 3
       - name: 8 writers x 50 (as the app's test), 20 rounds
         run: tools/read-race/target/release/read-race.exe 8 50 20
+
+  # The copies above did not reproduce it (0 refused of 32,000 old reads), while the app's own test failed on this
+  # runner. So: the app's own test binary, at the commit before #221 (old) and at #221's merge (new), run many times,
+  # alone and in the whole lib suite (as CI runs it, beside the other tests). Counts only.
+  app-test:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: old
+            ref: 80842d1ef215f89f117babc289f933693cc9439b
+          - name: new
+            ref: a99699461e851ae79b4d51db250195b352c364fa
+    name: app-test (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build-only
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+          key: read-race-${{ matrix.name }}
+      - run: cargo test -p mmk --lib --locked --no-run
+      - name: The test alone, 300 runs
+        shell: bash
+        run: |
+          fail=0
+          for i in $(seq 300); do
+            cargo test -q -p mmk --lib --locked fs::tests::writers_of_one_file_at_once_each_land_whole > out.txt 2>&1 || { fail=$((fail+1)); grep -m1 -E "Os \{" out.txt || true; }
+          done
+          echo "${{ matrix.name }} alone: runs=300 failed=$fail"
+      - name: The whole lib suite, 40 runs
+        shell: bash
+        run: |
+          fail=0; other=0
+          for i in $(seq 40); do
+            if ! cargo test -q -p mmk --lib --locked > out.txt 2>&1; then
+              if grep -q "writers_of_one_file_at_once_each_land_whole ... FAILED" out.txt; then fail=$((fail+1)); grep -m1 -E "Os \{" out.txt || true; else other=$((other+1)); grep -m3 FAILED out.txt || true; fi
+            fi
+          done
+          echo "${{ matrix.name }} suite: runs=40 race_failed=$fail other_failed=$other"
