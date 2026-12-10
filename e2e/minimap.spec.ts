@@ -78,7 +78,7 @@ test('chests and orbs stay off unless the settings ask', async ({ page }) => {
   await expect(page.locator('[data-minimap-orb]')).toHaveCount(0)
 })
 
-test('the wedge turns the short way round, over the time between headings', async ({ page }) => {
+test('the wedge turns the short way round, frame by frame over the time between headings', async ({ page }) => {
   // The page's clock is the test's: the time between two headings is what the test lets pass, not how long it took.
   await page.clock.install()
   await page.clock.resume()
@@ -86,26 +86,26 @@ test('the wedge turns the short way round, over the time between headings', asyn
   const wedge = page.locator('[data-minimap-wedge]')
   const deg = (d: number) => (d * Math.PI) / 180
   const at = (d: number): MapView => ({ ...view, me: { x: 100, y: 200, heading: deg(d) } })
-  /** The angle the wedge is turned to (degrees) and how long the turn takes (ms), from its style. */
+  /** The angle the wedge is turned to (degrees), from its style; and whether the browser animates it on its own. */
   const turned = async () => {
     const s = (await wedge.getAttribute('style')) ?? ''
     const a = Number(s.match(/rotate\((-?[\d.e-]+)rad\)/)?.[1])
-    // A duration of 0 is left out of the style as the browser writes it back.
-    const [, n = '0', unit] = s.match(/transition: transform (?:([\d.]+)(m?s) )?linear/) ?? [, 'NaN']
-    const ms = Number(n) * (unit === 's' ? 1000 : 1)
-    return { deg: Math.round((a * 180) / Math.PI), ms }
+    return { deg: Math.round((a * 180) / Math.PI), transition: s.includes('transition') }
   }
   // Stopped before the first heading; then exactly 100 ms between it and the next, by the page's clock.
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000)
   await send(page, at(350))
   await expect(wedge).toHaveCount(1)
-  // The first heading is drawn at once.
-  expect(await turned()).toEqual({ deg: 350, ms: 0 })
+  // The first heading is drawn at once, and never by a transition (it would redraw at the screen's rate).
+  expect(await turned()).toEqual({ deg: 350, transition: false })
   await page.clock.runFor(100)
   await send(page, at(10))
-  // 350° to 10° is 20° on (to 370°), not 340° back; over the time since the last heading (at most 300 ms).
+  // 350° to 10° is 20° on (to 370°), not 340° back; over the time since the last heading, a step a frame (30 fps by
+  // default: 33 ms): half way through, the frame at 33 ms is shown (350° + 20° × 33/100 ≈ 357°).
+  await page.clock.runFor(50)
+  expect(await turned()).toEqual({ deg: 357, transition: false })
+  await page.clock.runFor(60)
   await expect.poll(async () => (await turned()).deg).toBe(370)
-  expect((await turned()).ms).toBe(100)
   await page.clock.resume()
   // And back across north: 10° to 340° is 30° back (to 340° from 370°).
   await send(page, at(340))

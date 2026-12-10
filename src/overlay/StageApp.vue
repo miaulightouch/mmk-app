@@ -2,7 +2,8 @@
 // The page of the one window over the game (src-tauri/src/overlay.rs makes the window, as big as the game's drawing
 // area): every panel the settings ask for, each where it was placed (StagePanel.vue). The window lets the mouse through
 // but where this page says a panel takes it: all of a panel being placed, and what a pinned one marks with
-// `data-overlay-hit`. The panels that show the game's view go while the game is not in front.
+// `data-overlay-hit`. The panels that show the game's view go while the game is not in front,
+// and the ranking set to show only in a fight goes when the fight is over.
 import { type Component, computed, onMounted, onUnmounted, provide, ref, shallowRef, useTemplateRef } from 'vue'
 import { api, listen } from '@/lib/backend'
 import type { OverlayConfig, StageView } from '@/types'
@@ -11,7 +12,7 @@ import MeterApp from './MeterApp.vue'
 import MinimapApp from './MinimapApp.vue'
 import OverlayApp from './OverlayApp.vue'
 import StagePanel from './StagePanel.vue'
-import { PANELS, STAGE, frameOf, isOn } from './stage'
+import { PANELS, STAGE, showsNow } from './stage'
 
 const PAGES: Record<(typeof PANELS)[number]['widget'], Component> = {
   notice: OverlayApp,
@@ -27,6 +28,8 @@ provide(STAGE, { config, loaded })
 
 /** The game is in front, and the window's height in pixels as the app tells it (0: not told). */
 const front = ref(true)
+/** A fight is going on, as the app tells it. */
+const combat = ref(false)
 const heightPx = ref(0)
 /** The drawing area: css pixels, and its height in pixels. */
 const size = shallowRef({ w: 0, h: 0, px: 0 })
@@ -39,6 +42,7 @@ const resized = () =>
 resized()
 function onStage(s: StageView) {
   front.value = s.front
+  combat.value = s.combat
   heightPx.value = s.height
   resized()
 }
@@ -46,7 +50,7 @@ function onStage(s: StageView) {
 const shown = computed(() => {
   const c = config.value
   if (!c) return []
-  return PANELS.filter((p) => isOn(c, p.widget) && (!frameOf(c, p.widget).pinned || !p.needsGame || front.value))
+  return PANELS.filter((p) => showsNow(c, p, { front: front.value, combat: combat.value }))
 })
 
 /** What takes the mouse, as last told to the app. */

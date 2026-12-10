@@ -22,7 +22,7 @@ use crate::notify::{
     QuietHours,
 };
 use crate::overlay::{
-    AlteringConfig, MeterConfig, MinimapConfig, OverlayConfig, OverlayFrame, RankRow, Ranking,
+    AlteringConfig, Fps, MeterConfig, MinimapConfig, OverlayConfig, OverlayFrame, RankRow, Ranking,
     StageView,
 };
 use crate::profile::ProfileInfo;
@@ -107,6 +107,7 @@ fn generate() -> String {
         Language,
         NotifyConfig,
         OverlayFrame,
+        Fps,
         OverlayConfig,
         MinimapConfig,
         AlteringConfig,

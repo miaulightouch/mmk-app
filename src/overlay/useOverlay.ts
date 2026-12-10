@@ -37,5 +37,8 @@ export function useOverlay<C extends { frame: OverlayFrame }, E>(o: Options<C, E
   })
   onUnmounted(() => stops.forEach((s) => s()))
 
-  return { cfg, pinned: panel.pinned, pin: panel.pin, loaded: stage.loaded }
+  /** The panels' rate (none before the settings are read). */
+  const fps = computed(() => stage.config.value?.fps ?? null)
+
+  return { cfg, fps, pinned: panel.pinned, pin: panel.pin, loaded: stage.loaded }
 }

@@ -6,8 +6,8 @@
 //! being placed (`OverlayFrame::pinned` false: a handle to drag it by, a button to pin it), and what a pinned panel
 //! marks as clickable. Whether the mouse goes through is the whole window's (`set_ignore_cursor_events`), so a watcher
 //! (`watch_cursor`) looks where the cursor is every `CURSOR_EVERY` and sets it. A panel's place is kept against the
-//! game's drawing area (`OverlayFrame::rel_x`), so it can only be inside it; the window follows the game's every
-//! `FOLLOW_EVERY`. With no game window the window covers the main screen, for the notices.
+//! game's drawing area (`OverlayFrame::rel_x`), so it can only be inside it; the window follows the game's once a
+//! frame (`OverlayConfig::fps`), and what the panels show goes to the page at most once a frame. With no game window the window covers the main screen, for the notices.
 //!
 //! The window is there while the settings ask for a panel, or while a notice has something to show.
 use crate::notify::{Channel, Device, Notice, Sink, Undelivered};
@@ -22,8 +22,6 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, Windo
 /// The one window of the panels.
 const STAGE: &str = "ov-stage";
 const PAGE: &str = "index.html#/overlay/stage";
-/// How often the window is put on the game's drawing area again.
-const FOLLOW_EVERY: Duration = Duration::from_millis(400);
 /// How often the cursor is looked at, to let the mouse through or not.
 const CURSOR_EVERY: Duration = Duration::from_millis(16);
 
@@ -90,11 +88,44 @@ impl OverlayFrame {
     }
 }
 
+/// How often the panels are redrawn: what they show goes to the page at most this often, and the window follows the
+/// game's at this rate (Miau 2026-12-10: over the game, the panels' rate matters as much as the game's own).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub enum Fps {
+    #[serde(rename = "10")]
+    F10,
+    #[serde(rename = "15")]
+    F15,
+    #[serde(rename = "30")]
+    F30,
+    #[serde(rename = "60")]
+    F60,
+}
+
+impl Fps {
+    pub fn per_second(self) -> u32 {
+        match self {
+            Fps::F10 => 10,
+            Fps::F15 => 15,
+            Fps::F30 => 30,
+            Fps::F60 => 60,
+        }
+    }
+
+    /// The time between two frames.
+    pub fn every(self) -> Duration {
+        Duration::from_secs(1) / self.per_second()
+    }
+}
+
 /// The floating windows' settings.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct OverlayConfig {
+    /// The panels' rate.
+    pub fps: Fps,
     pub notice: OverlayFrame,
     /// Seconds a notice stays (0: until closed).
     pub notice_secs: u32,
@@ -106,6 +137,8 @@ pub struct OverlayConfig {
 impl Default for OverlayConfig {
     fn default() -> Self {
         Self {
+            // PM 2026-12-10: 30 until the game's frame rate is measured with each.
+            fps: Fps::F30,
             notice: OverlayFrame::default(),
             notice_secs: 8,
             minimap: MinimapConfig::default(),
@@ -187,6 +220,8 @@ pub struct MeterConfig {
     pub rows: u32,
     /// How opaque the window is, percent.
     pub opacity: u32,
+    /// Shown only while a fight is going on (the engine's `in_combat`).
+    pub combat_only: bool,
 }
 
 impl Default for MeterConfig {
@@ -196,6 +231,7 @@ impl Default for MeterConfig {
             frame: OverlayFrame::default(),
             rows: 6,
             opacity: 90,
+            combat_only: false,
         }
     }
 }
@@ -237,6 +273,8 @@ struct Slot {
     ready: AtomicBool,
     /// What came while it was not: notices (each), or the latest of the others (one).
     pending: Mutex<Vec<String>>,
+    /// What it shows waiting to go out (not the notices'; see `Gate`).
+    gate: Mutex<Gate<(&'static str, serde_json::Value)>>,
 }
 
 /// Lets one item through now and then, and keeps the latest of those it holds back, so that the last of a run is not
@@ -306,9 +344,6 @@ pub fn meter_wanted(app: &AppHandle) -> bool {
         .is_some_and(|o| o.meter_on.load(Ordering::Relaxed))
 }
 
-/// The ranking goes out at most this often.
-const RANK_EVERY: Duration = Duration::from_millis(200);
-
 /// Where the window is and what of it takes the mouse, as the cursor watcher needs it.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Hits {
@@ -358,10 +393,10 @@ pub struct Overlay {
     /// The game is in front, and the window's height (pixels): what the page was last told (`stage` event).
     front: AtomicBool,
     height: AtomicU32,
+    /// A fight is going on: what the page was last told.
+    combat: AtomicBool,
     /// The height the page was last told.
     told_h: AtomicU32,
-    /// The ranking waiting to go out (see `Gate`).
-    rank: Mutex<Gate<Ranking>>,
 }
 
 impl Overlay {
@@ -381,6 +416,9 @@ pub struct StageView {
     /// The window's height (pixels): the panels grow and shrink with it. The page's own height in css pixels is
     /// rounded, so it cannot tell this exactly.
     pub height: u32,
+    /// A fight is going on (the engine's status, `in_combat`): a panel set to show only then (`MeterConfig::combat_only`)
+    /// goes when it is over.
+    pub combat: bool,
 }
 
 /// Where the window goes: on the game's drawing area, or with no game window the main screen (for the notices).
@@ -459,17 +497,22 @@ fn place(app: &AppHandle, win: &tauri::WebviewWindow, look: &crate::gamewin::Loo
         (h.origin, h.scale) = ((r.x, r.y), scale);
         st.height.store(r.h.max(1) as u32, Ordering::SeqCst);
     }
+    let combat = app.state::<App>().engine.status.lock().in_combat;
     let st = app.state::<Overlay>();
     let view = StageView {
         front: look.shows_game(),
         height: st.height.load(Ordering::SeqCst),
+        combat,
     };
-    let was = (
-        st.front.swap(view.front, Ordering::SeqCst),
-        st.told_h.swap(view.height, Ordering::SeqCst),
-    );
-    if was != (view.front, view.height) {
-        let _ = app.emit_to(STAGE, "stage", view);
+    let was = StageView {
+        front: st.front.swap(view.front, Ordering::SeqCst),
+        height: st.told_h.swap(view.height, Ordering::SeqCst),
+        combat: st.combat.swap(view.combat, Ordering::SeqCst),
+    };
+    if was != view
+        && let Err(e) = app.emit_to(STAGE, "stage", view)
+    {
+        crate::log::warn(format_args!("overlay: stage: {e}"));
     }
 }
 
@@ -480,7 +523,7 @@ fn watch(app: AppHandle) {
         let app = follower;
         let mut rounds = Rounds::default();
         loop {
-            std::thread::sleep(FOLLOW_EVERY);
+            std::thread::sleep(frame(&app));
             let Some(win) = app.get_webview_window(STAGE) else {
                 continue;
             };
@@ -616,14 +659,59 @@ pub fn show(app: &AppHandle, shown: String) -> Result<(), String> {
     Ok(())
 }
 
-/// The latest of what a panel shows (not a series of them), to the page if the panel listens, else kept for it.
-fn feed(app: &AppHandle, w: Widget, event: &str, data: &impl Serialize) {
+/// The time between two of the panels' frames, as the settings ask.
+fn frame(app: &AppHandle) -> Duration {
+    app.state::<App>().config.lock().overlay.fps.every()
+}
+
+/// The latest of what a panel shows (not a series of them): to the page at most once a frame, the last of a run as
+/// soon as the frame is over (`Gate`).
+fn feed(app: &AppHandle, w: Widget, event: &'static str, data: &impl Serialize) {
+    let v = match serde_json::to_value(data) {
+        Ok(v) => v,
+        Err(e) => {
+            crate::log::warn(format_args!("overlay: {event}: {e}"));
+            return;
+        }
+    };
+    let every = frame(app);
+    let offer = app
+        .state::<Overlay>()
+        .of(w)
+        .gate
+        .lock()
+        .offer(Instant::now(), every, (event, v));
+    match offer {
+        Offer::Send((event, v)) => deliver(app, w, event, v),
+        Offer::Held(None) => {}
+        Offer::Held(Some(wait)) => {
+            let app = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(wait);
+                let held = app
+                    .state::<Overlay>()
+                    .of(w)
+                    .gate
+                    .lock()
+                    .flush(Instant::now());
+                if let Some((event, v)) = held {
+                    deliver(&app, w, event, v);
+                }
+            });
+        }
+    }
+}
+
+/// To the page if the panel listens, else kept for it (the latest only).
+fn deliver(app: &AppHandle, w: Widget, event: &str, v: serde_json::Value) {
     let slot = app.state::<Overlay>();
     let slot = slot.of(w);
     if slot.ready.load(Ordering::SeqCst) {
-        let _ = app.emit_to(STAGE, event, data);
-    } else if let Ok(j) = serde_json::to_string(data) {
-        *slot.pending.lock() = vec![j];
+        if let Err(e) = app.emit_to(STAGE, event, v) {
+            crate::log::warn(format_args!("overlay: {event}: {e}"));
+        }
+    } else {
+        *slot.pending.lock() = vec![v.to_string()];
     }
 }
 
@@ -704,8 +792,7 @@ pub fn ranking(v: &mmk_meter::view::MeterView, rows: usize, pets: bool, own: &[S
     }
 }
 
-/// The fight going on, to the ranking panel if it is on: at most a few times a second, and the last of a run goes out
-/// as soon as the wait is over.
+/// The fight going on, to the ranking panel if it is on (once a frame at most: `feed`).
 pub fn meter(app: &AppHandle, v: &mmk_meter::view::MeterView) {
     let (on, rows, pets, own) = {
         let st = app.state::<App>();
@@ -721,26 +808,7 @@ pub fn meter(app: &AppHandle, v: &mmk_meter::view::MeterView) {
     if !on {
         return;
     }
-    let r = ranking(v, rows, pets, &own);
-    let offer = app
-        .state::<Overlay>()
-        .rank
-        .lock()
-        .offer(Instant::now(), RANK_EVERY, r);
-    match offer {
-        Offer::Send(r) => feed(app, Widget::Meter, "ranking", &r),
-        Offer::Held(None) => {}
-        Offer::Held(Some(wait)) => {
-            let app = app.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(wait);
-                let r = app.state::<Overlay>().rank.lock().flush(Instant::now());
-                if let Some(r) = r {
-                    feed(&app, Widget::Meter, "ranking", &r);
-                }
-            });
-        }
-    }
+    feed(app, Widget::Meter, "ranking", &ranking(v, rows, pets, &own));
 }
 
 /// Notices for their panel, by `Channel::Overlay`; none in quiet hours.
@@ -805,6 +873,7 @@ pub fn overlay_stage(app: AppHandle) -> StageView {
     StageView {
         front: st.front.load(Ordering::SeqCst),
         height: st.told_h.load(Ordering::SeqCst),
+        combat: st.combat.load(Ordering::SeqCst),
     }
 }
 
@@ -904,6 +973,24 @@ mod tests {
         let c = c.clamped();
         assert_eq!((c.notice.scale, c.notice_secs), (50, 300));
         assert_eq!(c.notice.rel_x, Some(1.0));
+    }
+
+    #[test]
+    fn the_rates_are_what_they_say() {
+        let every = |f: Fps| f.every().as_secs_f64();
+        assert!((every(Fps::F10) - 0.1).abs() < 1e-9);
+        assert!((every(Fps::F60) - 1.0 / 60.0).abs() < 1e-9);
+        for (f, s) in [
+            (Fps::F10, "10"),
+            (Fps::F15, "15"),
+            (Fps::F30, "30"),
+            (Fps::F60, "60"),
+        ] {
+            assert_eq!(serde_json::to_value(f).unwrap(), serde_json::json!(s));
+            assert_eq!(f.per_second().to_string(), s);
+        }
+        assert_eq!(OverlayConfig::default().fps, Fps::F30);
+        assert!(serde_json::from_value::<Fps>(serde_json::json!("20")).is_err());
     }
 
     use crate::gamewin::{Look, Rect};
