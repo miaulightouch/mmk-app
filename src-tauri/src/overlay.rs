@@ -1035,7 +1035,6 @@ mod tests {
             crits: 0,
             powerful: 0,
             rapid: 0,
-            double: 0,
             max_hit: 0,
             dps: 0.0,
             share: 0.0,
