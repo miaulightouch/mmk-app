@@ -3,6 +3,7 @@
 import { N, type Key } from '@/lib/i18n'
 import type {
   Character,
+  CharacterProgress,
   EquipSlot,
   Gear,
   InventoryState,
@@ -10,6 +11,11 @@ import type {
   Load,
   Rarity,
 } from '@/types'
+
+/** `c`'s entry among the characters kept, by its key: none while its key is not told (never another's). */
+export function progressOf(c: Character | null | undefined, all: CharacterProgress[]) {
+  return c?.id != null ? all.find((x) => x.id === c.id) : undefined
+}
 
 /** The gear's two columns, top to bottom. */
 export const LEFT: EquipSlot[] = ['weapon', 'head', 'top', 'bottom', 'gloves']

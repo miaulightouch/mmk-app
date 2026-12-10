@@ -7,6 +7,7 @@ const names = {
   2: { title: 'B', description: '', goal: 1, membership: 7, membershipName: '會員甲', start: 0, end: 0 },
 }
 const char = (reset: number): CharacterProgress => ({
+  id: '1',
   name: 'x',
   updated: 0,
   daily: [

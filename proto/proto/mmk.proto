@@ -832,12 +832,15 @@ enum MapObjectKind {
   MAP_OBJECT_KIND_QUEST_ORB = 2;
 }
 
-// Our own character's state: what it is doing, how much it carries, what it wears. Sent whole each time
-// something about it changes; parts not told yet are absent. Since contract 1.20.
+// Our own character's state: how much it carries, what it wears. Sent whole each time something about it changes;
+// parts not told yet are absent. Since contract 1.20.
 message CharacterState {
   // Packet time.
   double t = 1;
-  CharacterActivity activity = 2;
+  // Was "activity" (what the character was busy with, guessed from its actions): wrong too often, no longer sent
+  // (contract 1.21). Its enum, CharacterActivity, is gone with it.
+  reserved 2;
+  reserved "activity";
   // What the bag holds now and can hold (weight), and the same of the two storages; absent: not told yet.
   optional Load bag = 3;
   optional Load account_storage = 4;
@@ -849,23 +852,6 @@ message CharacterState {
   // Level and combat score as the character came into view on its connection (name and job: its Actor).
   optional uint32 level = 8;
   optional uint32 combat_score = 9;
-}
-
-// What the character is busy with, as its last action tells it.
-enum CharacterActivity {
-  // Not told yet.
-  CHARACTER_ACTIVITY_UNSPECIFIED = 0;
-  CHARACTER_ACTIVITY_IDLE = 1;
-  CHARACTER_ACTIVITY_COMBAT = 2;
-  // Gathering of any kind: insects, herbs, wood, ore, water, crops.
-  CHARACTER_ACTIVITY_GATHERING = 3;
-  CHARACTER_ACTIVITY_FISHING = 4;
-  // Crafting, processing and alchemy.
-  CHARACTER_ACTIVITY_CRAFTING = 5;
-  CHARACTER_ACTIVITY_RIDING = 6;
-  // Resting, sitting, eating, playing an instrument.
-  CHARACTER_ACTIVITY_RESTING = 7;
-  CHARACTER_ACTIVITY_DOWN = 8;
 }
 
 // Weight held and how much can be held; either may not be told yet (a storage's weight is told only when it
@@ -1376,7 +1362,7 @@ message HeldEquipment {
   // The "+N" of its enhancement.
   uint32 enhance = 3;
   ItemPlace place = 4;
-  // It is worn now (then it is in the bag).
+  // It is worn now. A worn piece is among those in the bag (so seen in every recording: CONFIRMED there, not a rule the game states).
   bool equipped = 5;
 }
 
