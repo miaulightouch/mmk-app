@@ -188,8 +188,8 @@ const gearTip = (g: Gear) =>
           data-profile
         >
           <!-- Like the game's own HUD: the round portrait (the job's emblem: the app has no picture of the
-               character), the level on a disc at its foot, the title over the name beside it. The game's arc (Mystic
-               Point progress: its maximum is not known) and its bars (HP: the current value is not readable; the
+               character), the level on a disc at its foot, the title over the name beside it. The game's ring (the
+               progress of points other than experience: their maximum is not known) and its bars (HP: the current value is not readable; the
                job's skill resource) are left out. -->
           <div flex items-center gap-3 pb-2 text-left max-w-full data-hud>
             <span relative shrink-0 w-20 h-20>

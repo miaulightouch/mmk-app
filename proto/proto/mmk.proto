@@ -878,8 +878,8 @@ message CharacterState {
   // Level and combat score as the character came into view on its connection (name and job: its Actor).
   optional uint32 level = 8;
   optional uint32 combat_score = 9;
-  // The title shown over the name in the game's HUD (`GameData.titles`): the one in the first of the title slots
-  // (TitleSlots, slot 0), as the character came into view on its connection. Absent: not told, or no title set.
+  // The title shown over the name in the game's HUD (`GameData.titles`): the one in the first of its title slots,
+  // as the character came into view on its connection. Absent: not told, or no title set.
   // Since contract 1.22.
   optional uint32 title = 10;
 }
