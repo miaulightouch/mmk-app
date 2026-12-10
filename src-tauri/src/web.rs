@@ -772,6 +772,14 @@ pub fn https_origin(app: &AppHandle) -> Option<String> {
 /// Serve http and https on one port: a connection that starts with a TLS handshake is https (with Tailscale's
 /// certificate, when there is one), any other is http.
 async fn serve(listener: tokio::net::TcpListener, router: Router, app: AppHandle) {
+    // Names the key's cookie; one not known still names one cookie for this server (logged).
+    let port = match listener.local_addr() {
+        Ok(a) => a.port(),
+        Err(e) => {
+            crate::log::warn(format_args!("web: the port listened on is not known: {e}"));
+            0
+        }
+    };
     loop {
         let stream = match listener.accept().await {
             Ok((s, peer)) => (s, peer),
@@ -791,7 +799,11 @@ async fn serve(listener: tokio::net::TcpListener, router: Router, app: AppHandle
                 return;
             };
             if first[0] != 0x16 {
-                return serve_connection(stream, router.layer(Extension(Tls(false)))).await;
+                return serve_connection(
+                    stream,
+                    router.layer(Extension(Conn { tls: false, port })),
+                )
+                .await;
             }
             let config = match app.state::<Hub>().https.lock().as_ref() {
                 Some(crate::tailscale::Https::Ready { config, .. }) => config.clone(),
@@ -799,7 +811,7 @@ async fn serve(listener: tokio::net::TcpListener, router: Router, app: AppHandle
             };
             let accept = tokio_rustls::TlsAcceptor::from(config).accept(stream);
             if let Ok(Ok(s)) = tokio::time::timeout(Duration::from_secs(10), accept).await {
-                serve_connection(s, router.layer(Extension(Tls(true)))).await;
+                serve_connection(s, router.layer(Extension(Conn { tls: true, port }))).await;
             }
         });
     }
@@ -850,8 +862,11 @@ fn same_key(given: &str, key: &str) -> bool {
             == 0
 }
 
-/// The cookie `/api/session` sets: the key, for what a page loads by address.
-const COOKIE: &str = "mmk_key";
+/// The cookie `/api/session` sets: the key, for what a page loads by address. A browser keeps cookies by host, not
+/// by port, so its name has the port: an MMK on another port of the same PC (a test copy) keeps its own.
+fn cookie_name(port: u16) -> String {
+    format!("mmk_key_{port}")
+}
 /// How long the cookie is kept (400 days, the most browsers keep one); each page opened sets it again.
 const COOKIE_SECS: u64 = 400 * 24 * 3600;
 
@@ -862,9 +877,9 @@ enum Carried {
     /// `x-mmk-key` only: commands, which a page sends itself. A cookie is not taken for them, so a page of another
     /// site (another port of this PC is the same site to a browser) cannot send one with ours.
     Header,
-    /// `x-mmk-key`, or the cookie: what a page loads by address (events, icons, an extension's files), which carries
-    /// no header.
-    HeaderOrCookie,
+    /// `x-mmk-key`, or the cookie of the server on `port`: what a page loads by address (events, icons, an extension's
+    /// files), which carries no header.
+    HeaderOrCookie { port: u16 },
 }
 
 /// The value of cookie `name` in a request's `Cookie` headers.
@@ -885,7 +900,7 @@ fn given_key(headers: &HeaderMap, carried: Carried) -> &str {
     let header = headers.get("x-mmk-key").and_then(|v| v.to_str().ok());
     match carried {
         Carried::Header => header,
-        Carried::HeaderOrCookie => header.or_else(|| cookie(headers, COOKIE)),
+        Carried::HeaderOrCookie { port } => header.or_else(|| cookie(headers, &cookie_name(port))),
     }
     .unwrap_or("")
 }
@@ -906,24 +921,31 @@ fn role(app: &AppHandle, headers: &HeaderMap, carried: Carried) -> Role {
     role_of(given_key(headers, carried), &view, &admin)
 }
 
-fn authorized(app: &AppHandle, headers: &HeaderMap) -> bool {
-    role(app, headers, Carried::HeaderOrCookie) != Role::None
+fn authorized(app: &AppHandle, headers: &HeaderMap, conn: Conn) -> bool {
+    role(app, headers, Carried::HeaderOrCookie { port: conn.port }) != Role::None
 }
 
-/// Whether a connection came over https (the tailnet's), on each of its requests: a cookie set over it is `Secure`.
+/// A connection, on each of its requests: whether it came over https (the tailnet's; a cookie set over it is
+/// `Secure`), and the port it came to.
 #[derive(Clone, Copy)]
-struct Tls(bool);
+struct Conn {
+    tls: bool,
+    port: u16,
+}
 
 /// The cookie that lets what a page loads by address in, for a request that gave a key in `x-mmk-key`.
-fn session_cookie(key: &str, tls: bool) -> String {
-    let secure = if tls { "; Secure" } else { "" };
-    format!("{COOKIE}={key}; Path=/; Max-Age={COOKIE_SECS}; HttpOnly; SameSite=Strict{secure}")
+fn session_cookie(key: &str, conn: Conn) -> String {
+    let (name, secure) = (
+        cookie_name(conn.port),
+        if conn.tls { "; Secure" } else { "" },
+    );
+    format!("{name}={key}; Path=/; Max-Age={COOKIE_SECS}; HttpOnly; SameSite=Strict{secure}")
 }
 
 /// A page opened with a key: answers with the cookie its events, icons and extension pages are loaded with.
 async fn session(
     AxState(app): AxState<AppHandle>,
-    Extension(Tls(tls)): Extension<Tls>,
+    Extension(conn): Extension<Conn>,
     headers: HeaderMap,
 ) -> Response {
     if role(&app, &headers, Carried::Header) == Role::None {
@@ -932,7 +954,7 @@ async fn session(
     let key = given_key(&headers, Carried::Header);
     (
         StatusCode::NO_CONTENT,
-        [(header::SET_COOKIE, session_cookie(key, tls))],
+        [(header::SET_COOKIE, session_cookie(key, conn))],
     )
         .into_response()
 }
@@ -1000,10 +1022,11 @@ fn denied() -> Response {
 
 async fn events(
     AxState(app): AxState<AppHandle>,
+    Extension(conn): Extension<Conn>,
     headers: HeaderMap,
     Query(q): Query<HashMap<String, String>>,
 ) -> Response {
-    if !authorized(&app, &headers) {
+    if !authorized(&app, &headers, conn) {
         return denied();
     }
     let hub = app.state::<Hub>();
@@ -1075,9 +1098,10 @@ async fn call(
 async fn icon(
     AxState(app): AxState<AppHandle>,
     Path((kind, name)): Path<(String, String)>,
+    Extension(conn): Extension<Conn>,
     headers: HeaderMap,
 ) -> Response {
-    if !authorized(&app, &headers) {
+    if !authorized(&app, &headers, conn) {
         return denied();
     }
     match crate::game::icon_bytes(&format!("{kind}/{name}")) {
@@ -1097,9 +1121,10 @@ async fn icon(
 async fn ext_file(
     AxState(app): AxState<AppHandle>,
     Path((id, path)): Path<(String, String)>,
+    Extension(conn): Extension<Conn>,
     headers: HeaderMap,
 ) -> Response {
-    if !authorized(&app, &headers) {
+    if !authorized(&app, &headers, conn) {
         return denied();
     }
     match crate::ext::file(&app, &format!("/{id}/{path}")) {
@@ -1250,19 +1275,41 @@ mod tests {
     #[test]
     fn commands_take_the_key_from_the_header_only_and_what_is_loaded_by_address_from_the_cookie_too()
      {
-        let both = headers(&[("x-mmk-key", "h"), ("cookie", "mmk_key=c")]);
+        let both = headers(&[
+            ("x-mmk-key", "h"),
+            ("cookie", "mmk_key_16800=c; mmk_key_16801=d"),
+        ]);
         assert_eq!(given_key(&both, Carried::Header), "h");
-        assert_eq!(given_key(&both, Carried::HeaderOrCookie), "h");
-        let cookie_only = headers(&[("cookie", "mmk_key=c")]);
+        assert_eq!(
+            given_key(&both, Carried::HeaderOrCookie { port: 16800 }),
+            "h"
+        );
+        let cookie_only = headers(&[("cookie", "mmk_key_16800=c; mmk_key_16801=d")]);
         assert_eq!(given_key(&cookie_only, Carried::Header), "");
-        assert_eq!(given_key(&cookie_only, Carried::HeaderOrCookie), "c");
+        assert_eq!(
+            given_key(&cookie_only, Carried::HeaderOrCookie { port: 16800 }),
+            "c"
+        );
         assert_eq!(
             role_of(given_key(&cookie_only, Carried::Header), "c", "a"),
             Role::None
         );
         assert_eq!(
-            role_of(given_key(&cookie_only, Carried::HeaderOrCookie), "c", "a"),
+            role_of(
+                given_key(&cookie_only, Carried::HeaderOrCookie { port: 16800 }),
+                "c",
+                "a"
+            ),
             Role::View
+        );
+        // Another MMK on this PC (another port) has its own.
+        assert_eq!(
+            given_key(&cookie_only, Carried::HeaderOrCookie { port: 16801 }),
+            "d"
+        );
+        assert_eq!(
+            given_key(&cookie_only, Carried::HeaderOrCookie { port: 16802 }),
+            ""
         );
     }
 
@@ -1277,12 +1324,27 @@ mod tests {
 
     #[test]
     fn the_cookie_is_for_the_server_only_and_secure_over_https() {
-        let c = session_cookie("k1", false);
+        let c = session_cookie(
+            "k1",
+            Conn {
+                tls: false,
+                port: 16800,
+            },
+        );
         assert_eq!(
             c,
-            format!("mmk_key=k1; Path=/; Max-Age={COOKIE_SECS}; HttpOnly; SameSite=Strict")
+            format!("mmk_key_16800=k1; Path=/; Max-Age={COOKIE_SECS}; HttpOnly; SameSite=Strict")
         );
-        assert_eq!(session_cookie("k1", true), format!("{c}; Secure"));
+        assert_eq!(
+            session_cookie(
+                "k1",
+                Conn {
+                    tls: true,
+                    port: 16800
+                }
+            ),
+            format!("{c}; Secure")
+        );
     }
     #[test]
     fn health_is_for_this_pc_only() {
