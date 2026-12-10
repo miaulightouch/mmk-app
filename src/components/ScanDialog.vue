@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Scan the QR code of the host's link (用手機開啟) with the camera, to take its access key: an app added to a phone's
+// Scan the QR code of the host's link (用行動裝置開啟) with the camera, to take its access key: an app added to a phone's
 // home screen keeps its own storage, apart from the browser's, so the key from the first link is not there. A link
 // can also be pasted, where there is no camera to use.
 import jsQR from 'jsqr'
