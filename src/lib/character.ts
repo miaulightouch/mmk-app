@@ -1,6 +1,6 @@
 // What the character page shows of our character (views/CharacterPage.vue): its gear in two columns as the game lays
 // it out around the character, and how much it carries.
-import { N, type Key } from '@/lib/i18n'
+import { N, t, type Key } from '@/lib/i18n'
 import type {
   Character,
   CharacterProgress,
@@ -49,12 +49,14 @@ export function others(c: Character | null): Gear[] {
 const num = (x: number, digits: number) =>
   x.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: digits })
 
-/** "869.7 / 1,230", with what is not known as "?"; null if neither is. */
+/** "869.7 / 1,230" (items.load), with what is not known as items.loadUnknown; null if neither is known. */
 export function loadText(l: Load | null | undefined): string | null {
   if (!l || (l.weight == null && l.capacity == null)) return null
-  const w = l.weight == null ? '?' : num(l.weight, 1)
-  const c = l.capacity == null ? '?' : num(l.capacity, 1)
-  return `${w} / ${c}`
+  const unknown = t('items.loadUnknown')
+  return t('items.load', {
+    weight: l.weight == null ? unknown : num(l.weight, 1),
+    capacity: l.capacity == null ? unknown : num(l.capacity, 1),
+  })
 }
 
 /** How full (0–1; null when not known). */

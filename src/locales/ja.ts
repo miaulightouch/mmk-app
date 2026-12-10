@@ -471,6 +471,8 @@ export default {
   'items.characterStorage': 'キャラクター倉庫',
   'items.empty': 'ここにアイテムはありません。',
   'items.itemLabel': 'アイテム {key}',
+  'items.load': '{weight} / {capacity}',
+  'items.loadUnknown': '?',
   'items.noWallet': 'まだ所持金が届いていません。キャラクターがログインすると表示されます。',
   'items.weight': '重量',
 
