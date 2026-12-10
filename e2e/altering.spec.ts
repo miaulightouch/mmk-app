@@ -2,6 +2,7 @@
 // percent and time left (counting down for the one being made, its own length for one waiting); the facility's time
 // left in all; the idle ones named in one line.
 import { expect, open, test } from './lib'
+import { L, pattern } from './text'
 
 test('altering: each work with how far it is and the time it has left', async ({ page }) => {
   await open(page)
@@ -16,23 +17,23 @@ test('altering: each work with how far it is and the time it has left', async ({
   await expect(metal.locator('[data-work]')).toHaveCount(3)
   // One done (its result to take), one half made, one not started.
   await expect(metal.locator('[data-work][data-done]')).toHaveCount(1)
-  await expect(metal.locator('[data-done] [data-left]')).toHaveText('可領取')
+  await expect(metal.locator('[data-done] [data-left]')).toHaveText(L('altering.ready'))
   await expect(metal.locator('[data-percent]')).toHaveText(['100%', '50%', '0%'])
-  await expect(metal.locator('[data-total]')).toContainText(/全部完成 2:59:\d\d/)
+  await expect(metal.locator('[data-total]')).toContainText(pattern('altering.allDoneIn', {}, '2:59:\\d\\d'))
   // Leather as a recording told it: three done, the fourth at 45%, two waiting.
   const leather = facilities.nth(3)
   await expect(leather.locator('[data-percent]')).toHaveText(['100%', '100%', '100%', '45%', '0%', '0%'])
-  await expect(leather.locator('[data-total]')).toContainText(/全部完成 10:53:\d\d/)
+  await expect(leather.locator('[data-total]')).toContainText(pattern('altering.allDoneIn', {}, '10:53:\\d\\d'))
   const idle = page.locator('[data-facility][data-idle]')
-  await expect(idle.locator('header b')).toHaveText(['布料加工', '藥品加工', '食材加工'])
+  await expect(idle.locator('header b')).toHaveText([L('altering.clothProcessing'), L('altering.medicineProcessing'), L('altering.ingredientProcessing')])
   // Each facility's own icon before its name, as the game data names it; none where it names none (food).
   await expect(facilities.locator('header b')).toHaveText([
-    '金屬加工',
-    '木材加工',
-    '布料加工',
-    '皮革加工',
-    '藥品加工',
-    '食材加工',
+    L('altering.metalProcessing'),
+    L('altering.woodProcessing'),
+    L('altering.clothProcessing'),
+    L('altering.leatherProcessing'),
+    L('altering.medicineProcessing'),
+    L('altering.ingredientProcessing'),
   ])
   const icons = await facilities.evaluateAll((fs) =>
     fs.map((f) => {
@@ -48,7 +49,7 @@ test('altering: each work with how far it is and the time it has left', async ({
     'facility/facility_altering_herb.png',
     '',
   ])
-  await expect(idle).toContainText(['目前沒有加工中的項目。', '目前沒有加工中的項目。', '目前沒有加工中的項目。'])
+  await expect(idle).toContainText([L('altering.empty'), L('altering.empty'), L('altering.empty')])
   await expect(idle.locator('[data-count], [data-total], [data-work]')).toHaveCount(0)
 
   // Only the work being made counts down; the one waiting its turn shows its own length (2 h, not counting the hour
@@ -60,9 +61,9 @@ test('altering: each work with how far it is and the time it has left', async ({
   const waiting = metal.locator('[data-work]').nth(2).locator('[data-left]')
   await expect(waiting).toHaveText('2:00:00')
   await expect(leather.locator('[data-left]')).toHaveText([
-    '可領取',
-    '可領取',
-    '可領取',
+    L('altering.ready'),
+    L('altering.ready'),
+    L('altering.ready'),
     /^3:2[78]:\d\d$/,
     '6:20:00',
     '1:05:00',
@@ -168,7 +169,7 @@ test('altering: each work with how far it is and the time it has left', async ({
 
   // A character with none told yet.
   await page.getByRole('button', { name: '小號' }).click()
-  await expect(page.locator('[data-empty]')).toContainText('還沒有加工資料')
+  await expect(page.locator('[data-empty]')).toContainText(L('altering.noData'))
 })
 
 test('altering: a long name takes two lines on a phone, shared evenly, the works of a row level', async ({ page }) => {

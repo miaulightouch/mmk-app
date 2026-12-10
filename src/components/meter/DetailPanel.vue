@@ -128,7 +128,7 @@ const views = computed(() => {
     <div v-for="v in views" :key="v.kind" overflow-auto min-h-0 class="max-sm:max-h-96 short:max-h-60">
       <!-- Columns fit their content; the damage bar takes the rest. Header cells stick on their own (a sticky
            header row leaves a gap on iOS); the line under them is drawn inside, so it moves with them. -->
-      <table w-full text-xs class="border-separate border-spacing-0">
+      <table w-full text-xs class="border-separate border-spacing-0" data-detail-table>
         <thead>
           <tr text-muted>
             <th v-for="(h, i) in HEADS[v.kind]" :key="h" :class="[TH, i === 0 ? 'w-px' : i === 1 ? '' : EXTRA]">{{ t(h) }}</th>

@@ -3,6 +3,7 @@
 // is told). What the host sends, and how, is src-tauri/src/push.rs's own tests (the RFC's vectors, a fake service).
 import type { Page } from '@playwright/test'
 import { expect, open, test } from './lib'
+import { L } from './text'
 
 /** What a phone's browser has for push, made up: no permission asked of anyone, and a subscription to nowhere. */
 async function fakeBrowser(
@@ -58,49 +59,51 @@ async function fakeBrowser(
 
 const phoneSettings = async (page: Page) => {
   await page.evaluate(() => (location.hash = '#/settings?tab=notify'))
-  await expect(page.getByRole('heading', { name: '通知' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: L('common.notifications') })).toBeVisible()
 }
 
 test('a phone turns push on, tries it and turns it off', async ({ page }) => {
   await fakeBrowser(page)
   await open(page, { viewer: true })
   await phoneSettings(page)
-  await expect(page.getByText('關掉頁面也收得到。')).toBeVisible()
-  await page.getByRole('button', { name: '在這支手機啟用推播' }).click()
-  await expect(page.getByText('這支手機已啟用推播。')).toBeVisible()
+  await expect(page.getByText(L('viewerSettings.pushWorksClosed'))).toBeVisible()
+  await page.getByRole('button', { name: L('viewerSettings.enablePush') }).click()
+  await expect(page.getByText(L('viewerSettings.pushEnabled'))).toBeVisible()
   // The host keeps it by this device’s id (the stand-in answers for it, so a reload would forget): a try is asked for this device.
-  await page.getByRole('button', { name: '測試推播' }).click()
-  await expect(page.getByRole('status').filter({ hasText: '已發出' })).toBeVisible()
+  await page.getByRole('button', { name: L('viewerSettings.testPush') }).click()
+  await expect(page.getByRole('status').filter({ hasText: L('settings.notify.sent') })).toBeVisible()
   const id = await page.evaluate(() => localStorage.getItem('mmk.deviceId'))
   expect(
     await page.evaluate(() => (window as unknown as { __fixturePushTests?: string[] }).__fixturePushTests),
   ).toEqual([id])
-  await page.getByRole('button', { name: '關閉推播' }).click()
-  await expect(page.getByRole('button', { name: '在這支手機啟用推播' })).toBeVisible()
+  await page.getByRole('button', { name: L('viewerSettings.disablePush') }).click()
+  await expect(page.getByRole('button', { name: L('viewerSettings.enablePush') })).toBeVisible()
 })
 
 test('a refused permission is told, with where to allow it', async ({ page }) => {
   await fakeBrowser(page, { permission: 'denied' })
   await open(page, { viewer: true })
   await phoneSettings(page)
-  await expect(page.getByText('這支手機拒絕了通知權限。請到手機的設定裡允許 MMK 的通知，再回來啟用。')).toBeVisible()
-  await expect(page.getByRole('button', { name: '在這支手機啟用推播' })).toHaveCount(0)
+  await expect(page.getByText(L('viewerSettings.permissionDenied'))).toBeVisible()
+  await expect(page.getByRole('button', { name: L('viewerSettings.enablePush') })).toHaveCount(0)
 })
 
 test('an iPhone’s Safari page is sent to the home screen', async ({ page }) => {
   await fakeBrowser(page, { ios: true, push: false })
   await open(page, { viewer: true })
   await phoneSettings(page)
-  await expect(page.getByText(/加入主畫面/)).toBeVisible()
-  await expect(page.getByRole('button', { name: '在這支手機啟用推播' })).toHaveCount(0)
+  await expect(page.getByText(L('viewerSettings.iphoneHint'))).toBeVisible()
+  await expect(page.getByRole('button', { name: L('viewerSettings.enablePush') })).toHaveCount(0)
 })
 
 test('the host says how many phones have push, and offers it as a place to send', async ({ page }) => {
   await open(page, { viewer: false })
   test.skip(await page.evaluate(() => new URLSearchParams(location.search).has('viewer')), 'the host’s window')
   await page.evaluate(() => (location.hash = '#/settings?tab=notify'))
-  await expect(page.getByText(/已啟用 0 支/)).toBeVisible()
-  const push = page.getByRole('group', { name: '加工單件完成：通知到哪裡' }).getByRole('button', { name: /^手機推播/ })
+  await expect(page.getByText(L('settings.notify.pushHint', { n: 0 }))).toBeVisible()
+  const push = page
+    .getByRole('group', { name: L('settings.notify.whereFor', { name: L('common.processingEach') }) })
+    .getByRole('button', { name: new RegExp(`^${L('settings.notify.channelPush')}`) })
   await push.click()
   await expect(push).toHaveAttribute('aria-pressed', 'true')
 })
