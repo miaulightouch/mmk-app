@@ -153,7 +153,6 @@ pub struct InventoryState {
     /// Gems and runes held.
     pub socketables: Vec<SocketableStockState>,
     /// Every piece of equipment held, worn or not.
-    #[serde(default)]
     pub equipment: Vec<HeldEquipmentState>,
 }
 
@@ -944,6 +943,46 @@ mod tests {
         assert_eq!(
             std::fs::read(tmp.path().join("progress.json.bad")).unwrap(),
             old
+        );
+    }
+
+    #[test]
+    fn equipment_held_is_kept_with_its_place() {
+        let held = |id, place: v1::ItemPlace, equipped| v1::HeldEquipment {
+            id,
+            key: 7,
+            enhance: 3,
+            place: place as i32,
+            equipped,
+        };
+        let r = v1::Records {
+            inventory: Some(v1::InventoryRecords {
+                equipment: vec![
+                    held(u64::MAX, v1::ItemPlace::Bag, true),
+                    held(2, v1::ItemPlace::AccountStorage, false),
+                    held(3, v1::ItemPlace::CharacterStorage, false),
+                    held(4, v1::ItemPlace::Unspecified, false),
+                ],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let got: Vec<(String, ItemPlace, bool)> = Records::from(&r)
+            .inventory
+            .unwrap()
+            .equipment
+            .into_iter()
+            .map(|e| (e.id, e.place, e.equipped))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                // The whole instance, as a string: it does not fit a JS number.
+                (u64::MAX.to_string(), ItemPlace::Bag, true),
+                ("2".into(), ItemPlace::AccountStorage, false),
+                ("3".into(), ItemPlace::CharacterStorage, false),
+                ("4".into(), ItemPlace::Unknown, false),
+            ]
         );
     }
 }
