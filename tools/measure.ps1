@@ -1,7 +1,8 @@
 # Runs MMK for a while and reports the app's own per-second status (latency, CPU, RAM of
 # MMK + its WebView2 processes), averaged over the run after a warm-up.
 # usage: pwsh tools/measure.ps1 -Exe <MMK.exe> [-Seconds 40] [-Replay file.pcap,1] [-BrowserArgs "..."]
-# -Replay needs a dev build (npm run build); a release build only measures live capture.
+# -Replay and -BrowserArgs need a dev build (npm run build); a release build only measures live capture, and removes
+# WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS at start (src-tauri/src/debugging.rs).
 param([string]$Exe, [int]$Seconds = 40, [int]$Warmup = 10, [string]$Replay, [string]$BrowserArgs)
 $log = Join-Path $env:TEMP "mmk-measure-$PID.jsonl"
 Remove-Item $log -ErrorAction SilentlyContinue

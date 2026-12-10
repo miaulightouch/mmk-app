@@ -987,7 +987,7 @@ impl Store {
 }
 
 pub fn load(path: &Path) -> Store {
-    std::fs::read(path)
+    crate::fs::read_file(path)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default()

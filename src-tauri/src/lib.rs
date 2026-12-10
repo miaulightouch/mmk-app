@@ -3,6 +3,7 @@ mod chat;
 mod commands;
 mod config;
 mod core_dl;
+mod debugging;
 mod dev;
 mod engine;
 mod ext;
@@ -124,6 +125,9 @@ struct App {
     icons: Arc<AtomicBool>,
     config: Mutex<Config>,
     config_path: PathBuf,
+    /// `config_path` was there but could not be opened at start: it is not written over this run
+    /// ([`crate::fs::Kept::Unreadable`]).
+    config_unreadable: bool,
     /// `gpu_acceleration` as it was at start.
     gpu: bool,
     /// Saved fights viewers are playing again.
@@ -147,6 +151,13 @@ impl App {
 }
 
 fn save_config(app: &App) -> Result<(), Msg> {
+    if app.config_unreadable {
+        log::warn(format_args!(
+            "config: {} could not be opened at start; not written over",
+            app.config_path.display()
+        ));
+        return Err(Msg::key("err.config.unreadable"));
+    }
     let mut c = app.config.lock().clone();
     // Each account's own are in its profile (`barter.json`), not in the settings.
     c.barter = None;
@@ -306,7 +317,12 @@ fn set_prefs(app: AppHandle, state: State<'_, App>, prefs: Prefs) -> Result<(), 
 
 /// The barter page's choices, changed from any device (a viewer too: it is a list on a page, not a setting of the PC).
 #[tauri::command]
-fn set_barter(app: AppHandle, state: State<'_, App>, barter: BarterTrack) -> Result<(), Msg> {
+fn set_barter(
+    app: AppHandle,
+    state: State<'_, App>,
+    found: State<'_, Arc<fs::Found>>,
+    barter: BarterTrack,
+) -> Result<(), Msg> {
     if state.config.lock().barter.as_ref() == Some(&barter) {
         return Ok(());
     }
@@ -316,8 +332,13 @@ fn set_barter(app: AppHandle, state: State<'_, App>, barter: BarterTrack) -> Res
         s.known().then(|| s.dir().to_path_buf())
     };
     let dir = dir.ok_or(Msg::key("err.config.accountUnknown"))?;
+    let path = profile::barter(&dir);
+    // One there that cannot be opened is not written over (one that does not read is set aside first).
+    if !fs::load_json::<BarterTrack>("barter", &path, &found).writable() {
+        return Err(Msg::key("err.barter.unreadable"));
+    }
     let b = serde_json::to_vec_pretty(&barter).map_err(Msg::text)?;
-    fs::write_atomic(&profile::barter(&dir), &b).map_err(Msg::text)?;
+    fs::write_atomic(&path, &b).map_err(Msg::text)?;
     state.config.lock().barter = Some(barter.clone());
     web::emit(&app, "barter", barter);
     Ok(())
@@ -325,7 +346,8 @@ fn set_barter(app: AppHandle, state: State<'_, App>, barter: BarterTrack) -> Res
 
 /// The profile in use changed (profile.rs): its barter shops followed, fights and missions shown.
 pub(crate) fn profile_changed(app: &AppHandle) {
-    let Some(st) = app.try_state::<App>() else {
+    let (Some(st), Some(found)) = (app.try_state::<App>(), app.try_state::<Arc<fs::Found>>())
+    else {
         return;
     };
     let (dir, info) = {
@@ -333,8 +355,11 @@ pub(crate) fn profile_changed(app: &AppHandle) {
         (s.known().then(|| s.dir().to_path_buf()), s.info())
     };
     if let Some(dir) = dir {
-        let path = profile::barter(&dir);
-        let barter: Option<BarterTrack> = crate::fs::read_json("barter", &path);
+        let barter = match fs::load_json::<BarterTrack>("barter", &profile::barter(&dir), &found) {
+            fs::Kept::Read(b) => Some(b),
+            // Nothing kept, set aside, or not opened (logged; `set_barter` does not write over it).
+            _ => None,
+        };
         st.config.lock().barter = barter.clone();
         web::emit(app, "barter", barter.unwrap_or_default());
     }
@@ -647,7 +672,11 @@ fn character(state: State<'_, App>) -> character::Character {
 /// The guild channel's lines heard (see chat.rs): the newest that match, or the ones before `before`, of the
 /// guild and game service asked for.
 #[tauri::command]
-fn guild_chat(state: State<'_, App>, q: chat::ChatQuery) -> chat::ChatPage {
+fn guild_chat(
+    state: State<'_, App>,
+    found: State<'_, Arc<fs::Found>>,
+    q: chat::ChatQuery,
+) -> chat::ChatPage {
     let (active, root) = {
         let s = state.engine.store().lock();
         (s.region(), s.root().to_path_buf())
@@ -656,7 +685,7 @@ fn guild_chat(state: State<'_, App>, q: chat::ChatQuery) -> chat::ChatPage {
     match q.region.as_deref().filter(|r| *r != active) {
         Some(r) => profile::of_region(&root, r)
             .first()
-            .map(|d| chat::ChatBook::load(d).query(&q))
+            .map(|d| chat::ChatBook::load(d, &found).query(&q))
             .unwrap_or_default(),
         None => state.engine.tracker.lock().chat.query(&q),
     }
@@ -664,7 +693,7 @@ fn guild_chat(state: State<'_, App>, q: chat::ChatQuery) -> chat::ChatPage {
 
 /// The guilds whose lines are kept, by game service.
 #[tauri::command]
-fn guild_chat_guilds(state: State<'_, App>) -> chat::ChatGuilds {
+fn guild_chat_guilds(state: State<'_, App>, found: State<'_, Arc<fs::Found>>) -> chat::ChatGuilds {
     let (active, root) = {
         let s = state.engine.store().lock();
         (s.region(), s.root().to_path_buf())
@@ -674,6 +703,7 @@ fn guild_chat_guilds(state: State<'_, App>) -> chat::ChatGuilds {
         &state.engine.tracker.lock().chat,
         &region::REGIONS,
         |r| profile::of_region(&root, r).into_iter().next(),
+        &found,
     )
 }
 
@@ -831,6 +861,13 @@ fn dye_unknown_icons() -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Kept files found not to read or open since MMK started ([`fs::Found::told`]), for the status bar of a page that
+/// starts after they were found.
+#[tauri::command]
+fn kept_problems(found: State<'_, Arc<fs::Found>>) -> Vec<web::Problem> {
+    found.told()
+}
+
 /// Whether skill and job icons can be loaded from icon://.
 #[tauri::command]
 fn icons_ready(state: State<'_, App>) -> bool {
@@ -903,7 +940,7 @@ commands::commands! {
     set_prefs,
     // The barter page's list: any viewer may change it.
     set_barter => |app, args| {
-        set_barter(app.clone(), app.state(), args.get("barter")?).map_err(commands::Refused::Failed)?;
+        set_barter(app.clone(), app.state(), app.state(), args.get("barter")?).map_err(commands::Refused::Failed)?;
         commands::ok(())
     },
     // After a setting that restarts capture was saved from a viewer.
@@ -931,12 +968,14 @@ commands::commands! {
     game_names => |app, args| commands::ok(game_names(app.state())),
     place_spots => |app, args| commands::ok(place_spots(app.state())),
     icons_ready => |app, args| commands::ok(icons_ready(app.state())),
+    // Kept files found not to read or open since start (fs.rs), for the status bar of a page that starts later.
+    kept_problems => |app, _args| commands::ok(kept_problems(app.state())),
     dye_unknown_icons,
     progress => |app, args| commands::ok(progress(app.state())),
     progress_now => |app, args| commands::ok(progress_now(app.state())),
     character => |app, args| commands::ok(character(app.state())),
-    guild_chat => |app, args| commands::ok(guild_chat(app.state(), args.get("q")?)),
-    guild_chat_guilds => |app, _args| commands::ok(guild_chat_guilds(app.state())),
+    guild_chat => |app, args| commands::ok(guild_chat(app.state(), app.state(), args.get("q")?)),
+    guild_chat_guilds => |app, _args| commands::ok(guild_chat_guilds(app.state(), app.state())),
     notifications => |app, args| commands::ok(notifications(app, args.get("device")?)),
     // This device's own: any viewer.
     notify_device => |app, args| {
@@ -1202,6 +1241,7 @@ pub fn run() {
         );
         return;
     }
+    let debugging = debugging::guard();
     update::after_start();
     tauri::Builder::default()
         // One instance: a second one would capture and save the same fights again, and its WebView
@@ -1232,7 +1272,7 @@ pub fn run() {
         .register_uri_scheme_protocol("ext", |ctx, req| {
             ext::response(ctx.app_handle(), req.uri().path())
         })
-        .setup(|app| {
+        .setup(move |app| {
             // `--web on|off` and `--quit` are for an MMK already running; with none, there is nothing to do.
             let args: Vec<String> = std::env::args().collect();
             if web_arg(&args).is_some() || quit_arg(&args) {
@@ -1240,8 +1280,18 @@ pub fn run() {
             }
             let data_dir = data_dir(app.handle())?;
             log::init(&data_dir);
+            // Kept files found not to read or open, from the first read on: told to pages as they are found, and
+            // asked for by those that start later (`kept_problems`).
+            let found = Arc::new(fs::Found::default());
+            found.listen(app.handle());
+            app.manage(found.clone());
+            if let Some(line) = debugging::told(&debugging) {
+                log::warn(format_args!("{line}"));
+            }
             let config_path = data_dir.join("config.json");
-            let mut config = load_config(&config_path).clamped();
+            let kept = load_config(&config_path, &found);
+            let config_unreadable = !kept.writable();
+            let mut config = kept.or_default().clamped();
             let new_key = config.web_key.is_empty();
             if new_key {
                 config.web_key = web::new_key();
@@ -1272,7 +1322,12 @@ pub fn run() {
             config.last_region = dirs.region.into();
             let default_captures_dir = dirs.captures();
             // Each account's data apart (profile.rs): none known until the game tells whose it is.
-            let store = profile::Store::open(dirs.profiles(), dirs.region, config.history_days);
+            let store = profile::Store::open(
+                dirs.profiles(),
+                dirs.region,
+                config.history_days,
+                found.clone(),
+            );
             let engine = Engine::new(config.idle_secs, store);
             // Each account's list is in its profile (`profile_changed`): the settings' is not read.
             config.barter = None;
@@ -1324,7 +1379,7 @@ pub fn run() {
             let in_tray = config.start_in_tray;
             // Web Push's key and subscriptions, and the notices' list and devices, are the host's and the devices' (not a game
             // account's): the data folder itself.
-            app.manage(push::Push::load(data_dir.join("push.json")));
+            app.manage(push::Push::load(data_dir.join("push.json"), &found));
             app.manage(overlay::Overlay::default());
             app.manage(notify::Notifier::new(
                 data_dir.join("notify.json"),
@@ -1343,6 +1398,7 @@ pub fn run() {
                 icons,
                 config: Mutex::new(config),
                 config_path,
+                config_unreadable,
                 gpu,
                 replays: Default::default(),
                 ext_ui,
@@ -1451,15 +1507,44 @@ mod tests {
         tempfile::tempdir().unwrap()
     }
 
+    /// The settings as this build writes them read back; any other shape (a value missing, of another type, or
+    /// unknown) is set aside whole, not read in part (no settings from an older build are carried over: F24).
     #[test]
-    fn settings_that_cannot_be_read_keep_the_others() {
+    fn settings_read_back_whole_and_another_shape_is_set_aside() {
+        use crate::fs::Kept;
         let d = dir();
         let p = d.path().join("config.json");
-        std::fs::write(&p, r#"{"chartStep": 0.1, "webEnabled": true, "idleSecs": "long", "captureLimitBy": "weeks", "later": 1}"#).unwrap();
-        let c = load_config(&p);
-        assert_eq!(c.chart_step, 0.1);
-        assert!(c.web_enabled);
-        assert_eq!(c.idle_secs, Config::default().idle_secs);
+        let mine = Config {
+            chart_step: 0.1,
+            web_enabled: true,
+            close_action: CloseAction::Exit,
+            ..Config::default()
+        };
+        std::fs::write(&p, serde_json::to_vec(&mine).unwrap()).unwrap();
+        let Kept::Read(c) = load_config(&p, &crate::fs::Found::default()) else {
+            panic!("not read")
+        };
+        assert_eq!(
+            serde_json::to_value(&c).unwrap(),
+            serde_json::to_value(&mine).unwrap()
+        );
+        for other in [
+            r#"{"chartStep": 0.1}"#.to_string(),
+            serde_json::to_string(&mine)
+                .unwrap()
+                .replace(r#""closeAction":"exit""#, r#""closeAction":"minimize""#),
+        ] {
+            std::fs::write(&p, &other).unwrap();
+            assert!(
+                matches!(
+                    load_config(&p, &crate::fs::Found::default()),
+                    Kept::SetAside(_)
+                ),
+                "{other}"
+            );
+            assert!(!p.exists());
+            std::fs::remove_file(d.path().join("config.json.bad")).unwrap();
+        }
     }
 
     #[test]
@@ -1474,30 +1559,13 @@ mod tests {
         let on = browser_args(base, true);
         assert!(!on.contains("gpu"), "{on}");
         assert!(on.contains("--disable-features=msWebOOUI"), "{on}");
-        // Older settings files: off.
-        let d = dir();
-        let p = d.path().join("config.json");
-        std::fs::write(&p, r#"{"chartStep": 0.1}"#).unwrap();
-        assert!(!load_config(&p).gpu_acceleration);
-        std::fs::write(&p, r#"{"gpuAcceleration": true}"#).unwrap();
-        assert!(load_config(&p).gpu_acceleration);
     }
 
     #[test]
     fn closing_the_window_keeps_mmk_in_the_tray_unless_set_otherwise() {
-        let d = dir();
-        let p = d.path().join("config.json");
-        // Older settings files: to the tray, the window shown at start.
-        std::fs::write(&p, r#"{"chartStep": 0.1}"#).unwrap();
-        let c = load_config(&p);
+        let c = Config::default();
         assert_eq!(c.close_action, CloseAction::Tray);
         assert!(!c.start_in_tray);
-        std::fs::write(&p, r#"{"closeAction": "exit", "startInTray": true}"#).unwrap();
-        let c = load_config(&p);
-        assert_eq!(c.close_action, CloseAction::Exit);
-        assert!(c.start_in_tray);
-        std::fs::write(&p, r#"{"closeAction": "minimize"}"#).unwrap();
-        assert_eq!(load_config(&p).close_action, CloseAction::Tray);
     }
 
     #[test]
@@ -1517,11 +1585,7 @@ mod tests {
             .display()
             .to_string();
         assert_eq!(c(&format!("  {abs} ")), abs);
-        // Older settings files: the data folder's.
-        let d = dir();
-        let p = d.path().join("config.json");
-        std::fs::write(&p, r#"{"saveCaptures": true}"#).unwrap();
-        assert_eq!(load_config(&p).capture_dir, "");
+        assert_eq!(Config::default().capture_dir, "");
     }
 
     #[test]
@@ -1530,14 +1594,17 @@ mod tests {
         let d = tmp.path().to_path_buf();
         let p = d.join("config.json");
         std::fs::write(&p, b"{\"chartStep\": 0.").unwrap();
-        assert_eq!(load_config(&p).chart_step, Config::default().chart_step);
+        assert!(matches!(
+            load_config(&p, &crate::fs::Found::default()),
+            crate::fs::Kept::SetAside(_)
+        ));
         assert_eq!(
             std::fs::read(d.join("config.json.bad")).unwrap(),
             b"{\"chartStep\": 0."
         );
-        assert_eq!(
-            load_config(&d.join("none.json")).chart_step,
-            Config::default().chart_step
-        );
+        assert!(matches!(
+            load_config(&d.join("none.json"), &crate::fs::Found::default()),
+            crate::fs::Kept::Missing
+        ));
     }
 }

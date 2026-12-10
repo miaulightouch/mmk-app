@@ -296,7 +296,6 @@ pub struct HitCalc {
     /// base × every step's factor.
     pub predicted: f64,
     /// The target's defence power, when the defence step could be worked out from it.
-    #[serde(default)]
     pub defence: Option<u64>,
     /// What is not known, as one factor: the median of actual / predicted over our hits in this fight on that
     /// kind of monster, kills left out (kinds can differ, and no
