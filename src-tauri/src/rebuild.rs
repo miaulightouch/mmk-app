@@ -17,6 +17,7 @@
 //!   app's record of its starts (starts.rs) has one between the two. Then it goes on as the app starts: the fight
 //!   going on closes, and who is who (the zone too) is taken over as the run before left it, as world.pb does. Two
 //!   captures from before the record begins are an error: whether the app started again between them is not known.
+//!   So are two after the last start kept when a start since was not noted (`starts.missed` beside the record).
 //! - Settings: the app's config.json (`--config` for another), else its defaults: the idle seconds that end a
 //!   fight (`--idle` instead), whether open-world fights are kept (`--fields` instead; leaving them out needs the
 //!   game's field zones, so the game client installed here) and the game's port.
@@ -91,7 +92,9 @@ fn parse(rest: &[String]) -> Result<Args, String> {
                     v => return Err(format!("--fields: on or off, not {v}")),
                 })
             }
-            _ if x.starts_with("--") => return Err(format!("unknown option {x}")),
+            // Any other option is refused, not taken for a capture's path (`-j 1` was read as two paths, E19): a
+            // capture whose name starts with `-` is given as `./-name`.
+            _ if x.starts_with('-') => return Err(format!("unknown option {x}")),
             _ => a.captures.push(PathBuf::from(x)),
         }
     }
@@ -305,17 +308,13 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
     ));
     let mut files = crate::pcap::Files::new(pcaps)?;
     let mut news = News::default();
-    // The last packet's time, once one was read.
-    let mut last: Option<f64> = None;
+    let mut joins = Joins::new(&starts);
     while let Some((ts, data, start)) = files.next_packet()? {
-        if let (true, Some(prev)) = (start, last) {
+        if let Some((prev, restarted)) = joins.next(ts, start)? {
             let (a, b) = (
                 crate::engine::local_stamp(prev),
                 crate::engine::local_stamp(ts),
             );
-            let restarted = starts
-                .between(prev, ts)
-                .map_err(|e| format!("{a} → {b}: {e}"))?;
             say(&format!(
                 "{a} → {b}: {}",
                 if restarted {
@@ -346,7 +345,6 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
                 dec = next;
             }
         }
-        last = Some(last.map_or(ts, |l| l.max(ts)));
         let fed = dec.feed(ts, data, start, port);
         lost(&dec, say);
         fed?;
@@ -426,6 +424,41 @@ fn own_data(out: &Path, data_dir: &Path) -> bool {
         })
 }
 
+/// Where one capture is followed by another, in packets' order: whether the app started again between them.
+struct Joins<'a> {
+    starts: &'a crate::starts::Starts,
+    /// The latest packet's time so far.
+    last: Option<f64>,
+}
+
+impl<'a> Joins<'a> {
+    fn new(starts: &'a crate::starts::Starts) -> Self {
+        Self { starts, last: None }
+    }
+
+    /// For a packet at `ts` (`start`: the first of its capture): at a capture following another, the time the one
+    /// before ended and whether the app started again since; an error when the record of starts does not tell (it
+    /// begins after that). `None` within a capture, and at the first.
+    fn next(&mut self, ts: f64, start: bool) -> Result<Option<(f64, bool)>, String> {
+        let prev = self.last;
+        self.last = Some(prev.map_or(ts, |l| l.max(ts)));
+        match (start, prev) {
+            (true, Some(prev)) => self
+                .starts
+                .between(prev, ts)
+                .map(|r| Some((prev, r)))
+                .map_err(|e| {
+                    format!(
+                        "{} → {}: {e}",
+                        crate::engine::local_stamp(prev),
+                        crate::engine::local_stamp(ts)
+                    )
+                }),
+            _ => Ok(None),
+        }
+    }
+}
+
 /// What the core's callbacks could not pass on since last told, said (rebuild.log and stderr).
 fn lost(dec: &Core, say: &mut dyn FnMut(&str)) {
     for l in dec.lost_news() {
@@ -482,6 +515,59 @@ mod tests {
         // The core refusing it is the rebuild's failure.
         let e = hand_over(&HeldBack(tx, Err("no".into())), &rx, &tracker, &mut news);
         assert_eq!(e.err().as_deref(), Some("no"));
+    }
+
+    /// A capture that follows another is a restart when the record of starts has one between them, goes on when it
+    /// has none, and is an error when the record begins after the one before ended (#18: it was taken as going on).
+    #[test]
+    fn a_capture_after_another_is_told_by_the_record_of_starts() {
+        let starts = crate::starts::Starts {
+            since: 10_000,
+            at: vec![10_000, 20_500],
+            missed: false,
+        };
+        let mut j = Joins::new(&starts);
+        // The first capture: no join; within it, none either.
+        assert_eq!(j.next(11.0, true), Ok(None));
+        assert_eq!(j.next(12.0, false), Ok(None));
+        // Packets of recordings made at once may come a little out of order: the latest ends the capture.
+        assert_eq!(j.next(19.0, false), Ok(None));
+        assert_eq!(j.next(18.0, false), Ok(None));
+        assert_eq!(j.next(20.0, true), Ok(Some((19.0, false))));
+        assert_eq!(j.next(21.0, true), Ok(Some((20.0, true))));
+        let before = crate::starts::Starts {
+            since: 30_000,
+            at: vec![30_000],
+            missed: false,
+        };
+        let mut j = Joins::new(&before);
+        assert_eq!(j.next(29.0, true), Ok(None));
+        let e = j.next(31.0, true).unwrap_err();
+        assert!(e.contains(crate::starts::FILE), "{e}");
+    }
+
+    /// An option it does not know is an error, with one dash or two (E19: `-j 1` was taken for two capture paths).
+    #[test]
+    fn an_unknown_option_is_refused() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        for opt in ["-j", "--jobs", "-"] {
+            let e = args(&s(&[
+                "MMK.exe",
+                "--rebuild",
+                opt,
+                "1",
+                "--out",
+                "o",
+                "a.pcap",
+            ]))
+            .unwrap()
+            .err();
+            assert_eq!(e, Some(format!("unknown option {opt}")));
+        }
+        let a = args(&s(&["MMK.exe", "--rebuild", "./-j", "--out", "o"]))
+            .unwrap()
+            .unwrap();
+        assert_eq!(a.captures, [PathBuf::from("./-j")]);
     }
 
     #[test]
