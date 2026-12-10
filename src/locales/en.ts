@@ -569,6 +569,7 @@ export default {
   'progress.dailyMissions': 'Daily missions',
   'progress.daysHours': '{d} d {h} h',
   'progress.dungeons': 'Dungeons',
+  'progress.goalUnknown': '{count}/?',
   'progress.hoursMinutes': '{h} h {m} min',
   'progress.huntingGrounds': 'Hunting grounds',
   'progress.member': 'Member',

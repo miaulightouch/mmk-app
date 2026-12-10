@@ -565,6 +565,7 @@ const zhTW = {
   'progress.dailyMissions': '每日任務',
   'progress.daysHours': '{d} 天 {h} 小時',
   'progress.dungeons': '副本',
+  'progress.goalUnknown': '{count}/?',
   'progress.hoursMinutes': '{h} 小時 {m} 分',
   'progress.huntingGrounds': '狩獵區',
   'progress.member': '會員',

@@ -568,6 +568,7 @@ export default {
   'progress.dailyMissions': 'デイリークエスト',
   'progress.daysHours': '{d} 日 {h} 時間',
   'progress.dungeons': 'ダンジョン',
+  'progress.goalUnknown': '{count}/?',
   'progress.hoursMinutes': '{h} 時間 {m} 分',
   'progress.huntingGrounds': 'フィールド',
   'progress.member': 'メンバーシップ',

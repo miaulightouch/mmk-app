@@ -28,6 +28,11 @@ describe('missionView', () => {
     expect([l.reset, l.stale, l.done, l.rewarded]).toEqual([1000, false, 2, 1])
   })
 
+  it('keeps a goal the game data does not give as not known', () => {
+    const l = missionView({ ...list, rows: [{ ...list.rows[2]!, goal: null, count: 4 }] }, names)
+    expect(l.rows.map((r) => [r.count, r.goal, r.done])).toEqual([[4, null, false]])
+  })
+
   it('leaves out those needing a membership when asked', () => {
     const l = missionView(list, names, true)
     expect(l.rows.map((r) => r.title)).toEqual(['A', '任務 9'])

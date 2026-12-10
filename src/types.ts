@@ -1931,6 +1931,10 @@ export type ProgressNow = {
    * data lacks).
    */
   unknownMarkers: { [key in string]: number }
+  /**
+   * The missions open whose goal the game data does not give, by key.
+   */
+  unknownMissions: Array<number>
 }
 
 /**
@@ -1986,9 +1990,13 @@ export type MissionRow = {
    * As far as it goes this period (0 once started over, till told again), up to its goal.
    */
   count: number
-  goal: number
   /**
-   * Reached its goal.
+   * The count it takes (`MissionInfo.goal`); None when the game data does not give it (no such mission, or a goal
+   * of 0): not made up.
+   */
+  goal: number | null
+  /**
+   * Reached its goal (false while the goal is not known).
    */
   done: boolean
   /**

@@ -10,7 +10,8 @@ export interface MissionRow {
   title: string
   description: string
   count: number
-  goal: number
+  /** The count it takes; null when the game data does not give it. */
+  goal: number | null
   /** Reached its goal. */
   done: boolean
   /** Its reward was taken. */
