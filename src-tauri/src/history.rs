@@ -1863,6 +1863,83 @@ mod tests {
         );
     }
 
+    /// The same for record files the index lists (as a kept folder has one, the path a new codec takes on real
+    /// data): those of another codec older than the days kept are deleted; this codec's stay however old.
+    #[test]
+    fn listed_records_of_another_codec_older_than_the_days_kept_are_deleted() {
+        let tmp = temp_dir();
+        let dir = tmp.path().to_path_buf();
+        let h = History::open(dir.clone(), 1, "tw", &crate::fs::Found::default());
+        let mut tracker = tracker(&h);
+        feed(
+            &h,
+            &mut tracker,
+            &[
+                (t(0), dmg(1, 4)),
+                (t(1), dmg(1, 6)),
+                (t(60_000_000), dmg(1, 2)),
+                (t(60_000_001), dmg(1, 3)),
+                (t(120_000_000), dmg(2, 7)),
+            ],
+        );
+        h.wait();
+        drop(h);
+        let mut index: Vec<Saved> =
+            serde_json::from_slice(&std::fs::read(dir.join(INDEX)).unwrap()).unwrap();
+        let ours: Vec<String> = index.iter().map(|s| s.file.clone()).collect();
+        assert_eq!(ours.len(), 2);
+        for f in &ours {
+            written_ago(&dir.join(f), 3 * DAY);
+        }
+        let meta = Meta {
+            app: String::new(),
+            rules: RULES_VERSION,
+            id: 1,
+            start: 0.0,
+            zone: None,
+            idle: 20.0,
+            record_fields: false,
+            anonymized: false,
+            region: "tw".into(),
+        };
+        let other = header(&meta, CODEC_VERSION - 1, &[]);
+        for (name, ago) in [
+            ("other-old-1.mmkr", 3 * DAY),
+            ("other-old-2.mmkr", 3 * DAY),
+            ("other-new.mmkr", Duration::ZERO),
+        ] {
+            std::fs::write(dir.join(name), &other).unwrap();
+            written_ago(&dir.join(name), ago);
+            index.push(Saved {
+                file: name.into(),
+                codec: CODEC_VERSION - 1,
+                ..index[0].clone()
+            });
+        }
+        std::fs::write(dir.join(INDEX), serde_json::to_vec(&index).unwrap()).unwrap();
+        crate::log::take_logged();
+        let again = History::open(dir.clone(), 1, "tw", &crate::fs::Found::default());
+        again.wait();
+        assert_eq!(again.summaries(vec![]).len(), 2);
+        drop(again);
+        let mut want = ours.clone();
+        want.push("other-new.mmkr".into());
+        want.sort();
+        let left: Vec<String> = files(&dir)
+            .into_iter()
+            .filter(|f| f.ends_with(".mmkr"))
+            .collect();
+        assert_eq!(left, want);
+        // One left, two deleted: told apart.
+        let logged = crate::log::take_logged();
+        assert!(
+            logged.iter().any(|l| l.contains(
+                "history: 1 record files of another codec are not read (2 deleted, older than the 1 days kept)"
+            )),
+            "{logged:?}"
+        );
+    }
+
     /// A file that fails to be deleted is counted as left, and the failure is logged.
     #[test]
     fn an_old_file_that_is_not_deleted_is_counted_as_left() {
