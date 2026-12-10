@@ -1078,7 +1078,7 @@ message Status {
   uint64 unreadable = 9;
   // Kinds of message the core reads that look moved by a game update: one that every session has came not once in
   // a long run, or every one that came read as nothing. Not 0: the core needs an update. Which kinds, the core's
-  // own tools tell. Since contract 1.22.
+  // own tools tell. Since contract 1.21.
   uint32 drifted_kinds = 10;
 }
 
