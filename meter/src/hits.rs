@@ -60,10 +60,15 @@ pub struct EffectSpan {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct HitLog {
-    /// Hits by those asked for, in order.
+    /// Hits by those asked for, in order: the first [`MAX_HITS`].
     pub hits: Vec<HitView>,
+    /// Their hits past [`MAX_HITS`], not in `hits`.
+    pub hits_left_out: u32,
     /// Effects on them and on whom they hit.
     pub effects: Vec<EffectSpan>,
+    /// Effects put on anyone once [`MAX_EFFECTS`] were followed: not followed, so not in `effects` (whether they
+    /// were on these is not known), and hits after them are worked out without them.
+    pub effects_left_out: u32,
     /// Whether the record has effects at all.
     pub has_effects: bool,
     /// The multiplier of a critical hit the receipts are worked out with (the core's `CalcRules.crit`); `None`
@@ -106,6 +111,7 @@ pub fn hit_log(
     let mut open: HashMap<(u64, u64), usize> = HashMap::new();
     let mut spans: Vec<Span> = vec![];
     let mut has_effects = false;
+    let mut effects_left_out = 0u32;
     // Effects already on as the fight started (in the snapshot) count from its first event.
     let all = snapshot
         .iter()
@@ -135,7 +141,7 @@ pub fn hit_log(
                             key: x.key,
                         });
                     }
-                    None => {}
+                    None => effects_left_out += 1,
                 }
             }
             Some(Kind::EffectEnd(x)) => {
@@ -166,6 +172,8 @@ pub fn hit_log(
     let tables = game.and_then(|g| g.calc.as_ref()).map(CalcData::from);
     let no_slots = HashMap::new();
     let slots = game.map_or(&no_slots, |g| &g.slots);
+    let theirs = log.iter().filter(|h| who.contains(&h.src)).count();
+    let hits_left_out = theirs.saturating_sub(MAX_HITS) as u32;
     let mut hits: Vec<HitView> = log
         .iter()
         .zip(&seqs)
@@ -276,7 +284,9 @@ pub fn hit_log(
         .collect();
     Ok(HitLog {
         hits,
+        hits_left_out,
         effects,
+        effects_left_out,
         has_effects,
         crit: tables.as_ref().map(|d| d.rules.crit).filter(|&c| c > 0.0),
     })
@@ -613,5 +623,27 @@ mod tests {
             .map(|h| h.calc.as_ref().unwrap().steps[0].factor)
             .collect();
         assert_eq!((log.hits[0].seq, factors), (0, vec![1.1, 1.1]));
+    }
+
+    #[test]
+    fn hits_and_effects_past_what_is_kept_are_counted() {
+        let mut evs: Vec<Event> = (0..MAX_EFFECTS as u64 + 2)
+            .map(|i| {
+                ev(Kind::Effect(v1::Effect {
+                    t: 1.0,
+                    entity: 9,
+                    instance: i,
+                    key: 77,
+                    stacks: 1,
+                    caster: 1,
+                }))
+            })
+            .collect();
+        evs.extend((0..MAX_HITS as u64 + 3).map(|i| hit(i + 1, 1.0, 1, 5, 1, 0, 0)));
+        // Hits of someone not asked for are not counted as left out.
+        evs.push(hit(MAX_HITS as u64 + 9, 1.0, 2, 5, 1, 0, 0));
+        let log = hit_log(&[], &bytes(&evs), 20.0, &HashSet::from([1]), None).unwrap();
+        assert_eq!((log.hits.len(), log.hits_left_out), (MAX_HITS, 3));
+        assert_eq!((log.effects.len(), log.effects_left_out), (MAX_EFFECTS, 2));
     }
 }

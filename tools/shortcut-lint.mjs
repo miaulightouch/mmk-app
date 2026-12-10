@@ -16,6 +16,7 @@
 //   F24  serde(default) in non-test Rust (before release nothing reads an old file)
 //   B6   a new offset or opcode constant in the parsers without a drift counter in the same change
 //   P3   the PR text has no Verification section
+//   A2   (e2e) a Chinese or Japanese literal in a test that is part of a UI text (src/locales): find it by its key (e2e/text.ts)
 // Not covered here (not mechanical): D18 is `cargo check` (dead_code) and `vue-tsc --noUnusedLocals`, run by the CI.
 import { execFileSync } from 'node:child_process'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -235,11 +236,54 @@ function* walk(dir, root) {
   }
 }
 
+/** The UI's texts in the languages written in Chinese or Japanese (src/locales), as the e2e check reads them: the
+ * quoted value of each `'key': '…'` line. None where the repository has no locale files. */
+export function localeTexts(root) {
+  const out = []
+  for (const f of ['zh-TW.ts', 'ja.ts']) {
+    let text
+    try {
+      text = readFileSync(join(root, 'src', 'locales', f), 'utf8')
+    } catch (e) {
+      if (e.code === 'ENOENT') continue
+      throw e
+    }
+    for (const m of text.matchAll(/^\s*'[^']+':\s*(['"`])(.*)\1,?\s*$/gm)) out.push(m[2])
+  }
+  return out
+}
+
+/**
+ * A2 in an e2e test: a string literal with Chinese or Japanese in it that is part of one of the UI's texts. Found by
+ * its text, a test breaks when the text is reworded, and passes on a text in another language that only looks
+ * alike; e2e/text.ts gives the text of a key. Names from the test data (made up, not UI texts) are not hits.
+ */
+export function checkE2eTexts(path, text, texts) {
+  if (!/(^|\/)e2e\//.test(path) || !isFront(path) || !texts.length) return []
+  const lines = text.split('\n')
+  const hits = []
+  frontCode(text)
+    .split('\n')
+    .forEach((cl, k) => {
+      for (const m of cl.matchAll(/(['"`])((?:\\.|(?!\1).)*)\1/g)) {
+        const lit = m[2]
+        if (lit.length < 2 || !CJK.test(lit) || !texts.some((t) => t.includes(lit))) continue
+        const waived = [lines[k], lines[k - 1]].some((l) => l && WAIVER.exec(l)?.[1] === 'A2')
+        hits.push({ rule: 'A2', path, line: k + 1, text: lines[k].trim().slice(0, 140), waived })
+        break
+      }
+    })
+  return hits
+}
+
 export function lintTree(root) {
   const out = []
+  const texts = localeTexts(root)
   for (const path of walk(root, root)) {
     if (!isRust(path) && !isFront(path)) continue
-    for (const h of lintFile(path, readFileSync(join(root, path), 'utf8'))) out.push({ ...h, path })
+    const text = readFileSync(join(root, path), 'utf8')
+    for (const h of lintFile(path, text)) out.push({ ...h, path })
+    out.push(...checkE2eTexts(path, text, texts))
   }
   return out
 }
