@@ -58,9 +58,7 @@ export const pct = (x: number) => (x * 100).toFixed(1) + '%'
  */
 export function rankCount(shown: number, listed: number, total: number): string {
   if (!shown) return ''
-  return total > listed && shown === listed
-    ? t('common.topListed', { total, listed })
-    : t('common.playersN', { n: shown })
+  return total > listed && shown === listed ? t('common.topListed', { total, listed }) : t('common.playersN', { n: shown })
 }
 
 /** Date and 24-hour time, e.g. 2026/12/04 21:57. */

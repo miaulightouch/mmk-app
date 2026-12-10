@@ -1,52 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import {
-  best,
-  buildFight,
-  folded,
-  gaps,
-  perSecond,
-  rotation,
-  skillRows,
-  spanOf,
-  spanSecs,
-  stats,
-  type Naming,
-} from '@/lib/analysis'
+import { best, buildFight, folded, gaps, perSecond, rotation, skillRows, spanOf, spanSecs, stats, type Naming } from '@/lib/analysis'
 import type { ActorView, MeterView, TimelineDetail } from '@/types'
 
 const actor = (id: number, over: Partial<ActorView> = {}): ActorView => ({
-  id,
-  name: null,
-  kind: 'player',
-  job: null,
-  npc: null,
-  companion: null,
-  pet: null,
-  total: 0,
-  hits: 0,
-  crits: 0,
-  powerful: 0,
-  rapid: 0,
-  maxHit: 0,
-  dps: 0,
-  share: 0,
-  active: 0,
-  skills: [],
-  targets: [],
-  hitTimeline: [],
-  timeline: [],
-  casts: [],
+  id, name: null, kind: 'player', job: null, npc: null, companion: null, pet: null,
+  total: 0, hits: 0, crits: 0, powerful: 0, rapid: 0, maxHit: 0, dps: 0, share: 0, active: 0, skills: [], targets: [], hitTimeline: [], timeline: [], casts: [],
   ...over,
 })
 const a1 = actor(1, {
   kind: 'self',
   // Skill 13 shares 10's name (a combo stage); 99 did no damage.
-  casts: [
-    [0, 10],
-    [0.5, 13],
-    [3, 10],
-    [4, 99],
-  ],
+  casts: [[0, 10], [0.5, 13], [3, 10], [4, 99]],
   skills: [
     { id: 10, total: 40, hits: 3, crits: 1, max: 20 },
     { id: 11, total: 5, hits: 1, crits: 1, max: 5 },
@@ -55,20 +19,8 @@ const a1 = actor(1, {
 })
 const a2 = actor(2, { skills: [{ id: 20, total: 70, hits: 1, crits: 0, max: 70 }] })
 const view: MeterView = {
-  id: 1,
-  start: 0,
-  duration: 6,
-  total: 0,
-  hits: 0,
-  crits: 0,
-  dps: 0,
-  actorCount: 2,
-  step: 1,
-  timeline: [],
-  hitTimeline: [],
-  zone: null,
-  breaks: [[2, 5]],
-  personalOnly: false,
+  id: 1, start: 0, duration: 6, total: 0, hits: 0, crits: 0, dps: 0, actorCount: 2, step: 1,
+  timeline: [], hitTimeline: [], zone: null, breaks: [[2, 5]], personalOnly: false,
   actors: [a1, a2],
 }
 const detail: TimelineDetail = {
@@ -77,15 +29,7 @@ const detail: TimelineDetail = {
     {
       id: 1,
       skills: [
-        {
-          id: 10,
-          total: 40,
-          points: [
-            [0, 10, 1, 0],
-            [1, 20, 1, 1],
-            [5, 10, 1, 0],
-          ],
-        },
+        { id: 10, total: 40, points: [[0, 10, 1, 0], [1, 20, 1, 1], [5, 10, 1, 0]] },
         { id: 11, total: 5, points: [[1, 5, 1, 1]] },
         { id: 13, total: 1, points: [[0, 1, 1, 0]] },
       ],
@@ -210,19 +154,7 @@ describe('stats', () => {
 describe('our whole side', () => {
   it('counts everyone from the view, also actors it left out of the list', () => {
     // A third actor (not sent) did 9 at 0 and 5 at 4.
-    const v: MeterView = {
-      ...view,
-      actorCount: 3,
-      timeline: [20, 25, 0, 70, 5, 10],
-      hitTimeline: [
-        [3, 0],
-        [2, 2],
-        [0, 0],
-        [1, 0],
-        [1, 1],
-        [1, 0],
-      ],
-    }
+    const v: MeterView = { ...view, actorCount: 3, timeline: [20, 25, 0, 70, 5, 10], hitTimeline: [[3, 0], [2, 2], [0, 0], [1, 0], [1, 1], [1, 0]] }
     const f = buildFight(detail, v, [a1, a2], naming)!
     expect([...f.team]).toEqual([20, 25, 0, 70, 5, 10])
     expect(f.count).toBe(3)
@@ -289,11 +221,7 @@ describe('pets in their owners', () => {
     expect([...me.hits]).toEqual([2, 2, 0, 0, 0, 1])
     expect(me.parts!.map((w) => w.id)).toEqual([1, 3])
     const rows = skillRows(f(), me, [0, 6], true)
-    expect(rows.map((r) => [r.name, r.owner])).toEqual([
-      ['s10', 'A1'],
-      ['s30', 'A3'],
-      ['s11', 'A1'],
-    ])
+    expect(rows.map((r) => [r.name, r.owner])).toEqual([['s10', 'A1'], ['s30', 'A3'], ['s11', 'A1']])
   })
 
   it('ranks and names the biggest hit of one with pets as one', () => {

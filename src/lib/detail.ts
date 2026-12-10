@@ -22,9 +22,7 @@ export function joinDetail(old: TimelineDetail | null, u: TimelineDetail): Timel
   if (u.from == null) return u
   if (!old || old.step !== u.step) return null
   const from = u.from
-  const had = new Map(
-    old.actors.map((a) => [a.id, new Map(a.skills.map((s) => [s.id, s.points.filter((p) => p[0] < from)]))]),
-  )
+  const had = new Map(old.actors.map((a) => [a.id, new Map(a.skills.map((s) => [s.id, s.points.filter((p) => p[0] < from)]))]))
   const actors = []
   for (const a of u.actors) {
     const skills = []

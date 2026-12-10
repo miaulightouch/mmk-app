@@ -35,13 +35,7 @@ export function stacksAt(e: EffectSpan, seq: number): number {
 const HIDDEN = '不顯示'
 
 /** Effects on `entity` when `hit` came (on before it, not yet off), one per name: ours first, then by stacks. */
-export function effectsAt(
-  log: HitLog,
-  entity: number,
-  hit: HitView,
-  mine: Set<number>,
-  nameOf: (key: number) => string,
-): EffectAt[] {
+export function effectsAt(log: HitLog, entity: number, hit: HitView, mine: Set<number>, nameOf: (key: number) => string): EffectAt[] {
   const by = new Map<string, EffectAt>()
   for (const e of log.effects) {
     if (e.entity !== entity || (e.fromSeq >= hit.seq && !e.before) || (e.toSeq !== null && e.toSeq <= hit.seq)) continue
@@ -61,9 +55,7 @@ export function effectsAt(
     g.on = Math.max(g.on, hit.t - e.from)
     g.endedBy ||= endedBy
   }
-  return [...by.values()].sort(
-    (a, b) => Number(b.mine) - Number(a.mine) || b.stacks - a.stacks || a.name.localeCompare(b.name),
-  )
+  return [...by.values()].sort((a, b) => Number(b.mine) - Number(a.mine) || b.stacks - a.stacks || a.name.localeCompare(b.name))
 }
 
 /** One thing before a hit: a hit of `who` (on any target) or one of their skill uses. */
@@ -81,8 +73,7 @@ export function chainBefore(log: HitLog, hit: HitView, uses: { t: number; name: 
 }
 
 /** The biggest hit, or null with none. */
-export const biggest = (hits: HitView[]): HitView | null =>
-  hits.reduce<HitView | null>((m, h) => (!m || h.amount > m.amount ? h : m), null)
+export const biggest = (hits: HitView[]): HitView | null => hits.reduce<HitView | null>((m, h) => (!m || h.amount > m.amount ? h : m), null)
 
 /** Stacks a hit used up, and the hits that had put them on. */
 export interface Conversion {
@@ -121,13 +112,7 @@ export function conversionsOf(log: HitLog, hit: HitView, mine: Set<number>): Con
   const after = prev ? prev.seq : -Infinity
   const out: Conversion[] = []
   for (const e of log.effects) {
-    if (
-      e.entity !== hit.dst ||
-      !mine.has(e.caster) ||
-      (e.fromSeq >= hit.seq && !e.before) ||
-      (e.toSeq !== null && e.toSeq <= after)
-    )
-      continue
+    if (e.entity !== hit.dst || !mine.has(e.caster) || (e.fromSeq >= hit.seq && !e.before) || (e.toSeq !== null && e.toSeq <= after)) continue
     // Who put on what is still there: oldest first.
     const queue: { hit: HitView | null; stacks: number }[] = []
     const take = (n: number) => {
@@ -154,17 +139,7 @@ export function conversionsOf(log: HitLog, hit: HitView, mine: Set<number>): Con
       had = n
     }
     // Gone altogether just before the hit.
-    if (
-      !used &&
-      had >= GONE_MIN &&
-      e.toSeq !== null &&
-      e.toSeq > after &&
-      e.toSeq < hit.seq &&
-      e.to !== null &&
-      hit.t - e.to <= SAME_TIME &&
-      alive(e.to)
-    )
-      used = take(had)
+    if (!used && had >= GONE_MIN && e.toSeq !== null && e.toSeq > after && e.toSeq < hit.seq && e.to !== null && hit.t - e.to <= SAME_TIME && alive(e.to)) used = take(had)
     if (!used?.length) continue
     const by = new Map<HitView | null, number>()
     for (const u of used) by.set(u.hit, (by.get(u.hit) ?? 0) + u.stacks)

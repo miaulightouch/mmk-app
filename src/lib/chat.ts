@@ -63,12 +63,8 @@ export function guildLabel(g: Pick<ChatGuild, 'id' | 'name'>, unknown: string): 
 
 /** The service and guild to show: the remembered one when it is still kept, else the one heard last (the first of
  * the first service listed that has guilds). */
-export function pick(
-  all: ChatGuilds,
-  want: { region: string; guild: string } | null,
-): { region: string; guild: string } | null {
-  const has = (region: string, guild: string) =>
-    all.regions.find((r) => r.region === region)?.guilds.some((g) => g.id === guild)
+export function pick(all: ChatGuilds, want: { region: string; guild: string } | null): { region: string; guild: string } | null {
+  const has = (region: string, guild: string) => all.regions.find((r) => r.region === region)?.guilds.some((g) => g.id === guild)
   if (want && has(want.region, want.guild)) return want
   let best: { region: string; guild: string; ms: number } | null = null
   for (const r of all.regions) {

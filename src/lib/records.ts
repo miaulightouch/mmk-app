@@ -31,11 +31,7 @@ export type RaidRow = {
  * The raid groups the character has a record of (others are not open to it, or not in the game yet) that the
  * rotation running at `now` (Unix seconds) opens. Without a rotation known for `now`, every one with a record.
  */
-export function raidRows(
-  r: Records,
-  names: Pick<Names, 'raidGroups' | 'raids' | 'raidSchedules'>,
-  now: number,
-): RaidRow[] {
+export function raidRows(r: Records, names: Pick<Names, 'raidGroups' | 'raids' | 'raidSchedules'>, now: number): RaidRow[] {
   const s = (names.raidSchedules ?? []).find((x) => x.start <= now && (!x.end || now < x.end))
   const open = s ? new Set(s.groups) : null
   return r.raidGroups
@@ -120,10 +116,7 @@ export type Limit = { used: number; max: number }
  * left, and how many were entered today and this week. The limit is taken as left plus entered (INFERRED: it
  * matched the game while none were entered).
  */
-export function blackHoles(
-  r: Records,
-  stale: { daily?: boolean; weekly?: boolean } = {},
-): { today: Limit; total: Limit } | null {
+export function blackHoles(r: Records, stale: { daily?: boolean; weekly?: boolean } = {}): { today: Limit; total: Limit } | null {
   const d = r.dimension
   if (!d) return null
   // Past a reset (the character has not been on since) what was entered starts over; the limits stay.

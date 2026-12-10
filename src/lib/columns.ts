@@ -16,7 +16,7 @@ export function fit(xs: string[]) {
   for (const x of xs) {
     let c = 0,
       e = 0
-    for (const k of x) k.codePointAt(0)! >= 0x2e80 ? e++ : c++
+    for (const k of x) (k.codePointAt(0)! >= 0x2e80 ? e++ : c++)
     terms.add(e ? `${c}ch + ${e}em` : `${c}ch`)
   }
   return { width: `calc(max(${[...terms].map((t) => `(${t})`).join(', ')}) + ${PAD})` }
@@ -26,11 +26,7 @@ export function fit(xs: string[]) {
  * Widths of the columns whose cells (head and body) carry `data-col="<name>"` in `table`. `texts` gives each column's
  * head and values, for the estimate; `source` is what changes them.
  */
-export function useColumnWidths<C extends string>(
-  table: Ref<HTMLElement | null>,
-  source: WatchSource,
-  texts: () => Record<C, string[]>,
-) {
+export function useColumnWidths<C extends string>(table: Ref<HTMLElement | null>, source: WatchSource, texts: () => Record<C, string[]>) {
   /** Widest text of each column, px, rounded up (and one more is given: some browsers lay out tables in whole px). */
   const measured = shallowRef<Partial<Record<C, number>>>({})
   function measure() {
