@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Gear, HitView, Socketable } from '@/types'
-import { gearEffects, suggest, sumEffects, swapRatio } from '@/lib/runePlan'
+import { gearEffects, shownEffects, suggest, sumEffects, swapRatio } from '@/lib/runePlan'
 
 const hit = (amount: number, over: Partial<HitView> = {}, steps: { kind: string; factor: number }[] = []): HitView =>
   ({
@@ -110,5 +110,24 @@ describe('suggest', () => {
       runeEnhance: null,
     } as unknown as Gear
     expect(gearEffects(g, sockets)).toHaveLength(2)
+  })
+})
+
+describe('shownEffects', () => {
+  const eff = (text: string) => ({ text, kind: 'text', value: 0 }) as const
+  const sockets: Record<number, Socketable> = {
+    1: { name: 'gem', icon: '', rune: false, rarity: null, effects: [eff('table gem')] },
+    2: { name: 'rune', icon: '', rune: true, rarity: null, effects: [eff('table rune')] },
+  }
+  it('shows what the core tells, rolls included', () => {
+    expect(shownEffects([eff('own')], 1, sockets)).toEqual([eff('own')])
+  })
+  it('falls back to the table only for a rune', () => {
+    expect(shownEffects([], 2, sockets)).toEqual([eff('table rune')])
+    expect(shownEffects(undefined, 2, sockets)).toEqual([eff('table rune')])
+  })
+  it('shows a gem with none as none, not the table (which lacks its rolls)', () => {
+    expect(shownEffects([], 1, sockets)).toEqual([])
+    expect(shownEffects([], 99, sockets)).toEqual([])
   })
 })

@@ -100,6 +100,37 @@ describe('defaultPicks', () => {
     // The same with the two materials' keys swapped round.
     expect(defaultPicks({ 10: [r(1, [41, 1]), r(1, [40, 50])] }).get(10)).toBe(0)
   })
+
+  it('never takes a way that leads back to the item over a real one, however many base materials that takes', () => {
+    // 10: listed first, from 11, which is made from 10 (a loop); second, from 11 of 20, each 20 from 110 of 30:
+    // 1210 base materials, more than the 1000 a loop used to count for (a real rune shard recipe comes to 1207).
+    const recipes = { 10: [r(1, [11, 1]), r(1, [20, 11])], 11: [r(1, [10, 1])], 20: [r(1, [30, 110])] }
+    expect(defaultPicks(recipes).get(10)).toBe(1)
+  })
+
+  it('an item met inside another item’s loop is worked out again for itself', () => {
+    // While 10 is worked out, 11 (made from 10) is met in 10's loop. 11's own cost is 10's real one, 5 of 20; so 12
+    // is cheaper from 11 (5) than from 7 of 21. Keeping what 11 came to inside 10's loop would pick the 21s.
+    const recipes = {
+      10: [r(1, [11, 1]), r(1, [20, 5])],
+      11: [r(1, [10, 1])],
+      12: [r(1, [11, 1]), r(1, [21, 7])],
+    }
+    const picks = defaultPicks(recipes)
+    expect(picks.get(10)).toBe(1)
+    expect(picks.get(12)).toBe(0)
+  })
+
+  it('when every way leads back, the first listed', () => {
+    const recipes = { 10: [r(1, [11, 1]), r(1, [11, 2])], 11: [r(1, [10, 1])] }
+    expect(defaultPicks(recipes).get(10)).toBe(0)
+  })
+
+  it('a material taken 0 times adds nothing, even one in a loop', () => {
+    // 0 of 11 (a loop through 10) and 3 of 20: 3, fewer than 4 of 21.
+    const recipes = { 10: [r(1, [11, 0], [20, 3]), r(1, [21, 4])], 11: [r(1, [10, 1])] }
+    expect(defaultPicks(recipes).get(10)).toBe(0)
+  })
 })
 describe('recipe picks', () => {
   const a = r(1, [20, 2], [21, 1])
@@ -110,6 +141,8 @@ describe('recipe picks', () => {
     expect(recipeId(a2)).toBe(recipeId(a))
     expect(recipeId(a)).not.toBe(recipeId(b))
     expect(recipeId({ ...a, facility: 3 })).not.toBe(recipeId(a))
+    // When it opens is not part of it: no item in the TW or JP clients has two recipes that differ only there.
+    expect(recipeId({ ...a, start: 1_800_000_000 })).toBe(recipeId(a))
     expect(recipeIndex({ 10: [a, b] }, 10, recipeId(b))).toBe(1)
     expect(recipeIndex({ 10: [b, a] }, 10, recipeId(b)), 'the list reordered').toBe(0)
   })
