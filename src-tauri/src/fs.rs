@@ -22,6 +22,52 @@ pub fn logged<T>(what: &str, path: &Path, r: std::io::Result<T>) -> Option<T> {
         .ok()
 }
 
+/// `r`'s value, `None` when what it was about is not there; any other failure is logged as [`logged`] does: an
+/// unreadable file is not taken for a missing one unseen.
+pub fn found<T>(what: &str, path: &Path, r: std::io::Result<T>) -> Option<T> {
+    match r {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        r => logged(what, path, r),
+    }
+}
+
+/// The bytes of the file at `path`, if it can be read (see [`found`]; `what` says whose file it is).
+pub fn read(what: &str, path: &Path) -> Option<Vec<u8>> {
+    found(what, path, std::fs::read(path))
+}
+
+/// The entries of the folder `dir`, if it can be listed (see [`found`]).
+pub fn read_dir(what: &str, dir: &Path) -> Option<std::fs::ReadDir> {
+    found(what, dir, std::fs::read_dir(dir))
+}
+
+/// When the file at `path` was last written, if that can be read (see [`found`]).
+pub fn modified(what: &str, path: &Path) -> Option<std::time::SystemTime> {
+    found(
+        what,
+        path,
+        std::fs::metadata(path).and_then(|m| m.modified()),
+    )
+}
+
+/// The file at `path` read and made into a `T` by `parse`; `None` when it is not there, and when it cannot be read
+/// or parsed, which is logged (see [`read`]).
+pub fn read_with<T, E: std::fmt::Display>(
+    what: &str,
+    path: &Path,
+    parse: impl FnOnce(&[u8]) -> Result<T, E>,
+) -> Option<T> {
+    let b = read(what, path)?;
+    parse(&b)
+        .map_err(|e| crate::log::warn(format_args!("{what}: {}: {e}", path.display())))
+        .ok()
+}
+
+/// The JSON file at `path`, as [`read_with`] reads it.
+pub fn read_json<T: serde::de::DeserializeOwned>(what: &str, path: &Path) -> Option<T> {
+    read_with(what, path, |b| serde_json::from_slice(b))
+}
+
 /// Remove the file (or the empty folder: `dir`) at `path`, a failure logged as [`logged`] does, but one that is
 /// already gone is not a failure: something left behind is told, nothing else.
 pub fn remove(what: &str, path: &Path, dir: bool) {
@@ -30,11 +76,7 @@ pub fn remove(what: &str, path: &Path, dir: bool) {
     } else {
         std::fs::remove_file(path)
     };
-    if let Err(e) = r.as_ref()
-        && e.kind() != std::io::ErrorKind::NotFound
-    {
-        logged(what, path, r);
-    }
+    found(what, path, r);
 }
 
 /// `path` if nothing is there, else the first of `path.2`, `path.3` … that is free: a name that takes no file's place.
@@ -101,6 +143,21 @@ mod tests {
             super::logged("test", &missing, std::fs::write(&missing, b"a")),
             None
         );
+    }
+
+    #[test]
+    fn read_tells_missing_from_unreadable_and_read_with_parses() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a.json");
+        assert_eq!(super::read("test", &p), None, "not there");
+        // A folder where a file is wanted cannot be read: None too (and logged).
+        assert_eq!(super::read("test", dir.path()), None);
+        std::fs::write(&p, b"[1,2]").unwrap();
+        assert_eq!(super::read_json::<Vec<u32>>("test", &p), Some(vec![1, 2]));
+        std::fs::write(&p, b"{").unwrap();
+        assert_eq!(super::read_json::<Vec<u32>>("test", &p), None, "not parsed");
+        assert!(super::read_dir("test", dir.path()).is_some());
+        assert!(super::read_dir("test", &dir.path().join("none")).is_none());
     }
 
     #[test]

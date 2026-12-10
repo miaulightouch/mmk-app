@@ -170,11 +170,7 @@ pub(crate) const WORLD_MAX_AGE: Duration = Duration::from_secs(12 * 3600);
 /// seen again, `try_resume`).
 fn resume_of(root: &Path, region: &str) -> Option<v1::Resume> {
     let recent = |t: &SystemTime| t.elapsed().is_ok_and(|a| a < WORLD_MAX_AGE);
-    let read = |p: &Path| {
-        std::fs::read(p)
-            .ok()
-            .and_then(|b| v1::Resume::decode(&b[..]).ok())
-    };
+    let read = |p: &Path| crate::fs::read_with("world", p, |b| v1::Resume::decode(b));
     let worlds = crate::profile::worlds(root, region);
     let (first, rest) = worlds.split_first().filter(|(f, _)| recent(&f.0))?;
     let mut resume = read(&first.1)?;
@@ -481,7 +477,7 @@ impl Replay {
 
 /// Delete recordings beyond `keep`, leaving room for one more when keeping by count.
 fn prune(dir: &Path, keep: Keep, now: SystemTime) {
-    let Ok(rd) = std::fs::read_dir(dir) else {
+    let Some(rd) = crate::fs::read_dir("recordings", &dir) else {
         return;
     };
     let mut old: Vec<(SystemTime, PathBuf)> = rd
@@ -966,7 +962,8 @@ impl Ctx {
                         .append(true)
                         .open(p)
                         .and_then(|mut f| {
-                            writeln!(f, "{}", serde_json::to_string(&*s).unwrap_or_default())
+                            let line = serde_json::to_string(&*s).map_err(std::io::Error::other)?;
+                            writeln!(f, "{line}")
                         });
                     // Said once a run, then again only after it worked: it is tried each second.
                     match written {

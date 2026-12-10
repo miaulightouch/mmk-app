@@ -670,8 +670,11 @@ pub fn show(app: &AppHandle, shown: String) {
     let slot = app.state::<Overlay>();
     let slot = slot.of(w);
     if app.get_webview_window(w.label()).is_some() && slot.ready.load(Ordering::SeqCst) {
-        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&shown) {
-            let _ = app.emit_to(w.label(), "notify", v);
+        match serde_json::from_str::<serde_json::Value>(&shown) {
+            Ok(v) => {
+                let _ = app.emit_to(w.label(), "notify", v);
+            }
+            Err(e) => crate::log::warn(format_args!("overlay: notice not shown: {e}")),
         }
         return;
     }

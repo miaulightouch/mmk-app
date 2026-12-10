@@ -61,10 +61,7 @@ pub struct Meta {
 }
 
 pub fn read_meta(dir: &Path) -> Meta {
-    std::fs::read(dir.join(META))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
+    crate::fs::read_json("profile", &dir.join(META)).unwrap_or_default()
 }
 
 fn write_meta(dir: &Path, m: &Meta) {
@@ -78,7 +75,7 @@ fn write_meta(dir: &Path, m: &Meta) {
 
 /// The profiles of `region` under `root` (the account's ones, then unknown; not the one waiting), newest first.
 pub fn of_region(root: &Path, region: &str) -> Vec<PathBuf> {
-    let Ok(rd) = std::fs::read_dir(root) else {
+    let Some(rd) = crate::fs::read_dir("profile", &root) else {
         return vec![];
     };
     let prefix = format!("{region}-");
@@ -106,7 +103,7 @@ fn touched(dir: &Path) -> std::time::SystemTime {
         dir.join(META),
     ]
     .iter()
-    .filter_map(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
+    .filter_map(|p| crate::fs::modified("profile", p))
     .max()
     .unwrap_or(std::time::UNIX_EPOCH)
 }
@@ -119,7 +116,7 @@ pub fn worlds(root: &Path, region: &str) -> Vec<(std::time::SystemTime, PathBuf)
         .into_iter()
         .chain(std::iter::once(root.join(format!("{region}-{PENDING}"))))
         .map(|d| world(&d))
-        .filter_map(|w| Some((std::fs::metadata(&w).and_then(|m| m.modified()).ok()?, w)))
+        .filter_map(|w| Some((crate::fs::modified("profile", &w)?, w)))
         .collect();
     v.sort_by(|a, b| b.0.cmp(&a.0));
     v
@@ -134,10 +131,9 @@ pub fn is_account(dir: &Path) -> bool {
 
 /// The largest fight id in a fights folder's index.
 fn max_id(fights: &Path) -> u32 {
-    let Ok(b) = std::fs::read(fights.join("index.json")) else {
-        return 0;
-    };
-    let Ok(v) = serde_json::from_slice::<Vec<serde_json::Value>>(&b) else {
+    let Some(v) =
+        crate::fs::read_json::<Vec<serde_json::Value>>("profile", &fights.join("index.json"))
+    else {
         return 0;
     };
     v.iter()
@@ -191,8 +187,10 @@ pub fn merge_into(from: &Path, to: &Path) -> std::io::Result<()> {
                 }
             }
             "world.pb" => {
-                let newer = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
-                if !dst.exists() || newer(&src) > newer(&dst) {
+                // Both are there (src is listed, dst checked): one whose time cannot be read stops the move
+                // rather than deciding which world is kept.
+                let written = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified());
+                if !dst.exists() || written(&src)? > written(&dst)? {
                     std::fs::rename(&src, &dst)?;
                 } else {
                     std::fs::remove_file(&src)?;
@@ -242,10 +240,7 @@ fn move_or_aside(src: &Path, dst: &Path, aside: &Path) -> std::io::Result<()> {
 fn merge_fights(from: &Path, to: &Path, aside: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     let index = |d: &Path| -> Vec<serde_json::Value> {
-        std::fs::read(d.join("index.json"))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+        crate::fs::read_json("profile", &d.join("index.json")).unwrap_or_default()
     };
     let (mut kept, theirs) = (index(to), index(from));
     for e in std::fs::read_dir(from)?.flatten() {
@@ -307,7 +302,7 @@ fn merge_chat(from: &Path, to: &Path) -> std::io::Result<()> {
 
 /// Whether `dir` holds anything (a missing one does not).
 fn has_content(dir: &Path) -> bool {
-    std::fs::read_dir(dir).is_ok_and(|mut d| d.next().is_some())
+    crate::fs::read_dir("profile", dir).is_some_and(|mut d| d.next().is_some())
 }
 
 /// The account playing, as far as it is known.

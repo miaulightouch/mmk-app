@@ -157,7 +157,7 @@ impl ChatBook {
 
     fn load_files(dir: &Path) -> Self {
         let mut b = Self::default();
-        let Ok(rd) = std::fs::read_dir(dir.join("guild-chat")) else {
+        let Some(rd) = crate::fs::read_dir("chat", &dir.join("guild-chat")) else {
             return b;
         };
         let mut files: Vec<(u64, PathBuf)> = rd
@@ -173,15 +173,25 @@ impl ChatBook {
         // Guilds first, then the lines told with none.
         files.sort_by_key(|(g, _)| (*g == 0, *g));
         for (guild, path) in files {
-            let Ok(text) = std::fs::read_to_string(&path) else {
+            let Some(text) =
+                crate::fs::read_with("chat", &path, |b| std::str::from_utf8(b).map(str::to_owned))
+            else {
                 continue;
             };
             let log = b.guilds.entry(guild).or_default();
             let mut lines = vec![];
-            for row in text
+            let mut bad = 0usize;
+            let rows: Vec<Row> = text
                 .lines()
-                .filter_map(|l| serde_json::from_str::<Row>(l).ok())
-            {
+                .filter_map(|l| serde_json::from_str::<Row>(l).map_err(|_| bad += 1).ok())
+                .collect();
+            if bad > 0 {
+                crate::log::warn(format_args!(
+                    "chat: {}: {bad} lines not read",
+                    path.display()
+                ));
+            }
+            for row in rows {
                 match row {
                     Row::Name { guild_name } => log.name = guild_name,
                     Row::Line(l) => lines.push(l),
@@ -326,7 +336,9 @@ impl ChatBook {
     /// told again with it) leave it, and the file with them when none is left.
     fn compact_unknown(&self, dir: &Path) {
         let path = file(dir, 0);
-        let Ok(text) = std::fs::read_to_string(&path) else {
+        let Some(text) =
+            crate::fs::read_with("chat", &path, |b| std::str::from_utf8(b).map(str::to_owned))
+        else {
             return;
         };
         let keep: BTreeSet<&str> = self

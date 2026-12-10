@@ -21,8 +21,7 @@ const FILE: &str = "game.pb";
 /// core), otherwise read by the core (a few seconds) and cached.
 pub fn load(dec: &Core, dir: &Path, region: &str) -> Result<v1::GameData, String> {
     let path = dir.join(FILE);
-    let known = std::fs::read(&path)
-        .ok()
+    let known = crate::fs::read("game data cache", &path)
         .and_then(|b| {
             Some(String::from_utf8_lossy(&b[..b.iter().position(|&c| c == b'\n')?]).into_owned())
         })
@@ -70,10 +69,23 @@ fn keep(path: &Path, game: v1::GameData) -> Result<v1::GameData, String> {
 }
 
 fn cached(path: &Path, version: &str) -> Option<v1::GameData> {
-    let b = std::fs::read(path).ok()?;
-    let nl = b.iter().position(|&c| c == b'\n')?;
+    let b = crate::fs::read("game data cache", path)?;
+    let Some(nl) = b.iter().position(|&c| c == b'\n') else {
+        crate::log::warn(format_args!(
+            "game data cache: {}: no version line",
+            path.display()
+        ));
+        return None;
+    };
+    // Another version's cache is not a failure: it is made again.
     (&b[..nl] == version.as_bytes())
-        .then(|| v1::GameData::decode(&b[nl + 1..]).ok())
+        .then(|| {
+            v1::GameData::decode(&b[nl + 1..])
+                .map_err(|e| {
+                    crate::log::warn(format_args!("game data cache: {}: {e}", path.display()))
+                })
+                .ok()
+        })
         .flatten()
 }
 
@@ -196,7 +208,7 @@ pub fn extract_icons(dec: &Core, game: &v1::GameData, dir: &Path) -> Result<usiz
     // Current when the client's icons are the same and so are those asked for (a newer app asks for more), and the
     // dyeable ones drawn with no dye are listed (`dye`).
     let want = format!("{}:{}:dye", game.icons_version, names.len());
-    if std::fs::read_to_string(&stamp).is_ok_and(|s| s == want) {
+    if crate::fs::read("icon cache", &stamp).is_some_and(|s| s == want.as_bytes()) {
         return Ok(0);
     }
     let mut n = 0;
@@ -1150,7 +1162,7 @@ pub(crate) fn icon_bytes(path: &str) -> Option<Vec<u8>> {
         return None;
     }
     let file = icon_dir(GAME_DIR.get()?).join(path);
-    std::fs::read(&file).ok().or_else(|| dyed_icon(path, &file))
+    crate::fs::read("icon", &file).or_else(|| dyed_icon(path, &file))
 }
 
 /// An item's icon as dyed (`item/<icon>.<dye>.png`, see [`crate::character::dye_name`]): made by the core when first
