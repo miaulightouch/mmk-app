@@ -1,0 +1,22 @@
+# One-off measurement for #221: how often a read of a file being replaced by write_atomic is refused on a GitHub
+# Windows runner, with the old read (std::fs::read) and the new one (fs::read_file). Prints counts only; it does not
+# fail on what it counts. Removed with its pull request once measured.
+name: read-race
+on:
+  pull_request:
+    paths:
+      - tools/read-race/**
+      - .github/workflows/read-race.yml
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: cargo build --release --locked --manifest-path tools/read-race/Cargo.toml
+      - name: 4 writers x 2000, 3 rounds
+        run: tools/read-race/target/release/read-race.exe 4 2000 3
+      - name: 8 writers x 50 (as the app's test), 20 rounds
+        run: tools/read-race/target/release/read-race.exe 8 50 20

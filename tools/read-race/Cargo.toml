@@ -1,0 +1,11 @@
+# One-off measurement for #221 (not part of the app's workspace): see src/main.rs.
+[package]
+name = "read-race"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+tempfile = "=3.27.0"
+
+[workspace]
