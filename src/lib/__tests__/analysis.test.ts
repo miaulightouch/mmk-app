@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { best, buildFight, folded, gaps, perSecond, rotation, skillRows, spanOf, spanSecs, stats, type Naming } from '@/lib/analysis'
+import { best, buildFight, folded, gaps, hitKindRates, perSecond, rotation, skillRows, spanOf, spanSecs, stats, type Naming } from '@/lib/analysis'
 import type { ActorView, MeterView, TimelineDetail } from '@/types'
 
 const actor = (id: number, over: Partial<ActorView> = {}): ActorView => ({
   id, name: null, kind: 'player', job: null, npc: null, companion: null, pet: null,
-  total: 0, hits: 0, crits: 0, powerful: 0, rapid: 0, maxHit: 0, dps: 0, share: 0, active: 0, skills: [], targets: [], hitTimeline: [], timeline: [], casts: [],
+  total: 0, hits: 0, crits: 0, powerful: 0, rapid: 0, double: 0, maxHit: 0, dps: 0, share: 0, active: 0, skills: [], targets: [], hitTimeline: [], timeline: [], casts: [],
   ...over,
 })
 const a1 = actor(1, {
@@ -12,12 +12,12 @@ const a1 = actor(1, {
   // Skill 13 shares 10's name (a combo stage); 99 did no damage.
   casts: [[0, 10], [0.5, 13], [3, 10], [4, 99]],
   skills: [
-    { id: 10, total: 40, hits: 3, crits: 1, max: 20 },
-    { id: 11, total: 5, hits: 1, crits: 1, max: 5 },
-    { id: 13, total: 1, hits: 1, crits: 0, max: 1 },
+    { id: 10, total: 40, hits: 3, crits: 1, powerful: 0, rapid: 0, double: 0, max: 20 },
+    { id: 11, total: 5, hits: 1, crits: 1, powerful: 0, rapid: 0, double: 0, max: 5 },
+    { id: 13, total: 1, hits: 1, crits: 0, powerful: 0, rapid: 0, double: 0, max: 1 },
   ],
 })
-const a2 = actor(2, { skills: [{ id: 20, total: 70, hits: 1, crits: 0, max: 70 }] })
+const a2 = actor(2, { skills: [{ id: 20, total: 70, hits: 1, crits: 0, powerful: 0, rapid: 0, double: 0, max: 70 }] })
 const view: MeterView = {
   id: 1, start: 0, duration: 6, total: 0, hits: 0, crits: 0, dps: 0, actorCount: 2, step: 1,
   timeline: [], hitTimeline: [], zone: null, breaks: [[2, 5]], personalOnly: false,
@@ -209,7 +209,7 @@ describe('perSecond', () => {
 })
 
 describe('pets in their owners', () => {
-  const pet = actor(3, { kind: 'pet', pet: [7, 1], skills: [{ id: 30, total: 9, hits: 1, crits: 0, max: 9 }] })
+  const pet = actor(3, { kind: 'pet', pet: [7, 1], skills: [{ id: 30, total: 9, hits: 1, crits: 0, powerful: 0, rapid: 0, double: 0, max: 9 }] })
   const f = () => buildFight(detail, { ...view, actors: [a1, a2, pet] }, [a1, a2, pet], naming)!
 
   it('adds a pet to its owner, keeping whose each skill is', () => {
@@ -234,5 +234,18 @@ describe('pets in their owners', () => {
 
   it('lists pets on their own when not folded', () => {
     expect(folded(f(), false).map((w) => w.id)).toEqual([2, 1, 3])
+  })
+})
+
+describe('hitKindRates', () => {
+  it('shares players\' flagged hits over their own hits, pets left out', () => {
+    const p1 = actor(1, { kind: 'self', hits: 10, powerful: 5, rapid: 2, double: 1 })
+    const p2 = actor(2, { hits: 30, powerful: 15, rapid: 6, double: 0 })
+    const pet = actor(3, { kind: 'pet', hits: 100 })
+    expect(hitKindRates([p1, p2, pet])).toEqual({ powerful: 0.5, rapid: 0.2, double: 0.025 })
+  })
+  it('is null where no player hit', () => {
+    expect(hitKindRates([actor(3, { kind: 'pet', hits: 5 })])).toBeNull()
+    expect(hitKindRates([])).toBeNull()
   })
 })

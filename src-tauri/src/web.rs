@@ -1118,16 +1118,19 @@ mod tests {
     fn view(id: u32, step: f64, points: u64) -> MeterView {
         let tl: Vec<u64> = (1..=points).collect();
         let hits: Vec<(u32, u32)> = (1..=points).map(|i| (i as u32, 0)).collect();
+        // Apart from the view's own: the macro stops at the depth of one literal this size.
+        let actor = serde_json::json!({
+            "id": 7, "name": null, "kind": "player", "job": null, "npc": null, "companion": null, "pet": null,
+            "total": 0, "hits": 0, "crits": 0, "powerful": 0, "rapid": 0, "double": 0, "maxHit": 0,
+            "dps": 0.0, "share": 1.0, "active": 0.0,
+            "skills": [], "targets": [], "timeline": tl, "hitTimeline": hits,
+            "casts": [[0.5, 1], [1.9, 2], [2.0, 3], [4.5, 4]],
+        });
         serde_json::from_value(serde_json::json!({
             "id": id, "start": 0.0, "duration": points as f64 * step, "total": 0, "hits": 0, "crits": 0,
             "dps": 0.0, "actorCount": 1, "step": step, "timeline": tl, "hitTimeline": hits, "zone": null,
             "breaks": [],
-            "actors": [{
-                "id": 7, "name": null, "kind": "player", "job": null, "npc": null, "companion": null, "pet": null,
-                "total": 0, "hits": 0, "crits": 0, "maxHit": 0, "dps": 0.0, "share": 1.0, "active": 0.0,
-                "skills": [], "targets": [], "timeline": tl, "hitTimeline": hits,
-                "casts": [[0.5, 1], [1.9, 2], [2.0, 3], [4.5, 4]],
-            }],
+            "actors": [actor],
         }))
         .unwrap()
     }

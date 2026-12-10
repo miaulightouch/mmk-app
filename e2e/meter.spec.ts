@@ -84,9 +84,9 @@ test('the number cards stay in one row, nothing cut', async ({ page }) => {
     expect(g.perRow.length, `cards in rows ${g.perRow}`).toBe(1)
     expect(g.clipped).toEqual([])
     expect(g.fit, 'numbers in full exactly where they fit').toEqual([])
-    // A desktop window has room for the boss fight's numbers in full.
-    if (g.width >= 1200) expect(g.whole, 'numbers in full').toBeGreaterThan(0)
   }
+  // A desktop window has room for the boss fight's numbers in full (the rates' cards have no such numbers).
+  if (groups[0]!.width >= 1200) expect(groups.reduce((n, g) => n + g.whole, 0), 'numbers in full').toBeGreaterThan(0)
 })
 
 test('the replay bar is one row', async ({ page }) => {

@@ -19,6 +19,10 @@ pub struct SkillView {
     pub total: u64,
     pub hits: u32,
     pub crits: u32,
+    /// Hits with the 強擊, 連擊 and 追擊 flag.
+    pub powerful: u32,
+    pub rapid: u32,
+    pub double: u32,
     pub max: u64,
 }
 
@@ -57,11 +61,12 @@ pub struct ActorView {
     pub total: u64,
     pub hits: u32,
     pub crits: u32,
-    /// Hits with the 強擊 flag and with the 連擊 flag.
+    /// Hits with the 強擊, the 連擊 and the 追擊 flag.
     #[serde(default)]
     pub powerful: u32,
     #[serde(default)]
     pub rapid: u32,
+    pub double: u32,
     pub max_hit: u64,
     pub dps: f64,
     pub share: f64,
@@ -178,6 +183,9 @@ fn actor_view(
             total: s.total,
             hits: s.hits,
             crits: s.crits,
+            powerful: s.powerful,
+            rapid: s.rapid,
+            double: s.double,
             max: s.max,
         })
         .collect();
@@ -203,6 +211,7 @@ fn actor_view(
         crits: a.crits,
         powerful: a.powerful,
         rapid: a.rapid,
+        double: a.double,
         max_hit: a.max_hit,
         dps: a.total as f64 / dur,
         share: if total > 0 {
