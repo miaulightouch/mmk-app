@@ -7,9 +7,17 @@ fn tmp(name: &str) -> PathBuf {
     d
 }
 
+/// Its texts in the app's languages, as [`LANGS`].
+const LOCALES: &str = r#"{"zh-TW":{"n":"Name zh","t":"Page zh"},"ja":{"n":"Name ja","t":"Page ja"},"en":{"n":"Name","t":"Page"}}"#;
+const LANGS: [&str; 3] = ["zh-TW", "ja", "en"];
+
+fn langs() -> Vec<String> {
+    LANGS.map(String::from).to_vec()
+}
+
 fn manifest(id: &str) -> String {
     format!(
-        r#"{{"id":"{id}","name":"N","version":"1.0.0","contract":{},"ui":{{"entry":"ui/index.js","pages":[{{"id":"main","title":"T"}}]}}}}"#,
+        r#"{{"id":"{id}","name":"n","version":"1.0.0","contract":{},"ui":{{"entry":"ui/index.js","pages":[{{"id":"main","title":"t"}}]}},"locales":{LOCALES}}}"#,
         mmk_proto::CONTRACT_MAJOR
     )
 }
@@ -62,12 +70,41 @@ fn a_manifest_is_checked() {
 }
 
 #[test]
+fn what_a_manifest_shows_is_a_key_of_its_texts_in_every_language() {
+    let err = |json: String| Manifest::parse(json.as_bytes()).unwrap_err();
+    // Text where a key goes: its name, a page's title, its description.
+    assert!(err(manifest("x").replace(r#""name":"n""#, r#""name":"Name""#)).contains("\"Name\""));
+    assert!(err(manifest("x").replace(r#""title":"t""#, r#""title":"Page""#)).contains("\"Page\""));
+    assert!(
+        err(manifest("x").replace(r#""name":"n""#, r#""name":"n","description":"d""#))
+            .contains("\"d\"")
+    );
+    // No texts; a language short of a key the others have, either way round.
+    assert!(err(manifest("x").replace(LOCALES, "{}")).contains("locales"));
+    let short = manifest("x").replace(r#""en":{"n":"Name","t":"Page"}"#, r#""en":{"n":"Name"}"#);
+    assert!(err(short).contains("\"t\""));
+    let extra = manifest("x").replace(
+        r#""en":{"n":"Name","t":"Page"}"#,
+        r#""en":{"n":"Name","t":"Page","x":"X"}"#,
+    );
+    assert!(err(extra).contains("\"x\""));
+    // Read, it is not used without one of the app's languages.
+    let m = Manifest::parse(manifest("x").as_bytes()).unwrap();
+    assert!(m.speaks(&langs()).is_ok());
+    assert_eq!(
+        m.speaks(&["zh-TW".into(), "ko".into()]),
+        Err("locales: no ko".into())
+    );
+}
+
+#[test]
 fn a_registration_is_checked() {
     use crate::proto::{Hook, HookKind, Registration};
     fn hook(id: &str, kind: HookKind) -> Hook {
         Hook {
             id: id.into(),
             kind: kind as i32,
+            name: "n".into(),
             ..Default::default()
         }
     }
@@ -136,6 +173,13 @@ fn a_registration_is_checked() {
     let mut bad = listen("x");
     bad.kind = 9;
     assert!(registered(&hooks([bad])).is_err());
+    // What the settings show of it is a key of its texts: there must be one.
+    assert!(
+        registered(&hooks([listen("x").name("")]))
+            .err()
+            .unwrap()
+            .contains("a name needed")
+    );
     // Any number of each kind, in the order given.
     let r = registered(&hooks([
         middleware("m1")
@@ -155,9 +199,9 @@ fn a_registration_is_checked() {
         got,
         [
             ("middleware", "m1", "One"),
-            ("preprocessor", "p", "p"),
-            ("middleware", "m2", "m2"),
-            ("listen", "l", "l")
+            ("preprocessor", "p", "n"),
+            ("middleware", "m2", "n"),
+            ("listen", "l", "n")
         ]
     );
     assert_eq!(r[0].1.description, "d");
@@ -250,6 +294,11 @@ fn zips_and_folders_load_and_broken_ones_are_listed() {
     std::fs::copy(exts.join("zipped.zip"), exts.join("zz-again.zip")).unwrap();
     // Neither: ignored.
     std::fs::write(exts.join("notes.txt"), b"").unwrap();
+    // One whose texts are not in all the app's languages.
+    let no_ja = exts.join("no-ja");
+    std::fs::create_dir_all(no_ja.join("ui")).unwrap();
+    let m = manifest("no-ja").replace(r#""ja":{"n":"Name ja","t":"Page ja"},"#, "");
+    std::fs::write(no_ja.join(MANIFEST), m).unwrap();
 
     let host = Host::load(
         &Folders {
@@ -258,6 +307,7 @@ fn zips_and_folders_load_and_broken_ones_are_listed() {
             data: &data,
         },
         "0.0.0",
+        &langs(),
         &[],
         &Order::default(),
     );
@@ -267,8 +317,12 @@ fn zips_and_folders_load_and_broken_ones_are_listed() {
             .find(|i| i.id == id)
             .unwrap_or_else(|| panic!("{id} in {list:?}"))
     };
-    assert_eq!(list.len(), 4);
+    assert_eq!(list.len(), 5);
     assert_eq!(by("folder").error, None);
+    assert_eq!(by("folder").name, "n");
+    assert_eq!(by("folder").locales["en"]["n"], "Name");
+    assert_eq!(by("no-ja").error.as_deref(), Some("locales: no ja"));
+    assert!(host.ui_dir("no-ja").is_none());
     assert_eq!(by("zipped").error, None);
     assert!(
         by("broken.zip")
@@ -314,6 +368,7 @@ fn a_zip_reaching_outside_its_folder_is_refused() {
             data: &root.join("data"),
         },
         "0",
+        &langs(),
         &[],
         &Order::default(),
     );
@@ -343,6 +398,7 @@ fn zips_are_not_unpacked_inside_the_extensions_folder() {
             data: &root.join("data"),
         },
         "0",
+        &langs(),
         &[],
         &Order::default(),
     );

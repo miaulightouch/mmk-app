@@ -52,6 +52,10 @@ If something public still gets through, **archive the pull request** (right side
 `cargo test --workspace` (the app's tests run on Windows only), `npm run test:ui` (Vitest), `npm run e2e` (Playwright).
 CI runs the parts a pull request touches; `ci-ok` is the check to require. Commit messages use Conventional Commits.
 
+Push a branch's next commit only after its last CI run has finished. A newer push cancels the run still going, and `ci-ok` fails a cancelled run (it runs even then, so that a cancelled run never counts as passed), which mails a failure for a run nobody needs.
+
+The e2e job runs in Playwright's image, named by tag and pinned by digest in `.github/workflows/ci.yml`. A Playwright update changes both with package-lock.json: `node tools/playwright-image.mjs` says when they differ, and with `--registry` it warns when the tag points at another digest now, naming it.
+
 ## Versioning
 
 Every version that names a release is [SemVer](https://semver.org) `MAJOR.MINOR.PATCH`, with no prefix in files and a `v`

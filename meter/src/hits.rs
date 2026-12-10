@@ -363,7 +363,7 @@ mod tests {
             t,
             src,
             dst: 9,
-            skill,
+            source: crate::source_of(skill),
             amount,
             absorbed,
             flags,
@@ -395,7 +395,10 @@ mod tests {
             effect(10.5, 9, 2),
             // Its skill told after.
             hit(2, 11.0, 1, 0, 70, 0, flag::POWERFUL | flag::CRITICAL),
-            ev(Kind::HitCorrected(v1::HitCorrected { seq: 2, skill: 6 })),
+            ev(Kind::HitCorrected(v1::HitCorrected {
+                seq: 2,
+                source: crate::source_of(6),
+            })),
             hit(3, 11.0, 2, 5, 30, 0, 0),
             ev(Kind::EffectEnd(v1::EffectEnd {
                 t: 12.0,
@@ -574,7 +577,10 @@ mod tests {
         };
         let crit = |g: Option<&v1::GameData>| hit_log(&[], &evs, 20.0, &who, g).unwrap().crit;
         let rules = v1::CalcRules {
-            crit: 2.33,
+            crit: Some(v1::Fitted {
+                value: 2.33,
+                ..Default::default()
+            }),
             ..Default::default()
         };
         assert_eq!(crit(Some(&with(Some(rules)))), Some(2.33));

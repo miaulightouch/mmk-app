@@ -4,7 +4,7 @@
 import { ref } from 'vue'
 import { api, readOnly } from '@/lib/backend'
 import { deviceId } from '@/lib/notify'
-import { type PushFacts, type PushState, keyBytes, pushStateOf } from '@/lib/pushState'
+import { type PushState, keyBytes, pushStateOf } from '@/lib/pushState'
 import type { Subscription } from '@/types'
 import { report } from '@/lib/report'
 

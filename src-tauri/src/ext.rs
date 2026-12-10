@@ -37,6 +37,7 @@ pub fn load(
             data: &data_dir.join("extension-data"),
         },
         app_version,
+        &crate::texts::languages(),
         &config.extensions_off,
         &config.extension_order,
     );
@@ -142,11 +143,7 @@ pub fn ext_call(
 /// Open the extensions folder (made first if it isn't there). The app's own window only.
 #[tauri::command]
 pub fn ext_open_dir(st: State<App>) -> Result<(), String> {
-    let dir = st
-        .config_path
-        .parent()
-        .ok_or("no data folder")?
-        .join("extensions");
+    let dir = crate::data_folder(&st).join("extensions");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     std::process::Command::new("explorer")
         .arg(&dir)
@@ -159,11 +156,7 @@ pub fn ext_open_dir(st: State<App>) -> Result<(), String> {
 /// Takes effect at the next start. `extra` is not installed again after this.
 #[tauri::command]
 pub fn ext_remove(st: State<App>, id: String) -> Result<(), String> {
-    let data_dir = st
-        .config_path
-        .parent()
-        .ok_or("no data folder")?
-        .to_path_buf();
+    let data_dir = crate::data_folder(&st).to_path_buf();
     let source = st
         .engine
         .tracker

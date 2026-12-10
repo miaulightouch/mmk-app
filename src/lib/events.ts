@@ -68,6 +68,8 @@ export async function connect() {
     }),
     listen<Progress>('progress', (p) => (progress.progress = p)),
     listen<ChatHeard>('guild-chat', (h) => chat.hear(h)),
+    // A viewer's connection came back: lines said while it was away were sent to no one (lib/web.ts).
+    listen('guild-chat-missed', () => chat.missed++),
     listen<Character>('character', (c) => (character.now = c)),
     // A viewer's display preferences are its own (its settings page); only the host's own characters carry over.
     listen<Prefs>('prefs', (p) => (readOnly() ? (prefs.selfNames = p.selfNames) : prefs.applyPrefs(p))),
@@ -87,12 +89,13 @@ export async function connect() {
   app.config = await api.getConfig()
   app.admin = (await api.webRole().catch(report('webRole'))) ?? false
   // Saved by the app; on its first run, what this window starts with is saved.
+  const kept = await api.getPrefs()
   if (readOnly()) {
     // A viewer keeps its own display preferences; only the host's own characters carry over.
-    if (app.config.prefs) prefs.selfNames = app.config.prefs.selfNames
-  } else if (app.config.prefs) prefs.applyPrefs(app.config.prefs)
+    if (kept) prefs.selfNames = kept.selfNames
+  } else if (kept) prefs.applyPrefs(kept)
   else void prefs.setPrefs({})
-  barter.start(app.config.barter)
+  barter.start(await api.getBarter())
   void notify.start()
   void names.load()
   names.iconsReady = await api.iconsReady()

@@ -3,6 +3,7 @@
 use crate::fight::{ActorStats, Fight};
 use crate::{Fights, Roster, TICK};
 use serde::{Deserialize, Serialize};
+use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -62,7 +63,7 @@ pub struct ActorView {
     pub hits: u32,
     pub crits: u32,
     /// Hits with the 強擊, the 連擊 and the 追擊 flag. 追擊 is taken to be the DoubleHit flag (INFERRED: a
-    /// character's DoubleHit points go with its rate of it, r ≈ 0.55 against ≈ 0.05 for AdditionalHit, but the game's
+    /// character's DoubleHit points go with its rate of it, r ≈ 0.55 against ≈ 0.05 for the Additional flag, but the game's
     /// 追擊 numbers are not yet matched to it hit by hit; the 追擊率 card says so; the core's hit notes say how to confirm).
     pub powerful: u32,
     pub rapid: u32,
@@ -195,7 +196,7 @@ fn actor_view(
             max: s.max,
         })
         .collect();
-    skills.sort_by(|x, y| y.total.cmp(&x.total));
+    skills.sort_by_key(|s| Reverse(s.total));
     let skills_left_out = skills.len().saturating_sub(MAX_SKILLS) as u32;
     skills.truncate(MAX_SKILLS);
     let mut targets: Vec<(u64, u64, Option<u32>)> = a
@@ -203,7 +204,7 @@ fn actor_view(
         .iter()
         .map(|(k, v)| (*k, *v, r.npc_kinds.get(k).copied()))
         .collect();
-    targets.sort_by(|x, y| y.1.cmp(&x.1));
+    targets.sort_by_key(|t| Reverse(t.1));
     let targets_left_out = targets.len().saturating_sub(MAX_TARGETS) as u32;
     targets.truncate(MAX_TARGETS);
     ActorView {
@@ -580,7 +581,7 @@ pub fn timeline_detail(fights: &Fights, e: &Fight, step: f64) -> TimelineDetail 
                     before: None,
                 })
                 .collect();
-            skills.sort_by(|x, y| y.total.cmp(&x.total));
+            skills.sort_by_key(|s| Reverse(s.total));
             ActorSeries {
                 id,
                 skills,
@@ -677,7 +678,7 @@ mod tests {
             t,
             src,
             dst: 9,
-            skill: 7,
+            source: crate::source_of(7),
             amount,
             flags: 1,
             ..Default::default()
@@ -904,7 +905,7 @@ mod tests {
                 t: 0.1,
                 src,
                 dst: 1000 + dst,
-                skill,
+                source: crate::source_of(skill),
                 amount,
                 ..Default::default()
             })));

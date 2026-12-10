@@ -115,14 +115,20 @@ export async function createWeb(): Promise<Backend> {
       fire('status', await invoke('status'))
       // MMK may have started again to follow the other service (the language can follow it).
       fire('region', await invoke('region_info'))
-      const cfg = await invoke<{ prefs?: unknown; barter?: unknown }>('get_config')
-      if (cfg.prefs) fire('prefs', cfg.prefs)
-      if (cfg.barter) fire('barter', cfg.barter)
+      const prefs = await invoke('get_prefs')
+      if (prefs) fire('prefs', prefs)
+      const barter = await invoke('get_barter')
+      if (barter) fire('barter', barter)
       // MMK may have started again following the game's other service meanwhile: its names, icons and
       // characters are that service's, and were told while this page was away.
       fire('names', null)
       if (await invoke<boolean>('icons_ready')) fire('icons', null)
       fire('progress', await invoke('progress'))
+      // Our character, the settings (a page on another device may have changed them) and the guild chat heard while
+      // away: their events were sent to no one.
+      fire('character', await invoke('character'))
+      fire('config', null)
+      fire('guild-chat-missed', null)
       // Kept files found not to read or open while away (MMK may have started again).
       for (const p of await invoke<unknown[]>('kept_problems')) fire('problem', p)
       // Notices sent while away.

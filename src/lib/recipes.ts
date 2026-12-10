@@ -38,9 +38,12 @@ export type Expansion = {
   base: Map<number, number>
   /** Base materials in all (before what is held is taken off), by item key. */
   total: Map<number, number>
-  /** Items to make, by item key: how many times each is made, and what the made ones come to. */
-  made: Map<number, { times: number; amount: number }>
+  /** Items to make, by item key (see `Made`). */
+  made: Map<number, Made>
 }
+
+/** An item made on the way: how many are wanted of it in all (`need`) and how many of those are not held (`short`). */
+export type Made = { need: number; short: number }
 
 /** The recipe of `key` to use now (`pick` gives an index in the list). */
 export function chosen(recipes: Record<number, Recipe[]>, key: number, pick: Pick): Recipe | undefined {
@@ -166,7 +169,7 @@ export function expand(
 ): Expansion {
   const base = new Map<number, number>()
   const total = new Map<number, number>()
-  const made = new Map<number, { times: number; amount: number }>()
+  const made = new Map<number, Made>()
   const add = (m: Map<number, number>, key: number, n: number) => m.set(key, (m.get(key) ?? 0) + n)
   const recipeOf = (key: number) => {
     const r = chosen(recipes, key, pick)
@@ -204,7 +207,7 @@ export function expand(
     const lack = need - use
     if (lack <= 0) continue
     const times = Math.ceil(lack / r.amount)
-    made.set(key, { times, amount: times * r.amount })
+    made.set(key, { need, short: lack })
     for (const i of r.ingredients) {
       if (loops.has(`${key}:${i.key}`)) {
         // A loop: taken as it is.

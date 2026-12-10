@@ -157,11 +157,8 @@ mod tests {
         ] {
             assert!(find(name).is_some_and(|c| c.web.is_none()), "{name}");
         }
-        // These two only with the admin key (`Args::admin`).
-        assert!(
-            find("set_config").is_some_and(|c| c.web.is_some())
-                && find("start_live").is_some_and(|c| c.web.is_some())
-        );
+        // Only with the admin key (`Args::admin`).
+        assert!(find("set_config").is_some_and(|c| c.web.is_some()));
         assert!(find("status").is_some_and(|c| c.web.is_some()));
         assert!(find("no_such_command").is_none());
     }

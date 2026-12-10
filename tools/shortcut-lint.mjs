@@ -51,13 +51,25 @@ export function rustViews(text) {
     const c = text[i]
     const d = text[i + 1]
     if (c === '/' && d === '/') {
-      while (i < n && text[i] !== '\n') (put(' ', ' '), i++)
+      while (i < n && text[i] !== '\n') {
+        put(' ', ' ')
+        i++
+      }
     } else if (c === '/' && d === '*') {
       let depth = 0
       do {
-        if (text[i] === '/' && text[i + 1] === '*') (depth++, put('  ', '  '), (i += 2))
-        else if (text[i] === '*' && text[i + 1] === '/') (depth--, put('  ', '  '), (i += 2))
-        else (put(text[i] === '\n' ? '\n' : ' ', text[i] === '\n' ? '\n' : ' '), i++)
+        if (text[i] === '/' && text[i + 1] === '*') {
+          depth++
+          put('  ', '  ')
+          i += 2
+        } else if (text[i] === '*' && text[i + 1] === '/') {
+          depth--
+          put('  ', '  ')
+          i += 2
+        } else {
+          put(text[i] === '\n' ? '\n' : ' ', text[i] === '\n' ? '\n' : ' ')
+          i++
+        }
       } while (depth > 0 && i < n)
     } else if (c === 'r' && /^r#*"/.test(text.slice(i, i + 40)) && !/[A-Za-z0-9_]/.test(text[i - 1] ?? ' ')) {
       const hashes = /^r(#*)"/.exec(text.slice(i, i + 40))[1]
@@ -68,19 +80,31 @@ export function rustViews(text) {
       put(c, ' ')
       i++
       while (i < n && text[i] !== '"') {
-        if (text[i] === '\\') (put(text[i], ' '), i++)
+        if (text[i] === '\\') {
+          put(text[i], ' ')
+          i++
+        }
         put(text[i], text[i] === '\n' ? '\n' : ' ')
         i++
       }
-      if (i < n) (put('"', ' '), i++)
+      if (i < n) {
+        put('"', ' ')
+        i++
+      }
     } else if (c === "'") {
       // A character literal ('x', '\n', '\u{..}') or a lifetime ('a).
       const m = /^'(\\u\{[0-9a-fA-F]+\}|\\.|[^\\'])'/.exec(text.slice(i, i + 12))
       if (m) {
         put(m[0], ' '.repeat(m[0].length))
         i += m[0].length
-      } else (put(c, c), i++)
-    } else (put(c, c), i++)
+      } else {
+        put(c, c)
+        i++
+      }
+    } else {
+      put(c, c)
+      i++
+    }
   }
   return { code, shape }
 }
@@ -170,7 +194,10 @@ export function lintFile(path, text) {
     clines.forEach((cl, k) => {
       const l = k + 1
       if (!skipA2 && !inTest(l) && CJK.test(cl)) add('A2', l)
-      if (/#\[ignore\b/.test(cl)) (add('C10', l), add('C13', l))
+      if (/#\[ignore\b/.test(cl)) {
+        add('C10', l)
+        add('C13', l)
+      }
       if (inTest(l) && (/\b[A-Za-z]:\\\\/.test(lines[k]) || /"\/(home|mnt)\//.test(lines[k]))) add('C10', l)
       if (!inTest(l)) {
         if (/\blet\s+_\s*=\s*[^;]*?/.test(cl) && WRITES.test(cl.slice(cl.indexOf('=')))) add('E19', l)
@@ -179,7 +206,10 @@ export function lintFile(path, text) {
       }
       if (!inTest(l) && READS.test(cl) && l > lastReadHit + 4) {
         const next = clines.slice(k, k + 5).join(' ')
-        if (/\.unwrap_or_default\(\)/.test(next) || /\.unwrap_or\(\s*(Vec::new|String::new|Default::default)\(\)/.test(next)) (add('E19', l), (lastReadHit = l))
+        if (/\.unwrap_or_default\(\)/.test(next) || /\.unwrap_or\(\s*(Vec::new|String::new|Default::default)\(\)/.test(next)) {
+          add('E19', l)
+          lastReadHit = l
+        }
       }
     })
   } else if (isFront(path)) {

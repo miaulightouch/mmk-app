@@ -74,7 +74,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run type-check
-      # ESLint (eslint.config.js), warning mode: what it finds is listed, the step passes (audit #19).
+      # ESLint (eslint.config.js): anything it finds fails the job (audit #19).
       - run: npx eslint .
       # All of them: the whole unit suite takes about a second.
       - run: npm run test:ui
@@ -84,42 +84,53 @@ jobs:
   e2e:
     needs: changes
     runs-on: ubuntu-latest
-    # One job per engine: they run side by side, and each downloads only its own browser.
+    # In Playwright's image for the version package-lock.json installs, pinned by its digest (tools/playwright-image.mjs
+    # checks the two agree, and warns when the tag no longer points at the digest): its browsers and the system
+    # libraries they need are in the image, so nothing is installed from the runner's apt. `playwright install
+    # --with-deps` did that, and failed whenever the runner's apt could not give it what it asked for (2026-12-10: a
+    # runner without the Ubuntu archive in its apt sources, `Unable to locate package fonts-unifont`). --ipc=host:
+    # Chromium runs out of shared memory in Docker's default 64 MB. --init: a process that reaps the ones that end. The
+    # container's own first process does not, so the smoke step's Vite stayed a zombie, and the next step's Vite took it
+    # for a dev server still running (`Found another Vite dev process for this project`).
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
+      options: --ipc=host --init
+    defaults:
+      run:
+        shell: bash
+    # One job per engine: they run side by side.
     strategy:
       fail-fast: false
       matrix:
         engine: [webkit, chromium]
     steps:
       - uses: actions/checkout@v7
+      - run: node tools/playwright-image.mjs --registry
+      - run: node --test tools/playwright-image.test.mjs
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - run: npm ci
-      - id: pw
-        shell: bash
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ matrix.engine }}-${{ steps.pw.outputs.version }}
       # The CJK font, kept in the cache: its 61 MB package once took 12 minutes from the Ubuntu mirror, which was
       # all of that run's install time. (The monospace fonts the number columns are tried in are in e2e/fonts/.)
+      # The package of the image's release (noble), by its address and hash, so that no apt is needed for it either.
       - id: cjk
         uses: actions/cache@v4
         with:
           path: ~/.fonts/noto-cjk
-          key: fonts-noto-cjk-v1
+          key: fonts-noto-cjk-20230817+repack1-3
       - name: Fonts
         if: steps.cjk.outputs.cache-hit != 'true'
         run: |
           cd "$(mktemp -d)"
-          apt-get download fonts-noto-cjk
-          dpkg -x ./*.deb pkg
+          deb=fonts-noto-cjk_20230817+repack1-3_all.deb
+          curl -fsSL --retry 3 -o "$deb" "https://archive.ubuntu.com/ubuntu/pool/main/f/fonts-noto-cjk/$deb"
+          echo "7d64b985f6fe128c99eae5610d5c047338e572bdcfb2bb09736be01b824a7f6c  $deb" | sha256sum -c -
+          dpkg -x "$deb" pkg
           mkdir -p ~/.fonts/noto-cjk
           cp pkg/usr/share/fonts/opentype/noto/*.ttc ~/.fonts/noto-cjk/
       - run: fc-cache -f ~/.fonts && fc-list | grep -c 'Noto Sans CJK'
-      - run: npx playwright install --with-deps ${{ matrix.engine }}
       - name: Smoke
         run: npx playwright test --grep @smoke --project='${{ matrix.engine }}-*'
       # Also after a failed smoke test, so one run shows everything that fails.
@@ -273,7 +284,9 @@ jobs:
           grep -E '^(B6|P3) |^shortcut-lint' "$RUNNER_TEMP/lint-pr.txt" || true
           [ "$code" = 0 ] || { echo "shortcut-lint failed (exit $code)"; exit 1; }
 
-  # The required check: every job above passed or had nothing to do.
+  # The required check: every job above passed or had nothing to do. always(), also when the run is cancelled: a
+  # required check that is skipped counts as passed, so a run cancelled before its jobs finished would let the pull
+  # request merge untested. A run that a newer commit of the branch cancels fails here, and mails that failure.
   ci-ok:
     needs: [changes, ui, e2e, rust, crates, public-scan, shortcut-lint]
     if: always()

@@ -29,16 +29,31 @@ export function drawYGrid(ctx: CanvasRenderingContext2D, p: Plot, max: number, r
   }
 }
 
+/** Round label intervals, seconds. Past the last, whole multiples of it. */
 const EVERY = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600]
 
-/** Times along the bottom (at `y`): a round number of seconds apart, at most `most` across `from`..`to`. */
-export function drawXLabels(ctx: CanvasRenderingContext2D, from: number, to: number, most: number, X: (t: number) => number, y: number, t: Theme) {
-  const vis = to - from
-  const every = EVERY.find((s) => vis / s <= most) ?? 1200
+/**
+ * Seconds between time labels: the shortest round interval whose labels, `labelW` px wide, are at least `gap` px apart
+ * at `pxPerSec`.
+ */
+export function labelEvery(pxPerSec: number, labelW: number, gap: number) {
+  const secs = (labelW + gap) / pxPerSec
+  const last = EVERY[EVERY.length - 1]!
+  return EVERY.find((s) => s >= secs) ?? Math.ceil(secs / last) * last
+}
+
+/**
+ * Times along the bottom (at `y`) within `from`..`to`, a round number of seconds apart: as close as the widest label
+ * allows with a label's width free between neighbours, so how many fit follows the plot's width and zoom.
+ */
+export function drawXLabels(ctx: CanvasRenderingContext2D, from: number, to: number, X: (t: number) => number, y: number, t: Theme) {
   ctx.font = t.numFont
   ctx.fillStyle = t.muted
   ctx.textAlign = 'center'
   ctx.textBaseline = 'top'
+  // Labels only get longer with time, so the last is the widest.
+  const w = ctx.measureText(dur(to)).width
+  const every = labelEvery(X(1) - X(0), w, w)
   for (let s = Math.ceil(from / every) * every; s <= to; s += every) ctx.fillText(dur(s), X(s), y)
 }
 

@@ -130,7 +130,7 @@ test('--history skips a line the local rules list in HISTORY_BASELINE; the same 
   const e = { ...env, MMK_SCAN_RULES: rules }
   const kept = spawnSync('node', [script, '--history'], { cwd: repo, encoding: 'utf8', env: e })
   assert.equal(kept.status, 1, kept.stdout)
-  assert.match(kept.stdout, /FAIL \[n\][^]*\n  f\.txt:1 /)
+  assert.match(kept.stdout, /FAIL \[n\][^]*\n {2}f\.txt:1 /)
   assert.match(kept.stdout, /1 history line\(s\) skipped/)
   execFileSync('git', ['-C', repo, 'rm', '-q', 'f.txt'])
   execFileSync('git', ['-C', repo, 'commit', '-qm', 'gone'])

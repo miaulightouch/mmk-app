@@ -11,9 +11,10 @@ use mmk_proto::Message;
 use mmk_proto::v1::{self, ActorKind, event::Kind};
 use std::collections::HashSet;
 
-/// Version of the encoding of snapshots and events (1 was the core's own records).
+/// Version of the encoding of snapshots and events (1 was the core's own records; 3: contract 1.22 moved what a hit
+/// came from out of `Hit.skill`, so records of 2 would read every hit as of no skill).
 /// (Format counter, not a release version: CONTRIBUTING.md.)
-pub const CODEC_VERSION: u16 = 2;
+pub const CODEC_VERSION: u16 = 3;
 /// Version of how events turn into numbers: the fingerprint of the code that does it (build.rs), so what was worked
 /// out from records by other code (summaries) is worked out again. Compared for equality only: it has no order.
 pub const RULES_VERSION: u64 = include!(concat!(env!("OUT_DIR"), "/rules_version.rs"));
@@ -169,7 +170,7 @@ impl Fights {
         if !self.rec.as_ref().is_some_and(|r| r.is_open(f.id)) {
             return;
         }
-        let live = |t: f64| !f.is_empty() && t - f.last <= self.idle;
+        let live = |t: f64| !f.is_empty() && t - f.active <= self.idle;
         let in_fight = |id: &u64| {
             f.actors.contains_key(id) || f.actors.values().any(|a| a.targets.contains_key(id))
         };
@@ -208,11 +209,12 @@ impl Fights {
                 | Kind::Character(_)
                 | Kind::SelfIdentity(_)
                 | Kind::Positions(_)
-                | Kind::PartyMembers(_)
+                | Kind::PartyRoster(_)
                 | Kind::MapObject(_)
                 | Kind::MapObjectGone(_)
                 | Kind::PlaceSeen(_)
-                | Kind::PositionGone(_),
+                | Kind::PositionGone(_)
+                | Kind::CoreReset(_),
             )
             | None => false,
         };
@@ -240,11 +242,12 @@ pub fn time(e: &v1::Event) -> Option<f64> {
         Kind::Character(x) => x.t,
         Kind::SelfIdentity(x) => x.t,
         Kind::Positions(x) => x.t,
-        Kind::PartyMembers(x) => x.t,
+        Kind::PartyRoster(x) => x.t,
         Kind::MapObject(x) => x.t,
         Kind::MapObjectGone(x) => x.t,
         Kind::PlaceSeen(x) => x.t,
         Kind::PositionGone(x) => x.t,
+        Kind::CoreReset(x) => x.t,
         Kind::Status(_)
         | Kind::HitCorrected(_)
         | Kind::SkillGrades(_)
@@ -443,11 +446,126 @@ mod version_tests {
                 mmk_proto::CONTRACT_MAJOR,
                 encode(&[e.clone(), e])
             ),
-            (2, 1, ENCODED.to_vec()),
+            (3, 1, ENCODED.to_vec()),
             "the encoding or the contract's major version changed: raise CODEC_VERSION, then set this test's \
              expected values to the new ones"
         );
     }
     /// Two events, each its length then the event (`SkillGrades`: field 11, one map entry 7 → 3).
     const ENCODED: &[u8] = &[8, 90, 6, 10, 4, 8, 7, 16, 3, 8, 90, 6, 10, 4, 8, 7, 16, 3];
+
+    /// What a record's bytes mean is the contract's `Event` and every message it holds: for each, its fields by
+    /// number with their wire kind (a scalar's type, `enum`, `message <name>`, or a map's), read from mmk.proto.
+    /// Names of fields do not count (renaming one keeps the bytes); a field moved, removed, retyped or added does.
+    fn record_schema(proto: &str) -> String {
+        let enums: HashSet<&str> = proto
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("enum ")?.split_whitespace().next())
+            .collect();
+        // Each top-level message's lines (Event's messages hold no nested ones).
+        let mut bodies = std::collections::BTreeMap::<&str, Vec<&str>>::new();
+        let mut cur = None;
+        for l in proto.lines() {
+            if let Some(name) = l
+                .strip_prefix("message ")
+                .and_then(|r| r.split_whitespace().next())
+            {
+                cur = Some(name);
+                bodies.insert(name, vec![]);
+            } else if l == "}" {
+                cur = None;
+            } else if let Some(m) = cur {
+                bodies.get_mut(m).unwrap().push(l.trim());
+            }
+        }
+        let kind = |t: &str| -> String {
+            if enums.contains(t) {
+                "enum".into()
+            } else if bodies.contains_key(t) {
+                format!("message {t}")
+            } else {
+                t.into()
+            }
+        };
+        let mut out = String::new();
+        let (mut todo, mut seen) = (vec!["Event".to_string()], HashSet::new());
+        while let Some(m) = todo.pop() {
+            if !seen.insert(m.clone()) {
+                continue;
+            }
+            let body = bodies
+                .get(m.as_str())
+                .unwrap_or_else(|| panic!("mmk.proto: no message {m}"));
+            let mut fields: Vec<(u32, String)> = vec![];
+            for (ty, num) in body.iter().filter_map(|l| field_of(l)) {
+                let (label, inner, close) =
+                    match ty.strip_prefix("map<").and_then(|r| r.strip_suffix('>')) {
+                        Some(kv) => {
+                            let (k, v) = kv.split_once(',').unwrap();
+                            (format!("map<{},", k.trim()), v.trim(), ">")
+                        }
+                        None => match ty.rsplit_once(' ') {
+                            Some((l, t)) => (l.to_string(), t, ""),
+                            None => (String::new(), ty, ""),
+                        },
+                    };
+                if bodies.contains_key(inner) {
+                    todo.push(inner.to_string());
+                }
+                fields.push((
+                    num,
+                    format!("{label} {}{close}", kind(inner)).trim().to_string(),
+                ));
+            }
+            fields.sort();
+            out += &format!("{m}: {fields:?}\n");
+        }
+        out
+    }
+
+    /// `<type> <name> = <number>;` (with `repeated`/`optional`, or a map): the type and the number.
+    fn field_of(l: &str) -> Option<(&str, u32)> {
+        let l = l.split("//").next()?.trim();
+        let (lhs, num) = l.strip_suffix(';')?.rsplit_once('=')?;
+        let num: u32 = num.trim().parse().ok()?;
+        let lhs = lhs.trim();
+        if lhs.starts_with("reserved ") || lhs.starts_with("option ") {
+            return None;
+        }
+        let (ty, _name) = lhs.rsplit_once(' ')?;
+        Some((ty.trim(), num))
+    }
+
+    /// The contract's messages a record holds are as they were when `CODEC_VERSION` was last raised: a change to
+    /// them (contract 1.22 moved `Hit.skill` to `Hit.source`) reads old records wrongly, silently. Raise
+    /// `CODEC_VERSION` (records of the old one are then not read), then set `RECORD_SCHEMA_FNV` to the new value.
+    #[test]
+    fn a_change_of_the_events_records_hold_needs_a_new_codec_version() {
+        let proto = include_str!("../../proto/proto/mmk.proto");
+        let schema = record_schema(proto);
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in schema.bytes() {
+            h = (h ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+        }
+        assert!(schema.contains("Hit: ["), "{schema}");
+        assert_eq!(
+            (CODEC_VERSION, format!("{h:016x}")),
+            (3, RECORD_SCHEMA_FNV.to_string()),
+            "the messages records hold changed: raise CODEC_VERSION, then set RECORD_SCHEMA_FNV to the new value.\n{schema}"
+        );
+    }
+    const RECORD_SCHEMA_FNV: &str = "083aa4c74503b7fa";
+
+    /// The guard above notices what moved C2: `Hit.skill` (5) as 1.21 had it.
+    #[test]
+    fn the_record_schema_guard_sees_a_hit_field_moved() {
+        let proto = include_str!("../../proto/proto/mmk.proto");
+        let now = record_schema(proto);
+        let old = record_schema(&proto.replacen("HitSource source = 10;", "uint32 skill = 5;", 1));
+        assert_ne!(now, old);
+        // A field renamed only: the same bytes, the same schema.
+        let renamed =
+            record_schema(&proto.replacen("HitSource source = 10;", "HitSource from = 10;", 1));
+        assert_eq!(now, renamed);
+    }
 }

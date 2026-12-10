@@ -95,7 +95,9 @@ watch(exact, schedule, { flush: 'post' })
 let width = 0
 useResizeObserver(row, ([e]) => {
   const w = e!.contentRect.width
-  if (w !== width) (width = w), schedule()
+  if (w === width) return
+  width = w
+  schedule()
 })
 onBeforeUnmount(() => cancelAnimationFrame(frame))
 const cols = () => ({ gridTemplateColumns: `repeat(${one.value ? props.cards.length : Math.ceil(props.cards.length / 2)}, minmax(0, 1fr))` })
@@ -159,7 +161,7 @@ export interface StatCard {
             >{{ c.text }}</span>
           </div>
           <!-- Whole, on a second line where the card is too narrow for it. -->
-          <span v-if="c.sub" relative block px-1.5 pb-1 -mt-0.5 text-xs leading-tight text-muted class="@max-xl:hidden @2xl:px-2.5 @6xl:px-3 short:hidden">{{ c.sub }}</span>
+          <span v-if="c.sub" relative block px-1.5 pb-1 text-xs leading-tight text-muted class="-mt-0.5 @max-xl:hidden @2xl:px-2.5 @6xl:px-3 short:hidden">{{ c.sub }}</span>
         </div>
       </PopoverTrigger>
       <PopoverPortal v-if="more(c)">

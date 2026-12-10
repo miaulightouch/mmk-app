@@ -133,6 +133,37 @@ unsafe extern "C" fn on_rewrite(
     }
 }
 
+/// One packet fed ([`Core::feed`]): more to come.
+fn feed_request(ts: f64, data: Vec<u8>, start: bool, port: u16) -> request::Kind {
+    request::Kind::FeedPackets(v1::FeedPackets {
+        packets: vec![v1::RawPacket { ts, data }],
+        start,
+        port: port as u32,
+        end: false,
+    })
+}
+
+/// The end of fed packets ([`EndFeed::end_feed`]).
+fn end_feed_request() -> request::Kind {
+    request::Kind::FeedPackets(v1::FeedPackets {
+        end: true,
+        ..Default::default()
+    })
+}
+
+/// Fed packets end here (FeedPackets.end): the core hands over what it held back for packets to come, as
+/// StopCapture does for a capture (which the core refuses while fed packets are not ended). A trait so that what
+/// is done around it can be tested without a core (rebuild.rs).
+pub trait EndFeed {
+    fn end_feed(&self) -> Result<(), String>;
+}
+
+impl EndFeed for Core {
+    fn end_feed(&self) -> Result<(), String> {
+        self.ask(end_feed_request())
+    }
+}
+
 pub struct Core {
     handle: *mut c_void,
     call: abi::CallFn,
@@ -242,11 +273,7 @@ impl Core {
     /// One captured packet (time, Ethernet frame) read as if captured; `start`: a capture of its own begins with it
     /// (connections followed so far are forgotten), on game server port `port`.
     pub fn feed(&self, ts: f64, data: Vec<u8>, start: bool, port: u16) -> Result<(), String> {
-        self.ask(request::Kind::FeedPackets(v1::FeedPackets {
-            packets: vec![v1::RawPacket { ts, data }],
-            start,
-            port: port as u32,
-        }))
+        self.ask(feed_request(ts, data, start, port))
     }
 
     /// What the callbacks could not pass on since this was last asked, as lines for the log ([`Lost::news`]).
@@ -305,6 +332,21 @@ pub fn missing() -> crate::msg::Msg {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fed_packets_say_whether_more_come() {
+        let fed = |k| match k {
+            request::Kind::FeedPackets(f) => f,
+            k => panic!("{k:?}"),
+        };
+        let f = fed(feed_request(1.5, vec![7], true, 16000));
+        assert_eq!(
+            (f.packets.len(), f.start, f.port, f.end),
+            (1, true, 16000, false)
+        );
+        let f = fed(end_feed_request());
+        assert!(f.end && f.packets.is_empty() && !f.start);
+    }
 
     fn events(ctx: &Ctx, bytes: &[u8]) {
         // SAFETY: `ctx` lives for the call; the bytes are this call's.
