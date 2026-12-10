@@ -480,6 +480,7 @@ export default {
   'meter.clearFilterTitle': '絞り込みを解除して全体を表示',
   'meter.damageRanking': 'ダメージランキング',
   'meter.doubleRate': 'ダブルヒット率',
+  'meter.doubleRateNote': 'DoubleHit フラグで集計。ダブルヒットのポイントとその率は相関するが、画面のダブルヒット数値とは一撃ずつ未照合のため推定。',
   'meter.fightTime': '戦闘時間',
   'meter.markSelf': '自分としてマーク',
   'meter.ownerSkills': '{name} のスキル内訳',
