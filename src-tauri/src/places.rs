@@ -237,6 +237,24 @@ mod tests {
     }
 
     #[test]
+    fn a_moon_gate_seen_stays_a_moon_gate() {
+        let mut p = Places::default();
+        let none = HashMap::new();
+        let gate = PlaceSpot {
+            gate: true,
+            ..npc(7, 3.0, 4.0)
+        };
+        p.seen("Gate", gate.clone());
+        // This visit's sighting, and the learned place once trusted.
+        assert!(p.merged(&none)["Gate"].gate);
+        p.visit();
+        p.seen("Gate", gate);
+        p.visit();
+        assert!(p.merged(&none)["Gate"].gate);
+        assert!(!p.merged(&none).get("Nerys").is_some_and(|n| n.gate));
+    }
+
+    #[test]
     fn one_that_walks_about_needs_longer_to_be_trusted_again() {
         // Lassar's sightings over the recordings: (-66, -16) twice, then elsewhere.
         let mut p = Places::default();
