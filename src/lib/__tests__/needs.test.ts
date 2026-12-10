@@ -54,6 +54,12 @@ describe('needs', () => {
     expect(r.find((n) => n.id === 'money:15')).toMatchObject({ bag: 1, missing: 1 })
     expect(r.find((n) => n.id === 'money:11')).toMatchObject({ missing: null })
   })
+  it('names what is paid by kind and key, not only in the id', () => {
+    const s = [stock([row(1, 2, 1, 1, { priceKey: 7 }), row(2, 1, 1, 1, { priceMoney: 15 })])]
+    const r = needs(s, inv([]))
+    expect(r.find((n) => n.id === 'item:7')).toMatchObject({ kind: 'item', key: 7 })
+    expect(r.find((n) => n.id === 'money:15')).toMatchObject({ kind: 'money', key: 15 })
+  })
   it('says nothing is known before the inventory is told, and leaves out what is not paid in anything held', () => {
     const r = needs([stock([row(1, 2, 1, 1, { priceKey: 7 }), row(2, 2, 1, 1, {})])], null)
     expect(r).toHaveLength(1)

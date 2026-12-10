@@ -3,10 +3,27 @@
 // and counted once, from the top layer down.
 import type { Recipe } from '@/types'
 
-/** Layers taken apart at most (the game has none that loops; this only keeps a bad table from running away). */
-const MAX_LAYERS = 12
-
+/** The index, in the item's list, of the recipe to use (always one that is in the list). */
 export type Pick = (key: number) => number
+
+/**
+ * What tells a recipe apart from the item's others, kept across game data updates (an index is not: the list may be
+ * reordered or grow): where it is made, how many it gives, and what it takes (by key, sorted).
+ */
+export function recipeId(r: Recipe): string {
+  const ing = r.ingredients
+    .map((i) => `${i.key}x${i.amount}`)
+    .sort()
+    .join(',')
+  return `${r.facility}/${r.amount}/${ing}`
+}
+
+/**
+ * INFERRED (推論): what an item that is not made costs, as base materials, when the client gives it no name. Such an
+ * item is taken to be one that cannot be got (no name: not shown anywhere in the game), so a recipe with it is put
+ * after the others; an item met again while its own cost is being worked out (a loop) costs the same.
+ */
+const UNKNOWN_COST = 1000
 
 /** What an expansion comes to. */
 export type Expansion = {
@@ -18,22 +35,38 @@ export type Expansion = {
   made: Map<number, { times: number; amount: number }>
 }
 
-/** The recipe of `key` to use now: the one picked (when it is there), else the first. */
+/** The recipe of `key` to use now (`pick` gives an index in the list). */
 export function chosen(recipes: Record<number, Recipe[]>, key: number, pick: Pick): Recipe | undefined {
   const list = recipes[key]
   if (!list?.length) return undefined
-  return list[pick(key)] ?? list[0]
+  return list[pick(key)]
+}
+
+/** The index of the recipe of `key` that `id` (a `recipeId`) names; -1: none of them (the game data changed). */
+export function recipeIndex(recipes: Record<number, Recipe[]>, key: number, id: string): number {
+  return recipes[key]?.findIndex((r) => recipeId(r) === id) ?? -1
+}
+
+/** `picks` (item key → `recipeId`) without the ones the game data no longer has; the same object when none goes. */
+export function keptPicks(recipes: Record<number, Recipe[]>, picks: Record<number, string>): Record<number, string> {
+  const stale = Object.entries(picks).filter(([k, id]) => recipeIndex(recipes, Number(k), id) < 0)
+  if (!stale.length) return picks
+  const next = { ...picks }
+  for (const [k] of stale) delete next[Number(k)]
+  return next
 }
 
 /**
  * The cheapest recipe to start with for each item made in more than one way: the one with the fewest base materials
  * in all, those with an item not known by name (`known` says) after the others, then the first listed.
+ * INFERRED (推論): an item with a name and no recipe is a base material that can be got (cost 1 each); one with no
+ * name costs UNKNOWN_COST.
  */
 export function defaultPicks(recipes: Record<number, Recipe[]>, known: (key: number) => boolean): Map<number, number> {
   const memo = new Map<number, number>()
   const cost = (key: number, via?: Recipe): number => {
     const r = via ?? recipes[key]?.[0]
-    if (!r) return known(key) ? 1 : 1000
+    if (!r) return known(key) ? 1 : UNKNOWN_COST
     let sum = r.amount > 0 ? 0 : 1
     for (const i of r.ingredients) sum += (i.amount * itemCost(i.key)) / Math.max(r.amount, 1)
     return sum
@@ -41,10 +74,10 @@ export function defaultPicks(recipes: Record<number, Recipe[]>, known: (key: num
   const itemCost = (key: number): number => {
     const hit = memo.get(key)
     if (hit !== undefined) return hit
-    memo.set(key, 1000) // met again while it is being worked out: a loop, the dearest
+    memo.set(key, UNKNOWN_COST) // met again while it is being worked out: a loop, the dearest
     const list = recipes[key]
     let best: number
-    if (!list?.length) best = known(key) ? 1 : 1000
+    if (!list?.length) best = known(key) ? 1 : UNKNOWN_COST
     else best = Math.min(...list.map((r) => cost(key, r)))
     memo.set(key, best)
     return best

@@ -2,9 +2,9 @@
 // short of what the character holds, in the player's own order. Shared by the shop stock page and the items page.
 import { useIntervalFn } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
-import { type Ref, computed, ref } from 'vue'
+import { type Ref, computed, ref, watch } from 'vue'
 import { type Need, type ShopStock, needs, shopStock, sortShops } from '@/lib/barter'
-import { defaultPicks, expand } from '@/lib/recipes'
+import { defaultPicks, expand, keptPicks, recipeId, recipeIndex } from '@/lib/recipes'
 import { useBarterStore } from '@/stores/barter'
 import { useNamesStore } from '@/stores/names'
 import type { CharacterProgress } from '@/types'
@@ -34,11 +34,31 @@ export function useBarterNeeds(char: Ref<CharacterProgress | undefined>, chars: 
   const canExpand = computed(() => Object.keys(recipes.value).length > 0)
   /** What the items made in more than one way start with (the fewest base materials), and the player's picks over it. */
   const starts = computed(() => defaultPicks(recipes.value, (k) => !!names.names.items[k]?.name))
-  const pickOf = (key: number) => recipePick.value[key] ?? starts.value.get(key) ?? 0
+  /** The recipe picked for `key` (an index), when it is still in the list; -1: none picked, or it is gone. */
+  const pickedAt = (key: number) => {
+    const id = recipePick.value[key]
+    return id === undefined ? -1 : recipeIndex(recipes.value, key, id)
+  }
+  const pickOf = (key: number) => {
+    const at = pickedAt(key)
+    return at >= 0 ? at : (starts.value.get(key) ?? 0)
+  }
+  // A pick the game data no longer has (changed or gone) is dropped: the item goes back to its default.
+  watch(
+    recipes,
+    (list) => {
+      if (!Object.keys(list).length) return // not loaded yet: nothing to check against
+      const kept = keptPicks(list, recipePick.value)
+      if (kept !== recipePick.value) recipePick.value = kept
+    },
+    { immediate: true },
+  )
   const itemNeed = (key: number, need: number, held: { bag: number; storage: number }): Need => {
     const info = names.names.items[key]
     return {
       id: `item:${key}`,
+      kind: 'item',
+      key,
       name: info?.name || `#${key}`,
       icon: info?.icon ?? '',
       need,
@@ -47,15 +67,17 @@ export function useBarterNeeds(char: Ref<CharacterProgress | undefined>, chars: 
       missing: null,
     }
   }
+  /** The inventory by item key, built once for each inventory. */
+  const byKey = computed(() => new Map(inventory.value?.items.map((x) => [x.key, x])))
   const heldOf = (key: number) => {
-    const it = inventory.value?.items.find((x) => x.key === key)
+    const it = byKey.value.get(key)
     return { bag: it?.bag ?? 0, storage: (it?.accountStorage ?? 0) + (it?.characterStorage ?? 0) }
   }
   /** The materials taken apart (when the switch is on and the inventory is known): the base ones, and what is made. */
   const taken = computed(() => {
     if (!expanding.value || !inventory.value) return null
     const want = new Map<number, number>()
-    for (const n of direct.value) if (n.id.startsWith('item:')) want.set(Number(n.id.slice(5)), n.need)
+    for (const n of direct.value) if (n.kind === 'item') want.set(n.key, n.need)
     const nowSec = now.value
     const out = expand(
       want,
@@ -77,7 +99,7 @@ export function useBarterNeeds(char: Ref<CharacterProgress | undefined>, chars: 
   const wanted = computed<Need[]>(() => {
     const t = taken.value
     if (!t) return direct.value
-    return [...direct.value.filter((n) => !n.id.startsWith('item:')), ...t.baseNeeds]
+    return [...direct.value.filter((n) => n.kind !== 'item'), ...t.baseNeeds]
   })
   /** The items made on the way (when taken apart): how many times, what it comes to, and how many ways there are. */
   const made = computed(() =>
@@ -94,10 +116,13 @@ export function useBarterNeeds(char: Ref<CharacterProgress | undefined>, chars: 
       }
     }),
   )
-  /** Take the next recipe of an item made in more than one way. */
+  /** Take the next recipe of an item made in more than one way (kept by what it is, not by its place). */
   function nextRecipe(key: number) {
-    const ways = recipes.value[key]?.length ?? 1
-    recipePick.value = { ...recipePick.value, [key]: (pickOf(key) + 1) % ways }
+    const list = recipes.value[key]
+    if (!list?.length) return
+    const r = list[(pickOf(key) + 1) % list.length]
+    if (!r) return
+    recipePick.value = { ...recipePick.value, [key]: recipeId(r) }
   }
   /** The lacking ones in the player's own order (what is not in it yet goes last, in the default order). */
   const lacking = computed(() => {

@@ -120,7 +120,12 @@ export function moveShop(
 
 /** The order to keep after moving the area at `from` one place (`by`) among `groups` (each the keys of its shops):
     its shops move together, and keep their order inside. */
-export function moveRegion(order: readonly number[], groups: readonly (readonly number[])[], from: number, by: -1 | 1): number[] {
+export function moveRegion(
+  order: readonly number[],
+  groups: readonly (readonly number[])[],
+  from: number,
+  by: -1 | 1,
+): number[] {
   const at = from + by
   if (at < 0 || at >= groups.length) return [...order]
   const next = [...groups]
@@ -145,8 +150,12 @@ export function byRegion<T extends { region: string; regionKey: string }>(list: 
 
 /** What is wanted for the products still to buy, against what is held. */
 export type Need = {
-  /** `item:<key>` or `money:<row>`: tells what is paid. */
+  /** `item:<key>` or `money:<row>`: a stable name for the row (the player's order keeps it). */
   id: string
+  /** What is paid: an item, or a money. */
+  kind: 'item' | 'money'
+  /** The item's key, or the money's number. */
+  key: number
   name: string
   icon: string
   /** All that is needed for every purchase still to make. */
@@ -166,9 +175,13 @@ export function needs(stocks: ShopStock[], inventory: InventoryState | null | un
     for (const r of rows) {
       const times = r.limit > 0 ? r.left : 1
       if (times <= 0 || r.price <= 0 || (!r.priceKey && !r.priceMoney)) continue
-      const id = r.priceKey ? `item:${r.priceKey}` : `money:${r.priceMoney}`
+      const kind = r.priceKey ? 'item' : 'money'
+      const key = r.priceKey || r.priceMoney
+      const id = `${kind}:${key}`
       const n = all.get(id) ?? {
         id,
+        kind,
+        key,
         name: r.priceItem,
         icon: r.priceIcon,
         need: 0,
@@ -180,14 +193,15 @@ export function needs(stocks: ShopStock[], inventory: InventoryState | null | un
       all.set(id, n)
     }
   }
+  const items = new Map(inventory?.items.map((x) => [x.key, x]))
   for (const n of all.values()) {
     if (!inventory) continue
-    if (n.id.startsWith('item:')) {
-      const it = inventory.items.find((x) => x.key === Number(n.id.slice(5)))
+    if (n.kind === 'item') {
+      const it = items.get(n.key)
       n.bag = it?.bag ?? 0
       n.storage = (it?.accountStorage ?? 0) + (it?.characterStorage ?? 0)
     } else {
-      const w = inventory.wallet.find((x) => x.money === Number(n.id.slice(6)))
+      const w = inventory.wallet.find((x) => x.money === n.key)
       if (w) n.bag = w.amount
       n.storage = w ? 0 : null
     }
