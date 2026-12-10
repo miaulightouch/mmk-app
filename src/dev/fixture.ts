@@ -323,7 +323,8 @@ export async function createFixture(): Promise<Backend> {
       version: '0.0.0-fixture',
       // A viewer page older than its host (`?oldui`): the host was updated since the page was loaded.
       commit: params.has('oldui') ? '0000000' : UI_COMMIT,
-      dev: false,
+      // It offers dev_recordings, as a dev build does.
+      dev: true,
       core: { version: '1.0.0' },
     }),
     update_state: () => ({ latest: null, checked: true, checking: false, error: null }),
