@@ -743,6 +743,7 @@ export type OverlayConfig = {
   noticeSecs: number
   minimap: MinimapConfig
   meter: MeterConfig
+  altering: AlteringConfig
 }
 
 /**
@@ -768,6 +769,11 @@ export type MinimapConfig = {
    */
   orbs: boolean
 }
+
+/**
+ * What the altering (加工) facilities are making.
+ */
+export type AlteringConfig = { on: boolean; frame: OverlayFrame }
 
 /**
  * The damage ranking of the fight going on.
@@ -2467,6 +2473,18 @@ export const DEFAULT_CONFIG: Config = {
       },
       rows: 6,
       opacity: 90,
+    },
+    altering: {
+      on: false,
+      frame: {
+        pinned: false,
+        x: null,
+        y: null,
+        scale: 100,
+        relX: null,
+        relY: null,
+        refH: null,
+      },
     },
   },
 }

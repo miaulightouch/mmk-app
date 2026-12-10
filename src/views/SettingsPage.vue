@@ -711,6 +711,15 @@ onMounted(async () => {
                 <SettingRow :title="t('settings.overlay.meterOpacity')" :off="!form.overlay.meter.on">
                   <NumberField v-model="form.overlay.meter.opacity" unit="%" :min="30" :max="100" :label="t('settings.overlay.meterOpacity')" :disabled="!form.overlay.meter.on" />
                 </SettingRow>
+                <SettingRow :title="t('settings.overlay.altering')" :hint="t('settings.overlay.alteringHint')" toggle>
+                  <Toggle v-model="form.overlay.altering.on" :label="t('settings.overlay.altering')" />
+                </SettingRow>
+                <SettingRow :title="t('settings.overlay.alteringPosition')" :off="!form.overlay.altering.on">
+                  <button type="button" class="btn" :disabled="!form.overlay.altering.on" @click="api.overlayEdit('altering')">{{ t('settings.notify.overlayAdjust') }}</button>
+                </SettingRow>
+                <SettingRow :title="t('settings.overlay.alteringSize')" :off="!form.overlay.altering.on">
+                  <NumberField v-model="form.overlay.altering.frame.scale" unit="%" :min="50" :max="300" :label="t('settings.overlay.alteringSize')" :disabled="!form.overlay.altering.on" />
+                </SettingRow>
                 <SettingRow :title="t('settings.overlay.minimap')" :hint="t('settings.overlay.minimapHint')" toggle>
                   <Toggle v-model="form.overlay.minimap.on" :label="t('settings.overlay.minimap')" />
                 </SettingRow>

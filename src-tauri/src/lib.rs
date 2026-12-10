@@ -337,11 +337,9 @@ pub(crate) fn profile_changed(app: &AppHandle) {
         web::emit(app, "barter", barter.unwrap_or_default());
     }
     web::emit(app, "profile", info);
-    web::emit(
-        app,
-        "progress",
-        st.engine.tracker.lock().progress.progress.clone(),
-    );
+    let progress = st.engine.tracker.lock().progress.progress.clone();
+    overlay::progress(app, &progress);
+    web::emit(app, "progress", progress);
     web::emit(app, "history", fights(app.state()));
 }
 

@@ -37,7 +37,10 @@ test('the ranking lists the best first with bars by damage, then pins', async ({
   expect(b / a).toBeGreaterThan(0.45)
   expect(b / a).toBeLessThan(0.55)
 
+  // Pinning does not move the ranking (the handle is under it; the window keeps its top).
+  const top = (await rows.first().boundingBox())!.y
   await page.locator('[data-overlay-pin]').click()
   await expect(page.locator('[data-overlay-handle]')).toHaveCount(0)
+  expect((await rows.first().boundingBox())!.y).toBe(top)
   await expect(rows).toHaveCount(3)
 })
