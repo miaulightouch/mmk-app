@@ -1,9 +1,10 @@
 //! Daily and weekly missions of each of our characters, and their abyss, raid and dimension hole records,
 //! as last told, kept between runs.
 //!
-//! The core tells each whole when a connection opens, before our character is known on it, and whole
-//! again after each change. Those told on opening are held until our character is named on that
-//! connection; changes after it are our character's of the moment.
+//! Each is kept by the character's key (`SelfIdentity`), not its name. The core tells whose game it is
+//! (`SelfIdentity`) before the missions and records of the personal state that says so, and tells each whole
+//! again after each change; those told before any `SelfIdentity` (a capture begun on a connection already open)
+//! are held until it comes.
 
 use crate::game::GearEffect;
 use mmk_proto::v1::{self, ActorKind, event::Kind};
@@ -26,6 +27,9 @@ pub struct MissionState {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CharacterProgress {
+    /// The character's key (`SelfIdentity.character_id`, in decimal): what the entry is found by.
+    pub id: String,
+    /// Its name as last told (empty until told).
     pub name: String,
     /// When they were last told (Unix seconds).
     pub updated: f64,
@@ -148,6 +152,34 @@ pub struct InventoryState {
     pub wallet: Vec<MoneyStockState>,
     /// Gems and runes held.
     pub socketables: Vec<SocketableStockState>,
+    /// Every piece of equipment held, worn or not.
+    pub equipment: Vec<HeldEquipmentState>,
+}
+
+/// One piece of equipment held (`GameNames.equipment` key).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HeldEquipmentState {
+    /// Its instance, as a decimal string (it does not fit a JS number).
+    pub id: String,
+    pub key: u32,
+    pub enhance: u32,
+    pub place: ItemPlace,
+    /// Worn now.
+    pub equipped: bool,
+}
+
+/// Where an item is held (`unknown`: not told).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum ItemPlace {
+    #[default]
+    Unknown,
+    Bag,
+    AccountStorage,
+    CharacterStorage,
 }
 
 /// How many of a gem or a rune (`GameNames.socketables` key) are held.
@@ -518,6 +550,22 @@ impl From<&v1::Records> for Records {
                         effects: s.effects.iter().map(GearEffect::from).collect(),
                     })
                     .collect(),
+                equipment: i
+                    .equipment
+                    .iter()
+                    .map(|e| HeldEquipmentState {
+                        id: e.id.to_string(),
+                        key: e.key,
+                        enhance: e.enhance,
+                        place: match e.place() {
+                            v1::ItemPlace::Bag => ItemPlace::Bag,
+                            v1::ItemPlace::AccountStorage => ItemPlace::AccountStorage,
+                            v1::ItemPlace::CharacterStorage => ItemPlace::CharacterStorage,
+                            v1::ItemPlace::Unspecified => ItemPlace::Unknown,
+                        },
+                        equipped: e.equipped,
+                    })
+                    .collect(),
             }),
             altering: r.altering.as_ref().map(|a| AlteringState {
                 queues: a
@@ -552,11 +600,13 @@ pub struct Progress {
 #[derive(Debug, Default)]
 pub struct Book {
     pub progress: Progress,
-    /// Missions and records told on a connection whose character is not named yet.
+    /// Missions and records told before whose game it is was told.
     pending: Option<v1::Missions>,
     pending_records: Option<v1::Records>,
-    /// Our character on the connection in use, once named.
-    me: Option<String>,
+    /// Our character's key on the connection in use, once told (`SelfIdentity`).
+    me: Option<u64>,
+    /// Its name, once told.
+    name: Option<String>,
 }
 
 impl Book {
@@ -567,43 +617,34 @@ impl Book {
         }
     }
 
-    /// What another profile keeps, in place of what is kept (what is waiting for our character's name stays).
+    /// What another profile keeps, in place of what is kept (what is waiting for our character's key stays).
     pub fn replace(&mut self, progress: Progress) {
         self.progress = progress;
     }
 
-    /// Our character on the connection in use, once named.
+    /// Our character's name on the connection in use, once told.
     pub fn me(&self) -> Option<&str> {
-        self.me.as_deref()
+        self.name.as_deref()
     }
+
     /// Take in an event; true if what is kept changed.
     pub fn event(&mut self, e: &v1::Event) -> bool {
         match e.kind.as_ref() {
-            Some(Kind::Missions(m)) => {
-                // Told on opening a connection: perhaps of another character.
-                if m.snapshot {
-                    self.me = None;
+            Some(Kind::SelfIdentity(i)) => self.identified(i.character_id),
+            Some(Kind::Missions(m)) => match self.me {
+                Some(id) => self.put(id, m),
+                None => {
+                    self.pending = Some(m.clone());
+                    false
                 }
-                match self.me.clone() {
-                    Some(name) => self.put(&name, m),
-                    None => {
-                        self.pending = Some(m.clone());
-                        false
-                    }
+            },
+            Some(Kind::Records(r)) => match self.me {
+                Some(id) => self.put_records(id, r),
+                None => {
+                    self.pending_records = Some(r.clone());
+                    false
                 }
-            }
-            Some(Kind::Records(r)) => {
-                if r.snapshot {
-                    self.me = None;
-                }
-                match self.me.clone() {
-                    Some(name) => self.put_records(&name, r),
-                    None => {
-                        self.pending_records = Some(r.clone());
-                        false
-                    }
-                }
-            }
+            },
             Some(Kind::Actor(a)) if a.kind == ActorKind::Self_ as i32 => {
                 a.name.as_deref().is_some_and(|n| self.named(n))
             }
@@ -612,34 +653,58 @@ impl Book {
         }
     }
 
-    fn named(&mut self, name: &str) -> bool {
-        self.me = Some(name.to_string());
-        let missions = self.pending.take().is_some_and(|m| self.put(name, &m));
+    fn identified(&mut self, id: u64) -> bool {
+        if self.me != Some(id) {
+            // Another character: its name is told anew.
+            self.name = None;
+        }
+        self.me = Some(id);
+        let missions = self.pending.take().is_some_and(|m| self.put(id, &m));
         let records = self
             .pending_records
             .take()
-            .is_some_and(|r| self.put_records(name, &r));
+            .is_some_and(|r| self.put_records(id, &r));
         missions || records
     }
 
-    /// `name`'s entry, moved first (made if new).
-    fn character(&mut self, name: &str) -> &mut CharacterProgress {
+    /// Our character's name: kept with its entry, if it has one (one is made only by what is told of it).
+    fn named(&mut self, name: &str) -> bool {
+        self.name = Some(name.to_string());
+        let Some(id) = self.me.map(|k| k.to_string()) else {
+            return false;
+        };
+        match self.progress.characters.iter_mut().find(|x| x.id == id) {
+            Some(c) if c.name != name => {
+                c.name = name.to_string();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// `id`'s entry, moved first (made if new).
+    fn character(&mut self, id: u64) -> &mut CharacterProgress {
+        let key = id.to_string();
+        let name = self.name.clone().unwrap_or_default();
         let v = &mut self.progress.characters;
-        let c = v
+        let mut c = v
             .iter()
-            .position(|x| x.name == name)
+            .position(|x| x.id == key)
             .map(|i| v.remove(i))
             .unwrap_or_else(|| CharacterProgress {
-                name: name.to_string(),
+                id: key,
                 ..Default::default()
             });
+        if !name.is_empty() {
+            c.name = name;
+        }
         v.insert(0, c);
         &mut v[0]
     }
 
-    fn put_records(&mut self, name: &str, r: &v1::Records) -> bool {
+    fn put_records(&mut self, id: u64, r: &v1::Records) -> bool {
         let new = Records::from(r);
-        let c = self.character(name);
+        let c = self.character(id);
         let old = c.records.replace(new.clone());
         // Told again unchanged on each new connection: not worth saving again.
         old.is_none_or(|o| {
@@ -651,7 +716,7 @@ impl Book {
         })
     }
 
-    fn put(&mut self, name: &str, m: &v1::Missions) -> bool {
+    fn put(&mut self, id: u64, m: &v1::Missions) -> bool {
         let list = |v: &[v1::Mission]| {
             v.iter()
                 .map(|x| MissionState {
@@ -661,15 +726,12 @@ impl Book {
                 })
                 .collect()
         };
-        let records = self
-            .progress
-            .characters
-            .iter()
-            .find(|x| x.name == name)
-            .and_then(|x| x.records.clone());
-        let c = CharacterProgress {
-            records,
-            name: name.to_string(),
+        let c = self.character(id);
+        let old = c.clone();
+        *c = CharacterProgress {
+            id: old.id.clone(),
+            name: old.name.clone(),
+            records: old.records.clone(),
             updated: m.t,
             daily: list(&m.daily),
             weekly: list(&m.weekly),
@@ -678,38 +740,31 @@ impl Book {
             daily_reset: m.daily_reset,
             weekly_reset: m.weekly_reset,
         };
-        let v = &mut self.progress.characters;
-        let old = v.iter().position(|x| x.name == name).map(|i| v.remove(i));
         // Told again unchanged on each new connection: not worth saving again.
-        let changed = old.as_ref().is_none_or(|o| {
-            CharacterProgress {
-                updated: c.updated,
-                ..o.clone()
-            } != c
-        });
-        v.insert(0, c);
-        changed || old.is_some_and(|o| o.updated + 3600.0 < m.t)
+        let changed = CharacterProgress {
+            updated: c.updated,
+            ..old.clone()
+        } != *c;
+        changed || old.updated + 3600.0 < m.t
     }
 }
 
-/// Read what an earlier run kept (nothing if there is none). A file that does not read is logged and put aside as
-/// `<name>.bad` (the next save would write over it), not taken for empty without a word.
+/// Read what an earlier run kept: nothing if there is none; a file that does not read (damaged, or of a build that
+/// kept characters by name) is set aside as `<name>.bad` and logged, and nothing is read.
 pub fn load(path: &Path) -> Progress {
-    let Ok(b) = std::fs::read(path) else {
-        return Progress::default();
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Progress::default(),
+        Err(e) => {
+            // Not read, so not written over either: what is kept now is set aside first.
+            crate::fs::set_aside(path, "progress", &e);
+            return Progress::default();
+        }
     };
-    match serde_json::from_slice(&b) {
+    match serde_json::from_slice(&bytes) {
         Ok(p) => p,
         Err(e) => {
-            let bad = path.with_extension("bad");
-            crate::log::warn(format_args!(
-                "progress: {} does not read ({e}); kept as {}",
-                path.display(),
-                bad.display()
-            ));
-            if let Err(e) = std::fs::rename(path, &bad) {
-                crate::log::warn(format_args!("progress: could not put it aside: {e}"));
-            }
+            crate::fs::set_aside(path, "progress", &e);
             Progress::default()
         }
     }
@@ -726,23 +781,6 @@ pub fn save(path: &Path, p: &Progress) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_file_that_does_not_read_is_put_aside_not_taken_for_empty() {
-        let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("progress.json");
-        // No file: empty, nothing put aside.
-        assert!(load(&path).characters.is_empty());
-        assert!(!path.with_extension("bad").exists());
-        // A file that is not progress: empty, and kept as `.bad`.
-        std::fs::write(&path, b"{ not json").unwrap();
-        assert!(load(&path).characters.is_empty());
-        assert!(!path.exists());
-        assert_eq!(
-            std::fs::read(path.with_extension("bad")).unwrap(),
-            b"{ not json"
-        );
-    }
 
     fn ev(k: Kind) -> v1::Event {
         v1::Event { kind: Some(k) }
@@ -762,7 +800,16 @@ mod tests {
         }))
     }
 
-    fn me(name: &str) -> v1::Event {
+    /// Whose game it is, by key.
+    fn id(character_id: u64) -> v1::Event {
+        ev(Kind::SelfIdentity(v1::SelfIdentity {
+            t: 0.0,
+            character_id,
+            realm: 0,
+        }))
+    }
+
+    fn named(name: &str) -> v1::Event {
         ev(Kind::Actor(v1::Actor {
             id: 1,
             kind: ActorKind::Self_ as i32,
@@ -771,41 +818,64 @@ mod tests {
         }))
     }
 
-    fn counts(b: &Book) -> Vec<(String, u32)> {
+    fn counts(b: &Book) -> Vec<(&str, &str, u32)> {
         b.progress
             .characters
             .iter()
-            .map(|c| (c.name.clone(), c.daily[0].count))
+            .map(|c| (c.id.as_str(), c.name.as_str(), c.daily[0].count))
             .collect()
     }
 
     #[test]
-    fn told_on_opening_waits_for_the_character() {
+    fn kept_by_the_characters_key() {
         let mut b = Book::default();
-        assert!(!b.event(&missions(1.0, true, 0)));
-        assert!(b.event(&me("甲")));
+        // The core tells whose game it is before the personal state's missions.
+        assert!(!b.event(&id(10)));
+        assert!(b.event(&missions(1.0, true, 0)));
+        assert!(b.event(&named("甲")));
         assert!(b.event(&missions(2.0, false, 1)));
-        // Another character: told again on its connection, before it is named.
-        assert!(!b.event(&missions(3.0, true, 5)));
-        assert!(b.event(&me("乙")));
-        assert_eq!(counts(&b), [("乙".into(), 5), ("甲".into(), 1)]);
+        // Another character of the account.
+        b.event(&id(11));
+        assert!(b.event(&missions(3.0, true, 5)));
+        assert!(b.event(&named("乙")));
+        assert_eq!(counts(&b), [("11", "乙", 5), ("10", "甲", 1)]);
         // Back to the first, told unchanged: kept, not worth saving.
-        b.event(&missions(4.0, true, 1));
-        assert!(!b.event(&me("甲")));
-        assert_eq!(counts(&b), [("甲".into(), 1), ("乙".into(), 5)]);
+        b.event(&id(10));
+        assert!(!b.event(&missions(4.0, true, 1)));
+        assert_eq!(counts(&b), [("10", "甲", 1), ("11", "乙", 5)]);
         assert_eq!(b.progress.characters[0].updated, 4.0);
+        assert_eq!(b.me(), None);
+        // Renamed: the same entry, its name told anew.
+        assert!(b.event(&named("丙")));
+        assert_eq!(counts(&b), [("10", "丙", 1), ("11", "乙", 5)]);
     }
 
     #[test]
-    fn a_change_before_the_character_is_named_waits_too() {
+    fn two_characters_of_one_name_are_kept_apart() {
         let mut b = Book::default();
+        b.event(&id(10));
+        b.event(&named("甲"));
+        b.event(&missions(1.0, true, 1));
+        b.event(&id(20));
+        b.event(&named("甲"));
+        b.event(&missions(2.0, true, 2));
+        assert_eq!(counts(&b), [("20", "甲", 2), ("10", "甲", 1)]);
+    }
+
+    #[test]
+    fn what_is_told_before_the_key_waits_for_it() {
+        let mut b = Book::default();
+        // A capture begun on a connection already open: a change, then our name, then no key yet.
         assert!(!b.event(&missions(1.0, false, 2)));
-        assert!(b.event(&ev(Kind::SelfNamed(v1::SelfNamed {
+        assert!(!b.event(&ev(Kind::SelfNamed(v1::SelfNamed {
             t: 1.5,
             name: "甲".into(),
             job: None
         }))));
-        assert_eq!(counts(&b), [("甲".into(), 2)]);
+        assert!(b.progress.characters.is_empty());
+        assert_eq!(b.me(), Some("甲"));
+        assert!(b.event(&id(10)));
+        assert_eq!(counts(&b), [("10", "", 2)]);
     }
 
     fn records(t: f64, snapshot: bool, today: u32) -> v1::Event {
@@ -831,13 +901,13 @@ mod tests {
         let mut b = Book::default();
         b.event(&missions(1.0, true, 0));
         assert!(!b.event(&records(1.0, true, 3)));
-        assert!(b.event(&me("甲")));
+        assert!(b.event(&id(10)));
         assert!(b.event(&records(2.0, false, 2)));
         assert!(!b.event(&records(2.5, false, 2)));
         // The missions told again keep the records.
         b.event(&missions(3.0, false, 1));
         let c = &b.progress.characters[0];
-        assert_eq!((c.name.as_str(), c.daily[0].count), ("甲", 1));
+        assert_eq!((c.id.as_str(), c.daily[0].count), ("10", 1));
         let r = c.records.as_ref().unwrap();
         assert_eq!(
             (
@@ -852,13 +922,67 @@ mod tests {
     fn kept_between_runs() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().to_path_buf();
-        std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("progress.json");
         let mut b = Book::default();
+        b.event(&id(10));
         b.event(&missions(1.0, true, 3));
-        b.event(&me("甲"));
         save(&p, &b.progress);
         assert_eq!(load(&p), b.progress);
         assert_eq!(load(&dir.join("none.json")), Progress::default());
+        assert!(!dir.join("none.json.bad").exists());
+    }
+
+    #[test]
+    fn a_file_that_does_not_read_is_set_aside_not_written_over() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("progress.json");
+        // As kept by a build that kept characters by name (no `id`).
+        let old = br#"{"characters":[{"name":"x","updated":1,"daily":[],"weekly":[],"dailyMilestones":[],"weeklyMilestones":[],"dailyReset":0,"weeklyReset":0}]}"#;
+        std::fs::write(&p, old).unwrap();
+        assert_eq!(load(&p), Progress::default());
+        assert_eq!(
+            std::fs::read(tmp.path().join("progress.json.bad")).unwrap(),
+            old
+        );
+    }
+
+    #[test]
+    fn equipment_held_is_kept_with_its_place() {
+        let held = |id, place: v1::ItemPlace, equipped| v1::HeldEquipment {
+            id,
+            key: 7,
+            enhance: 3,
+            place: place as i32,
+            equipped,
+        };
+        let r = v1::Records {
+            inventory: Some(v1::InventoryRecords {
+                equipment: vec![
+                    held(u64::MAX, v1::ItemPlace::Bag, true),
+                    held(2, v1::ItemPlace::AccountStorage, false),
+                    held(3, v1::ItemPlace::CharacterStorage, false),
+                    held(4, v1::ItemPlace::Unspecified, false),
+                ],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let got: Vec<(String, ItemPlace, bool)> = Records::from(&r)
+            .inventory
+            .unwrap()
+            .equipment
+            .into_iter()
+            .map(|e| (e.id, e.place, e.equipped))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                // The whole instance, as a string: it does not fit a JS number.
+                (u64::MAX.to_string(), ItemPlace::Bag, true),
+                ("2".into(), ItemPlace::AccountStorage, false),
+                ("3".into(), ItemPlace::CharacterStorage, false),
+                ("4".into(), ItemPlace::Unknown, false),
+            ]
+        );
     }
 }

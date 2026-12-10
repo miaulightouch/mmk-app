@@ -181,11 +181,12 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
 
       <div v-if="heldRows.length && worn.length" data-suggest>
         <p class="hint">
-          {{
-            hits && hits.length
-              ? t('character.suggestionsOver', { n: Math.min(fights, RECENT_FIGHTS), m: hits.length.toLocaleString() })
-              : t('character.suggestions')
-          }}
+          {{ t('character.suggestions') }}
+          <template v-if="hits && hits.length"
+            >{{ t('common.sep') }}{{
+              t('character.workedOutOver', { n: Math.min(fights, RECENT_FIGHTS), m: hits.length.toLocaleString() })
+            }}</template
+          >
         </p>
         <p v-if="loading" class="hint">{{ t('common.loading') }}</p>
         <p v-else-if="!hits || !hits.length" class="hint" data-suggest-none>{{ t('character.noSavedFights') }}</p>

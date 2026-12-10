@@ -30,6 +30,7 @@ import { clockOf, deviceId, minutesOf } from '@/lib/notify'
 import type { Channel, Config, DeviceInfo } from '@/types'
 import { host, N, t, type LangPref } from '@/lib/i18n'
 import { useLanguage } from '@/lib/language'
+import { report } from '@/lib/report'
 
 const app = useAppStore()
 const meter = useMeterStore()
@@ -359,12 +360,12 @@ watch(
     void api
       .pushStatus(deviceId())
       .then((s) => (pushDevices.value = s.devices))
-      .catch(() => {}),
+      .catch(report('pushStatus')),
   { immediate: true },
 )
 const tried = ref(false)
 async function tryNotice() {
-  await api.notifyTry(chosenChannels.value).catch(() => {})
+  await api.notifyTry(chosenChannels.value).catch(report('notifyTry', { show: true }))
   tried.value = true
   setTimeout(() => (tried.value = false), 3000)
 }
@@ -408,11 +409,11 @@ onMounted(async () => {
   api
     .regionInfo()
     .then((r) => (region.value = r))
-    .catch(() => {})
+    .catch(report('regionInfo'))
   api
     .hasCaptures()
     .then((h) => (hasCaptures.value = h))
-    .catch(() => {})
+    .catch(report('hasCaptures'))
   api
     .devRecordings()
     .then((d) => {

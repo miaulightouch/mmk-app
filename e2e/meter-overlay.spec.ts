@@ -10,14 +10,14 @@ const view: Ranking = {
   dps: 123456,
   total: 9259200,
   rows: [
-    { name: '甲', job: null, total: 5000000, dps: 66000, share: 0.54, mine: true, pet: false },
-    { name: '乙', job: null, total: 2500000, dps: 33000, share: 0.27, mine: false, pet: false },
-    { name: '', job: null, total: 500000, dps: 6600, share: 0.05, mine: false, pet: true },
+    { name: '甲', job: null, total: 5000000, mine: true, pet: false },
+    { name: '乙', job: null, total: 2500000, mine: false, pet: false },
+    { name: '', job: null, total: 500000, mine: false, pet: true },
   ],
 }
 
 const send = async (page: Page, v: Ranking) => {
-  await page.waitForFunction(() => '__fixtureEmit' in window)
+  await page.waitForFunction(() => '__fixtureEmit' in window && (window as unknown as { __overlayReady?: boolean }).__overlayReady)
   await page.evaluate(
     (v) => (window as unknown as { __fixtureEmit: (k: string, p: unknown) => void }).__fixtureEmit('ranking', v),
     v,

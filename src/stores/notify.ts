@@ -8,6 +8,7 @@ import { browserTag, DEFAULT_PREFS, deviceId, popsUp, unreadCount, withNotice } 
 import { usePersisted } from '@/lib/persisted'
 import { resyncPush } from '@/lib/push'
 import type { DevicePrefs, Notification } from '@/types'
+import { report } from '@/lib/report'
 
 /** How long a pop-up stays (ms), and how many show at once. */
 const TOAST_MS = 8000
@@ -42,7 +43,7 @@ export const useNotifyStore = defineStore('notify', () => {
         toasts: prefs.value.toasts,
         muted: [...prefs.value.muted],
       })
-      .catch(() => {})
+      .catch(report('notify.register'))
 
   /** A notice just sent. */
   function hear(n: Notification | null) {

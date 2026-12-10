@@ -1,7 +1,19 @@
 // Shapes of what the backend sends, generated from the Rust types (src-tauri/src/types_ts.rs).
 // Do not edit: change the Rust types and run `npm run types`.
 
-export type SkillView = { id: number; total: number; hits: number; crits: number; max: number }
+export type SkillView = {
+  id: number
+  total: number
+  hits: number
+  crits: number
+  /**
+   * Hits with the 強擊, 連擊 and 追擊 flag.
+   */
+  powerful: number
+  rapid: number
+  double: number
+  max: number
+}
 
 /**
  * Who an actor on our side is (not the contract's `ActorKind`, which says what an actor is to the game).
@@ -35,10 +47,11 @@ export type ActorView = {
   hits: number
   crits: number
   /**
-   * Hits with the 強擊 flag and with the 連擊 flag.
+   * Hits with the 強擊, the 連擊 and the 追擊 flag.
    */
   powerful: number
   rapid: number
+  double: number
   maxHit: number
   dps: number
   share: number
@@ -792,11 +805,6 @@ export type RankRow = {
   name: string
   job: number | null
   total: number
-  dps: number
-  /**
-   * Of what the rows listed made.
-   */
-  share: number
   /**
    * One of ours (our own character, or one marked by hand).
    */
@@ -1432,6 +1440,13 @@ export type Progress = { characters: Array<CharacterProgress> }
  * A character's missions as last told.
  */
 export type CharacterProgress = {
+  /**
+   * The character's key (`SelfIdentity.character_id`, in decimal): what the entry is found by.
+   */
+  id: string
+  /**
+   * Its name as last told (empty until told).
+   */
   name: string
   /**
    * When they were last told (Unix seconds).
@@ -1668,6 +1683,10 @@ export type InventoryState = {
    * Gems and runes held.
    */
   socketables: Array<SocketableStockState>
+  /**
+   * Every piece of equipment held, worn or not.
+   */
+  equipment: Array<HeldEquipmentState>
 }
 
 /**
@@ -1694,6 +1713,28 @@ export type SocketableStockState = {
    */
   effects: Array<GearEffect>
 }
+
+/**
+ * One piece of equipment held (`GameNames.equipment` key).
+ */
+export type HeldEquipmentState = {
+  /**
+   * Its instance, as a decimal string (it does not fit a JS number).
+   */
+  id: string
+  key: number
+  enhance: number
+  place: ItemPlace
+  /**
+   * Worn now.
+   */
+  equipped: boolean
+}
+
+/**
+ * Where an item is held (`unknown`: not told).
+ */
+export type ItemPlace = 'unknown' | 'bag' | 'accountStorage' | 'characterStorage'
 
 /**
  * One effect, as the game words it, and what it does to damage where known.
@@ -2031,6 +2072,10 @@ export type EnhanceMaterial = {
  * Our character now (`character` command, `character` web event).
  */
 export type Character = {
+  /**
+   * Its key (`SelfIdentity.character_id`, in decimal; `CharacterProgress.id`), once told.
+   */
+  id: string | null
   name: string | null
   /**
    * Job key (`GameNames.jobs`).
