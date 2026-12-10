@@ -101,7 +101,7 @@ const gestures = useTimeGestures(box, {
     <table w-full class="border-separate border-spacing-y-1">
       <tbody>
         <tr v-for="(l, li) in rows" :key="l.name">
-          <td w-px pr-2 text-xs whitespace-nowrap><b v-if="l.slot" mr-1 font-mono :style="{ color }">{{ l.slot }}</b>{{ l.name }}<small ml-1 text-muted font-mono>×{{ l.times.length }}</small></td>
+          <td w-px pr-2 text-xs whitespace-nowrap><b v-if="l.slot" mr-1 font-mono :style="{ color }">{{ l.slot }}</b>{{ l.name }}<small ml-1 text-muted font-mono>{{ t('common.times', { n: l.times.length }) }}</small></td>
           <td p-0 data-lane>
             <div relative h-4 rounded-sm bg-raised overflow-hidden>
               <i v-for="(g, i) in shade" :key="'g' + i" absolute inset-y-0 :class="g.idle ? 'bg-muted opacity-15' : 'bg-bad opacity-15'" :style="{ left: g.left, width: g.width }"></i>
@@ -122,7 +122,7 @@ const gestures = useTimeGestures(box, {
       </tbody>
     </table>
     <p v-if="named" text-xs text-muted>
-      <b text-strong>{{ rows[named.lane]?.name }}</b>　<span font-mono>{{ dur(named.t) }}</span>
+      <b text-strong>{{ rows[named.lane]?.name }}</b>{{ t('common.space') }}<span font-mono>{{ dur(named.t) }}</span>
     </p>
   </div>
 </template>

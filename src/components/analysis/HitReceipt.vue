@@ -55,7 +55,7 @@ const iconColumn = computed(() => props.calc.steps.some((s) => s.sources.some((x
           <img v-if="skillIcon" data-icon="skill" inline-block size-4 mr-1 align-text-bottom rounded-full :src="skillIcon" alt="" @error="hideBroken" />{{ t('analysis.baseDamage') }}
         </span>
         <b text-strong>{{ num(calc.base) }}</b>
-        <span text-muted text-xs>= {{ t('analysis.attack') }} {{ fmt(Math.round(calc.attack)) }} × {{ t('analysis.coef') }} {{ +calc.coef.toFixed(3) }}<template v-if="calc.enhance !== 1"> × {{ t('analysis.enhance') }} {{ +calc.enhance.toFixed(3) }}</template></span>
+        <span text-muted text-xs>= {{ t('analysis.attack') }} {{ fmt(Math.round(calc.attack)) }}{{ t('common.multiply') }}{{ t('analysis.coef') }} {{ +calc.coef.toFixed(3) }}<template v-if="calc.enhance !== 1">{{ t('common.multiply') }}{{ t('analysis.enhance') }} {{ +calc.enhance.toFixed(3) }}</template></span>
       </li>
       <li v-for="(s, i) in calc.steps" :key="i" flex flex-col>
         <p flex flex-wrap items-baseline gap-x-2>

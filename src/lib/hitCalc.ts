@@ -66,7 +66,7 @@ const bareName = (s: string) => s.trim().replace(/\s*\++$/, '').trim()
 /** The skill a source came from, as shown after its effect; none when it reads the same as the effect (as shown). */
 export const triggerName = (effect: string, skill: string | null) => (skill === null || bareName(skill) === bareName(effect) ? null : skill)
 /** `×1.36` for a factor, `+36%` for a bonus. */
-export const times = (f: number) => `×${f >= 10 ? f.toFixed(1) : f.toFixed(2)}`
+export const times = (f: number) => t('common.times', { n: f >= 10 ? f.toFixed(1) : f.toFixed(2) })
 export const pct = (v: number) => `${v >= 0 ? '+' : '−'}${trim(Math.abs(v) * 100)}%`
 const trim = (x: number) => (Math.round(x * 10) / 10).toString()
 

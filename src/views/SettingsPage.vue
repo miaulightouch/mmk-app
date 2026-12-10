@@ -382,7 +382,7 @@ const dev = ref<DevReplayInfo | null>(null)
 const hasCaptures = ref(false)
 const recording = ref('')
 const speed = ref(1)
-const SPEEDS = [1, 2, 4, 8, 16].map((s) => ({ value: s, text: `×${s}` }))
+const SPEEDS = [1, 2, 4, 8, 16].map((s) => ({ value: s, text: t('common.times', { n: s }) }))
 // A name in both folders is marked with the one it is in.
 const recordingOptions = computed(() => {
   const list = dev.value?.recordings ?? []

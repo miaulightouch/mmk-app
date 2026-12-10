@@ -255,7 +255,7 @@ function show(h: HitView) {
         </h3>
         <p flex flex-wrap gap-x-3 gap-y-0.5>
           <span v-for="[n, g] in usedBySkill(c)" :key="n" whitespace-nowrap>
-            {{ n }}<span text-muted font-mono> ×{{ g.hits }}{{ t('common.sep') }}{{ t('analysis.stacksN', { n: g.stacks }) }}</span>
+            {{ n }}<span ml-1 text-muted font-mono>{{ t('common.times', { n: g.hits }) }}{{ t('common.sep') }}{{ t('analysis.stacksN', { n: g.stacks }) }}</span>
           </span>
         </p>
         <ol flex flex-col gap-0.5 max-h-40 overflow-auto>
@@ -288,7 +288,7 @@ function show(h: HitView) {
               <span min-w-0 truncate :class="e.mine ? 'text-text' : 'text-muted'" :title="e.name">{{ e.name }}</span>
               <b v-if="e.stacks > 1" shrink-0 font-mono text-strong whitespace-nowrap>{{ t('analysis.stacksN', { n: e.stacks }) }}</b>
               <span v-if="skillOf.has(e.key)" shrink-0 text-muted whitespace-nowrap>← {{ names.skillName(skillOf.get(e.key)!) }}</span>
-              <span v-if="e.count > 1" shrink-0 font-mono text-muted whitespace-nowrap :title="t('analysis.sameNameEffects', { n: e.count })">×{{ e.count }}</span>
+              <span v-if="e.count > 1" shrink-0 font-mono text-muted whitespace-nowrap :title="t('analysis.sameNameEffects', { n: e.count })">{{ t('common.times', { n: e.count }) }}</span>
               <span v-if="!e.mine" shrink-0 text-muted whitespace-nowrap>{{ t('analysis.others') }}</span>
               <span v-if="e.endedBy" shrink-0 text-accent whitespace-nowrap>{{ t('analysis.goneAfterHit') }}</span>
             </li>
