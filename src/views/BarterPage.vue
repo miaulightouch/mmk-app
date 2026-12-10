@@ -19,6 +19,8 @@ import { useTabSwipe } from '@/lib/tabSwipe'
 import { useBarterStore } from '@/stores/barter'
 import { useNamesStore } from '@/stores/names'
 import { useProgressStore } from '@/stores/progress'
+import CharacterPicker from '@/components/CharacterPicker.vue'
+import { usePickedCharacter } from '@/lib/pickedCharacter'
 
 const store = useProgressStore()
 const names = useNamesStore()
@@ -26,9 +28,8 @@ onMounted(() => void store.load())
 const now = ref(Date.now() / 1000)
 useIntervalFn(() => (now.value = Date.now() / 1000), 30_000)
 
-const pick = ref<string | null>(null)
 const chars = computed(() => store.progress.characters)
-const char = computed(() => chars.value.find((c) => c.name === pick.value) ?? chars.value[0])
+const { pick, char } = usePickedCharacter(chars)
 
 /** Product keys followed, the shops' order (keys), and how they are laid out. */
 const { tracked, order, byArea } = storeToRefs(useBarterStore())
@@ -106,18 +107,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
       {{ t('common.noCharacterData') }}
     </p>
     <template v-else>
-      <div flex flex-wrap items-center gap-1.5>
-        <button
-          v-for="c in chars"
-          :key="c.name"
-          class="btn"
-          :class="c.name === char.name ? 'border-accent text-accent' : ''"
-          :aria-pressed="c.name === char.name"
-          @click="pick = c.name"
-        >
-          {{ c.name }}
-        </button>
-      </div>
+      <CharacterPicker :chars="chars" :picked="char.id" @pick="pick = $event" />
 
       <!-- Nothing followed yet: say what the page is for, and the way in. -->
       <div v-if="!stocks.length" flex-1 grid place-items-center data-empty>

@@ -266,6 +266,8 @@ export async function createFixture(): Promise<Backend> {
     }),
     progress: () => {
       let p = LOCAL_PROGRESS ?? sampleProgress()
+      // `?sameName`: the characters share the first one's name (they are told apart by their keys).
+      if (params.has('sameName')) p = { ...p, characters: p.characters.map((c) => ({ ...c, name: p.characters[0]!.name })) }
       const b = LOCAL_BARTER
       if (b) {
         p = {

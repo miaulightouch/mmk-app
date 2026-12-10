@@ -18,6 +18,8 @@ import { when } from '@/lib/format'
 import { N, t, type Key } from '@/lib/i18n'
 import { useNarrow } from '@/lib/media'
 import { useTabSwipe } from '@/lib/tabSwipe'
+import CharacterPicker from '@/components/CharacterPicker.vue'
+import { usePickedCharacter } from '@/lib/pickedCharacter'
 
 // Tiles, three to a line, every one as tall as the tallest; or, in a card too small for them, lines of a bar each.
 const GRID = 'px-3 pb-3 grid grid-cols-3 auto-rows-fr gap-2'
@@ -103,7 +105,6 @@ onMounted(() => void store.load())
 const now = ref(Date.now() / 1000)
 useIntervalFn(() => (now.value = Date.now() / 1000), 30_000)
 
-const pick = ref<string | null>(null)
 /** On a phone one card shows at a time, picked by its tab; wider, they all show side by side as they fit. */
 const TABS = [
   { key: 'daily', title: N('common.daily') },
@@ -121,7 +122,7 @@ const noMembership = computed({
   set: (v: boolean) => void prefs.setPrefs({ hideMembershipMissions: v }),
 })
 const chars = computed(() => store.progress.characters)
-const char = computed(() => chars.value.find((c) => c.name === pick.value) ?? chars.value[0])
+const { pick, char } = usePickedCharacter(chars)
 
 /** The account's, from whichever character told them last. */
 const memberships = computed(() => accountMemberships(chars.value))
@@ -223,22 +224,12 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
       {{ t('common.noMissionData') }}
     </p>
     <template v-else>
-      <div flex flex-wrap items-center gap-1.5>
-        <button
-          v-for="c in chars"
-          :key="c.name"
-          class="btn"
-          :class="c.name === char.name ? 'border-accent text-accent' : ''"
-          :aria-pressed="c.name === char.name"
-          @click="pick = c.name"
-        >
-          {{ c.name }}
-        </button>
+      <CharacterPicker :chars="chars" :picked="char.id" @pick="pick = $event">
         <label v-if="lacking" ml-auto flex items-center gap-2 text-xs text-muted cursor-pointer data-hide-membership>
           {{ t('settings.progress.hideMembership') }}
           <Toggle v-model="noMembership" :label="t('settings.progress.hideMembership')" />
         </label>
-      </div>
+      </CharacterPicker>
       <PageMeta data-updated>{{ t('common.lastUpdated', { time: when(char.updated) }) }}</PageMeta>
       <div class="tab-bar bleed-page sm:hidden" shrink-0 role="tablist" data-tabs>
         <button
