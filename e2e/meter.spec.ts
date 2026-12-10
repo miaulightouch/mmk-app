@@ -104,6 +104,10 @@ test('the rates of the hit kinds come from the fight\'s hits, not zero', async (
   // 追擊 = DoubleHit is inferred: the card says so (under the value where there is room, always in its popover).
   await card(L('meter.doubleRate')).click()
   await expect(page.getByText(L('meter.doubleRateNote'))).toBeVisible()
+  // Hits on an immune target count as 0-damage hits in every rate; that the game counts them is inferred.
+  await page.keyboard.press('Escape')
+  await card(L('common.critRate')).click()
+  await expect(page.getByText(L('meter.immuneHitsNote')).first()).toBeVisible()
 })
 
 test('the replay bar is one row', async ({ page }) => {

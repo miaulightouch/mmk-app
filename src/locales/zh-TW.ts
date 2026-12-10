@@ -493,6 +493,7 @@ const zhTW = {
   'meter.clearFilterTitle': '移除過濾，顯示全體',
   'meter.damageRanking': '輸出排行',
   'meter.doubleRate': '追擊率',
+  'meter.immuneHitsNote': '打到免疫目標的攻擊算成 0 傷害的一擊，也計入這個比率。遊戲是否也把它算成一擊是推論。',
   'meter.doubleRateNote': '以命中旗標 DoubleHit 計算。追擊點數與它的比率相關，但遊戲畫面上的追擊數字尚未逐擊對上，所以是推論。',
   'meter.fightTime': '戰鬥時間',
   'meter.markSelf': '標記為自己',
