@@ -129,6 +129,8 @@ export async function createWeb(): Promise<Backend> {
       fire('character', await invoke('character'))
       fire('config', null)
       fire('guild-chat-missed', null)
+      // Kept files found not to read or open while away (MMK may have started again).
+      for (const p of await invoke<unknown[]>('kept_problems')) fire('problem', p)
       // Notices sent while away.
       fire('notices', null)
       const history = await invoke<{ id: number; current: boolean }[]>('fights')

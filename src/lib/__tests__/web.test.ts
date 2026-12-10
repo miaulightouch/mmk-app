@@ -32,6 +32,7 @@ const answers: Record<string, unknown> = {
   progress: { characters: [] },
   fights: [],
   character: { name: 'Mira' },
+  kept_problems: [],
 }
 const asked: string[] = []
 /** Every address the page asked for, and the key header it gave, in order. */
@@ -78,6 +79,21 @@ describe('a viewer whose connection comes back', () => {
       ]),
     )
     expect(asked).toContain('character')
+  })
+
+  it('shows the kept files found not to read while it was away (MMK may have started again)', async () => {
+    const told = { where: 'kept:config.json', message: { key: 'err.kept.setAside', params: { file: 'config.json' } } }
+    answers.kept_problems = [told]
+    const web = await createWeb()
+    const got: unknown[] = []
+    await web.listen('problem', (p) => got.push(p))
+    await web.listen('history', () => got.push('history'))
+    const s = FakeSource.last
+    s.emit('error')
+    s.emit('open')
+    await vi.waitFor(() => expect(got).toContain('history'))
+    expect(got).toContainEqual(told)
+    answers.kept_problems = []
   })
 
   it('does not say icons are ready when the app has none yet', async () => {
