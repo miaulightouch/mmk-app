@@ -33,11 +33,13 @@ What the backend says (an error, a status) is a key under `err.` or `status.`: t
 
 ## Before you push
 
-Everything pushed here is public, and a pushed ref stays reachable on GitHub even after the branch is deleted. A pre-push hook scans what a push would send (added lines, new paths, commit messages, branch names) and stops it on a hit. Enable it once per clone:
+Everything pushed here is public, and a pushed ref stays reachable on GitHub even after the branch is deleted. A pre-push hook scans what a push would send (added lines, new paths, commit messages, branch names) and stops it on a hit. `npm install` enables it (the `prepare` script runs `tools/enable-hooks.mjs`); without npm, once per clone:
 
 ```sh
 git config core.hooksPath .githooks
 ```
+
+Commit metadata is checked too: author, committer and trailer (`Co-authored-by` …) emails (every address in the message counts, not only trailer lines; `example.com` is not allowed either) must be `@users.noreply.github.com`, `noreply@github.com` or `noreply@anthropic.com`; set `git config user.email <id>+<login>@users.noreply.github.com` in a clone. A squash merge copies the trailers of every commit into the public history, so check them before merging.
 
 The hook always runs the generic rules in `tools/public-scan.mjs`. Rules that name specific private things are not in this repository: point `MMK_SCAN_RULES` (or `git config --global mmk.scanRules <path>`) at a local `.mjs` that exports `RULES` in the same shape. Maintainers get it from the private side; without it the hook prints a warning and only the generic rules run. `git push --no-verify` skips the hook; CI still scans.
 
