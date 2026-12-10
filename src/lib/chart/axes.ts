@@ -31,7 +31,15 @@ export function drawYGrid(ctx: CanvasRenderingContext2D, p: Plot, max: number, r
 const EVERY = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600]
 
 /** Times along the bottom (at `y`): a round number of seconds apart, at most `most` across `from`..`to`. */
-export function drawXLabels(ctx: CanvasRenderingContext2D, from: number, to: number, most: number, X: (t: number) => number, y: number, t: Theme) {
+export function drawXLabels(
+  ctx: CanvasRenderingContext2D,
+  from: number,
+  to: number,
+  most: number,
+  X: (t: number) => number,
+  y: number,
+  t: Theme,
+) {
   const vis = to - from
   const every = EVERY.find((s) => vis / s <= most) ?? 1200
   ctx.font = t.numFont
@@ -42,7 +50,15 @@ export function drawXLabels(ctx: CanvasRenderingContext2D, from: number, to: num
 }
 
 /** A dashed line at each target broken within `from`..`to`, and 破 by it (one for lines too close together). */
-export function drawBreaks(ctx: CanvasRenderingContext2D, breaks: [number, unknown][], from: number, to: number, X: (t: number) => number, p: Plot, t: Theme) {
+export function drawBreaks(
+  ctx: CanvasRenderingContext2D,
+  breaks: [number, unknown][],
+  from: number,
+  to: number,
+  X: (t: number) => number,
+  p: Plot,
+  t: Theme,
+) {
   ctx.strokeStyle = alpha(t.bad, 0.6)
   ctx.fillStyle = t.bad
   ctx.lineWidth = 1
@@ -79,7 +95,17 @@ export function drawLane(ctx: CanvasRenderingContext2D, p: Plot, y: number, h: n
 }
 
 /** Skill-use ticks within `from`..`to` on a lane `h` px tall at `y`. */
-export function drawTicks(ctx: CanvasRenderingContext2D, uses: { t: number }[], color: string, from: number, to: number, X: (t: number) => number, y: number, h: number, tw: number) {
+export function drawTicks(
+  ctx: CanvasRenderingContext2D,
+  uses: { t: number }[],
+  color: string,
+  from: number,
+  to: number,
+  X: (t: number) => number,
+  y: number,
+  h: number,
+  tw: number,
+) {
   ctx.fillStyle = color
   for (const { t } of uses) if (t >= from - 1 && t <= to + 1) ctx.fillRect(X(t) - tw / 2, y, tw, h)
 }

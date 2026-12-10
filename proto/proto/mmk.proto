@@ -937,6 +937,8 @@ message RuneEnhance {
   int64 points = 1;
   // The steps still to go, in order: from the one after the item's "+N" up to the last the game has.
   repeated RuneEnhanceStep steps = 2;
+  // The points the rune's current "+N" began at (the bar runs from this to the next step's points).
+  int64 base = 3;
 }
 
 message RuneEnhanceStep {
@@ -944,7 +946,7 @@ message RuneEnhanceStep {
   uint32 step = 1;
   // The chance it succeeds (0 to 1).
   double success = 2;
-  // The points the rune has to have collected for this step (the bar's end).
+  // The points at which the rune reaches this step (the bar's end while it is the next).
   int64 points = 3;
   // What one try costs: gold, and items (GameData.items key and amount).
   uint64 gold = 4;

@@ -115,7 +115,11 @@ describe('abyssWeek', () => {
     // Past the weekly reset: the best stays, nothing of this week does.
     const stale = abyssWeek(r, names, 1500, true)!
     expect(stale.taken).toBe(0)
-    expect(stale.groups[0]).toMatchObject({ clearedThisWeek: false, week: null, best: { name: '難度乙', color: '#cc9933' } })
+    expect(stale.groups[0]).toMatchObject({
+      clearedThisWeek: false,
+      week: null,
+      best: { name: '難度乙', color: '#cc9933' },
+    })
   })
 })
 

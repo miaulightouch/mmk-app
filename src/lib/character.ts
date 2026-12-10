@@ -1,15 +1,7 @@
 // What the character page shows of our character (views/CharacterPage.vue): its gear in two columns as the game lays
 // it out around the character, and how much it carries.
 import { N, type Key } from '@/lib/i18n'
-import type {
-  Character,
-  EquipSlot,
-  Gear,
-  InventoryState,
-  ItemInfo,
-  Load,
-  Rarity,
-} from '@/types'
+import type { Character, EquipSlot, Gear, InventoryState, ItemInfo, Load, Rarity } from '@/types'
 
 /** The gear's two columns, top to bottom. */
 export const LEFT: EquipSlot[] = ['weapon', 'head', 'top', 'bottom', 'gloves']
@@ -111,4 +103,3 @@ export function seenMoneys(characters: { records?: { inventory: InventoryState |
   for (const c of characters) for (const m of c.records?.inventory?.wallet ?? []) s.add(m.money)
   return [...s].sort((a, b) => a - b)
 }
-

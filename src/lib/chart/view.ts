@@ -15,7 +15,13 @@ export const MIN_SPAN = 2
  * chart that keeps its scale while the fight grows), and is never null. */
 export function zoomView(v: TimeView | null, end: number, factor: number, at: number): TimeView | null
 export function zoomView(v: TimeView | null, end: number, factor: number, at: number, widest: number): TimeView
-export function zoomView(v: TimeView | null, end: number, factor: number, at: number, widest?: number): TimeView | null {
+export function zoomView(
+  v: TimeView | null,
+  end: number,
+  factor: number,
+  at: number,
+  widest?: number,
+): TimeView | null {
   const [a, z] = v ?? [0, end]
   const most = widest ?? end
   const span = Math.min(most, Math.max(Math.min(MIN_SPAN, most), (z - a) / factor))

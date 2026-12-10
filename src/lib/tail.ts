@@ -9,7 +9,8 @@ export type { Tail }
  * be the update right after `w`, of the same fight and chart resolution. */
 export function joinTail(w: Tail | null, t: Tail): Tail | null {
   if (t.tailFrom == null) return t
-  if (!w || w.stream !== t.stream || w.id !== t.id || w.step !== t.step || w.seq == null || t.seq !== w.seq + 1) return null
+  if (!w || w.stream !== t.stream || w.id !== t.id || w.step !== t.step || w.seq == null || t.seq !== w.seq + 1)
+    return null
   const from = t.tailFrom
   const cut = from * t.step
   // The sender reaches back to the last point of the update before, and hits only land from there on:

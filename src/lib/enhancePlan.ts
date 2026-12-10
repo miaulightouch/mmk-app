@@ -27,7 +27,7 @@ export function plans(gear: readonly Gear[], inventory: InventoryState | null | 
     out.push({
       gear: g,
       step,
-      progress: step.points > 0 ? Math.min(1, Math.max(0, r.points / step.points)) : 0,
+      progress: step.points > r.base ? Math.min(1, Math.max(0, (r.points - r.base) / (step.points - r.base))) : 0,
       gold: step.gold,
       needs: step.materials.map((m) => {
         const h = held(m.key)

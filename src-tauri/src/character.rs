@@ -110,6 +110,9 @@ pub struct RuneEnhance {
     pub points: i64,
     /// The steps still to go, in order.
     pub steps: Vec<RuneEnhanceStep>,
+    /// The points its current "+N" began at.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub base: i64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -165,6 +168,7 @@ impl From<&v1::EquippedItem> for Gear {
                 .collect(),
             rune_enhance: i.rune_enhance.as_ref().map(|r| RuneEnhance {
                 points: r.points,
+                base: r.base,
                 steps: r
                     .steps
                     .iter()

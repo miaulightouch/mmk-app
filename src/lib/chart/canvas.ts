@@ -14,7 +14,11 @@ export interface Frame {
 
 /** Call `draw` on the next animation frame after each `schedule()`, when the canvas has a size. `draw`
  * may return before `frame.begin()` to keep what is drawn. */
-export function useCanvas(canvas: Readonly<ShallowRef<HTMLCanvasElement | null>>, draw: (frame: Frame) => void, onResize?: () => void) {
+export function useCanvas(
+  canvas: Readonly<ShallowRef<HTMLCanvasElement | null>>,
+  draw: (frame: Frame) => void,
+  onResize?: () => void,
+) {
   let raf = 0
   function run() {
     raf = 0

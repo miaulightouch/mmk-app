@@ -3,7 +3,12 @@ import { dayKey, dayRange, GAP_MS, guildLabel, join, nameHue, pick, rows } from 
 import type { ChatGuilds, ChatLine } from '@/types'
 
 const at = (y: number, mo: number, d: number, h = 12, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime()
-const line = (id: number, timeMs: number, sender: string): ChatLine => ({ id: String(id), timeMs, sender, text: `t${id}` })
+const line = (id: number, timeMs: number, sender: string): ChatLine => ({
+  id: String(id),
+  timeMs,
+  sender,
+  text: `t${id}`,
+})
 
 describe('guild chat rows', () => {
   it('puts a divider at each day and names a sender once for lines said in a row', () => {
@@ -54,7 +59,13 @@ describe('names and live lines', () => {
 describe('guild choice', () => {
   const all: ChatGuilds = {
     regions: [
-      { region: 'tw', guilds: [{ id: '7', name: 'A', lines: 3, lastMs: 200 }, { id: '0', name: '', lines: 1, lastMs: 50 }] },
+      {
+        region: 'tw',
+        guilds: [
+          { id: '7', name: 'A', lines: 3, lastMs: 200 },
+          { id: '0', name: '', lines: 1, lastMs: 50 },
+        ],
+      },
       { region: 'jp', guilds: [{ id: '9', name: 'B', lines: 2, lastMs: 300 }] },
     ],
   }

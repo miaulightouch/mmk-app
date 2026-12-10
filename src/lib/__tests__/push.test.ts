@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { keyBytes, type PushFacts, pushStateOf } from '@/lib/pushState'
 
-const phone: PushFacts = { capable: true, ios: false, standalone: false, permission: 'default', here: false, there: false }
+const phone: PushFacts = {
+  capable: true,
+  ios: false,
+  standalone: false,
+  permission: 'default',
+  here: false,
+  there: false,
+}
 
 describe('pushStateOf', () => {
   it('is off until both the browser and the host hold the subscription', () => {
@@ -31,6 +38,8 @@ describe('keyBytes', () => {
     expect([...keyBytes('AQID')]).toEqual([1, 2, 3])
     // A length that is not a multiple of four is padded back.
     expect([...keyBytes('AQI')]).toEqual([1, 2])
-    expect(keyBytes('BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')).toHaveLength(65)
+    expect(
+      keyBytes('BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'),
+    ).toHaveLength(65)
   })
 })

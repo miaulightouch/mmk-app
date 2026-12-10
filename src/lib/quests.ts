@@ -69,7 +69,11 @@ const FILTER_OF: Record<string, QuestFilter> = {
 export type QuestGroup = { key: QuestStatus; title: Key; rows: QuestRow[] }
 
 /** The log's groups, named as the client names them. */
-const GROUP: Record<QuestStatus, Key> = { accepted: N('quests.progress'), open: N('quests.notAccepted'), done: N('common.done') }
+const GROUP: Record<QuestStatus, Key> = {
+  accepted: N('quests.progress'),
+  open: N('quests.notAccepted'),
+  done: N('common.done'),
+}
 const ORDER: QuestStatus[] = ['accepted', 'open', 'done']
 /** The game's own order of the kinds: the main story first. */
 const KIND: Record<QuestKind, number> = { main: 0, lowMain: 1, side: 2, event: 3, unknown: 4 }
@@ -211,9 +215,7 @@ export function arbeitLog(b: ArbeitBoard, now: number, here = '', at: Standing |
   // Those whose place is known in the zone the character is in come first, the nearest first; then those in the same
   // town by name; the rest keep the board's order (the sort is stable).
   const rank = (j: ArbeitRow) => (distance(j, at) != null ? 0 : inTown(j.place, here) ? 1 : 2)
-  const rows = [...b.rows]
-    .sort((a, c) => rank(a) - rank(c) || (distance(a, at) ?? 0) - (distance(c, at) ?? 0))
-    .map(row)
+  const rows = [...b.rows].sort((a, c) => rank(a) - rank(c) || (distance(a, at) ?? 0) - (distance(c, at) ?? 0)).map(row)
   return ORDER.map((key) => ({ key, title: GROUP[key], rows: rows.filter((x) => x.status === key) })).filter(
     (g) => g.rows.length,
   )

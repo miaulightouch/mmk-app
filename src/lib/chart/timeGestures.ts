@@ -209,7 +209,8 @@ export function useTimeGestures(el: Readonly<ShallowRef<HTMLElement | null>>, h:
     e.preventDefault()
     const p = local(e)
     if (h.zoomY && (e.altKey || onValueAxis(p))) {
-      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) h.zoomY(e.ctrlKey ? Math.exp(-e.deltaY / 100) : e.deltaY < 0 ? WHEEL_IN : 1 / WHEEL_IN, p.y)
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX))
+        h.zoomY(e.ctrlKey ? Math.exp(-e.deltaY / 100) : e.deltaY < 0 ? WHEEL_IN : 1 / WHEEL_IN, p.y)
       return
     }
     if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) h.pan(-e.deltaX)

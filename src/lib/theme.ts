@@ -68,10 +68,23 @@ export function theme(): Theme {
 }
 
 /** A #rrggbb color with an alpha (0..1). */
-export const alpha = (c: string, a: number) => c.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, '0')
+export const alpha = (c: string, a: number) =>
+  c.slice(0, 7) +
+  Math.round(a * 255)
+    .toString(16)
+    .padStart(2, '0')
 
 /** Mix a #rrggbb color toward `to` by t (0..1). */
 export function mix(c: string, to: string, t: number) {
   const ch = (s: string, i: number) => parseInt(s.slice(1 + i * 2, 3 + i * 2), 16)
-  return '#' + [0, 1, 2].map((i) => Math.round(ch(c, i) + (ch(to, i) - ch(c, i)) * t).toString(16).padStart(2, '0')).join('')
+  return (
+    '#' +
+    [0, 1, 2]
+      .map((i) =>
+        Math.round(ch(c, i) + (ch(to, i) - ch(c, i)) * t)
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('')
+  )
 }

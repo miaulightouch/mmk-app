@@ -22,7 +22,7 @@ const pct = (v: number) => `${(Math.round(v * 1000) / 10).toString()}%`
 </script>
 
 <template>
-  <section class="card" data-enhance>
+  <section class="card" data-enhance-plan>
     <div class="card-head">
       <h2 class="card-title">{{ t('character.equipmentPlanning') }}</h2>
     </div>
@@ -37,8 +37,8 @@ const pct = (v: number) => `${(Math.round(v * 1000) / 10).toString()}%`
             +{{ p.gear.enhance }} → +{{ p.step.step }}・{{ t('character.successRate') }}
             <b tabular-nums>{{ pct(p.step.success) }}</b>
           </p>
-          <div mt-1 h-1.5 overflow-hidden rounded-full bg-black data-bar>
-            <div h-full bg-sky-400 :style="{ width: `${Math.round(p.progress * 100)}%` }" />
+          <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-black" data-bar>
+            <div class="h-full bg-sky-400" :style="{ width: `${Math.round(p.progress * 100)}%` }" />
           </div>
           <p class="hint" text-xs>{{ t('character.enhancePoints', { n: Math.round(p.progress * 1000) / 10 }) }}</p>
           <ul class="grid gap-1" mt-1>

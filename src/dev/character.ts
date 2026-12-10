@@ -60,6 +60,7 @@ export function sampleCharacter(): Character {
       i < 2
         ? {
             points: 61915,
+            base: 42067,
             steps: [
               {
                 step: [9, 7][i]! + 1,

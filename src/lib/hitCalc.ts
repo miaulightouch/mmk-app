@@ -59,12 +59,20 @@ export const calcOf = (h: HitView) => h.calc ?? null
 /** What a step's kind does with its sources: add them up, or (final damage) multiply. */
 export const multiplies = (k: StepKind) => k === 'final'
 /** Steps where only the biggest source counts (assumed). */
-export const STEP_NOTE: Partial<Record<StepKind, Key>> = { other: N('analysis.largestOnly'), taken: N('analysis.synergyLargestOnly') }
+export const STEP_NOTE: Partial<Record<StepKind, Key>> = {
+  other: N('analysis.largestOnly'),
+  taken: N('analysis.synergyLargestOnly'),
+}
 
 /** A name as compared with another: no spaces around, no trailing `+` (an enhanced skill bears its effect's name). */
-const bareName = (s: string) => s.trim().replace(/\s*\++$/, '').trim()
+const bareName = (s: string) =>
+  s
+    .trim()
+    .replace(/\s*\++$/, '')
+    .trim()
 /** The skill a source came from, as shown after its effect; none when it reads the same as the effect (as shown). */
-export const triggerName = (effect: string, skill: string | null) => (skill === null || bareName(skill) === bareName(effect) ? null : skill)
+export const triggerName = (effect: string, skill: string | null) =>
+  skill === null || bareName(skill) === bareName(effect) ? null : skill
 /** `×1.36` for a factor, `+36%` for a bonus. */
 export const times = (f: number) => `×${f >= 10 ? f.toFixed(1) : f.toFixed(2)}`
 export const pct = (v: number) => `${v >= 0 ? '+' : '−'}${trim(Math.abs(v) * 100)}%`
@@ -73,6 +81,8 @@ const trim = (x: number) => (Math.round(x * 10) / 10).toString()
 /** Skills behind each effect, as the hits' receipts name them: for the effect lists. */
 export function effectSkills(hits: HitView[]) {
   const m = new Map<number, number>()
-  for (const h of hits) for (const s of calcOf(h)?.steps ?? []) for (const x of s.sources) if (x.key && x.skill !== null && !m.has(x.key)) m.set(x.key, x.skill)
+  for (const h of hits)
+    for (const s of calcOf(h)?.steps ?? [])
+      for (const x of s.sources) if (x.key && x.skill !== null && !m.has(x.key)) m.set(x.key, x.skill)
   return m
 }

@@ -120,7 +120,12 @@ export function moveShop(
 
 /** The order to keep after moving the area at `from` one place (`by`) among `groups` (each the keys of its shops):
     its shops move together, and keep their order inside. */
-export function moveRegion(order: readonly number[], groups: readonly (readonly number[])[], from: number, by: -1 | 1): number[] {
+export function moveRegion(
+  order: readonly number[],
+  groups: readonly (readonly number[])[],
+  from: number,
+  by: -1 | 1,
+): number[] {
   const at = from + by
   if (at < 0 || at >= groups.length) return [...order]
   const next = [...groups]

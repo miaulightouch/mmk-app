@@ -33,7 +33,7 @@ test('character: gear, who and where, the places not made yet', async ({ page },
   await expect(page.locator('[data-items]')).toHaveCount(0)
   await expect(page.locator('[data-todo]')).toHaveCount(0)
   // The equipment plan: the two pieces whose runes can go further, the first short of item 2 (5 wanted, 3 held).
-  await expect(page.locator('[data-enhance] [data-enhance-row]')).toHaveCount(2)
+  await expect(page.locator('[data-enhance-plan] [data-enhance-row]')).toHaveCount(2)
   await expect(page.locator('[data-enhance-row]').first().locator('[data-step]')).toContainText('+9 → +10')
   await expect(page.locator('[data-enhance-row]').first().locator('[data-step]')).toContainText('3%')
   await expect(page.locator('[data-enhance-row]').first().locator('[data-lacking]')).toContainText('缺 2')

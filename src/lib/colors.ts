@@ -4,7 +4,11 @@ import type { ActorView } from '@/types'
 
 /** Colors by actor id: ours `self`, the others the series in rank order; pets take a darker or
  * lighter shade of their owner's. */
-export function actorColors(actors: ActorView[], isSelf: (a: ActorView) => boolean, t: Pick<Theme, 'series' | 'self' | 'other' | 'bg' | 'textStrong'>) {
+export function actorColors(
+  actors: ActorView[],
+  isSelf: (a: ActorView) => boolean,
+  t: Pick<Theme, 'series' | 'self' | 'other' | 'bg' | 'textStrong'>,
+) {
   const out = new Map<number, string>()
   let k = 0
   for (const a of actors) {

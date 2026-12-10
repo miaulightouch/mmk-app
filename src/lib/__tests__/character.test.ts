@@ -1,17 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { sampleCharacter } from '@/dev/character'
-import {
-  LEFT,
-  RIGHT,
-  column,
-  heldItems,
-  known,
-  loadShare,
-  loadText,
-  seenMoneys,
-  others,
-  wallet,
-} from '@/lib/character'
+import { LEFT, RIGHT, column, heldItems, known, loadShare, loadText, seenMoneys, others, wallet } from '@/lib/character'
 import type { Character, QuestState } from '@/types'
 
 describe('character page', () => {
@@ -119,4 +108,3 @@ describe('what it carries', () => {
     ])
   })
 })
-

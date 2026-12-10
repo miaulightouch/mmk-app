@@ -212,10 +212,15 @@ export function folded(f: Fight, fold: boolean): Who[] {
 
 /** Who our whole side is, e.g. "19 人＋11 召喚物": players (also those the view left out), pets, others. */
 export function sideText(f: Fight): string {
-  const players = f.actors.filter((w) => w.kind === 'self' || w.kind === 'player').length + Math.max(0, f.count - f.actors.length)
+  const players =
+    f.actors.filter((w) => w.kind === 'self' || w.kind === 'player').length + Math.max(0, f.count - f.actors.length)
   const pets = f.actors.filter((w) => w.kind === 'pet').length
   const rest = f.actors.length - players - pets + Math.max(0, f.count - f.actors.length)
-  return t('common.peopleN', { n: players }) + (pets ? t('analysis.plusSummons', { n: pets }) : '') + (rest ? t('analysis.plusNpcs', { n: rest }) : '')
+  return (
+    t('common.peopleN', { n: players }) +
+    (pets ? t('analysis.plusSummons', { n: pets }) : '') +
+    (rest ? t('analysis.plusNpcs', { n: rest }) : '')
+  )
 }
 
 /** A span of the fight as points [a, z). */
@@ -324,9 +329,12 @@ export function stats(f: Fight, who: Who | null, span: Span, whole: boolean, pee
         maxWho = who?.id === w.id ? '' : w.name
       }
   // Players' own hits (pets and companions carry no such flags): the flagged over all of theirs.
-  const rated = (who ? [who.actor] : f.actors.map((w) => w.actor)).filter((a) => a.kind === 'self' || a.kind === 'player')
+  const rated = (who ? [who.actor] : f.actors.map((w) => w.actor)).filter(
+    (a) => a.kind === 'self' || a.kind === 'player',
+  )
   const ratedHits = rated.reduce((t, a) => t + a.hits, 0)
-  const rate = (n: (a: ActorView) => number) => (whole && ratedHits ? rated.reduce((t, a) => t + n(a), 0) / ratedHits : null)
+  const rate = (n: (a: ActorView) => number) =>
+    whole && ratedHits ? rated.reduce((t, a) => t + n(a), 0) / ratedHits : null
   return {
     dmg,
     dps: dmg / secs,

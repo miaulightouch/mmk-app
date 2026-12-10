@@ -1993,6 +1993,10 @@ export type RuneEnhance = {
    * The steps still to go, in order.
    */
   steps: Array<RuneEnhanceStep>
+  /**
+   * The points its current "+N" began at.
+   */
+  base: number
 }
 
 export type RuneEnhanceStep = {

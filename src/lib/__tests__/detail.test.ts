@@ -12,10 +12,18 @@ const detail = (skills: Record<number, P[]>, o: Partial<TimelineDetail> = {}): T
 const cut = (from: number, skills: Record<number, [P[], [number, number]]>): TimelineDetail => ({
   step: 1,
   from,
-  actors: [{ id: 1, skills: Object.entries(skills).map(([id, [points, before]]) => ({ id: +id, total: 0, points, before })) }],
+  actors: [
+    { id: 1, skills: Object.entries(skills).map(([id, [points, before]]) => ({ id: +id, total: 0, points, before })) },
+  ],
 })
 
-const old = detail({ 7: [[0, 3, 2, 0], [2, 4, 1, 1]], 8: [[1, 5, 1, 0]] })
+const old = detail({
+  7: [
+    [0, 3, 2, 0],
+    [2, 4, 1, 1],
+  ],
+  8: [[1, 5, 1, 0]],
+})
 
 describe('incremental detail', () => {
   it('starts the next fetch at the last point', () => {
@@ -25,10 +33,31 @@ describe('incremental detail', () => {
   })
 
   it('joins the new points onto those before', () => {
-    const r = joinDetail(old, cut(2, { 7: [[[2, 6, 2, 1], [3, 1, 1, 0]], [3, 2]], 8: [[], [5, 1]], 9: [[[3, 2, 1, 0]], [0, 0]] }))!
+    const r = joinDetail(
+      old,
+      cut(2, {
+        7: [
+          [
+            [2, 6, 2, 1],
+            [3, 1, 1, 0],
+          ],
+          [3, 2],
+        ],
+        8: [[], [5, 1]],
+        9: [[[3, 2, 1, 0]], [0, 0]],
+      }),
+    )!
     expect(r.from).toBeUndefined()
     expect(r.actors[0]!.skills.map((s) => [s.id, s.points, 'before' in s])).toEqual([
-      [7, [[0, 3, 2, 0], [2, 6, 2, 1], [3, 1, 1, 0]], false],
+      [
+        7,
+        [
+          [0, 3, 2, 0],
+          [2, 6, 2, 1],
+          [3, 1, 1, 0],
+        ],
+        false,
+      ],
       [8, [[1, 5, 1, 0]], false],
       [9, [[3, 2, 1, 0]], false],
     ])
@@ -37,7 +66,19 @@ describe('incremental detail', () => {
   it('takes whole an actor it did not have, sent whole', () => {
     expect(detailActors(old)).toEqual([1])
     const u = cut(2, { 7: [[], [3, 2]], 8: [[], [5, 1]] })
-    u.actors.push({ id: 2, skills: [{ id: 7, total: 0, points: [[0, 4, 1, 0], [3, 1, 1, 0]] }] })
+    u.actors.push({
+      id: 2,
+      skills: [
+        {
+          id: 7,
+          total: 0,
+          points: [
+            [0, 4, 1, 0],
+            [3, 1, 1, 0],
+          ],
+        },
+      ],
+    })
     expect(joinDetail(old, u)!.actors[1]).toEqual(u.actors[1])
   })
 
