@@ -226,6 +226,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
         tracker.ext = mmk_ext::host::Host::load(
             &folders,
             env!("CARGO_PKG_VERSION"),
+            &crate::texts::languages(),
             &config.extensions_off,
             &config.extension_order,
         );
@@ -448,7 +449,7 @@ fn start_stamp(line: &str) -> Option<String> {
 }
 
 /// The settings captures are read with, as live: `path` (which has to be there when `named`), else the app's
-/// defaults. Read only (not through `load_config`, which sets an unreadable file aside).
+/// defaults. Read only (not through `config::KeptFile::load`, which sets an unreadable file aside).
 fn settings(path: PathBuf, named: bool, say: &mut dyn FnMut(&str)) -> Result<Config, String> {
     if !named && !path.is_file() {
         say("settings: the app's defaults");

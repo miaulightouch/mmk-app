@@ -994,31 +994,32 @@ mod tests {
     use crate::progress::{ArbeitBoardState, ArbeitJobState, QuestObjectiveState};
 
     fn names() -> GameNames {
-        let mut n = GameNames::default();
-        n.npcs = [
-            ("Duncan", "鄧肯"),
-            ("Cat_Black", "黑貓"),
-            ("Bird_A", "小鳥"),
-            ("Bird_B", "小鳥"),
-            ("Twin_A", "甲"),
-            ("Twin_B", "乙"),
-        ]
-        .into_iter()
-        .map(|(a, b)| (a.to_string(), b.to_string()))
-        .collect();
-        n.quest_words = [
-            (QuestWordKind::World, "Tir", "堤爾"),
-            (QuestWordKind::FakeItem, "Q_Gem", "小珠子"),
-            (
-                QuestWordKind::Item,
-                "Rune_X",
-                "符文：%RUNETIER, Season01, 8% 碎片",
-            ),
-        ]
-        .into_iter()
-        .map(|(k, a, b)| ((k, a.to_string()), b.to_string()))
-        .collect();
-        n
+        GameNames {
+            npcs: [
+                ("Duncan", "鄧肯"),
+                ("Cat_Black", "黑貓"),
+                ("Bird_A", "小鳥"),
+                ("Bird_B", "小鳥"),
+                ("Twin_A", "甲"),
+                ("Twin_B", "乙"),
+            ]
+            .into_iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect(),
+            quest_words: [
+                (QuestWordKind::World, "Tir", "堤爾"),
+                (QuestWordKind::FakeItem, "Q_Gem", "小珠子"),
+                (
+                    QuestWordKind::Item,
+                    "Rune_X",
+                    "符文：%RUNETIER, Season01, 8% 碎片",
+                ),
+            ]
+            .into_iter()
+            .map(|(k, a, b)| ((k, a.to_string()), b.to_string()))
+            .collect(),
+            ..GameNames::default()
+        }
     }
 
     fn t(s: &str) -> Piece {

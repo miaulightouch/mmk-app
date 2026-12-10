@@ -38,7 +38,8 @@ message Hook {
   repeated string events = 3;
   // Game message kinds.
   repeated uint32 raw_opcodes = 4;
-  // Shown in the settings; the id if empty.
+  // Shown in the settings: keys of the extension's texts (manifest.json `locales`). A name is needed; a
+  // description may be empty.
   string name = 5;
   string description = 6;
 }

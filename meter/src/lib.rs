@@ -67,7 +67,8 @@ pub struct Change {
     pub closed: bool,
 }
 
-/// Splits hits into fights separated by `idle` seconds without a hit, or by a change of zone.
+/// Splits hits into fights separated by `idle` seconds without a hit that keeps them going
+/// ([`Fights::keeps_going`]), or by a change of zone.
 pub struct Fights {
     pub idle: f64,
     /// Open-world field zones, whose hits are not counted unless `record_fields`.
@@ -311,7 +312,7 @@ impl Fights {
             }
             Some(Kind::Cast(x)) => {
                 let f = &self.current;
-                if !f.is_empty() && x.t - f.last <= self.idle {
+                if !f.is_empty() && x.t - f.active <= self.idle {
                     self.current.cast(x.t, x.src, x.skill);
                     // Shown live too, also a use that hits nothing.
                     c.updated = true;
@@ -357,14 +358,21 @@ impl Fights {
                 if self.rec.is_some() && self.current.is_empty() {
                     let snapshot = self.snapshot(h.t);
                     let id = self.current.id;
-                    self.rec.as_mut().unwrap().open(id, h.t, &snapshot);
+                    if let Some(rec) = self.rec.as_mut() {
+                        rec.open(id, h.t, &snapshot);
+                    }
                 }
                 self.take_lead(h.t);
+                let first = self.current.is_empty();
+                let going = self.keeps_going(h);
                 self.current.hit(h);
+                if first || going {
+                    self.current.active = h.t;
+                }
                 c.updated = true;
             }
             Some(Kind::Effect(x)) if self.rec.is_some() => {
-                self.effects.insert((x.entity, x.instance), x.clone());
+                self.effects.insert((x.entity, x.instance), *x);
             }
             Some(Kind::EffectEnd(x)) => {
                 self.effects.remove(&(x.entity, x.instance));
@@ -383,12 +391,25 @@ impl Fights {
     }
 
     fn untracked(&self) -> bool {
-        !self.record_fields && self.zone.is_some_and(|z| self.fields.contains(&z))
+        !self.record_fields && self.in_field()
+    }
+
+    /// We are in an open-world field zone.
+    fn in_field(&self) -> bool {
+        self.zone.is_some_and(|z| self.fields.contains(&z))
+    }
+
+    /// Whether `h` keeps the current fight going (the idle time counts from the last such hit). In an open-world
+    /// field only our own character's hits do, once which one is ours is known: other players fighting nearby,
+    /// and monsters hitting us, do not keep a fight of ours going. Elsewhere every hit does.
+    fn keeps_going(&self, h: &v1::Hit) -> bool {
+        !(self.in_field() && self.self_known(&self.current))
+            || self.roster.self_ids.contains(&h.src)
     }
 
     fn close_if_idle(&mut self, t: f64) -> bool {
         let f = &self.current;
-        !f.is_empty() && t - f.last > self.idle && self.split()
+        !f.is_empty() && t - f.active > self.idle && self.split()
     }
 
     /// The current fight is over (no hit for the idle time as of `now`, the clock of the hits' times) and not
@@ -397,7 +418,9 @@ impl Fights {
     /// the times of its events, which give the same fights.
     pub fn close_idle(&mut self, now: f64) -> bool {
         let f = &self.current;
-        if f.is_empty() || now - IDLE_GRACE - f.last <= self.idle || self.judged_idle == Some(f.id)
+        if f.is_empty()
+            || now - IDLE_GRACE - f.active <= self.idle
+            || self.judged_idle == Some(f.id)
         {
             return false;
         }

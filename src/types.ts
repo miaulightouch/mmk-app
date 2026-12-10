@@ -564,10 +564,6 @@ export type Config = {
    */
   region: string
   /**
-   * The service followed last ("tw", "jp"): auto follows it while no client runs.
-   */
-  lastRegion: string
-  /**
    * Npcap device name (\Device\NPF_{…}).
    */
   device: string | null
@@ -633,7 +629,7 @@ export type Config = {
   webTailscale: boolean
   /**
    * Admin mode: a viewer opened with the admin key (`web_admin_key`, not the view key) can change the app's settings
-   * too (`for_remote` says which stay the host's). Turned on or off on this PC only.
+   * too ([`SETTINGS`] says which stay the host's). Turned on or off on this PC only.
    */
   webAdmin: boolean
   /**
@@ -665,14 +661,6 @@ export type Config = {
    * first, the others after in load order.
    */
   extensionOrder: HookOrder
-  /**
-   * How the meter is shown; None until the UI first saves them.
-   */
-  prefs: Prefs | null
-  /**
-   * The barter shops followed; None until the UI first saves it (then a device may bring what it remembered).
-   */
-  barter: BarterTrack | null
   /**
    * Which notifications are made, and when (src/notify.rs).
    */
@@ -716,7 +704,7 @@ export type ProfileInfo = {
 }
 
 /**
- * Display preferences. Kept here rather than in the window so web clients show the same.
+ * Display preferences (`prefs.json`). Kept by the app rather than in the window so web clients show the same.
  */
 export type Prefs = {
   showPets: boolean
@@ -748,7 +736,8 @@ export type Prefs = {
 }
 
 /**
- * The barter shop stock page's own choices, kept here so every device shows the same (any viewer may change them).
+ * The barter shop stock page's own choices, kept in each account's profile (`barter.json`) so every device shows the
+ * same (any viewer may change them).
  */
 export type BarterTrack = {
   /**
@@ -2576,6 +2565,11 @@ export type ExtensionInfo = {
    * Why it is not in use.
    */
   error: string | null
+  /**
+   * Its texts ([`Manifest::locales`]): `name`, `description`, the pages' titles and the hooks' names and
+   * descriptions are keys of these. Empty for one that could not be read, whose `name` is its file's name.
+   */
+  locales: Record<string, Record<string, string>>
 }
 
 /**
@@ -2652,9 +2646,10 @@ export type Command =
   | 'detect_devices'
   | 'get_config'
   | 'set_config'
+  | 'get_prefs'
   | 'set_prefs'
+  | 'get_barter'
   | 'set_barter'
-  | 'start_live'
   | 'dev_replay'
   | 'dev_recordings'
   | 'status'
@@ -2722,7 +2717,6 @@ export const FULL_EVERY = 40
 /** The settings of a first start (`saveCaptures` as in a dev build; a release build starts with it off). */
 export const DEFAULT_CONFIG: Config = {
   region: 'auto',
-  lastRegion: '',
   device: null,
   deviceDescription: null,
   deviceManual: false,
@@ -2754,8 +2748,6 @@ export const DEFAULT_CONFIG: Config = {
     preprocessor: [],
     middleware: [],
   },
-  prefs: null,
-  barter: null,
   notify: {
     enabled: true,
     altering: {
@@ -2842,4 +2834,24 @@ export const DEFAULT_CONFIG: Config = {
       },
     },
   },
+}
+
+/** Display preferences until the app has some (`units` aside: until chosen, the UI follows the language's). */
+export const DEFAULT_PREFS: Prefs = {
+  showPets: true,
+  smoothSecs: 1.0,
+  units: 'cjk',
+  selfNames: [],
+  foldPets: true,
+  hideSmall: true,
+  hideMembershipMissions: false,
+  hiddenMoneys: [],
+}
+
+/** The barter page's choices until the account in use has some. */
+export const DEFAULT_BARTER: BarterTrack = {
+  tracked: [],
+  order: [],
+  byArea: true,
+  needOrder: [],
 }

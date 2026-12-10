@@ -228,7 +228,7 @@ pub fn extract_icons(dec: &Core, game: &v1::GameData, dir: &Path) -> Result<usiz
     let current = crate::fs::read("icon cache", &stamp).is_some_and(|s| s == want.as_bytes());
     // Current: only those the core did not give last time are asked for again (the others are kept).
     let (ask, mut dye_unknown): (Vec<(v1::IconKind, &str)>, Vec<String>) = if current {
-        let missed: Vec<(i32, String)> = match std::fs::read(&missed_path) {
+        let missed: Vec<(i32, String)> = match crate::fs::read_file(&missed_path) {
             Ok(b) => {
                 serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", missed_path.display()))?
             }
@@ -260,8 +260,11 @@ pub fn extract_icons(dec: &Core, game: &v1::GameData, dir: &Path) -> Result<usiz
             v1::IconKind::Buff => "buff",
             v1::IconKind::Rune => "rune",
             v1::IconKind::Facility => "facility",
+            // Every icon above is asked for with its kind; one that comes without is told and left out, not a
+            // reason to stop the others.
             v1::IconKind::Unspecified => {
-                unreachable!("every icon above is asked for with its kind")
+                crate::log::warn(format_args!("icons: {name}: no kind; not asked for"));
+                continue;
             }
         };
         // Only names a file can have (they come from the client).

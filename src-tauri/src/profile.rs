@@ -77,7 +77,7 @@ fn write_meta(dir: &Path, m: &Meta) {
 
 /// The profiles of `region` under `root` (the account's ones, then unknown; not the one waiting), newest first.
 pub fn of_region(root: &Path, region: &str) -> Vec<PathBuf> {
-    let Some(rd) = crate::fs::read_dir("profile", &root) else {
+    let Some(rd) = crate::fs::read_dir("profile", root) else {
         return vec![];
     };
     let prefix = format!("{region}-");
@@ -92,7 +92,7 @@ pub fn of_region(root: &Path, region: &str) -> Vec<PathBuf> {
         })
         .map(|e| (touched(&e.path()), e.path()))
         .collect();
-    v.sort_by(|a, b| b.0.cmp(&a.0));
+    v.sort_by_key(|x| std::cmp::Reverse(x.0));
     v.into_iter().map(|(_, p)| p).collect()
 }
 
@@ -120,7 +120,7 @@ pub fn worlds(root: &Path, region: &str) -> Vec<(std::time::SystemTime, PathBuf)
         .map(|d| world(&d))
         .filter_map(|w| Some((crate::fs::modified("profile", &w)?, w)))
         .collect();
-    v.sort_by(|a, b| b.0.cmp(&a.0));
+    v.sort_by_key(|x| std::cmp::Reverse(x.0));
     v
 }
 
@@ -541,24 +541,35 @@ impl Store {
         write_meta(&self.current.dir, &m);
     }
 
+    /// The history whose saves [`Store::settle`] is about to wait for, when it would move now: the caller waits for
+    /// them first with nothing locked (up to 30 s on a slow disk), so the wait in `settle`, under the tracker's and
+    /// the store's locks, finds them written.
+    pub fn due(&self, tracker: &Tracker) -> Option<Arc<History>> {
+        self.would_settle(tracker).then(|| self.history.clone())
+    }
+
+    fn would_settle(&self, tracker: &Tracker) -> bool {
+        self.want.is_some() && tracker.fights.current.is_empty() && !self.history.recording()
+    }
+
     /// Move to the account told ([`Store::identity`]) once no fight is being recorded (one goes on until the zone
     /// changes, which a new connection does): what the pending folder holds goes with it. True if it moved.
     pub fn settle(&mut self, tracker: &mut Tracker) -> bool {
+        if !self.would_settle(tracker) {
+            return false;
+        }
         let Some((character, realm)) = self.want else {
             return false;
         };
-        if !tracker.fights.current.is_empty() || self.history.recording() {
-            return false;
-        }
         self.want = None;
         self.history.wait();
         let account = account_of(character);
         let to = self.root.join(key(self.region, account));
         tracker.progress.save(&self.progress());
-        if self.current.account.is_none() {
-            if let Err(e) = merge_into(&self.current.dir, &to, &self.found) {
-                crate::log::warn(format_args!("profile: {e}"));
-            }
+        if self.current.account.is_none()
+            && let Err(e) = merge_into(&self.current.dir, &to, &self.found)
+        {
+            crate::log::warn(format_args!("profile: {e}"));
         }
         let name_known = self
             .me
@@ -609,12 +620,17 @@ impl Store {
     }
 }
 
-/// Follow what the facts just counted told of whose game it is (`tracker.take_identity`) and who plays: the
-/// profile in use changes when the account does. True if it did (or data was moved in).
-pub fn follow(store: &mut Store, tracker: &mut Tracker) -> bool {
+/// What the facts just counted told of whose game it is (`tracker.take_identity`), given to the store.
+pub fn told(store: &mut Store, tracker: &mut Tracker) {
     if let Some((character, realm)) = tracker.take_identity() {
         store.identity(character, realm);
     }
+}
+
+/// Follow what the facts just counted told of whose game it is (`tracker.take_identity`) and who plays: the
+/// profile in use changes when the account does. True if it did (or data was moved in).
+pub fn follow(store: &mut Store, tracker: &mut Tracker) -> bool {
+    told(store, tracker);
     let moved = store.settle(tracker);
     if let Some(name) = tracker.progress.me().map(String::from) {
         store.named(&name);
@@ -862,6 +878,43 @@ mod tests {
         assert!(s.settle(&mut tr));
         assert_eq!(s.dir(), root.join("tw-def"));
         assert!(root.join("tw-abc").join("progress.json").exists());
+    }
+
+    #[test]
+    fn a_move_is_due_exactly_when_settle_would_move_and_names_the_history_left_behind() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join(DIR);
+        let mut s = Store::open(root.clone(), "tw", 30, Default::default());
+        let mut tr = tracker();
+        // Nothing told: no move, nothing to wait for.
+        assert!(s.due(&tr).is_none());
+        assert!(!s.settle(&mut tr));
+        // Another account told: due, with the saves of the profile being left (what `settle` waits for).
+        let left = s.history();
+        s.identity(0xabc_0001, 3);
+        // Not while a fight goes on: it is recorded where it began.
+        let mut fighting = tracker();
+        fighting.facts(vec![mmk_proto::v1::Event {
+            kind: Some(mmk_proto::v1::event::Kind::Hit(mmk_proto::v1::Hit {
+                seq: 1,
+                t: 1.0,
+                src: 1,
+                dst: 9,
+                amount: 10,
+                ..Default::default()
+            })),
+        }]);
+        assert!(s.due(&fighting).is_none());
+        assert!(!s.settle(&mut fighting));
+        let due = s.due(&tr).expect("due");
+        assert!(Arc::ptr_eq(&due, &left));
+        due.wait();
+        assert!(s.settle(&mut tr));
+        // Moved: nothing more due; the same account told again moves nothing.
+        assert!(s.due(&tr).is_none());
+        s.identity(0xabc_0002, 3);
+        assert!(s.due(&tr).is_none());
+        assert!(!s.settle(&mut tr));
     }
 
     #[test]

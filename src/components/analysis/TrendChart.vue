@@ -13,7 +13,7 @@ import { useCanvas } from '@/lib/chart/canvas'
 import type { Tip } from '@/lib/chart/tip'
 import { useTimeGestures } from '@/lib/chart/timeGestures'
 import { panValues, panView, timeAxis, useLocalView, valueAxis, zoomValues, zoomView, type TimeView, type ValueView } from '@/lib/chart/view'
-import { BEST_SECS, GAP_SECS, TEAM_LINES, gaps, perSecond, type Fight, type Span, type Who } from '@/lib/analysis'
+import { BEST_SECS, GAP_SECS, TEAM_LINES, gaps, perSecond, type Fight, type Who } from '@/lib/analysis'
 import { compact, units } from '@/lib/format'
 import { at, smoothPoints } from '@/lib/series'
 import { alpha, theme } from '@/lib/theme'
@@ -142,7 +142,7 @@ const { schedule } = useCanvas(canvas, ({ w, h, begin }) => {
   ctx.restore()
 
   drawYGrid(ctx, plot, ya.hi, 4, t, ya.lo)
-  drawXLabels(ctx, ax.from, ax.to, Math.max(3, Math.floor(w / 70)), X, h - PAD.b + 6, t)
+  drawXLabels(ctx, ax.from, ax.to, X, h - PAD.b + 6, t)
 
   // Lines; the first over the area it fills (one player). Zoomed into the values, what is past the plot's top or
   // bottom is cut off too.

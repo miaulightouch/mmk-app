@@ -19,7 +19,6 @@ import type {
   GameNames,
   HitLog,
   Language,
-  MeterView,
   NotifyList,
   Channel,
   Prefs,
@@ -89,8 +88,14 @@ export const api = {
   getConfig: () => call<Config>('get_config'),
   /** The caller has the admin key (the app's own window always does). */
   webRole: () => call<boolean>('web_role'),
-  setConfig: (config: Config) => call<void>('set_config', { config }),
+  /** Change the settings named in `changes` only (the others stay as the app has them); returns them as kept. The app
+   * starts capture again itself when one it uses changed. */
+  setConfig: (changes: Partial<Config>) => call<Config>('set_config', { changes }),
+  /** The meter's display preferences; null until the UI first saves them. */
+  getPrefs: () => call<Prefs | null>('get_prefs'),
   setPrefs: (prefs: Prefs) => call<void>('set_prefs', { prefs }),
+  /** The barter page's list of the account in use; null until a device first saves it. */
+  getBarter: () => call<BarterTrack | null>('get_barter'),
   /** The barter page's list, from any device. */
   setBarter: (barter: BarterTrack) => call<void>('set_barter', { barter }),
   status: () => call<Status>('status'),
@@ -105,7 +110,6 @@ export const api = {
     call<TimelineDetail | null>('fight_detail', { id, from, have }),
   listDevices: () => call<DeviceInfo[]>('list_devices'),
   detectDevices: () => call<DeviceInfo[]>('detect_devices'),
-  startLive: () => call<void>('start_live'),
   openCapturesDir: () => call<void>('open_captures_dir'),
   /** The recordings folder holds files. */
   hasCaptures: () => call<boolean>('has_captures'),

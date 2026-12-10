@@ -169,7 +169,7 @@ impl Fights {
         if !self.rec.as_ref().is_some_and(|r| r.is_open(f.id)) {
             return;
         }
-        let live = |t: f64| !f.is_empty() && t - f.last <= self.idle;
+        let live = |t: f64| !f.is_empty() && t - f.active <= self.idle;
         let in_fight = |id: &u64| {
             f.actors.contains_key(id) || f.actors.values().any(|a| a.targets.contains_key(id))
         };

@@ -112,8 +112,8 @@ const { schedule } = useCanvas(
     const plot = { left: PAD.l, right: w - PAD.r, top, height: ph }
 
     drawYGrid(ctx, plot, ym, 4, t)
-    // About 8 labels across; none at the very right edge.
-    drawXLabels(ctx, first, last - 1e-9, 8, X, h - PAD.b + 6, t)
+    // None at the very right edge.
+    drawXLabels(ctx, first, last - 1e-9, X, h - PAD.b + 6, t)
 
     ctx.save()
     ctx.beginPath()

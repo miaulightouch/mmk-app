@@ -481,7 +481,7 @@ impl Replay {
 
 /// Delete recordings beyond `keep`, leaving room for one more when keeping by count.
 fn prune(dir: &Path, keep: Keep, now: SystemTime) {
-    let Some(rd) = crate::fs::read_dir("recordings", &dir) else {
+    let Some(rd) = crate::fs::read_dir("recordings", dir) else {
         return;
     };
     let mut old: Vec<(SystemTime, PathBuf)> = rd
@@ -630,10 +630,10 @@ impl Ctx {
         } else {
             resume
         };
-        if let Some(r) = resume {
-            if let Err(e) = dec.ask(request::Kind::Resume(r)) {
-                crate::log::warn(format_args!("capture: resume: {e}"));
-            }
+        if let Some(r) = resume
+            && let Err(e) = dec.ask(request::Kind::Resume(r))
+        {
+            crate::log::warn(format_args!("capture: resume: {e}"));
         }
         match source {
             Source::Live { device, record, .. } => {
@@ -690,10 +690,10 @@ impl Ctx {
         }
         // `count` also ends by an early return: the loop is not running, whichever way it ended.
         self.heartbeat.pause();
-        if device.is_some() {
-            if let Err(e) = dec.ask(request::Kind::StopCapture(v1::StopCapture {})) {
-                crate::log::warn(format_args!("core: stop: {e}"));
-            }
+        if device.is_some()
+            && let Err(e) = dec.ask(request::Kind::StopCapture(v1::StopCapture {}))
+        {
+            crate::log::warn(format_args!("core: stop: {e}"));
         }
         Tracker::disconnect(dec);
         if let Packets::Live(Some(w)) = &mut src
@@ -770,7 +770,18 @@ impl Ctx {
             let mut applied = self.tracker.lock().apply_at(got, &mut news, now);
             // Written once the tracker is unlocked: a slow disk does not hold up capturing.
             applied.save(&self.store.lock().history());
-            // Whose game it is, told: the profile in use follows (once no fight is being recorded).
+            // Whose game it is, told: the profile in use follows (once no fight is being recorded). A move first waits
+            // for the saves asked so far: waited for here, with nothing locked, not inside the move under the locks
+            // capturing needs.
+            let due = {
+                let mut tracker = self.tracker.lock();
+                let mut store = self.store.lock();
+                crate::profile::told(&mut store, &mut tracker);
+                store.due(&tracker)
+            };
+            if let Some(history) = due {
+                history.wait();
+            }
             let moved = {
                 let mut tracker = self.tracker.lock();
                 let moved = crate::profile::follow(&mut self.store.lock(), &mut tracker);
@@ -821,19 +832,19 @@ impl Ctx {
             if let Some(st) = status {
                 core = st;
             }
-            if let Packets::Live(Some(w)) = &mut *src {
-                if let Some(e) = raw.iter().find_map(|p| w.write(p.ts, &p.data).err()) {
-                    self.recording_failed("write", &e.to_string());
-                    *src = Packets::Live(None);
-                }
+            if let Packets::Live(Some(w)) = &mut *src
+                && let Some(e) = raw.iter().find_map(|p| w.write(p.ts, &p.data).err())
+            {
+                self.recording_failed("write", &e.to_string());
+                *src = Packets::Live(None);
             }
-            if let Packets::Live(Some(w)) = &mut *src {
-                if last_flush.elapsed() >= Duration::from_secs(1) {
-                    last_flush = Instant::now();
-                    if let Err(e) = w.flush() {
-                        self.recording_failed("flush", &e.to_string());
-                        *src = Packets::Live(None);
-                    }
+            if let Packets::Live(Some(w)) = &mut *src
+                && last_flush.elapsed() >= Duration::from_secs(1)
+            {
+                last_flush = Instant::now();
+                if let Err(e) = w.flush() {
+                    self.recording_failed("flush", &e.to_string());
+                    *src = Packets::Live(None);
                 }
             }
             // A fight dropped once idle comes with no packet.
@@ -1049,10 +1060,10 @@ fn unreadable_warning(unreadable: u64, messages: u64) -> Option<String> {
         .then(|| format!("{unreadable} / {messages}"))
 }
 
-/// A fight is going on at `now`: `current` has hits, the last less than `idle` seconds ago (a fight is closed only
-/// by the first hit after that, or a change of zone).
+/// A fight is going on at `now`: `current` has hits, the last that keeps it going less than `idle` seconds ago (a
+/// fight is closed only by the first hit after that, or a change of zone).
 fn in_combat(current: &mmk_meter::Fight, idle: f64, now: f64) -> bool {
-    !current.is_empty() && now - current.last < idle
+    !current.is_empty() && now - current.active < idle
 }
 
 #[cfg(test)]
@@ -1103,10 +1114,11 @@ mod tests {
     }
 
     #[test]
-    fn a_fight_goes_on_until_the_idle_time_after_its_last_hit() {
+    fn a_fight_goes_on_until_the_idle_time_after_its_last_hit_that_keeps_it_going() {
         let mut f = mmk_meter::Fight::new(1, None);
         assert!(!super::in_combat(&f, 20.0, 100.0), "no hits yet");
-        (f.start, f.last) = (Some(100.0), 105.0);
+        // A later hit that does not keep it going (another player's, in a field) counts for nothing here.
+        (f.start, f.active, f.last) = (Some(100.0), 105.0, 115.0);
         assert!(super::in_combat(&f, 20.0, 124.9));
         assert!(!super::in_combat(&f, 20.0, 125.0));
     }
@@ -1316,9 +1328,8 @@ mod tests {
                 },
             );
             let resume = super::resume_of(t.path(), "tw", &crate::fs::Found::default()).unwrap();
-            assert_eq!(
+            assert!(
                 resume.self_identity.is_some(),
-                true,
                 "the account is taken from the account's world"
             );
             if with_account {

@@ -15,8 +15,8 @@ describe('expand', () => {
     // 10 = 2 of 20 + 1 of 21, gives 3 at a time; 20 = 5 of 30, gives 1
     const recipes = { 10: [r(3, [20, 2], [21, 1])], 20: [r(1, [30, 5])] }
     const out = expand(new Map([[10, 4]]), () => 0, recipes, none)
-    expect(out.made.get(10)).toEqual({ times: 2, amount: 6 })
-    expect(out.made.get(20)).toEqual({ times: 4, amount: 4 })
+    expect(out.made.get(10)).toEqual({ need: 4, short: 4 })
+    expect(out.made.get(20)).toEqual({ need: 4, short: 4 })
     expect([...out.base]).toEqual([
       [21, 2],
       [30, 20],
@@ -28,8 +28,8 @@ describe('expand', () => {
     // 3 of 10 wanted, 1 held; 1 of 20 held: needs 2 makings -> 4 of 20, 1 held -> 3 made -> 15 of 30
     const held = (k: number) => ({ 10: 1, 20: 1 })[k] ?? 0
     const out = expand(new Map([[10, 3]]), held, recipes, none)
-    expect(out.made.get(10)?.times).toBe(2)
-    expect(out.made.get(20)?.times).toBe(3)
+    expect(out.made.get(10)).toEqual({ need: 3, short: 2 })
+    expect(out.made.get(20)).toEqual({ need: 4, short: 3 })
     expect(out.base.get(30)).toBe(15)
   })
 
@@ -45,8 +45,49 @@ describe('expand', () => {
       recipes,
       none,
     )
-    // 20 is wanted 1 direct and 1 from 11: 2 -> one making of 5
-    expect(out.made.get(20)).toEqual({ times: 1, amount: 5 })
+    // 20 is wanted 1 direct and 1 from 11: 2 -> one making of 5 (2 of 30), not one for each (4 of 30); 10 takes 1 more
+    expect(out.made.get(20)).toEqual({ need: 2, short: 2 })
+    expect(out.total.get(30)).toBe(3)
+  })
+
+  it('three layers, some of each held: what is short of each made item and each base material', () => {
+    // 1 (kit) = 2 of 10 + 3 of 30; 10 = 4 of 20 + 1 of 31, gives 2; 20 = 5 of 32.
+    const recipes = {
+      1: [r(1, [10, 2], [30, 3])],
+      10: [r(2, [20, 4], [31, 1])],
+      20: [r(1, [32, 5])],
+    }
+    // 3 kits wanted. Held: 1 kit, 1 of 10, 2 of 20, 4 of 30 (of 6), 0 of 31, 7 of 32.
+    const held = (k: number) => ({ 1: 1, 10: 1, 20: 2, 30: 4, 32: 7 })[k] ?? 0
+    const out = expand(new Map([[1, 3]]), held, recipes, none)
+    // 2 kits made: 4 of 10 and 6 of 30. 10: 1 held, 3 lacking, 2 makings (4 made): 8 of 20, 2 of 31.
+    // 20: 2 held, 6 made: 30 of 32, 7 held.
+    expect(out.made.get(1)).toEqual({ need: 3, short: 2 })
+    expect(out.made.get(10)).toEqual({ need: 4, short: 3 })
+    expect(out.made.get(20)).toEqual({ need: 8, short: 6 })
+    expect(new Map(out.total)).toEqual(
+      new Map([
+        [30, 6],
+        [31, 2],
+        [32, 30],
+      ]),
+    )
+    expect(new Map(out.base)).toEqual(
+      new Map([
+        [30, 2],
+        [31, 2],
+        [32, 23],
+      ]),
+    )
+  })
+
+  it('made with every material held: no base material short, the made item still short of what is not held', () => {
+    // As seen on 12/10: a kit of 5 + 4 + 10, each held in full (one only in storage), none of the kit held.
+    const recipes = { 1: [r(1, [10, 5], [11, 4], [12, 10])] }
+    const held = (k: number) => ({ 10: 11, 11: 8, 12: 900 })[k] ?? 0
+    const out = expand(new Map([[1, 1]]), held, recipes, none)
+    expect(out.base.size).toBe(0)
+    expect(out.made.get(1)).toEqual({ need: 1, short: 1 })
   })
 
   it('stops at a loop', () => {

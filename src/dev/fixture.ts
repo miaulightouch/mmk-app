@@ -25,11 +25,13 @@ import {
 import PROGRESS_NOW from '@/dev/progress-now.json'
 import type { Backend } from '@/lib/backend'
 import { UI_COMMIT } from '@/lib/build'
+import { TABLES } from '@/lib/localeText'
 import { DEFAULT_CONFIG } from '@/types'
 import type {
   AlterStationState,
   BarterPurchaseState,
   BarterShop,
+  BarterTrack,
   Character,
   ChatGuilds,
   ChatLine,
@@ -44,6 +46,7 @@ import type {
   GameNames,
   HitLog,
   MeterView,
+  Prefs,
   Progress,
   ProgressNow,
   ReplayFrame,
@@ -149,6 +152,9 @@ export async function createFixture(): Promise<Backend> {
         }
       : DEFAULT_CONFIG.overlay,
   }
+  // The display preferences and the barter list, kept apart from the settings as the app does.
+  let keptPrefs: Prefs | null = null
+  let keptBarter: BarterTrack | null = null
   const usage = { appCpu: 0.1, webviewCpu: 0.4, appMb: 9, webviewMb: 70, webviewProcs: 4 }
   let state: Status['state'] = liveId === null ? 'idle' : 'live'
   const status = (): Status => ({
@@ -208,29 +214,46 @@ export async function createFixture(): Promise<Backend> {
     extensions: () => [
       {
         id: 'sample-ext',
-        name: 'Sample Extension',
+        // What it shows is keys of its texts (manifest.json `locales`), in each of the app's languages.
+        name: 'name',
         version: '0.1.1',
-        description: 'Sample Extension: provides extra features for MMK',
+        description: 'description',
         source: 'C:\\Users\\player\\AppData\\Local\\net.lightouch.mmk\\extensions\\sample-ext.zip',
         ui: null,
         enabled: true,
         hooks: [
-          { key: 'sample-ext/a1', kind: 'preprocessor', name: 'Sample handler 1', description: 'Sample handler for event 1' },
-          { key: 'sample-ext/a2', kind: 'preprocessor', name: 'Sample handler 2 with a longer name', description: '' },
-          { key: 'sample-ext/m1', kind: 'middleware', name: 'Sample middleware', description: '' },
+          { key: 'sample-ext/a1', kind: 'preprocessor', name: 'a1', description: 'a1.about' },
+          { key: 'sample-ext/a2', kind: 'preprocessor', name: 'a2', description: '' },
+          { key: 'sample-ext/m1', kind: 'middleware', name: 'm1', description: '' },
         ],
         error: null,
+        locales: Object.fromEntries(
+          Object.keys(TABLES).map((l) => [
+            l,
+            {
+              name: `Sample Extension (${l})`,
+              description: `Sample Extension: provides extra features for MMK (${l})`,
+              a1: `Sample handler 1 (${l})`,
+              'a1.about': `Sample handler for event 1 (${l})`,
+              a2: `Sample handler 2 with a longer name (${l})`,
+              m1: `Sample middleware (${l})`,
+            },
+          ]),
+        ),
       },
     ],
-    set_config: ({ config: c }) => {
-      config = c as Config
+    set_config: ({ changes }) => {
+      config = { ...config, ...(changes as Partial<Config>) }
+      return config
     },
+    get_prefs: () => keptPrefs,
+    get_barter: () => keptBarter,
     set_barter: ({ barter }) => {
-      config = { ...config, barter: barter as Config['barter'] }
+      keptBarter = barter as BarterTrack
       emit('barter', barter)
     },
     set_prefs: ({ prefs }) => {
-      config = { ...config, prefs: prefs as Config['prefs'] }
+      keptPrefs = prefs as Prefs
     },
     status,
     profile: () => status().profile,
@@ -263,7 +286,6 @@ export async function createFixture(): Promise<Backend> {
     dev_replay: () => {},
     list_devices: () => [{ name: 'fixture', description: 'Fixture' }],
     detect_devices: () => [{ name: 'fixture', description: 'Fixture' }],
-    start_live: () => {},
     ext_remove: () => {},
     ext_open_dir: () => {},
     open_captures_dir: () => {},
