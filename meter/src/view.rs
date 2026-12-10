@@ -62,9 +62,7 @@ pub struct ActorView {
     pub hits: u32,
     pub crits: u32,
     /// Hits with the 強擊, the 連擊 and the 追擊 flag.
-    #[serde(default)]
     pub powerful: u32,
-    #[serde(default)]
     pub rapid: u32,
     pub double: u32,
     pub max_hit: u64,

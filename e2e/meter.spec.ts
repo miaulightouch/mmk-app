@@ -89,6 +89,19 @@ test('the number cards stay in one row, nothing cut', async ({ page }) => {
   if (groups[0]!.width >= 1200) expect(groups.reduce((n, g) => n + g.whole, 0), 'numbers in full').toBeGreaterThan(0)
 })
 
+test('the rates of the hit kinds come from the fight\'s hits, not zero', async ({ page }) => {
+  // Fight 3 is one player whose every hit is in its log: 277 strong, 271 rapid and 58 double of 472 hits (the crit card counts the companions' hits too).
+  await open(page, { fights: [DUNGEON] })
+  await show(page, DUNGEON)
+  const card = (label: string) => page.getByText(label, { exact: true }).first().locator('..')
+  for (const [label, text] of [
+    ['強擊率', '58.7%'],
+    ['連擊率', '57.4%'],
+    ['追擊率', '12.3%'],
+  ] as const)
+    await expect(card(label), label).toContainText(text)
+})
+
 test('the replay bar is one row', async ({ page }) => {
   await open(page, { fights: [BOSS] })
   await show(page, BOSS)
