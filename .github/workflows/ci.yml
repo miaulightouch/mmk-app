@@ -231,7 +231,14 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.txt"
-          node tools/shortcut-lint.mjs . --pr "origin/${{ github.base_ref }}" --pr-body "$RUNNER_TEMP/pr-body.txt" | grep -E '^(B6|P3) |^shortcut-lint' || true
+          # Only this change's hits are printed (the whole tree's are above). Warning mode: hits do not fail the step;
+          # the script failing does (exit 2, its error on stderr), so a broken check is never taken for a clean one.
+          set +e
+          node tools/shortcut-lint.mjs . --pr "origin/${{ github.base_ref }}" --pr-body "$RUNNER_TEMP/pr-body.txt" > "$RUNNER_TEMP/lint-pr.txt"
+          code=$?
+          set -e
+          grep -E '^(B6|P3) |^shortcut-lint' "$RUNNER_TEMP/lint-pr.txt" || true
+          [ "$code" = 0 ] || { echo "shortcut-lint failed (exit $code)"; exit 1; }
 
   # The required check: every job above passed or had nothing to do.
   ci-ok:
