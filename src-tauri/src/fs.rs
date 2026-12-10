@@ -85,9 +85,10 @@ pub enum Kept<T> {
     Read(T),
     /// No file: nothing kept yet.
     Missing,
-    /// Its content did not read (damaged, or of another build); moved aside here, if it could be. Logged.
-    SetAside(Option<std::path::PathBuf>),
-    /// It is there but could not be opened: left as it is, and not to be written over. Logged.
+    /// Its content did not read (damaged, or of another build); moved aside here. Logged.
+    SetAside(std::path::PathBuf),
+    /// It is there but could not be opened, or did not read and could not be moved aside: left as it is, and not to
+    /// be written over. Logged.
     Unreadable,
 }
 
@@ -117,9 +118,57 @@ impl<T> Kept<T> {
     }
 }
 
+/// Kept files found not to read (set aside) or not to open since MMK started, one entry per file name, for the status
+/// bar: most are read before any page listens, so a page asks for them when it starts ([`told`]) as well as hearing
+/// those found later (`problem` events).
+static TOLD: parking_lot::Mutex<Vec<crate::web::Problem>> = parking_lot::const_mutex(Vec::new());
+/// Where those found once the app is up are told as they are found.
+static TELL: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+
+/// Tell kept files found not to read or open from now on to the app's pages as they are found.
+pub fn tell_through(app: &tauri::AppHandle) {
+    let _ = TELL.set(app.clone());
+}
+
+/// Kept files found not to read or open since MMK started (see [`TOLD`]).
+pub fn told() -> Vec<crate::web::Problem> {
+    TOLD.lock().clone()
+}
+
+/// Keep, and tell if a page can hear it, what was found of the kept file at `path`: set aside as `aside`, or (with
+/// none) left in place, `opened` or not. Only file names go with it (web clients get it too).
+fn tell(path: &Path, aside: Option<&Path>, opened: bool) {
+    let name = |p: &Path| {
+        p.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    let file = name(path);
+    let message = match aside {
+        Some(a) => {
+            crate::msg::Msg::with("err.kept.setAside", &[("file", &file), ("aside", &name(a))])
+        }
+        None if opened => crate::msg::Msg::with("err.kept.notSetAside", &[("file", &file)]),
+        None => crate::msg::Msg::with("err.kept.unreadable", &[("file", &file)]),
+    };
+    let p = crate::web::Problem {
+        r#where: format!("kept:{file}"),
+        message,
+    };
+    {
+        let mut t = TOLD.lock();
+        t.retain(|x| x.r#where != p.r#where);
+        t.push(p.clone());
+    }
+    if let Some(app) = TELL.get() {
+        crate::web::emit(app, "problem", p);
+    }
+}
+
 /// Read a file MMK keeps and make it a `T` with `parse` (`what` names it in the log). A file whose content does not
 /// parse is set aside as `<name>.bad` ([`set_aside`]) so nothing is written over it unseen; one that cannot be opened
-/// is left as it is ([`Kept::Unreadable`]: the caller does not write it). Both are logged.
+/// is left as it is ([`Kept::Unreadable`]: the caller does not write it), and so is one that did not parse and could
+/// not be set aside (it would be written over in place). All are logged.
 pub fn load_with<T, E: std::fmt::Display>(
     what: &str,
     path: &Path,
@@ -133,12 +182,22 @@ pub fn load_with<T, E: std::fmt::Display>(
                 "{what}: {}: {e}; left as it is and not written over",
                 path.display()
             ));
+            tell(path, None, false);
             return Kept::Unreadable;
         }
     };
     match parse(&bytes) {
         Ok(v) => Kept::Read(v),
-        Err(e) => Kept::SetAside(set_aside(path, what, &e)),
+        Err(e) => match set_aside(path, what, &e) {
+            Some(bad) => {
+                tell(path, Some(&bad), true);
+                Kept::SetAside(bad)
+            }
+            None => {
+                tell(path, None, true);
+                Kept::Unreadable
+            }
+        },
     }
 }
 
@@ -194,6 +253,21 @@ pub fn set_aside(
             None
         }
     }
+}
+
+/// For tests: take every name [`set_aside`] could move `path` to (`<name>.bad`, `.bad.2` … `.bad.9999`), so it
+/// cannot set `path` aside.
+#[cfg(test)]
+pub fn take_every_aside_name(path: &Path) {
+    for n in 1..10_000u32 {
+        let mut p = path.as_os_str().to_owned();
+        p.push(".bad");
+        if n > 1 {
+            p.push(format!(".{n}"));
+        }
+        std::fs::write(p, b"kept before").unwrap();
+    }
+    assert!(unused(Path::new(&format!("{}.bad", path.display()))).is_none());
 }
 
 #[cfg(test)]
@@ -268,6 +342,94 @@ mod tests {
         );
     }
 
+    /// One that does not read and cannot be set aside is not to be written over: it would be lost in its place
+    /// (#173 review G1: every `.bad` name taken, or the move refused).
+    #[test]
+    fn one_that_cannot_be_set_aside_is_left_and_not_to_be_written_over() {
+        use super::Kept;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.json");
+        std::fs::write(&path, b"{damaged").unwrap();
+        super::take_every_aside_name(&path);
+        let k = super::load_json::<Vec<u32>>("test", &path);
+        assert_eq!(k, Kept::Unreadable);
+        assert!(!k.writable());
+        assert_eq!(std::fs::read(&path).unwrap(), b"{damaged");
+        assert_eq!(
+            std::fs::read(dir.path().join("a.json.bad.9999")).unwrap(),
+            b"kept before"
+        );
+    }
+
+    /// The same when the move itself is refused: on Windows, while another program has the file open without
+    /// letting it be deleted or moved (as an editor or a virus scanner may).
+    #[cfg(windows)]
+    #[test]
+    fn one_whose_move_is_refused_is_left_and_not_to_be_written_over() {
+        use super::Kept;
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.json");
+        std::fs::write(&path, b"{damaged").unwrap();
+        // FILE_SHARE_READ only: others may read it, not delete or move it.
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&path)
+            .unwrap();
+        let k = super::load_json::<Vec<u32>>("test", &path);
+        drop(held);
+        assert_eq!(k, Kept::Unreadable);
+        assert!(!k.writable());
+        assert_eq!(std::fs::read(&path).unwrap(), b"{damaged");
+        assert!(!dir.path().join("a.json.bad").exists());
+    }
+
+    /// Each kept file found not to read or open is kept for a page that starts later, once per file name, with its
+    /// name only.
+    #[test]
+    fn what_was_set_aside_or_left_is_kept_for_the_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = format!("told-{}.json", std::process::id());
+        let path = dir.path().join(&name);
+        let of = |p: &[crate::web::Problem]| {
+            p.iter()
+                .filter(|x| x.r#where == format!("kept:{name}"))
+                .map(|x| x.message.clone())
+                .collect::<Vec<_>>()
+        };
+        std::fs::write(&path, b"{damaged").unwrap();
+        super::load_json::<Vec<u32>>("test", &path);
+        let aside = format!("{name}.bad");
+        assert_eq!(
+            of(&super::told()),
+            [crate::msg::Msg::with(
+                "err.kept.setAside",
+                &[("file", &name), ("aside", &aside)]
+            )]
+        );
+        std::fs::write(&path, b"{damaged").unwrap();
+        super::take_every_aside_name(&path);
+        super::load_json::<Vec<u32>>("test", &path);
+        assert_eq!(
+            of(&super::told()),
+            [crate::msg::Msg::with(
+                "err.kept.notSetAside",
+                &[("file", &name)]
+            )]
+        );
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        super::load_json::<Vec<u32>>("test", &path);
+        assert_eq!(
+            of(&super::told()),
+            [crate::msg::Msg::with(
+                "err.kept.unreadable",
+                &[("file", &name)]
+            )]
+        );
+    }
+
     #[test]
     fn a_json_file_reads_or_is_set_aside() {
         use super::Kept;
@@ -284,7 +446,7 @@ mod tests {
         let bad = dir.path().join("a.json.bad");
         assert_eq!(
             super::load_json::<Vec<u32>>("test", &path),
-            Kept::SetAside(Some(bad.clone()))
+            Kept::SetAside(bad.clone())
         );
         assert!(!path.exists());
         assert_eq!(std::fs::read(&bad).unwrap(), b"{\"a\":1}");

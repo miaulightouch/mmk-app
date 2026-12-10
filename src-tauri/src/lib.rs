@@ -850,6 +850,13 @@ fn dye_unknown_icons() -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Kept files found not to read or open since MMK started ([`fs::told`]), for the status bar of a page that starts
+/// after they were found.
+#[tauri::command]
+fn kept_problems() -> Vec<web::Problem> {
+    fs::told()
+}
+
 /// Whether skill and job icons can be loaded from icon://.
 #[tauri::command]
 fn icons_ready(state: State<'_, App>) -> bool {
@@ -950,6 +957,8 @@ commands::commands! {
     game_names => |app, args| commands::ok(game_names(app.state())),
     place_spots => |app, args| commands::ok(place_spots(app.state())),
     icons_ready => |app, args| commands::ok(icons_ready(app.state())),
+    // Kept files found not to read or open since start (fs.rs), for the status bar of a page that starts later.
+    kept_problems => |_app, _args| commands::ok(kept_problems()),
     dye_unknown_icons,
     progress => |app, args| commands::ok(progress(app.state())),
     progress_now => |app, args| commands::ok(progress_now(app.state())),
@@ -1260,6 +1269,7 @@ pub fn run() {
             }
             let data_dir = data_dir(app.handle())?;
             log::init(&data_dir);
+            fs::tell_through(app.handle());
             if let Some(line) = debugging::told(&debugging) {
                 log::warn(format_args!("{line}"));
             }
@@ -1505,10 +1515,7 @@ mod tests {
                 .replace(r#""closeAction":"exit""#, r#""closeAction":"minimize""#),
         ] {
             std::fs::write(&p, &other).unwrap();
-            assert!(
-                matches!(load_config(&p), Kept::SetAside(Some(_))),
-                "{other}"
-            );
+            assert!(matches!(load_config(&p), Kept::SetAside(_)), "{other}");
             assert!(!p.exists());
             std::fs::remove_file(d.path().join("config.json.bad")).unwrap();
         }
@@ -1561,10 +1568,7 @@ mod tests {
         let d = tmp.path().to_path_buf();
         let p = d.join("config.json");
         std::fs::write(&p, b"{\"chartStep\": 0.").unwrap();
-        assert!(matches!(
-            load_config(&p),
-            crate::fs::Kept::SetAside(Some(_))
-        ));
+        assert!(matches!(load_config(&p), crate::fs::Kept::SetAside(_)));
         assert_eq!(
             std::fs::read(d.join("config.json.bad")).unwrap(),
             b"{\"chartStep\": 0."

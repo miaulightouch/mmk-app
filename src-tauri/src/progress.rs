@@ -1023,7 +1023,7 @@ mod tests {
         std::fs::write(&p, old).unwrap();
         assert_eq!(
             load(&p),
-            Kept::SetAside(Some(tmp.path().join("progress.json.bad")))
+            Kept::SetAside(tmp.path().join("progress.json.bad"))
         );
         assert_eq!(
             std::fs::read(tmp.path().join("progress.json.bad")).unwrap(),

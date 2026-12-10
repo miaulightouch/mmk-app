@@ -194,10 +194,8 @@ pub fn merge_into(from: &Path, to: &Path) -> std::io::Result<()> {
                     }
                     (into, Kept::SetAside(bad)) => {
                         save(&dst, &into.or_default());
-                        if let Some(bad) = bad {
-                            let n = bad.file_name().map(|n| n.to_owned()).unwrap_or_default();
-                            move_or_aside(&bad, &to.join(&n), &aside.join(&n))?;
-                        }
+                        let n = bad.file_name().map(|n| n.to_owned()).unwrap_or_default();
+                        move_or_aside(&bad, &to.join(&n), &aside.join(&n))?;
                     }
                     (into, from) => {
                         let joined = crate::progress::join(into.or_default(), from.or_default());
@@ -229,10 +227,8 @@ pub fn merge_into(from: &Path, to: &Path) -> std::io::Result<()> {
                     }
                     // What came did not read: set aside beside it; that copy goes with the rest, nothing is joined.
                     (_, Kept::SetAside(bad)) => {
-                        if let Some(bad) = bad {
-                            let n = bad.file_name().map(|n| n.to_owned()).unwrap_or_default();
-                            move_or_aside(&bad, &to.join(&n), &aside.join(&n))?;
-                        }
+                        let n = bad.file_name().map(|n| n.to_owned()).unwrap_or_default();
+                        move_or_aside(&bad, &to.join(&n), &aside.join(&n))?;
                         continue;
                     }
                     (a, b) => (a, b),

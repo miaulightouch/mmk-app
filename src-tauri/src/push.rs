@@ -783,6 +783,23 @@ mod tests {
         std::fs::remove_dir_all(path.parent().unwrap()).ok();
     }
 
+    /// One that does not read and cannot be set aside keeps its key and phones in place: a new key is made for this
+    /// run only, and nothing is written over it (#173 review G1).
+    #[test]
+    fn one_that_cannot_be_set_aside_is_not_written_over() {
+        let path = temp("unmovable");
+        std::fs::write(&path, br#"{"vapid":"k"}"#).unwrap();
+        crate::fs::take_every_aside_name(&path);
+        let push = Push::load(path.clone());
+        assert!(push.subscribe(
+            "phone-1",
+            Phone::new().subscription("https://web.push.apple.com/abc"),
+            5.0
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), br#"{"vapid":"k"}"#);
+        std::fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
     /// A push service of our own on a local port: it keeps what it is sent, and answers with `status`.
     fn fake_service(status: u16) -> (String, std::sync::mpsc::Receiver<(String, Vec<u8>)>) {
         use std::io::{Read, Write};

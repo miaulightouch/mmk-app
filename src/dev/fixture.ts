@@ -331,6 +331,7 @@ export async function createFixture(): Promise<Backend> {
     guild_chat_guilds: () => LOCAL_CHAT?.guilds ?? sampleGuilds(),
     character: () => LOCAL_CHARACTER ?? sampleCharacter(),
     icons_ready: () => true,
+    kept_problems: () => [],
     dye_unknown_icons: () => SAMPLE_DYE_UNKNOWN,
     region_info: () => ({ active: params.get('region') === 'jp' ? 'jp' : 'tw', setting: 'auto', running: [params.get('region') === 'jp' ? 'jp' : 'tw'] }),
     web_access: () => ({ running: false, error: null, urls: [] }),
