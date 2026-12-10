@@ -58,7 +58,7 @@ function report(text: string, error = false) {
   msg.value = text
   failed.value = error
 }
-const reason = (e: unknown) => host(e instanceof Error ? e.message : String(e))
+const reason = (e: unknown) => host(e)
 
 /** Deleting cannot be undone: the first press asks, the second deletes. Picking again asks again. */
 const confirming = ref(false)

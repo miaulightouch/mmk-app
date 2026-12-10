@@ -15,6 +15,7 @@
 //! Records of an earlier codec are not read or listed. They are kept as long as a fight is (the days of history
 //! kept, by when the file was written), then deleted; the log says how many are there.
 
+use crate::msg::Msg;
 use mmk_meter::record::{self, CODEC_VERSION, Out, RULES_VERSION};
 use mmk_meter::view::{self, FightSummary, MeterView, TimelineDetail, unix_now};
 use mmk_meter::{Fights, TICK};
@@ -204,14 +205,14 @@ fn take_u32(b: &[u8], pos: &mut usize) -> Option<u32> {
 
 /// Read a record file; an error when even its header cannot be. Blocks after one that is cut short or
 /// damaged are left out.
-pub fn parse(b: &[u8]) -> Result<Parsed, String> {
+pub fn parse(b: &[u8]) -> Result<Parsed, Msg> {
     parse_within(b, MAX_EVENT_BYTES)
 }
 
 /// [parse], unpacking max bytes of events at most.
-fn parse_within(b: &[u8], max: usize) -> Result<Parsed, String> {
+fn parse_within(b: &[u8], max: usize) -> Result<Parsed, Msg> {
     let mut pos = 0;
-    let bad = || "err.replay.invalid".to_string();
+    let bad = || Msg::key("err.replay.invalid");
     if take(b, &mut pos, 4) != Some(MAGIC) {
         return Err(bad());
     }
@@ -219,7 +220,7 @@ fn parse_within(b: &[u8], max: usize) -> Result<Parsed, String> {
         .map(|s| u16::from_le_bytes([s[0], s[1]]))
         .ok_or_else(bad)?;
     if v > CONTAINER_VERSION {
-        return Err("err.replay.newer".into());
+        return Err(Msg::key("err.replay.newer"));
     }
     let codec = take(b, &mut pos, 2)
         .map(|s| u16::from_le_bytes([s[0], s[1]]))
@@ -299,17 +300,22 @@ fn parse_within(b: &[u8], max: usize) -> Result<Parsed, String> {
 }
 
 /// The fight a record holds, tracked to its end.
-fn replay(p: &Parsed) -> Result<Fights, String> {
+fn replay(p: &Parsed) -> Result<Fights, Msg> {
     readable(p)?;
-    record::replay(&p.snapshot, &p.events, p.meta.id, p.meta.idle)
+    Ok(record::replay(
+        &p.snapshot,
+        &p.events,
+        p.meta.id,
+        p.meta.idle,
+    )?)
 }
 
 /// Whether this version reads `p`'s events.
-fn readable(p: &Parsed) -> Result<(), String> {
+fn readable(p: &Parsed) -> Result<(), Msg> {
     match p.codec {
         CODEC_VERSION => Ok(()),
-        c if c > CODEC_VERSION => Err("err.replay.newer".into()),
-        _ => Err("err.replay.older".into()),
+        c if c > CODEC_VERSION => Err(Msg::key("err.replay.newer")),
+        _ => Err(Msg::key("err.replay.older")),
     }
 }
 
@@ -443,7 +449,7 @@ impl History {
                 continue;
             }
             match std::fs::read(&path)
-                .map_err(|e| e.to_string())
+                .map_err(Msg::text)
                 .and_then(|b| parse(&b).map(|p| (p, b.len())))
             {
                 Ok((p, _)) if p.codec != CODEC_VERSION => other.push(path),
@@ -523,7 +529,7 @@ impl History {
     fn recover(&self) {
         for part in files_with(&self.dir, &format!(".{PART}")) {
             let p = match std::fs::read(&part)
-                .map_err(|e| e.to_string())
+                .map_err(Msg::text)
                 .and_then(|b| parse(&b))
             {
                 Ok(p) => p,
@@ -846,15 +852,15 @@ impl History {
         events: &[u8],
         count: u32,
         summary: FightSummary,
-    ) -> Result<(), String> {
+    ) -> Result<(), Msg> {
         // Only who takes part in the fight is kept (the `.part` file has everyone known when it started).
         let trimmed = record::trim(snapshot, events)
             .map_err(|e| crate::log::warn(format_args!("history: fight {}: {e}", meta.id)));
         let snapshot = trimmed.as_deref().unwrap_or(snapshot);
         let data = encode(meta, snapshot, events, count, &summary);
         let file = file_name(meta.start, meta.id);
-        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
-        crate::fs::write_atomic(&self.dir.join(&file), &data).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&self.dir).map_err(Msg::text)?;
+        crate::fs::write_atomic(&self.dir.join(&file), &data).map_err(Msg::text)?;
         let mut saved = self.saved.lock();
         if self.deleted.lock().contains(&summary.id) {
             // Deleted while it was being written.
@@ -884,7 +890,7 @@ impl History {
         self.write_index(&saved)
     }
 
-    fn name(&self, id: u32, name: &str, job: Option<u32>) -> Result<(), String> {
+    fn name(&self, id: u32, name: &str, job: Option<u32>) -> Result<(), Msg> {
         let Some(file) = self
             .saved
             .lock()
@@ -894,7 +900,7 @@ impl History {
         else {
             return Ok(());
         };
-        let p = parse(&std::fs::read(self.dir.join(&file)).map_err(|e| e.to_string())?)?;
+        let p = parse(&std::fs::read(self.dir.join(&file)).map_err(Msg::text)?)?;
         if readable(&p).is_err() || p.meta.anonymized {
             return Ok(());
         }
@@ -906,12 +912,12 @@ impl History {
         self.write(&p.meta, &snapshot, &events, p.count, summary)
     }
 
-    fn write_index(&self, saved: &[Saved]) -> Result<(), String> {
+    fn write_index(&self, saved: &[Saved]) -> Result<(), Msg> {
         crate::fs::write_atomic(
             &self.dir.join(INDEX),
-            &serde_json::to_vec(saved).map_err(|e| e.to_string())?,
+            &serde_json::to_vec(saved).map_err(Msg::text)?,
         )
-        .map_err(|e| e.to_string())
+        .map_err(Msg::text)
     }
 
     /// Drop fights older than the days kept.
@@ -1045,7 +1051,7 @@ pub struct Playable {
 }
 
 /// Read the record file at `path` for playing it.
-pub fn playable(path: &Path) -> Result<Playable, String> {
+pub fn playable(path: &Path) -> Result<Playable, Msg> {
     let p = parse(&std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?)?;
     readable(&p)?;
     Ok(Playable {

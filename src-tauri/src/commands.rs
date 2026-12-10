@@ -6,6 +6,7 @@
 //! `Command` type in src/types.ts that the UI's calls and the dev server's stand-in backend are checked
 //! against. A command without an answer for viewers is the window's alone.
 
+use crate::msg::Msg;
 use std::{future::Future, pin::Pin};
 
 use serde::{Serialize, de::DeserializeOwned};
@@ -27,13 +28,13 @@ pub type Answer = Result<String, Refused>;
 #[derive(Debug, PartialEq)]
 pub enum Refused {
     /// The call's arguments are not the command's.
-    Args(String),
+    Args(Msg),
     /// What was asked for is not there.
-    NotFound(String),
+    NotFound(Msg),
     /// The command is not open to viewers now.
-    Forbidden(String),
+    Forbidden(Msg),
     /// The answer could not be written.
-    Failed(String),
+    Failed(Msg),
 }
 
 /// A call's arguments by name, as the window's commands take them.
@@ -47,7 +48,7 @@ impl Args {
         }
         serde_json::from_str(body)
             .map(|m| Self(m, false))
-            .map_err(|e| Refused::Args(e.to_string()))
+            .map_err(|e| Refused::Args(Msg::text(e)))
     }
 
     /// The call came with the admin key (set by the server from the request, never from its body).
@@ -64,17 +65,17 @@ impl Args {
     /// The argument `name`, as the type the command takes it as; one left out is `null`.
     pub fn get<T: DeserializeOwned>(&mut self, name: &str) -> Result<T, Refused> {
         serde_json::from_value(self.0.remove(name).unwrap_or(Value::Null))
-            .map_err(|e| Refused::Args(format!("{name}: {e}")))
+            .map_err(|e| Refused::Args(Msg::text(format!("{name}: {e}"))))
     }
 }
 
 /// A command's answer.
 pub fn ok<T: Serialize>(v: T) -> Answer {
-    serde_json::to_string(&v).map_err(|e| Refused::Failed(e.to_string()))
+    serde_json::to_string(&v).map_err(|e| Refused::Failed(Msg::text(e)))
 }
 
 /// The answer of a command that fails when what it is asked about is not there.
-pub fn found<T: Serialize>(r: Result<T, String>) -> Answer {
+pub fn found<T: Serialize>(r: Result<T, Msg>) -> Answer {
     ok(r.map_err(Refused::NotFound)?)
 }
 

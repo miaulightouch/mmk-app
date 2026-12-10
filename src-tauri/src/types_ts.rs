@@ -67,6 +67,7 @@ fn generate() -> String {
         )*};
     }
     decl!(
+        crate::msg::Msg,
         SkillView,
         Role,
         ActorView,

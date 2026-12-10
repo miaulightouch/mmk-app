@@ -110,7 +110,7 @@ export async function createFixture(): Promise<Backend> {
   const fights = new Map(all.map((id, i) => [id, loaded[i]!]))
   const fight = (id: number) => {
     const f = fights.get(id)
-    if (!f) throw 'err.fight.notFound'
+    if (!f) throw { key: 'err.fight.notFound', params: {} }
     return f
   }
 

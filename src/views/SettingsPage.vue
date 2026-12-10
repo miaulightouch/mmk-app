@@ -187,7 +187,7 @@ async function detect() {
     const names = found.map((d) => d.description).join('、')
     msg.value = found.length ? () => t('settings.capture.traffic', { names }) : () => t('settings.capture.noTraffic')
   } catch (e) {
-    msg.value = () => host(String(e))
+    msg.value = () => host(e)
   }
 }
 
@@ -225,7 +225,7 @@ async function save() {
     })
     if (restep) await meter.refresh()
   } catch (e) {
-    error.value = t('settings.general.saveFailed', { e: host(String(e)) })
+    error.value = t('settings.general.saveFailed', { e: host(e) })
     return
   }
   // What was kept (numbers put back in range, the key made), and the page stays where it is.
@@ -267,7 +267,7 @@ async function openCaptures() {
   try {
     await api.openCapturesDir()
   } catch (e) {
-    error.value = t('settings.packets.openFailed', { e: host(String(e)) })
+    error.value = t('settings.packets.openFailed', { e: host(e) })
   }
 }
 
@@ -276,7 +276,7 @@ async function openExtensions() {
   try {
     await api.extOpenDir()
   } catch (e) {
-    error.value = t('settings.extensions.openFailed', { e: host(String(e)) })
+    error.value = t('settings.extensions.openFailed', { e: host(e) })
   }
 }
 
@@ -400,7 +400,7 @@ async function replay(path: string | null) {
     await api.devReplay(path, speed.value)
     replayMsg.value = path ? t('settings.packets.replayStarted') : t('settings.packets.backCapturing')
   } catch (e) {
-    replayMsg.value = host(String(e))
+    replayMsg.value = host(e)
     replayFailed.value = true
   }
 }
@@ -423,7 +423,7 @@ onMounted(async () => {
     .catch(() => (dev.value = null))
   if (remote) return
   devices.value = await api.listDevices().catch((e) => {
-    msg.value = () => host(String(e))
+    msg.value = () => host(e)
     return []
   })
 })

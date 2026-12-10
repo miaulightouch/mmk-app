@@ -52,7 +52,7 @@ async function remove(e: ExtensionInfo) {
     removeError.value = ''
     emit('removed', e.id)
   } catch (err) {
-    removeError.value = host(String(err))
+    removeError.value = host(err)
   }
 }
 
