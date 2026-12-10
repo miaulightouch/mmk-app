@@ -684,7 +684,7 @@ pub fn ranking(v: &mmk_meter::view::MeterView, rows: usize, pets: bool, own: &[S
         .iter()
         .filter(|a| pets || a.kind != Role::Pet)
         .collect();
-    all.sort_by(|a, b| b.total.cmp(&a.total));
+    all.sort_by_key(|a| std::cmp::Reverse(a.total));
     Ranking {
         id: v.id,
         duration: v.duration,

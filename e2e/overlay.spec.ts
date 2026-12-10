@@ -67,7 +67,7 @@ test('the notices panel: placed by its handle, pinned, then only the notices', a
   expect((await toasts.first().boundingBox())!.y).toBe(top)
   await expect(toasts).toHaveCount(1)
   // Pinned: only the close button takes the mouse.
-  const close = (await toasts.first().getByRole('button', { name: '關閉' }).boundingBox())!
+  const close = (await toasts.first().getByRole('button', { name: L('common.close') }).boundingBox())!
   await expect
     .poll(async () => (await hits(page))[0])
     .toEqual([[close.x, close.y, close.width, close.height].map((v) => expect.closeTo(v, 0))])
