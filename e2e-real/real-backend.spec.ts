@@ -8,6 +8,7 @@
 //   MMK_REAL_URL     the remote view's address (http://127.0.0.1:<port>)
 //   MMK_REAL_KEY     its view key
 //   MMK_REAL_EXPECT  a JSON file: what the recording should come to (shape: Expect below)
+//   MMK_REAL_PLAYED_AT  when the recording's last packet is due (Unix ms), from its own length at the speed played
 //
 // What is compared is what does not depend on where fights are split: the hits, damage and critical hits of each
 // actor summed over every fight, and the sums of all. Where one fight ends and the next begins depends on the game's
@@ -60,9 +61,13 @@ function env(name: string): string {
 const URL_ = env('MMK_REAL_URL')
 const KEY = env('MMK_REAL_KEY')
 const WANT: Expect = JSON.parse(readFileSync(env('MMK_REAL_EXPECT'), 'utf8'))
-/** How long the replay may take to be read whole. */
-const READ_MS = Number(process.env.MMK_REAL_READ_MS ?? 120_000)
-/** The fights' sums unchanged this long: the replay is read. */
+/** When the recording's last packet is due (Unix ms): the runner reads it from the recording's own length at the
+ * speed played. Before then the fights are not read whole, however long they stay the same (a stretch with no fight
+ * in the recording is that much time with none, at 20x a minute and a half of play in five seconds). */
+const PLAYED_AT = Number(env('MMK_REAL_PLAYED_AT'))
+/** How long after that the replay may still take to be read whole (the app falling behind the recording's pace). */
+const READ_MS = Number(process.env.MMK_REAL_READ_MS ?? 60_000)
+/** After the last packet is due, the fights' sums unchanged this long: the replay is read. */
 const QUIET_MS = 5_000
 
 async function call<T>(request: APIRequestContext, cmd: string, args: object = {}): Promise<T> {
@@ -71,20 +76,23 @@ async function call<T>(request: APIRequestContext, cmd: string, args: object = {
   return (await r.json()) as T
 }
 
-/** The fights once the replay is read: their sums unchanged for QUIET_MS. A replay does not say when it is over
- * (the engine keeps the run going after the last packet), so the sums are watched. */
+/** The fights once the replay is read: past the time its last packet is due, their sums unchanged for QUIET_MS. A
+ * replay does not say when it is over (the engine keeps the run going after the last packet), so the sums are
+ * watched, from when the recording says it ends. */
 async function readFights(request: APIRequestContext): Promise<Summary[]> {
-  const deadline = Date.now() + READ_MS
+  expect(Number.isFinite(PLAYED_AT), 'MMK_REAL_PLAYED_AT is a Unix time in ms').toBe(true)
+  const deadline = PLAYED_AT + READ_MS
   let last = ''
   let since = Date.now()
   for (;;) {
     const fights = await call<Summary[]>(request, 'fights')
     const sums = JSON.stringify(fights.map((f) => [f.id, f.hits, f.total]))
     if (sums !== last) [last, since] = [sums, Date.now()]
-    else if (fights.length > 0 && Date.now() - since >= QUIET_MS) return fights
-    expect(Date.now(), `the replay still going after ${READ_MS} ms (${fights.length} fights so far)`).toBeLessThan(
-      deadline,
-    )
+    else if (fights.length > 0 && Date.now() - Math.max(since, PLAYED_AT) >= QUIET_MS) return fights
+    expect(
+      Date.now(),
+      `the replay still going ${READ_MS} ms after its last packet was due (${fights.length} fights so far)`,
+    ).toBeLessThan(deadline)
     await new Promise((r) => setTimeout(r, 500))
   }
 }
