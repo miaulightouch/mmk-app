@@ -101,7 +101,10 @@ mod tests {
                         .chars()
                         .take_while(|c| c.is_ascii_alphanumeric() || *c == '.')
                         .collect();
-                    used.insert(key);
+                    // `"notice.` alone is the prefix this test looks for, not a key.
+                    if !key.ends_with('.') {
+                        used.insert(key);
+                    }
                 }
             }
         }
