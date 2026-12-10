@@ -137,9 +137,9 @@ impl Push {
     /// Read `path` ([`crate::fs::load_json`]: one that does not read is set aside, one that cannot be opened is left as
     /// it is and not written over); with no usable key there, make one (the subscriptions made against another key are
     /// of no use).
-    pub fn load(path: PathBuf) -> Self {
+    pub fn load(path: PathBuf, found: &crate::fs::Found) -> Self {
         let rng = SystemRandom::new();
-        let kept = crate::fs::load_json::<File>("push", &path);
+        let kept = crate::fs::load_json::<File>("push", &path, found);
         let unreadable = !kept.writable();
         let mut file = kept.or_default();
         let mut made = false;
@@ -729,7 +729,7 @@ mod tests {
     fn the_key_and_subscriptions_are_kept_and_a_lost_key_drops_them() {
         let path = temp("keep");
         let phone = Phone::new();
-        let a = Push::load(path.clone());
+        let a = Push::load(path.clone(), &crate::fs::Found::default());
         assert!(a.subscribe(
             "phone-1",
             phone.subscription("https://web.push.apple.com/abc"),
@@ -743,11 +743,16 @@ mod tests {
         assert!(a.status("phone-1").subscribed);
         assert!(!a.status("phone-2").subscribed);
         // Read again: the same key, the same subscription.
-        let b = Push::load(path.clone());
+        let b = Push::load(path.clone(), &crate::fs::Found::default());
         assert_eq!(b.key(), a.key());
         assert_eq!(b.status("phone-1").devices, 1);
         b.unsubscribe("phone-1");
-        assert_eq!(Push::load(path.clone()).status("phone-1").devices, 0);
+        assert_eq!(
+            Push::load(path.clone(), &crate::fs::Found::default())
+                .status("phone-1")
+                .devices,
+            0
+        );
         // The key is not in the text a log would hold, and a damaged key makes a new one (and forgets the phones).
         b.subscribe(
             "phone-1",
@@ -755,7 +760,7 @@ mod tests {
             7.0,
         );
         std::fs::write(&path, br#"{"vapid":"damaged","subs":{}}"#).unwrap();
-        let c = Push::load(path.clone());
+        let c = Push::load(path.clone(), &crate::fs::Found::default());
         assert_ne!(c.key(), a.key());
         assert_eq!(c.status("phone-1").devices, 0);
         std::fs::remove_dir_all(path.parent().unwrap()).ok();
@@ -766,20 +771,40 @@ mod tests {
         let path = temp("unread");
         // Of another shape: set aside whole (its key and phones kept there), a new key made and kept.
         std::fs::write(&path, br#"{"vapid":"k"}"#).unwrap();
-        let a = Push::load(path.clone());
+        let a = Push::load(path.clone(), &crate::fs::Found::default());
         let bad = path.with_file_name("push.json.bad");
         assert_eq!(std::fs::read(&bad).unwrap(), br#"{"vapid":"k"}"#);
-        assert_eq!(Push::load(path.clone()).key(), a.key());
+        assert_eq!(
+            Push::load(path.clone(), &crate::fs::Found::default()).key(),
+            a.key()
+        );
         // Cannot be opened (a folder in its place): left as it is, though a key is made for this run.
         std::fs::remove_file(&path).unwrap();
         std::fs::create_dir(&path).unwrap();
-        let b = Push::load(path.clone());
+        let b = Push::load(path.clone(), &crate::fs::Found::default());
         assert!(b.subscribe(
             "phone-1",
             Phone::new().subscription("https://web.push.apple.com/abc"),
             5.0
         ));
         assert!(path.is_dir());
+        std::fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    /// One that does not read and cannot be set aside keeps its key and phones in place: a new key is made for this
+    /// run only, and nothing is written over it (#173 review G1).
+    #[test]
+    fn one_that_cannot_be_set_aside_is_not_written_over() {
+        let path = temp("unmovable");
+        std::fs::write(&path, br#"{"vapid":"k"}"#).unwrap();
+        crate::fs::take_every_aside_name(&path);
+        let push = Push::load(path.clone(), &crate::fs::Found::default());
+        assert!(push.subscribe(
+            "phone-1",
+            Phone::new().subscription("https://web.push.apple.com/abc"),
+            5.0
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), br#"{"vapid":"k"}"#);
         std::fs::remove_dir_all(path.parent().unwrap()).ok();
     }
 
@@ -826,7 +851,7 @@ mod tests {
     #[test]
     fn a_message_goes_to_the_service_signed_and_encrypted_and_a_gone_phone_is_told() {
         let path = temp("send");
-        let push = Push::load(path.clone());
+        let push = Push::load(path.clone(), &crate::fs::Found::default());
         let public = push.public.clone();
         let mut phone = Phone::new();
         let (url, got) = fake_service(201);
