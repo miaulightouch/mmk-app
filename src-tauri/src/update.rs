@@ -237,7 +237,7 @@ fn wait_exit(pid: u32, timeout: Duration) {
 #[derive(Clone, Default, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub struct UpdateState {
+pub struct UpdaterState {
     /// A newer version on offer.
     pub latest: Option<String>,
     /// Looked at least once, successfully.
@@ -247,7 +247,7 @@ pub struct UpdateState {
     pub error: Option<Msg>,
 }
 
-static STATE: Mutex<UpdateState> = Mutex::new(UpdateState {
+static STATE: Mutex<UpdaterState> = Mutex::new(UpdaterState {
     latest: None,
     checked: false,
     checking: false,
@@ -258,7 +258,7 @@ static STATE: Mutex<UpdateState> = Mutex::new(UpdateState {
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// Look for an update and keep what was found; the window hears of it as `update-state`.
-fn check_and_keep(app: &AppHandle) -> UpdateState {
+fn check_and_keep(app: &AppHandle) -> UpdaterState {
     {
         let mut s = STATE.lock();
         if s.checking {
@@ -297,13 +297,13 @@ pub fn watch(app: AppHandle) {
 
 /// What the last look for an update found.
 #[tauri::command]
-pub fn update_state() -> UpdateState {
+pub fn update_state() -> UpdaterState {
     STATE.lock().clone()
 }
 
 /// Look for an update now (asked for in the settings).
 #[tauri::command]
-pub async fn check_update(app: AppHandle) -> Result<UpdateState, Msg> {
+pub async fn check_update(app: AppHandle) -> Result<UpdaterState, Msg> {
     tauri::async_runtime::spawn_blocking(move || check_and_keep(&app))
         .await
         .map_err(Msg::text)

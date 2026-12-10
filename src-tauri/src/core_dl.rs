@@ -99,8 +99,8 @@ pub(crate) fn local(dir: &Path) -> Result<Option<Core>, Msg> {
     };
     prune(dir);
     for (v, path) in kept(dir) {
-        let ok = std::fs::read(&path)
-            .and_then(|d| std::fs::read(path.with_extension("dll.sig")).map(|s| (d, s)))
+        let ok = crate::fs::read_file(&path)
+            .and_then(|d| crate::fs::read_file(path.with_extension("dll.sig")).map(|s| (d, s)))
             .map_err(Msg::text)
             .and_then(|(d, s)| update::verify(&d, &s, key, &v));
         match ok {

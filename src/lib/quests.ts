@@ -68,7 +68,7 @@ export const FILTERS: { key: QuestFilter; title: Key }[] = [
   { key: 'repeat', title: N('quests.quests') },
   { key: 'etc', title: N('quests.regular') },
 ]
-export type QuestGroup = { key: QuestStatus; title: Key; rows: QuestRow[] }
+export type QuestSection = { key: QuestStatus; title: Key; rows: QuestRow[] }
 
 /** The log's groups, named as the client names them. */
 const GROUP: Record<QuestStatus, Key> = { accepted: N('quests.progress'), open: N('quests.notAccepted'), done: N('common.done') }
@@ -98,7 +98,7 @@ function row(q: QuestNow): QuestRow {
 }
 
 /** The log of a character's quests as they stand (`CharacterNow.quests`); `null` when none was told yet. */
-export function questLog(quests: QuestNow[] | null, filter: QuestFilter | null = null): QuestGroup[] | null {
+export function questLog(quests: QuestNow[] | null, filter: QuestFilter | null = null): QuestSection[] | null {
   if (!quests) return null
   const rows = quests
     .map(row)
@@ -127,7 +127,7 @@ export function arbeitLog(
   b: ArbeitBoard,
   spots: Record<string, PlaceSpot> = {},
   at: Standing | null = null,
-): QuestGroup[] {
+): QuestSection[] {
   const spot = (j: ArbeitRow) => spots[j.spot] ?? null
   const row = (j: ArbeitRow): QuestRow => ({
     quest: j.quest,
