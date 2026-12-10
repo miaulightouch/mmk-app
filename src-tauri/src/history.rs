@@ -15,11 +15,11 @@
 //! Records of an earlier codec are not read or listed. They are kept as long as a fight is (the days of history
 //! kept, by when the file was written), then deleted; the log says how many are there.
 
+use crate::fs::Lock;
 use crate::msg::Msg;
 use mmk_meter::record::{self, CODEC_VERSION, Out, RULES_VERSION};
 use mmk_meter::view::{self, FightSummary, MeterView, TimelineDetail, unix_now};
 use mmk_meter::{Fights, TICK};
-use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -335,35 +335,34 @@ fn file_name(start: f64, id: u32) -> String {
     format!("{}_{id}.{EXT}", start as u64)
 }
 
-/// A fight being recorded: its events so far, also appended to its `.part` file.
+/// A fight being recorded: its events so far, also appended to its `.part` file (by the writing thread: see
+/// [`Job::Append`]).
 struct LiveRecord {
     meta: Meta,
     snapshot: Vec<u8>,
     events: Vec<u8>,
     count: u32,
     part: PathBuf,
-    file: Option<File>,
-    /// Events not yet in the `.part` file: from this byte, this many.
+    /// Events not yet handed on for the `.part` file: from this byte, this many.
     unwritten: usize,
     unwritten_count: u32,
     last_block: Instant,
 }
 
 impl LiveRecord {
-    fn write_block(&mut self) {
+    /// The events not handed on yet, as a block to append to the `.part` file; none if there are none.
+    fn take_block(&mut self) -> Option<Job> {
         if self.unwritten_count == 0 {
-            return;
+            return None;
         }
         let b = block(&self.events[self.unwritten..], self.unwritten_count, false);
-        if let Some(f) = &mut self.file {
-            if let Err(e) = f.write_all(&b) {
-                crate::log::warn(format_args!("history: {}: {e}", self.part.display()));
-                self.file = None;
-            }
-        }
         self.unwritten = self.events.len();
         self.unwritten_count = 0;
         self.last_block = Instant::now();
+        Some(Job::Append {
+            part: self.part.clone(),
+            block: b,
+        })
     }
 }
 
@@ -385,9 +384,16 @@ enum Step {
     },
 }
 
-/// Work for the writing thread, done in order.
+/// Work for the writing thread, done in order. All of a fight's file work goes through it, so what is recorded is
+/// taken under `live` and reaches the disk after, with nothing locked (E21), in the order it was taken.
 enum Job {
-    /// Write a fight's file; then remove its `.part` file, if given.
+    /// Start a fight's `.part` file with its header; it stays open for [`Job::Append`].
+    Open { part: PathBuf, header: Vec<u8> },
+    /// Append a block of events to a `.part` file opened before (none if it could not be: logged then).
+    Append { part: PathBuf, block: Vec<u8> },
+    /// Close a `.part` file and remove it: the fight is not kept.
+    Drop { part: PathBuf },
+    /// Write a fight's file; then close and remove its `.part` file, if given.
     Write {
         meta: Meta,
         snapshot: Vec<u8>,
@@ -410,15 +416,15 @@ pub struct History {
     dir: PathBuf,
     /// The service its fights are of (`Meta::region`).
     region: String,
-    saved: Mutex<Vec<Saved>>,
+    saved: Lock<Vec<Saved>>,
     keep_days: AtomicU32,
     /// The fight read last: a fight's view and its per-skill timeline are asked for one after the other.
-    last: Mutex<Option<(u32, Arc<Fight>)>>,
+    last: Lock<Option<(u32, Arc<Fight>)>>,
     /// Fights deleted this run: a save of one still being written is dropped. Locked after `saved`.
-    deleted: Mutex<HashSet<u32>>,
+    deleted: Lock<HashSet<u32>>,
     /// Fights being recorded, by id.
-    live: Mutex<HashMap<u32, LiveRecord>>,
-    jobs: Mutex<mpsc::Sender<Job>>,
+    live: Lock<HashMap<u32, LiveRecord>>,
+    jobs: Lock<mpsc::Sender<Job>>,
     /// Writes `index.json`, with no lock held while the disk is written: its content is taken under `saved`.
     index: crate::fs::Writer,
 }
@@ -492,21 +498,23 @@ impl History {
             index: crate::fs::Writer::new(dir.join(INDEX)),
             dir,
             region: region.into(),
-            saved: Mutex::new(saved),
+            saved: Lock::new(saved),
             keep_days: AtomicU32::new(keep_days.max(1)),
-            last: Mutex::new(None),
-            deleted: Mutex::default(),
-            live: Mutex::default(),
-            jobs: Mutex::new(tx),
+            last: Lock::new(None),
+            deleted: Lock::default(),
+            live: Lock::default(),
+            jobs: Lock::new(tx),
         });
         {
             let h = Arc::downgrade(&h);
             std::thread::Builder::new()
                 .name("mmk-history".into())
                 .spawn(move || {
+                    // The `.part` files being written, open.
+                    let mut parts = HashMap::new();
                     for job in rx {
                         let Some(h) = h.upgrade() else { break };
-                        h.run(job);
+                        h.run(job, &mut parts);
                     }
                 })
                 .expect("spawn history thread");
@@ -544,14 +552,17 @@ impl History {
                         "history: finished fight {} from {} events left over",
                         p.meta.id, p.count
                     ));
-                    self.run(Job::Write {
-                        meta: p.meta,
-                        snapshot: p.snapshot,
-                        events: p.events,
-                        count: p.count,
-                        summary,
-                        part: Some(part),
-                    });
+                    self.run(
+                        Job::Write {
+                            meta: p.meta,
+                            snapshot: p.snapshot,
+                            events: p.events,
+                            count: p.count,
+                            summary,
+                            part: Some(part),
+                        },
+                        &mut HashMap::new(),
+                    );
                 }
                 Ok(_) => {
                     crate::fs::remove("history", &part, false);
@@ -630,6 +641,14 @@ impl History {
             crate::log::error(format_args!(
                 "history: the writer has stopped; a save is dropped"
             ));
+            #[cfg(test)]
+            panic!("history: the writer has stopped");
+        }
+    }
+
+    fn send_some(&self, job: Option<Job>) {
+        if let Some(job) = job {
+            self.send(job);
         }
     }
 
@@ -641,6 +660,8 @@ impl History {
             crate::log::error(format_args!(
                 "history: saves not written after waiting: {e}"
             ));
+            #[cfg(test)]
+            panic!("history: saves not written after waiting: {e}");
         }
     }
 
@@ -679,8 +700,9 @@ impl History {
         Pending(steps)
     }
 
-    /// Write what recording produced (see [`History::pending`]).
+    /// Hand what recording produced (see [`History::pending`]) on to be written.
     pub fn record(&self, p: Pending) {
+        let mut discarded = vec![];
         let mut live = self.live.lock();
         for step in p.0 {
             match step {
@@ -689,16 +711,10 @@ impl History {
                     let part = self
                         .dir
                         .join(format!("{}_{}.{PART}", meta.start as u64, meta.id));
-                    let file = std::fs::create_dir_all(&self.dir)
-                        .and_then(|()| File::create(&part))
-                        .and_then(|mut f| {
-                            f.write_all(&header(&meta, CODEC_VERSION, &snapshot))
-                                .map(|()| f)
-                        })
-                        .map_err(|e| {
-                            crate::log::warn(format_args!("history: {}: {e}", part.display()))
-                        })
-                        .ok();
+                    self.send(Job::Open {
+                        part: part.clone(),
+                        header: header(&meta, CODEC_VERSION, &snapshot),
+                    });
                     live.insert(
                         meta.id,
                         LiveRecord {
@@ -707,7 +723,6 @@ impl History {
                             events: vec![],
                             count: 0,
                             part,
-                            file,
                             unwritten: 0,
                             unwritten_count: 0,
                             last_block: Instant::now(),
@@ -720,7 +735,7 @@ impl History {
                         r.count += count;
                         r.unwritten_count += count;
                         if r.unwritten_count >= BLOCK_EVENTS {
-                            r.write_block();
+                            self.send_some(r.take_block());
                         }
                     }
                 }
@@ -732,31 +747,35 @@ impl History {
                 }
                 Step::Discard { id } => {
                     if let Some(r) = live.remove(&id) {
-                        drop(r.file);
-                        crate::fs::remove("history", &r.part, false);
+                        self.send(Job::Drop { part: r.part });
                     }
-                    // Also what `save_current` saved of it meanwhile, written or still to be.
-                    self.delete(&[id]);
+                    discarded.push(id);
                 }
             }
         }
+        drop(live);
+        if !discarded.is_empty() {
+            // Also what `save_current` saved of them meanwhile, written or still to be.
+            self.delete(&discarded);
+        }
     }
 
-    fn finish(&self, r: LiveRecord, summary: FightSummary) {
+    /// Hand on what is left of a fight no longer recorded: saved, unless there is nothing in it.
+    fn finish(&self, mut r: LiveRecord, summary: FightSummary) {
+        if empty(&summary) {
+            self.send(Job::Drop { part: r.part });
+            return;
+        }
+        // Written whole from `events`: what was not appended yet is in it.
+        r.take_block();
         let LiveRecord {
             meta,
             snapshot,
             events,
             count,
             part,
-            file,
             ..
         } = r;
-        drop(file);
-        if empty(&summary) {
-            crate::fs::remove("history", &part, false);
-            return;
-        }
         self.send(Job::Write {
             meta,
             snapshot,
@@ -767,7 +786,7 @@ impl History {
         });
     }
 
-    /// A fight is being recorded (its `.part` file is open).
+    /// A fight is being recorded.
     pub fn recording(&self) -> bool {
         !self.live.lock().is_empty()
     }
@@ -775,7 +794,7 @@ impl History {
     pub fn tick(&self) {
         for r in self.live.lock().values_mut() {
             if r.unwritten_count > 0 && r.last_block.elapsed() >= BLOCK_EVERY {
-                r.write_block();
+                self.send_some(r.take_block());
             }
         }
     }
@@ -793,17 +812,15 @@ impl History {
         };
         let mut live = self.live.lock();
         if let Some(r) = live.get_mut(&id) {
-            r.write_block();
-            let job = Job::Write {
+            self.send_some(r.take_block());
+            self.send(Job::Write {
                 meta: r.meta.clone(),
                 snapshot: r.snapshot.clone(),
                 events: r.events.clone(),
                 count: r.count,
                 summary,
                 part: None,
-            };
-            drop(live);
-            self.send(job);
+            });
         }
     }
 
@@ -816,20 +833,45 @@ impl History {
 
     /// Save the fights in progress and stop recording them (MMK is ending).
     pub fn finish_all(&self, fights: &Fights) {
-        let all: Vec<LiveRecord> = self.live.lock().drain().map(|(_, r)| r).collect();
-        for r in all {
+        let mut live = self.live.lock();
+        for (_, r) in live.drain() {
             match fights.get(r.meta.id).filter(|e| !e.is_empty()) {
                 Some(e) => self.finish(r, summary_of(fights, e)),
-                None => {
-                    drop(r.file);
-                    crate::fs::remove("history", &r.part, false);
-                }
+                None => self.send(Job::Drop { part: r.part }),
             }
         }
     }
 
-    fn run(&self, job: Job) {
+    /// Do `job`, on the writing thread (or before it starts: [`History::recover`]); `parts` holds the `.part` files
+    /// open for appending.
+    fn run(&self, job: Job, parts: &mut HashMap<PathBuf, File>) {
         match job {
+            Job::Open { part, header } => {
+                crate::fs::no_lock_held(&part);
+                match std::fs::create_dir_all(&self.dir)
+                    .and_then(|()| File::create(&part))
+                    .and_then(|mut f| f.write_all(&header).map(|()| f))
+                {
+                    Ok(f) => {
+                        parts.insert(part, f);
+                    }
+                    Err(e) => crate::log::warn(format_args!("history: {}: {e}", part.display())),
+                }
+            }
+            Job::Append { part, block } => {
+                crate::fs::no_lock_held(&part);
+                if let Some(f) = parts.get_mut(&part) {
+                    if let Err(e) = f.write_all(&block) {
+                        crate::log::warn(format_args!("history: {}: {e}", part.display()));
+                        // No more appended: the file ends with the last block written whole.
+                        parts.remove(&part);
+                    }
+                }
+            }
+            Job::Drop { part } => {
+                parts.remove(&part);
+                crate::fs::remove("history", &part, false);
+            }
             Job::Barrier(tx) => {
                 let _ = tx.send(());
             }
@@ -846,6 +888,10 @@ impl History {
                 summary,
                 part,
             } => {
+                // Closed first: on Windows an open file is not removed.
+                if let Some(p) = &part {
+                    parts.remove(p);
+                }
                 if let Err(e) = self.write(&meta, &snapshot, &events, count, summary) {
                     crate::log::error(format_args!("saving fight: {e}"));
                     // The .part file stays, to be finished on the next start.
@@ -872,7 +918,7 @@ impl History {
         let snapshot = trimmed.as_deref().unwrap_or(snapshot);
         let data = encode(meta, snapshot, events, count, &summary);
         let file = file_name(meta.start, meta.id);
-        std::fs::create_dir_all(&self.dir).map_err(Msg::text)?;
+        // `write_atomic` makes the folder.
         crate::fs::write_atomic(&self.dir.join(&file), &data).map_err(Msg::text)?;
         let mut saved = self.saved.lock();
         if self.deleted.lock().contains(&summary.id) {
@@ -1105,12 +1151,7 @@ fn drop_old(files: &[PathBuf], keep: Duration) -> usize {
     };
     files
         .iter()
-        .filter(|p| {
-            !(old(p)
-                && std::fs::remove_file(p)
-                    .map_err(|e| crate::log::warn(format_args!("history: {}: {e}", p.display())))
-                    .is_ok())
-        })
+        .filter(|p| !(old(p) && crate::fs::remove("history", p, false)))
         .count()
 }
 
@@ -1282,8 +1323,23 @@ mod tests {
             vec![(0, 30, 2, 0), (1, 30, 1, 0)]
         );
         assert!(serde_json::from_slice::<serde_json::Value>(&again.export(1).unwrap()).unwrap()["detail"].is_object());
+        // Saved again under another name (its start moved): the file of before goes.
+        let old = dir.join(format!("{start}_1.mmkr"));
+        let p = parse(&std::fs::read(&old).unwrap()).unwrap();
+        let mut meta = p.meta.clone();
+        meta.start += 1.0;
+        let summary = again.summaries(vec![])[0].clone();
+        again
+            .write(&meta, &p.snapshot, &p.events, p.count, summary)
+            .unwrap();
+        assert!(!old.exists(), "{:?}", files(&dir));
+        assert!(dir.join(file_name(meta.start, 1)).exists());
         assert_eq!(again.delete(&[1]), 1);
         assert!(again.load(1, 1.0, view::TIMELINE_ACTORS).is_none());
+        // The index says so too (not only the file being gone).
+        let index: Vec<Saved> =
+            serde_json::from_slice(&std::fs::read(dir.join(INDEX)).unwrap()).unwrap();
+        assert!(index.is_empty());
         assert_eq!(
             History::open(dir.clone(), 30, "tw", &crate::fs::Found::default())
                 .summaries(vec![])
@@ -1630,6 +1686,8 @@ mod tests {
         }
         feed(&h, &mut tracker, &msgs);
         h.tick();
+        // The writing thread appends the blocks.
+        h.wait();
         // Ended without closing the fight: two whole blocks, then a third cut short and junk.
         let part = dir.join(
             files(&dir)
@@ -1718,11 +1776,150 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(again.summaries(vec![])[0].total, 10);
+        // And the index is written with it.
+        let read = || -> Vec<Saved> {
+            serde_json::from_slice(&std::fs::read(dir.join(INDEX)).unwrap()).unwrap()
+        };
+        for _ in 0..200 {
+            if read()[0].rules == RULES_VERSION {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let index = read();
+        assert_eq!(
+            (index[0].rules, index[0].summary.total),
+            (RULES_VERSION, 10)
+        );
     }
 
     #[test]
     fn checksums() {
         assert_eq!(crc32(&[b"123456789"]), 0xCBF4_3926);
         assert_eq!(crc32(&[b"1234", b"56789"]), 0xCBF4_3926);
+    }
+
+    /// When `path` was last written: `ago` before now.
+    fn written_ago(path: &Path, ago: Duration) {
+        let when = std::time::SystemTime::now() - ago;
+        #[cfg(not(windows))]
+        let f = std::fs::File::open(path);
+        // A folder opens only with the flag for one; its times are set with the right to write attributes.
+        #[cfg(windows)]
+        let f = {
+            use std::os::windows::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new()
+                .access_mode(0x100) // FILE_WRITE_ATTRIBUTES
+                .custom_flags(0x0200_0000) // FILE_FLAG_BACKUP_SEMANTICS
+                .open(path)
+        };
+        f.unwrap().set_modified(when).unwrap();
+    }
+
+    const DAY: Duration = Duration::from_secs(86_400);
+
+    /// Record files of another codec are deleted once older than the days kept; the rest stay (they are the
+    /// user's fights).
+    #[test]
+    fn only_records_of_another_codec_older_than_the_days_kept_are_deleted() {
+        let tmp = temp_dir();
+        let dir = tmp.path().to_path_buf();
+        let meta = Meta {
+            app: String::new(),
+            rules: RULES_VERSION,
+            id: 1,
+            start: 0.0,
+            zone: None,
+            idle: 20.0,
+            record_fields: false,
+            anonymized: false,
+            region: "tw".into(),
+        };
+        let other = header(&meta, CODEC_VERSION - 1, &[]);
+        let ours = header(&meta, CODEC_VERSION, &[]);
+        for (name, data, ago) in [
+            ("other-old.mmkr", &other, 3 * DAY),
+            ("other-new.mmkr", &other, Duration::ZERO),
+            ("ours-old.mmkr", &ours, 3 * DAY),
+        ] {
+            std::fs::write(dir.join(name), data).unwrap();
+            written_ago(&dir.join(name), ago);
+        }
+        crate::log::take_logged();
+        let h = History::open(dir.clone(), 1, "tw", &crate::fs::Found::default());
+        h.wait();
+        drop(h);
+        let left: Vec<String> = files(&dir)
+            .into_iter()
+            .filter(|f| f.ends_with(".mmkr"))
+            .collect();
+        assert_eq!(left, ["other-new.mmkr", "ours-old.mmkr"]);
+        let logged = crate::log::take_logged();
+        assert!(
+            logged.iter().any(|l| l.contains(
+                "history: 1 record files of another codec are not read (1 deleted, older than the 1 days kept)"
+            )),
+            "{logged:?}"
+        );
+    }
+
+    /// A file that fails to be deleted is counted as left, and the failure is logged.
+    #[test]
+    fn an_old_file_that_is_not_deleted_is_counted_as_left() {
+        let tmp = temp_dir();
+        let gone = tmp.path().join("gone.mmkr");
+        let fresh = tmp.path().join("fresh.mmkr");
+        // A folder in a file's place: removing it as a file fails.
+        let stuck = tmp.path().join("stuck.mmkr");
+        std::fs::write(&gone, b"").unwrap();
+        std::fs::write(&fresh, b"").unwrap();
+        std::fs::create_dir(&stuck).unwrap();
+        written_ago(&gone, 3 * DAY);
+        written_ago(&stuck, 3 * DAY);
+        crate::log::take_logged();
+        let left = drop_old(&[gone.clone(), fresh.clone(), stuck.clone()], DAY);
+        assert_eq!(left, 2);
+        assert!(!gone.exists() && fresh.exists() && stuck.exists());
+        let logged = crate::log::take_logged();
+        assert!(
+            logged
+                .iter()
+                .any(|l| l.starts_with("WARN") && l.contains(&*stuck.to_string_lossy())),
+            "{logged:?}"
+        );
+    }
+
+    /// The `.part` files are written straight with `std::fs` (kept open between blocks): each way checks that no
+    /// [`Lock`] is held (E21).
+    #[test]
+    fn a_part_file_reached_with_a_lock_held_panics() {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+        let tmp = temp_dir();
+        let dir = tmp.path().to_path_buf();
+        let h = History::open(dir.clone(), 30, "tw", &crate::fs::Found::default());
+        let part = dir.join("a.mmkr.part");
+        let jobs: [(&str, &dyn Fn() -> Job); 2] = [
+            ("Open", &|| Job::Open {
+                part: part.clone(),
+                header: b"head".to_vec(),
+            }),
+            ("Append", &|| Job::Append {
+                part: part.clone(),
+                block: b"block".to_vec(),
+            }),
+        ];
+        let lock = Lock::new(());
+        let mut parts = HashMap::new();
+        for (name, job) in jobs {
+            let held = lock.lock();
+            assert!(
+                catch_unwind(AssertUnwindSafe(|| h.run(job(), &mut parts))).is_err(),
+                "{name}: no panic with a lock held"
+            );
+            drop(held);
+            h.run(job(), &mut parts);
+        }
+        drop(parts);
+        assert_eq!(std::fs::read(&part).unwrap(), b"headblock");
     }
 }

@@ -60,7 +60,21 @@ pub fn init(dir: &Path) {
     ));
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The lines logged on this thread (tests only: what a test logs is not mixed with another's).
+    static LOGGED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The lines logged on this thread since it was last called (`<LEVEL> <message>`), taken.
+#[cfg(test)]
+pub fn take_logged() -> Vec<String> {
+    LOGGED.with(|l| std::mem::take(&mut *l.borrow_mut()))
+}
+
 fn write(level: &str, msg: Arguments) {
+    #[cfg(test)]
+    LOGGED.with(|l| l.borrow_mut().push(format!("{level} {msg}")));
     let line = format!(
         "{} {level} {msg}\n",
         crate::engine::local_time(mmk_meter::view::unix_now())

@@ -6,11 +6,11 @@
 //! file in the data folder (`push.json`), never in a profile and never in the log (an endpoint is a secret: whoever has
 //! it can send to that phone).
 
+use crate::fs::Lock;
 use crate::msg::Msg;
 use crate::notify::{Channel, Device, Notice, Sink, Undelivered};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
-use parking_lot::Mutex;
 use ring::signature as ecdsa;
 use ring::{aead, agreement, hkdf, rand::SecureRandom, rand::SystemRandom};
 use serde::{Deserialize, Serialize};
@@ -118,7 +118,7 @@ pub struct Push {
     pair: ecdsa::EcdsaKeyPair,
     /// The public key (uncompressed): what a browser subscribes against (`applicationServerKey`).
     public: Vec<u8>,
-    file: Mutex<File>,
+    file: Lock<File>,
     /// `path` was there but could not be opened: it is not written over this run (its key and subscriptions would be
     /// lost). Pushes go with a key of this run only.
     unreadable: bool,
@@ -160,7 +160,7 @@ impl Push {
             out: crate::fs::Writer::new(path),
             pair,
             public,
-            file: Mutex::new(file),
+            file: Lock::new(file),
             unreadable,
         };
         if made {
