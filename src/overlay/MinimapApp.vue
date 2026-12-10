@@ -4,7 +4,8 @@
 // are (src-tauri/src/map.rs): north up, a metre as far as the setting's radius says the circle reaches; one beyond it sits
 // on its edge, the way it is from us. Not pinned: a ring to line it up with the game's, a handle under it, a pin button.
 // Pinned: only the marks, and the mouse goes through them.
-import { computed, ref, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
+import { turnMs, turnTo } from '@/lib/heading'
 import type { MapView } from '@/types'
 import OverlayHandle from './OverlayHandle.vue'
 import { useOverlay } from './useOverlay'
@@ -68,13 +69,32 @@ const props = computed(() =>
   }),
 )
 
-/** The wedge of the way we face (none while the game has not told it). */
-const wedge = computed(() => {
-  const h = view.value?.me?.heading
-  if (h == null) return ''
+/** The wedge of the way we face, drawn facing north and turned by `turn` (none while the game has not told it). */
+const wedge = (() => {
   const pt = (a: number) => `${(Math.sin(a) * WEDGE.len).toFixed(1)},${(-Math.cos(a) * WEDGE.len).toFixed(1)}`
-  return `M0,0 L${pt(h - WEDGE.half)} A${WEDGE.len},${WEDGE.len} 0 0 1 ${pt(h + WEDGE.half)} Z`
-})
+  return `M0,0 L${pt(-WEDGE.half)} A${WEDGE.len},${WEDGE.len} 0 0 1 ${pt(WEDGE.half)} Z`
+})()
+
+/**
+ * The way we face as the wedge turns to it (radians, clockwise from north): the short way round from the last one
+ * (`turnTo`), over the time since the last one came (`turnMs`), so it moves steadily at the rate the game tells it.
+ */
+const turn = ref<{ angle: number; ms: number } | null>(null)
+let headingAt: number | null = null
+watch(
+  () => view.value?.me?.heading ?? null,
+  (h) => {
+    if (h == null) {
+      turn.value = null
+      headingAt = null
+      return
+    }
+    const now = performance.now()
+    turn.value = { angle: turnTo(turn.value?.angle ?? null, h), ms: turnMs(headingAt, now) }
+    headingAt = now
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
@@ -91,7 +111,14 @@ const wedge = computed(() => {
         stroke-width="1.5"
       />
       <template v-if="view?.me">
-        <path v-if="wedge" data-minimap-wedge :d="wedge" class="fill-self/40 stroke-self" stroke-width="1" />
+        <path
+          v-if="turn"
+          data-minimap-wedge
+          :d="wedge"
+          class="fill-self/40 stroke-self motion-reduce:transition-none"
+          stroke-width="1"
+          :style="{ transform: `rotate(${turn.angle}rad)`, transition: `transform ${turn.ms}ms linear` }"
+        />
         <circle r="4" class="fill-self stroke-black" stroke-width="1" />
         <!-- A chest: its lid, its body and the lock. -->
         <g
