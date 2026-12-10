@@ -884,13 +884,16 @@ mod fixture {
     }
 
     fn dev(file: &str) -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src/dev").join(file)
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../src/dev")
+            .join(file)
     }
 
     fn made() -> String {
-        let input: Input =
-            serde_json::from_slice(&std::fs::read(dev("rules-input.json")).expect("rules-input.json"))
-                .expect("rules-input.json");
+        let input: Input = serde_json::from_slice(
+            &std::fs::read(dev("rules-input.json")).expect("rules-input.json"),
+        )
+        .expect("rules-input.json");
         let n = input.names;
         let names = GameNames {
             missions: n.missions,
