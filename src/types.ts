@@ -2320,6 +2320,7 @@ export type Command =
   | 'game_names'
   | 'place_spots'
   | 'icons_ready'
+  | 'dye_unknown_icons'
   | 'progress'
   | 'character'
   | 'guild_chat'

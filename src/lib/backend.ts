@@ -111,6 +111,8 @@ export const api = {
   gameNames: () => call<GameNames | null>('game_names'),
   placeSpots: () => call<PlaceBook>('place_spots'),
   iconsReady: () => call<boolean>('icons_ready'),
+  /** Item icons drawn in grey with no dye though dyeable: their colours are not known. */
+  dyeUnknownIcons: () => call<string[]>('dye_unknown_icons'),
   /** Our characters' daily and weekly missions as last heard (changes: `progress` events). */
   progress: () => call<Progress>('progress'),
   /** Our character now (changes: `character` events). */

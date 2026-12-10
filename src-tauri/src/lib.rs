@@ -781,6 +781,15 @@ fn watch_notices(app: AppHandle) {
     });
 }
 
+/// The item icons drawn with no dye though dyeable (their colours are not known), once icons can be loaded.
+#[tauri::command]
+fn dye_unknown_icons() -> Vec<String> {
+    game::GAME_DIR
+        .get()
+        .map(|d| game::dye_unknown_icons(d))
+        .unwrap_or_default()
+}
+
 /// Whether skill and job icons can be loaded from icon://.
 #[tauri::command]
 fn icons_ready(state: State<'_, App>) -> bool {
@@ -879,6 +888,7 @@ commands::commands! {
     game_names => |app, args| commands::ok(game_names(app.state())),
     place_spots => |app, args| commands::ok(place_spots(app.state())),
     icons_ready => |app, args| commands::ok(icons_ready(app.state())),
+    dye_unknown_icons,
     progress => |app, args| commands::ok(progress(app.state())),
     character => |app, args| commands::ok(character(app.state())),
     guild_chat => |app, args| commands::ok(guild_chat(app.state(), args.get("q")?)),

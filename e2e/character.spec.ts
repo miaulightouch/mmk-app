@@ -19,6 +19,11 @@ test('character: gear, who and where, the places not made yet', async ({ page },
     'src',
     /item\/sample_helmet\.dyeff0000ff0{40}\.png/,
   )
+  // A dyeable piece whose dye is not told: drawn in grey, and marked so; a dyed one and one not dyeable are not.
+  await expect(page.locator('[data-slot][data-name=top] [data-dye-unknown]')).toHaveCount(1)
+  await expect(page.locator('[data-slot][data-name=top]')).toHaveAttribute('title', /染色未知/)
+  await expect(page.locator('[data-slot][data-name=head] [data-dye-unknown]')).toHaveCount(0)
+  await expect(page.locator('[data-slot][data-name=weapon] [data-dye-unknown]')).toHaveCount(0)
   // Enhanced to +0: no badge.
   await expect(page.locator('[data-slot][data-name=emblem] [data-enhance]')).toHaveCount(0)
   await expect(page.locator('[data-name]').filter({ hasText: '角色甲' })).toHaveCount(1)
