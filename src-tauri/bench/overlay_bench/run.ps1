@@ -97,14 +97,19 @@ function Run-Bench([string]$name, [string[]]$a, [switch]$Fps, [switch]$Sampled) 
   if ($a.Count -gt 0) { $proc = Start-Process -FilePath $Exe -ArgumentList ($a + $gpuArg + @('--out', $json)) -PassThru }
   if ($Fps -and $PresentMon) {
     Start-Sleep -Seconds 6
-    $pm = Start-Process -FilePath $PresentMon -ArgumentList @('--process_name', 'MabinogiMobile.exe', '--output_file', $csv,
-        '--timed', [string]($Secs - 5), '--terminate_after_timed', '--stop_existing_session') -PassThru -WindowStyle Hidden `
-        -RedirectStandardOutput $pmLog -RedirectStandardError "$pmLog.err"
+    # As a job (its own PowerShell, output kept), the way PresentMon wrote its file when run by hand; started with
+    # Start-Process -WindowStyle Hidden it exited 0 without writing one (2026-12-10, cause unknown).
+    $pm = Start-Job -ScriptBlock {
+      param($exe, $csv, $secs)
+      $o = & $exe --process_name MabinogiMobile.exe --output_file $csv --timed $secs --terminate_after_timed --stop_existing_session --session_name mmk_overlay_bench 2>&1
+      [pscustomobject]@{ exit = $LASTEXITCODE; out = ($o | Out-String) }
+    } -ArgumentList $PresentMon, $csv, [string]($Secs - 5)
   }
   $rows = @()
   if ($Sampled -and $proc) { $rows = Sample $proc 5 }
   if ($proc) { $proc.WaitForExit() } else { Start-Sleep -Seconds $Secs }
-  if ($pm) { $pm.WaitForExit() }
+  $pmResult = $null
+  if ($pm) { $pmResult = Receive-Job $pm -Wait -AutoRemoveJob; $pmResult.out | Set-Content $pmLog -Encoding utf8 }
   $res = [ordered]@{ name = $name }
   if (Test-Path $json) { $res.bench = Get-Content $json -Raw | ConvertFrom-Json }
   if ($rows.Count) {
@@ -114,8 +119,9 @@ function Run-Bench([string]$name, [string[]]$a, [switch]$Fps, [switch]$Sampled) 
     }
   }
   if ($pm) {
-    $res.fps = Fps $csv; $res.presentmon_exit = $pm.ExitCode; $res.presentmon_csv = (Test-Path $csv)
-    $res.presentmon_out = ((Get-Content $pmLog, "$pmLog.err" -ErrorAction SilentlyContinue) | Select-Object -Last 20) -join "`n"
+    $res.fps = Fps $csv; $res.presentmon_exit = $pmResult.exit; $res.presentmon_csv = (Test-Path $csv)
+    if (Test-Path $csv) { $f = Get-Item $csv; $res.presentmon_csv_bytes = $f.Length; $res.presentmon_csv_time = $f.LastWriteTime.ToString('o') }
+    $res.presentmon_out = (Get-Content $pmLog -ErrorAction SilentlyContinue | Select-Object -Last 20) -join "`n"
   }
   return $res
 }
