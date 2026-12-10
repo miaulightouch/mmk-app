@@ -253,21 +253,38 @@ export function localeTexts(root) {
   return out
 }
 
+/** A UI text cut at its `{name}`s (`{n|one|other}` too): the pieces written out. */
+export const textPieces = (t) => t.split(/\{\w+(?:\|[^}]*)?\}/)
+
+/** A literal cut where a test fills in a value (`${…}`, a number): its pieces that have Chinese or Japanese. */
+export const literalPieces = (lit) => lit.split(/\$\{[^}]*\}|[0-9]+(?:[.,][0-9]+)*/).filter((p) => CJK.test(p))
+
+/** Whether `lit` is part of one of the texts (`pieces`: each text's textPieces), values filled in or not. */
+export function partOfText(lit, pieces) {
+  const want = literalPieces(lit)
+  if (!want.length || want.join('').replace(/[^぀-ヿ㐀-䶿一-鿿豈-﫿ｦ-ﾟ]/g, '').length < 2) return false
+  return pieces.some((ps) => want.every((w) => ps.some((p) => p.includes(w))))
+}
+
 /**
  * A2 in an e2e test: a string literal with Chinese or Japanese in it that is part of one of the UI's texts. Found by
  * its text, a test breaks when the text is reworded, and passes on a text in another language that only looks
  * alike; e2e/text.ts gives the text of a key. Names from the test data (made up, not UI texts) are not hits.
+ * A text's `{name}`s and a literal's `${…}` and numbers stand for whatever is filled in: the literal is cut there,
+ * and it is a hit when each piece with Chinese or Japanese in it is part of one piece of the same text (so
+ * `另有 3 次破防` and `另有 ${n} 次破防` are parts of `另有 {n} 次破防未標出`).
  */
 export function checkE2eTexts(path, text, texts) {
   if (!/(^|\/)e2e\//.test(path) || !isFront(path) || !texts.length) return []
   const lines = text.split('\n')
   const hits = []
+  const pieces = texts.map(textPieces)
   frontCode(text)
     .split('\n')
     .forEach((cl, k) => {
       for (const m of cl.matchAll(/(['"`])((?:\\.|(?!\1).)*)\1/g)) {
         const lit = m[2]
-        if (lit.length < 2 || !CJK.test(lit) || !texts.some((t) => t.includes(lit))) continue
+        if (lit.length < 2 || !CJK.test(lit) || !partOfText(lit, pieces)) continue
         const waived = [lines[k], lines[k - 1]].some((l) => l && WAIVER.exec(l)?.[1] === 'A2')
         hits.push({ rule: 'A2', path, line: k + 1, text: lines[k].trim().slice(0, 140), waived })
         break
