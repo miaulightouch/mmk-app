@@ -130,27 +130,40 @@ test('a new tab starts at its top, and the tabs stay in view while scrolling', a
   await expect.poll(() => main.evaluate((n) => n.scrollTop)).toBe(0)
 })
 
-/** The touch events of a drag in steps, one at a time, so the page can be looked at between them. */
+/**
+ * The touch events of a drag in steps, one at a time, so the page can be looked at between them. Each step comes
+ * STEP_MS after the one before by the events' own time (`timeStamp`, what src/lib/tabSwipe.ts reads a flick's speed
+ * from), however long the test takes between them: slowly, as a finger goes, since a quick one is a flick, which
+ * turns the page at any length.
+ */
 async function finger(page: Page, sel: string) {
-  await page.evaluate((sel) => {
-    const el = document.querySelector(sel)!
-    const r = el.getBoundingClientRect()
-    const w = window as unknown as { __f: { x: number; y: number; move(dx: number): void; end(dx: number): void } }
-    const x = r.left + r.width / 2
-    const y = r.top + r.height / 2
-    const fire = (type: string, px: number) => {
-      const e = new Event(type, { bubbles: true, cancelable: true })
-      const t = { clientX: px, clientY: y, identifier: 1, target: el }
-      Object.defineProperties(e, { touches: { value: type === 'touchend' ? [] : [t] }, changedTouches: { value: [t] } })
-      el.dispatchEvent(e)
-    }
-    w.__f = { x, y, move: (dx) => fire('touchmove', x + dx), end: (dx) => fire('touchend', x + dx) }
-    fire('touchstart', x)
-  }, sel)
+  await page.evaluate(
+    ([sel, STEP_MS]) => {
+      const el = document.querySelector(sel)!
+      const r = el.getBoundingClientRect()
+      const w = window as unknown as { __f: { x: number; y: number; move(dx: number): void; end(dx: number): void } }
+      const x = r.left + r.width / 2
+      const y = r.top + r.height / 2
+      let at = performance.now()
+      const fire = (type: string, px: number) => {
+        const e = new Event(type, { bubbles: true, cancelable: true })
+        const t = { clientX: px, clientY: y, identifier: 1, target: el }
+        if (type !== 'touchstart') at += STEP_MS
+        Object.defineProperties(e, {
+          touches: { value: type === 'touchend' ? [] : [t] },
+          changedTouches: { value: [t] },
+          timeStamp: { value: at },
+        })
+        el.dispatchEvent(e)
+      }
+      w.__f = { x, y, move: (dx) => fire('touchmove', x + dx), end: (dx) => fire('touchend', x + dx) }
+      fire('touchstart', x)
+    },
+    [sel, STEP_MS] as const,
+  )
 }
+const STEP_MS = 150
 const step = async (page: Page, how: 'move' | 'end', dx: number) => {
-  // Slowly, as a finger goes: a quick one is a flick, which turns the page at any length.
-  await page.waitForTimeout(150)
   await page.evaluate(
     ([how, dx]) => (window as unknown as { __f: Record<string, (n: number) => void> }).__f[how]!(dx as number),
     [how, dx] as const,

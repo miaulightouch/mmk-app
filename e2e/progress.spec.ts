@@ -51,10 +51,10 @@ test('two characters of one name are picked by their keys', async ({ page }) => 
   const buttons = page.locator('[data-character-picker] [data-character]')
   await expect(buttons).toHaveCount(2)
   await expect(buttons.nth(0)).toHaveAttribute('aria-pressed', 'true')
-  await expect(daily.getByText('已重置')).toHaveCount(0)
+  await expect(daily.getByText(L('progress.resetPending'))).toHaveCount(0)
   // The second, though of the same name, is its own: last played before the reset.
   await buttons.nth(1).click()
   await expect(buttons.nth(1)).toHaveAttribute('aria-pressed', 'true')
   await expect(buttons.nth(0)).toHaveAttribute('aria-pressed', 'false')
-  await expect(daily.getByText('已重置')).toHaveCount(1)
+  await expect(daily.getByText(L('progress.resetPending'))).toHaveCount(1)
 })
