@@ -72,7 +72,7 @@ fn prune(dir: &Path) {
         let name = e.file_name().to_string_lossy().into_owned();
         let v = kept_version(name.trim_end_matches(".sig"));
         if v.is_some() && v != newest {
-            let _ = std::fs::remove_file(e.path());
+            crate::fs::remove("core", &e.path(), false);
         }
     }
 }

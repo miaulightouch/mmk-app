@@ -217,7 +217,7 @@ pub fn merge_into(from: &Path, to: &Path) -> std::io::Result<()> {
             _ => move_or_aside(&src, &dst, &aside.join(&name))?,
         }
     }
-    let _ = std::fs::remove_dir(from);
+    crate::fs::remove("profile", from, true);
     Ok(())
 }
 
@@ -276,8 +276,8 @@ fn merge_fights(from: &Path, to: &Path, aside: &Path) -> std::io::Result<()> {
         &to.join("index.json"),
         &serde_json::to_vec(&kept).map_err(std::io::Error::other)?,
     )?;
-    let _ = std::fs::remove_file(from.join("index.json"));
-    let _ = std::fs::remove_dir(from);
+    crate::fs::remove("profile", &from.join("index.json"), false);
+    crate::fs::remove("profile", from, true);
     Ok(())
 }
 
@@ -301,7 +301,7 @@ fn merge_chat(from: &Path, to: &Path) -> std::io::Result<()> {
             std::fs::rename(&src, &dst)?;
         }
     }
-    let _ = std::fs::remove_dir(from);
+    crate::fs::remove("profile", from, true);
     Ok(())
 }
 

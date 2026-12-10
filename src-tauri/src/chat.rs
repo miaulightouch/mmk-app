@@ -346,13 +346,16 @@ impl ChatBook {
             return;
         }
         if kept.is_empty() {
-            let _ = std::fs::remove_file(&path);
+            crate::fs::remove("chat", &path, false);
             return;
         }
         let tmp = path.with_extension("jsonl.tmp");
         let body = kept.join("\n") + "\n";
-        if std::fs::write(&tmp, body).is_ok() && std::fs::rename(&tmp, &path).is_err() {
-            let _ = std::fs::remove_file(&tmp);
+        let written = crate::fs::logged("chat", &tmp, std::fs::write(&tmp, body));
+        if written.is_some()
+            && crate::fs::logged("chat", &path, std::fs::rename(&tmp, &path)).is_none()
+        {
+            crate::fs::remove("chat", &tmp, false);
         }
     }
 }

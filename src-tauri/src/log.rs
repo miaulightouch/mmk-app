@@ -33,10 +33,15 @@ fn open(path: &Path) -> std::io::Result<Log> {
 
 /// Log to `dir/mmk.log` from now on; a panic is logged too before the program ends.
 pub fn init(dir: &Path) {
-    let _ = std::fs::create_dir_all(dir);
+    // The log is not there yet: what goes wrong making it is said on stderr.
+    if let Err(e) = std::fs::create_dir_all(dir) {
+        eprintln!("log: {}: {e}", dir.display());
+    }
     let path = dir.join("mmk.log");
-    if std::fs::metadata(&path).is_ok_and(|m| m.len() > MAX) {
-        let _ = std::fs::rename(&path, dir.join("mmk.old.log"));
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > MAX)
+        && let Err(e) = std::fs::rename(&path, dir.join("mmk.old.log"))
+    {
+        eprintln!("log: {}: {e}", path.display());
     }
     match open(&path) {
         Ok(l) => *LOG.lock() = Some(l),
@@ -67,8 +72,13 @@ fn write(level: &str, msg: Arguments) {
     if g.as_ref().is_some_and(|l| l.len + line.len() as u64 > MAX) {
         // Closed first: an open file cannot be renamed on Windows.
         let path = g.take().unwrap().path;
-        let _ = std::fs::rename(&path, path.with_file_name("mmk.old.log"));
-        *g = open(&path).ok();
+        // The log itself is what fails: said on stderr, the only place left.
+        if let Err(e) = std::fs::rename(&path, path.with_file_name("mmk.old.log")) {
+            eprintln!("log: {}: {e}", path.display());
+        }
+        *g = open(&path)
+            .map_err(|e| eprintln!("log: {}: {e}", path.display()))
+            .ok();
     }
     let Some(l) = g.as_mut() else { return };
     if l.file.write_all(line.as_bytes()).is_ok() {

@@ -1170,7 +1170,11 @@ fn dyed_icon(path: &str, file: &Path) -> Option<Vec<u8>> {
     else {
         return None;
     };
-    let _ = std::fs::create_dir_all(file.parent()?).and_then(|_| std::fs::write(file, &p.data));
+    crate::fs::logged(
+        "icon cache",
+        file,
+        std::fs::create_dir_all(file.parent()?).and_then(|_| std::fs::write(file, &p.data)),
+    );
     Some(p.data)
 }
 

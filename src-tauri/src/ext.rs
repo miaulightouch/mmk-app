@@ -25,7 +25,11 @@ pub fn load(
         return (Host::none(), HashMap::new());
     }
     let extensions = data_dir.join("extensions");
-    let _ = std::fs::create_dir_all(&extensions);
+    crate::fs::logged(
+        "extensions",
+        &extensions,
+        std::fs::create_dir_all(&extensions),
+    );
     let host = Host::load(
         &Folders {
             extensions: &extensions,

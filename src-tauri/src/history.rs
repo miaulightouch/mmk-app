@@ -554,9 +554,7 @@ impl History {
                         part: Some(part),
                     });
                 }
-                Ok(_) => {
-                    let _ = std::fs::remove_file(&part);
-                }
+                Ok(_) => crate::fs::remove("history", &part, false),
                 Err(e) => {
                     crate::fs::set_aside(&part, "history", &e);
                 }
@@ -720,7 +718,7 @@ impl History {
                 Step::Discard { id } => {
                     if let Some(r) = live.remove(&id) {
                         drop(r.file);
-                        let _ = std::fs::remove_file(&r.part);
+                        crate::fs::remove("history", &r.part, false);
                     }
                     // Also what `save_current` saved of it meanwhile, written or still to be.
                     self.delete(&[id]);
@@ -741,7 +739,7 @@ impl History {
         } = r;
         drop(file);
         if empty(&summary) {
-            let _ = std::fs::remove_file(&part);
+            crate::fs::remove("history", &part, false);
             return;
         }
         self.send(Job::Write {
@@ -809,7 +807,7 @@ impl History {
                 Some(e) => self.finish(r, summary_of(fights, e)),
                 None => {
                     drop(r.file);
-                    let _ = std::fs::remove_file(&r.part);
+                    crate::fs::remove("history", &r.part, false);
                 }
             }
         }
@@ -839,7 +837,7 @@ impl History {
                     return;
                 }
                 if let Some(p) = part {
-                    let _ = std::fs::remove_file(p);
+                    crate::fs::remove("history", &p, false);
                 }
             }
         }
@@ -864,13 +862,13 @@ impl History {
         let mut saved = self.saved.lock();
         if self.deleted.lock().contains(&summary.id) {
             // Deleted while it was being written.
-            let _ = std::fs::remove_file(self.dir.join(&file));
+            crate::fs::remove("history", &self.dir.join(&file), false);
             return Ok(());
         }
         if let Some(i) = saved.iter().position(|s| s.summary.id == summary.id) {
             let old = saved.remove(i);
             if old.file != file {
-                let _ = std::fs::remove_file(self.dir.join(old.file));
+                crate::fs::remove("history", &self.dir.join(old.file), false);
             }
         }
         let mut last = self.last.lock();
@@ -933,7 +931,7 @@ impl History {
         saved.retain(|s| {
             let gone = doomed(&s.summary);
             if gone {
-                let _ = std::fs::remove_file(self.dir.join(&s.file));
+                crate::fs::remove("history", &self.dir.join(&s.file), false);
             }
             !gone
         });

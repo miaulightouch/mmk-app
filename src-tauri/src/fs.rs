@@ -15,6 +15,28 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
+/// `r`'s value; its error, if any, logged with `path` (`what` says whose file it is). For a write whose failure the
+/// caller goes on without, which must still not go unseen.
+pub fn logged<T>(what: &str, path: &Path, r: std::io::Result<T>) -> Option<T> {
+    r.map_err(|e| crate::log::warn(format_args!("{what}: {}: {e}", path.display())))
+        .ok()
+}
+
+/// Remove the file (or the empty folder: `dir`) at `path`, a failure logged as [`logged`] does, but one that is
+/// already gone is not a failure: something left behind is told, nothing else.
+pub fn remove(what: &str, path: &Path, dir: bool) {
+    let r = if dir {
+        std::fs::remove_dir(path)
+    } else {
+        std::fs::remove_file(path)
+    };
+    if let Err(e) = r.as_ref()
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        logged(what, path, r);
+    }
+}
+
 /// `path` if nothing is there, else the first of `path.2`, `path.3` … that is free: a name that takes no file's place.
 pub fn unused(path: &Path) -> Option<std::path::PathBuf> {
     (1..10_000u32)
@@ -66,6 +88,38 @@ pub fn set_aside(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn logged_gives_the_value_or_none_on_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("x");
+        assert_eq!(
+            super::logged("test", &p, std::fs::write(&p, b"a")),
+            Some(())
+        );
+        let missing = dir.path().join("no/such/folder/x");
+        assert_eq!(
+            super::logged("test", &missing, std::fs::write(&missing, b"a")),
+            None
+        );
+    }
+
+    #[test]
+    fn remove_takes_a_file_or_an_empty_folder_and_a_gone_one_is_no_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let (f, d) = (dir.path().join("f"), dir.path().join("d"));
+        std::fs::write(&f, b"a").unwrap();
+        std::fs::create_dir(&d).unwrap();
+        super::remove("test", &f, false);
+        super::remove("test", &d, true);
+        assert!(!f.exists() && !d.exists());
+        super::remove("test", &f, false); // already gone: nothing happens
+        // A folder that is not empty stays (the failure is logged).
+        std::fs::create_dir(&d).unwrap();
+        std::fs::write(d.join("in"), b"a").unwrap();
+        super::remove("test", &d, true);
+        assert!(d.join("in").exists());
+    }
+
     #[test]
     fn a_file_set_aside_keeps_its_bytes_beside_it() {
         let dir = tempfile::tempdir().unwrap();

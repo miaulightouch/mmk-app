@@ -36,7 +36,8 @@ fn pubkey() -> Option<&'static str> {
 
 /// Note that `extra` is not to be installed again (called when it is installed, found, or removed).
 pub(crate) fn mark(data_dir: &Path) {
-    let _ = std::fs::write(data_dir.join(MARKER), b"");
+    let path = data_dir.join(MARKER);
+    crate::fs::logged("extra", &path, std::fs::write(&path, b""));
 }
 
 /// The version of the `extra` zip at `path`: none if it is not there, or not an `extra` extension.
