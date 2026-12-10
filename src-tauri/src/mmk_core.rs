@@ -25,10 +25,12 @@ struct Ctx {
     sink: Mutex<Option<Sender<v1::Events>>>,
     rewriter: Mutex<Option<Rewriter>>,
     lost: Lost,
+    /// The counts of `lost` as last told ([`Core::lost_news`]): kept with the core, which outlives a capture.
+    lost_told: Mutex<[u64; 4]>,
 }
 
-/// What a callback could not pass on, counted, and said on stderr at the 1st, 2nd, 4th, 8th… time (with the count),
-/// so a steady loss is seen without a line per packet.
+/// What a callback could not pass on, counted. The callback only counts (it may run while the core holds a lock, so
+/// no file is written there); the engine's loop reads the counts ([`Core::lost_news`]) and writes what grew to the log.
 #[derive(Default)]
 pub struct Lost {
     /// Events from the core that did not decode as the contract's (a core of another contract).
@@ -41,10 +43,41 @@ pub struct Lost {
     pub rewriter_panicked: AtomicU64,
 }
 
-fn lost(n: &AtomicU64, what: &str) {
-    let k = n.fetch_add(1, Ordering::Relaxed) + 1;
-    if k.is_power_of_two() {
-        eprintln!("core callback: {what} ({k} so far)");
+fn lost(n: &AtomicU64) {
+    n.fetch_add(1, Ordering::Relaxed);
+}
+
+impl Lost {
+    /// Each count that grew since `seen` (which is brought up to date), as a line: what, how many more, how many in
+    /// all.
+    pub fn news(&self, seen: &mut [u64; 4]) -> Vec<String> {
+        let counts = [
+            (
+                &self.events_undecodable,
+                "events that do not decode, dropped",
+            ),
+            (
+                &self.events_undelivered,
+                "events with nobody to take them, dropped",
+            ),
+            (
+                &self.rewrite_undecodable,
+                "messages to rewrite that do not decode, read as they were",
+            ),
+            (
+                &self.rewriter_panicked,
+                "rewriter panicked, messages read as they were",
+            ),
+        ];
+        let mut out = vec![];
+        for ((n, what), seen) in counts.iter().zip(seen.iter_mut()) {
+            let now = n.load(Ordering::Relaxed);
+            if now > *seen {
+                out.push(format!("{what}: {} more ({now} in all)", now - *seen));
+                *seen = now;
+            }
+        }
+        out
     }
 }
 
@@ -52,19 +85,13 @@ unsafe extern "C" fn on_events(ctx: *mut c_void, ptr: *const u8, len: usize) {
     // SAFETY: `ctx` is the Ctx boxed in Core, alive until the core is closed; the bytes are the call's.
     let ctx = unsafe { &*(ctx as *const Ctx) };
     let Ok(e) = v1::Events::decode(unsafe { abi::slice(ptr, len) }) else {
-        return lost(
-            &ctx.lost.events_undecodable,
-            "events that do not decode, dropped",
-        );
+        return lost(&ctx.lost.events_undecodable);
     };
     // No sink: nobody asked for facts (dropped by design, `set_sink`).
     if let Some(tx) = ctx.sink.lock().as_ref()
         && tx.send(e).is_err()
     {
-        lost(
-            &ctx.lost.events_undelivered,
-            "events with nobody receiving, dropped",
-        );
+        lost(&ctx.lost.events_undelivered);
     }
 }
 
@@ -78,10 +105,7 @@ unsafe extern "C" fn on_rewrite(
     // SAFETY: as in `on_events`; `put` and `out` are the core's, for this call.
     let ctx = unsafe { &*(ctx as *const Ctx) };
     let Ok(m) = v1::GameMessage::decode(unsafe { abi::slice(ptr, len) }) else {
-        lost(
-            &ctx.lost.rewrite_undecodable,
-            "a message to rewrite that does not decode, read as it was",
-        );
+        lost(&ctx.lost.rewrite_undecodable);
         return 1;
     };
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -95,10 +119,7 @@ unsafe extern "C" fn on_rewrite(
         }
         Ok(None) => 1,
         Err(_) => {
-            lost(
-                &ctx.lost.rewriter_panicked,
-                "a rewriter panicked, the message read as it was",
-            );
+            lost(&ctx.lost.rewriter_panicked);
             1
         }
     }
@@ -220,6 +241,11 @@ impl Core {
         }))
     }
 
+    /// What the callbacks could not pass on since this was last asked, as lines for the log ([`Lost::news`]).
+    pub fn lost_news(&self) -> Vec<String> {
+        self.ctx.lost.news(&mut self.ctx.lost_told.lock())
+    }
+
     pub fn set_sink(&self, tx: Option<Sender<v1::Events>>) {
         *self.ctx.sink.lock() = tx;
     }
@@ -331,5 +357,18 @@ mod tests {
         *ctx.rewriter.lock() = Some(Box::new(|m| Some(vec![m])));
         assert_eq!(rewrite(&ctx, &m), 0);
         assert_eq!(ctx.lost.rewriter_panicked.load(Ordering::Relaxed), 1);
+
+        // What the engine reads and logs: every count that grew, once.
+        let mut seen = [0; 4];
+        let news = ctx.lost.news(&mut seen);
+        assert_eq!(news.len(), 4, "{news:?}");
+        assert!(news[1].ends_with(": 2 more (2 in all)"), "{news:?}");
+        assert_eq!(seen, [1, 2, 1, 1]);
+        assert!(ctx.lost.news(&mut seen).is_empty());
+        events(&ctx, &[0xff; 8]);
+        assert_eq!(
+            ctx.lost.news(&mut seen),
+            ["events that do not decode, dropped: 1 more (2 in all)"]
+        );
     }
 }

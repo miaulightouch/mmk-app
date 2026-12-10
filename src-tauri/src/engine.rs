@@ -637,6 +637,10 @@ impl Ctx {
         let mut last_flush = Instant::now();
         let mut stopping = false;
         loop {
+            // What the core's callbacks could not pass on (they only count: no file is written there).
+            for l in dec.lost_news() {
+                crate::log::warn(format_args!("core callback: {l}"));
+            }
             if self.stop.load(Ordering::Relaxed) && !stopping {
                 // What the core still has comes in after it stops capturing.
                 stopping = true;
