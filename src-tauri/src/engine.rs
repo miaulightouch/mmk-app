@@ -676,7 +676,14 @@ impl Ctx {
             // Whose game it is, told: the profile in use follows (once no fight is being recorded).
             let moved = {
                 let mut tracker = self.tracker.lock();
-                crate::profile::follow(&mut self.store.lock(), &mut tracker)
+                let moved = crate::profile::follow(&mut self.store.lock(), &mut tracker);
+                if moved {
+                    // What `apply_at` took was the profile left behind: what is kept now is the new profile's
+                    // (and whether its file may be written), so that is what is saved and shown.
+                    applied.progress = Some(tracker.progress.progress.clone());
+                    applied.progress_writable = tracker.progress.writable();
+                }
+                moved
             };
             if moved {
                 history_dirty = true;
@@ -745,6 +752,10 @@ impl Ctx {
                         crate::progress::save(&path, &p);
                     } else {
                         // The file could not be opened when read: try again now (outside the tracker's lock).
+                        crate::log::info(format_args!(
+                            "progress: reading {} again",
+                            path.display()
+                        ));
                         let kept = crate::progress::load(&path);
                         let joined = self.tracker.lock().progress.reread(kept);
                         match joined {

@@ -1059,6 +1059,14 @@ mod tests {
     }
 
     #[test]
+    fn missions_told_while_the_file_cannot_be_opened_still_count_as_a_change() {
+        let mut b = Book::new(Kept::Unreadable);
+        b.event(&id(10));
+        assert!(b.event(&missions(2.0, true, 1)));
+        assert!(!b.writable());
+    }
+
+    #[test]
     fn equipment_held_is_kept_with_its_place() {
         let held = |id, place: v1::ItemPlace, equipped| v1::HeldEquipment {
             id,

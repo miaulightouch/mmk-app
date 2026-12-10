@@ -753,6 +753,21 @@ mod tests {
     }
 
     #[test]
+    fn moving_to_a_profile_whose_progress_cannot_be_opened_keeps_it_unwritten() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join(DIR);
+        let mut s = Store::open(root.clone(), "tw", 30);
+        let mut tr = tracker();
+        // A folder in the file's place: there, but it does not open as a file.
+        std::fs::create_dir_all(progress(&root.join("tw-abc"))).unwrap();
+        s.identity(0xabc_0001, 3);
+        assert!(s.settle(&mut tr));
+        assert!(!tr.progress.writable());
+        tr.progress.save(&s.progress());
+        assert!(progress(&root.join("tw-abc")).is_dir());
+    }
+
+    #[test]
     fn a_run_that_never_knew_its_account_leaves_its_data_to_the_unknown_profile() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join(DIR);
