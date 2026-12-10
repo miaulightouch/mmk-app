@@ -2,6 +2,92 @@
 
 use std::path::Path;
 
+/// A mutex under which no file is read or written (E21): what is kept is taken under it, and the disk is reached after
+/// it is let go. Tests hold to it: in a test build each thread counts the `Lock`s it holds, and reading, writing or
+/// removing a file through this module ([`no_lock_held`]) panics while it holds one.
+#[derive(Default)]
+pub struct Lock<T>(parking_lot::Mutex<T>);
+
+pub struct LockGuard<'a, T>(parking_lot::MutexGuard<'a, T>);
+
+#[cfg(test)]
+thread_local! {
+    static HELD: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// One more `Lock` (`by` 1) or one fewer (`by` -1) held by this thread; counted in tests only.
+#[cfg_attr(not(test), allow(unused_variables))]
+fn held(by: i32) {
+    #[cfg(test)]
+    HELD.with(|h| h.set(h.get().checked_add_signed(by).expect("Lock count")));
+}
+
+/// The disk is about to be reached for `path`: in a test, a panic if this thread holds a [`Lock`].
+#[cfg_attr(not(test), allow(unused_variables))]
+pub fn no_lock_held(path: &Path) {
+    #[cfg(test)]
+    HELD.with(|h| {
+        assert!(
+            h.get() == 0,
+            "{}: reached with {} lock(s) held (E21)",
+            path.display(),
+            h.get()
+        )
+    });
+}
+
+impl<T> Lock<T> {
+    pub const fn new(v: T) -> Self {
+        Self(parking_lot::Mutex::new(v))
+    }
+
+    pub fn lock(&self) -> LockGuard<'_, T> {
+        let g = self.0.lock();
+        held(1);
+        LockGuard(g)
+    }
+}
+
+impl<T> LockGuard<'_, T> {
+    /// Run `f` with the lock let go for its time (as `MutexGuard::unlocked`).
+    pub fn unlocked<U>(g: &mut Self, f: impl FnOnce() -> U) -> U {
+        /// Counts the lock as held again when `f` is done, also when it panics (it is taken again then too).
+        struct Again;
+        impl Drop for Again {
+            fn drop(&mut self) {
+                held(1);
+            }
+        }
+        held(-1);
+        let _again = Again;
+        parking_lot::MutexGuard::unlocked(&mut g.0, f)
+    }
+
+    /// Wait on `c` (as `Condvar::wait`); the lock is let go meanwhile, and nothing else runs on this thread.
+    pub fn wait(g: &mut Self, c: &parking_lot::Condvar) {
+        c.wait(&mut g.0);
+    }
+}
+
+impl<T> Drop for LockGuard<'_, T> {
+    fn drop(&mut self) {
+        held(-1);
+    }
+}
+
+impl<T> std::ops::Deref for LockGuard<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T> std::ops::DerefMut for LockGuard<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.0
+    }
+}
+
 /// Write `data` to `path` through a temporary file beside it, so a write cut short leaves the file as it was and it
 /// is never seen half written. The temporary file's name is new each time (`.<name>.<random>.tmp`), so two writers of
 /// the same file (a setting saved from the window and from a viewer at once) never write into one temporary file:
@@ -9,6 +95,7 @@ use std::path::Path;
 /// so a power cut right after does not leave an empty file in its place.
 pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
+    no_lock_held(path);
     let dir = match path.parent().filter(|d| !d.as_os_str().is_empty()) {
         Some(d) => d,
         None => Path::new("."),
@@ -54,6 +141,7 @@ pub fn found<T>(what: &str, path: &Path, r: std::io::Result<T>) -> Option<T> {
 /// told a file it can read is unreadable. A file still refused after that is reported as refused.
 pub fn read_file(path: impl AsRef<Path>) -> std::io::Result<Vec<u8>> {
     let path = path.as_ref();
+    no_lock_held(path);
     let mut tries = 0;
     loop {
         match std::fs::read(path) {
@@ -93,6 +181,7 @@ pub fn modified(what: &str, path: &Path) -> Option<std::time::SystemTime> {
 /// Remove the file (or the empty folder: `dir`) at `path`, a failure logged as [`logged`] does, but one that is
 /// already gone is not a failure: something left behind is told, nothing else.
 pub fn remove(what: &str, path: &Path, dir: bool) {
+    no_lock_held(path);
     let r = if dir {
         std::fs::remove_dir(path)
     } else {
@@ -108,8 +197,11 @@ pub fn remove(what: &str, path: &Path, dir: bool) {
 pub struct Writer {
     path: std::path::PathBuf,
     tickets: std::sync::atomic::AtomicU64,
-    state: parking_lot::Mutex<WriterState>,
+    state: Lock<WriterState>,
     done: parking_lot::Condvar,
+    /// Run just before each write reaches the disk (tests hold a write there).
+    #[cfg(test)]
+    before_disk: parking_lot::Mutex<Option<Box<dyn FnMut() + Send>>>,
 }
 
 struct WriterState {
@@ -132,7 +224,7 @@ impl Writer {
         Self {
             path,
             tickets: std::sync::atomic::AtomicU64::new(0),
-            state: parking_lot::Mutex::new(WriterState {
+            state: Lock::new(WriterState {
                 waiting: None,
                 newest: 0,
                 writing: false,
@@ -140,6 +232,8 @@ impl Writer {
                 last: Ok(()),
             }),
             done: parking_lot::Condvar::new(),
+            #[cfg(test)]
+            before_disk: parking_lot::Mutex::default(),
         }
     }
 
@@ -157,6 +251,8 @@ impl Writer {
     /// Write `data`, numbered `n`, unless a later content is written first; returns how the write that left `data`
     /// or a later content on disk went.
     pub fn write(&self, n: u64, data: Vec<u8>) -> std::io::Result<()> {
+        // The caller may be the one that writes.
+        no_lock_held(&self.path);
         let mut s = self.state.lock();
         if n > s.newest {
             s.newest = n;
@@ -164,12 +260,18 @@ impl Writer {
         }
         if s.writing {
             while s.written < n {
-                self.done.wait(&mut s);
+                LockGuard::wait(&mut s, &self.done);
             }
         } else {
             s.writing = true;
             while let Some((m, b)) = s.waiting.take() {
-                let r = parking_lot::MutexGuard::unlocked(&mut s, || write_atomic(&self.path, &b));
+                let r = LockGuard::unlocked(&mut s, || {
+                    #[cfg(test)]
+                    if let Some(f) = self.before_disk.lock().as_mut() {
+                        f();
+                    }
+                    write_atomic(&self.path, &b)
+                });
                 s.written = m;
                 s.last = r.map_err(|e| (e.kind(), e.to_string()));
                 self.done.notify_all();
@@ -471,21 +573,66 @@ mod tests {
         let w = std::sync::Arc::new(super::Writer::new(dir.path().join("a.json")));
         // Tickets taken in one order, writes handed in in another.
         let tickets: Vec<u64> = (0..64).map(|_| w.ticket()).collect();
-        let threads: Vec<_> = tickets
-            .iter()
-            .rev()
-            .map(|&n| {
-                let w = w.clone();
-                std::thread::spawn(move || w.write(n, n.to_string().into_bytes()))
-            })
-            .collect();
-        for t in threads {
-            t.join().unwrap().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        for &n in tickets.iter().rev() {
+            let (w, tx) = (w.clone(), tx.clone());
+            std::thread::spawn(move || tx.send(w.write(n, n.to_string().into_bytes())));
+        }
+        // A writer left waiting fails the test rather than holding it up.
+        for _ in &tickets {
+            rx.recv_timeout(std::time::Duration::from_secs(10))
+                .expect("a writer still waiting")
+                .unwrap();
         }
         assert_eq!(std::fs::read_to_string(w.path()).unwrap(), "64");
         // One taken before the last written: nothing written, told how the later write went.
         w.write(3, b"3".to_vec()).unwrap();
         assert_eq!(std::fs::read_to_string(w.path()).unwrap(), "64");
+    }
+
+    /// A content handed in while another caller writes is not told it was written until it is on the disk (or a
+    /// later one is).
+    #[test]
+    fn one_handed_in_during_a_write_returns_once_it_is_written() {
+        use std::sync::mpsc::channel;
+        use std::time::Duration;
+        let dir = tempfile::tempdir().unwrap();
+        let w = std::sync::Arc::new(super::Writer::new(dir.path().join("a.json")));
+        // The first write is held just before the disk until let go.
+        let (entered, at_disk) = channel();
+        let (go, held) = channel::<()>();
+        let held = std::sync::Mutex::new(Some(held));
+        *w.before_disk.lock() = Some(Box::new(move || {
+            if let Some(held) = held.lock().unwrap().take() {
+                entered.send(()).unwrap();
+                held.recv_timeout(Duration::from_secs(10)).unwrap();
+            }
+        }));
+        let (n1, n2) = (w.ticket(), w.ticket());
+        let first = {
+            let w = w.clone();
+            std::thread::spawn(move || w.write(n1, b"1".to_vec()))
+        };
+        at_disk.recv_timeout(Duration::from_secs(10)).unwrap();
+        let (told, second) = channel();
+        {
+            let w = w.clone();
+            std::thread::spawn(move || {
+                let r = w.write(n2, b"2".to_vec());
+                told.send((r.is_ok(), std::fs::read(w.path()).ok()))
+                    .unwrap();
+            });
+        }
+        // Nothing is on the disk yet: the second must not be told it was written.
+        assert!(
+            second.recv_timeout(Duration::from_millis(300)).is_err(),
+            "told before it was written"
+        );
+        go.send(()).unwrap();
+        let (ok, on_disk) = second.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(ok);
+        assert_eq!(on_disk.as_deref(), Some(&b"2"[..]));
+        first.join().unwrap().unwrap();
     }
 
     #[test]
