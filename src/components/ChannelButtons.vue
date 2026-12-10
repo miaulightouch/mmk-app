@@ -4,6 +4,7 @@
 // else the icon alone, which the legend above the rows explains. A place offered with a `note` (nobody has it yet) can
 // still be chosen; the note is in the name and the tooltip.
 import Icon, { type IconName } from '@/components/Icon.vue'
+import { t } from '@/lib/i18n'
 import { toggled } from '@/lib/notify'
 
 const model = defineModel<T[]>({ required: true })
@@ -16,7 +17,7 @@ const props = defineProps<{
 }>()
 
 // The place's name; `aria-pressed` says whether it is on.
-const name = (o: (typeof props.options)[number]) => o.text + (o.note ? `（${o.note}）` : '')
+const name = (o: (typeof props.options)[number]) => o.text + (o.note ? t('common.parenthetical', { text: o.note }) : '')
 const flip = (v: T) => (model.value = toggled(props.options.map((o) => o.value), model.value, v))
 </script>
 

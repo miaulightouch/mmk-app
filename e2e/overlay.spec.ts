@@ -33,8 +33,11 @@ test('the notice window: placed by its handle, pinned, then only the notices', a
   await toasts.first().getByRole('button', { name: '關閉' }).click()
   await expect(toasts).toHaveCount(1)
 
+  // Pinning does not move the notices (the handle is under them; the window keeps its top).
+  const top = (await toasts.first().boundingBox())!.y
   await page.locator('[data-overlay-pin]').click()
   await expect(handle).toHaveCount(0)
+  expect((await toasts.first().boundingBox())!.y).toBe(top)
   await expect(toasts.getByRole('button')).toHaveCount(0)
   await expect(toasts).toHaveCount(1)
   // The window is as wide as its page says (the app sizes the window to it).

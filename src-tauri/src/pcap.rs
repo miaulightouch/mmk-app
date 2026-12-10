@@ -1,6 +1,7 @@
 //! Classic libpcap files (Ethernet link type): recordings of the game's traffic, read for playing them again and
 //! written while capturing.
 
+use crate::msg::Msg;
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Write};
@@ -87,7 +88,7 @@ pub struct Files {
 
 impl Files {
     /// `files` in the order given (which has to be their order in time).
-    pub fn new(files: impl IntoIterator<Item = PathBuf>) -> Result<Self, String> {
+    pub fn new(files: impl IntoIterator<Item = PathBuf>) -> Result<Self, Msg> {
         let mut rest: VecDeque<PathBuf> = files.into_iter().collect();
         let reader = Self::open(&mut rest)?;
         Ok(Self {
@@ -100,27 +101,27 @@ impl Files {
     }
 
     /// Open the first of `rest` (taking it out).
-    fn open(rest: &mut VecDeque<PathBuf>) -> Result<Reader<BufReader<File>>, String> {
-        let path = rest.pop_front().ok_or("err.replay.noFile")?;
+    fn open(rest: &mut VecDeque<PathBuf>) -> Result<Reader<BufReader<File>>, Msg> {
+        let path = rest.pop_front().ok_or(Msg::key("err.replay.noFile"))?;
         let r = File::open(&path)
             .map(BufReader::new)
             .and_then(Reader::new)
             .map_err(|e| format!("{}: {e}", path.display()))?;
         if r.linktype != LINKTYPE_ETHERNET {
-            return Err(format!(
+            return Err(Msg::text(format!(
                 "{}: unsupported link type {}",
                 path.display(),
                 r.linktype
-            ));
+            )));
         }
         Ok(r)
     }
 
     /// The next packet: (time, bytes, whether it is the first taken from its file). None at the end of the last
     /// file (asked again, it looks whether that file has grown).
-    pub fn next_packet(&mut self) -> Result<Option<(f64, Vec<u8>, bool)>, String> {
+    pub fn next_packet(&mut self) -> Result<Option<(f64, Vec<u8>, bool)>, Msg> {
         loop {
-            match self.reader.next_packet().map_err(|e| e.to_string())? {
+            match self.reader.next_packet().map_err(Msg::text)? {
                 Some((ts, _)) if ts <= self.done => {}
                 Some((ts, data)) => {
                     self.end = self.end.max(ts);

@@ -129,6 +129,11 @@ impl Book {
                 self.props.insert(o.id, p.clone()) != Some(p)
             }
             Some(Kind::MapObjectGone(o)) => self.props.remove(&o.id).is_some(),
+            // A teammate out of view: where they are is not known, so no last place is drawn for them (they are still
+            // in the party).
+            Some(Kind::PositionGone(g)) => {
+                self.spots.remove(&g.id).is_some() && self.members.contains(&g.id)
+            }
             _ => false,
         }
     }
@@ -209,6 +214,15 @@ mod tests {
             t: 1.1,
             positions: vec![at(7, false, 5.0, -3.0)],
         }))));
+        // Out of view: no last place drawn, still in the party; seen again, drawn again.
+        assert!(b.event(&ev(Kind::PositionGone(v1::PositionGone { t: 1.2, id: 7 }))));
+        assert!(b.view().party.is_empty());
+        assert!(!b.event(&ev(Kind::PositionGone(v1::PositionGone { t: 1.25, id: 7 }))));
+        assert!(b.event(&ev(Kind::Positions(v1::Positions {
+            t: 1.3,
+            positions: vec![at(7, false, 6.0, -3.0)],
+        }))));
+        assert_eq!(b.view().party.len(), 1);
         // Leaving the party takes the place away, and coming back does not bring the old one.
         assert!(b.event(&ev(Kind::PartyMembers(v1::PartyMembers {
             t: 1.5,

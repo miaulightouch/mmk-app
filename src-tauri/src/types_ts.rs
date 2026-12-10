@@ -13,15 +13,17 @@ use crate::ext::ExtEvent;
 use crate::game::{
     AbyssDifficulty, AbyssGroupInfo, AbyssSchedule, AbyssStageInfo, AlteringItem, ArbeitDifficulty,
     ArbeitInfo, ArbeitKind, BarterCycle, BarterProduct, BarterScope, BarterShop,
-    DimensionHoleLimits, GameNames, GearEffect, GearEffectKind, ItemInfo, MissionInfo, PlaceSpot,
-    RaidGroupInfo, RaidInfo, RaidSchedule, Rarity, Recipe, RecipeIngredient, Socketable,
+    DimensionHoleLimits, GameNames, GearEffect, GearEffectKind, ItemInfo, MissionInfo, PlaceBook,
+    PlaceSpot, RaidGroupInfo, RaidInfo, RaidSchedule, Rarity, Recipe, RecipeIngredient, Socketable,
 };
 use crate::map::{MapView, Mate, Prop, PropKind, Spot};
 use crate::notify::{
     Channel, DevicePrefs, NoticeKind, Notification, NotifyConfig, NotifyList, NotifyRule,
     QuietHours,
 };
-use crate::overlay::{MeterConfig, MinimapConfig, OverlayConfig, OverlayFrame, RankRow, Ranking};
+use crate::overlay::{
+    AlteringConfig, MeterConfig, MinimapConfig, OverlayConfig, OverlayFrame, RankRow, Ranking,
+};
 use crate::profile::ProfileInfo;
 use crate::progress::{
     AbyssSeasonState, AbyssStageState, AlteringFacility, AlteringQueueState, AlteringState,
@@ -67,6 +69,7 @@ fn generate() -> String {
         )*};
     }
     decl!(
+        crate::msg::Msg,
         SkillView,
         Role,
         ActorView,
@@ -98,6 +101,7 @@ fn generate() -> String {
         OverlayFrame,
         OverlayConfig,
         MinimapConfig,
+        AlteringConfig,
         MeterConfig,
         Ranking,
         RankRow,
@@ -133,6 +137,7 @@ fn generate() -> String {
         ArbeitKind,
         ArbeitDifficulty,
         PlaceSpot,
+        PlaceBook,
         BarterShop,
         BarterCycle,
         BarterScope,

@@ -82,24 +82,6 @@ export interface Fixture {
   hits: { who: number[]; log: HitLog }[]
 }
 
-/** Fixtures written before the hit-kind counts (powerful, rapid, double; per actor and per skill) existed have none:
- * they count as 0 until the fixtures are written again (src-tauri/src/e2e_fixtures.rs). The UI itself reads them as
- * always there. */
-function withCounts(f: Fixture): Fixture {
-  for (const fr of f.frames)
-    for (const a of fr.view.actors) {
-      a.powerful ??= 0
-      a.rapid ??= 0
-      a.double ??= 0
-      for (const s of a.skills) {
-        s.powerful ??= 0
-        s.rapid ??= 0
-        s.double ??= 0
-      }
-    }
-  return f
-}
-
 /** Where the page asks for a game icon: the tests answer with a PNG as the app does (e2e/lib.ts), a little later, as
  * an image off the network arrives after the page is laid out. Elsewhere none loads (the icon is hidden, as a
  * broken one is). */
@@ -123,12 +105,12 @@ export async function createFixture(): Promise<Backend> {
   const all = [...new Set([...ids, ...(liveId === null ? [] : [liveId])])]
   const [names, ...loaded] = await Promise.all([
     get<GameNames>('names.json'),
-    ...all.map((id) => get<Fixture>(`${id}.json`).then(withCounts)),
+    ...all.map((id) => get<Fixture>(`${id}.json`)),
   ])
   const fights = new Map(all.map((id, i) => [id, loaded[i]!]))
   const fight = (id: number) => {
     const f = fights.get(id)
-    if (!f) throw 'err.fight.notFound'
+    if (!f) throw { key: 'err.fight.notFound', params: {} }
     return f
   }
 
@@ -269,7 +251,7 @@ export async function createFixture(): Promise<Backend> {
     ext_open_dir: () => {},
     open_captures_dir: () => {},
     has_captures: () => params.has('captures'),
-    place_spots: () => ({}),
+    place_spots: () => ({ spots: {}, at: null }),
     game_names: () => ({
       ...names,
       missions: SAMPLE_MISSIONS,
@@ -279,6 +261,8 @@ export async function createFixture(): Promise<Backend> {
       equipmentIcons: SAMPLE_EQUIPMENT_ICONS,
       ...LOCAL_ALTERING?.names,
       ...LOCAL_NAMES,
+      // `?unreadStart`: some rows' opening times were not read (GameData.unread_start_rows).
+      ...(params.has('unreadStart') ? { unreadStartRows: { NPCShopProduct: 2, AbyssDungeonSchedule: 1 } } : {}),
     }),
     progress: () => {
       let p = LOCAL_PROGRESS ?? sampleProgress()

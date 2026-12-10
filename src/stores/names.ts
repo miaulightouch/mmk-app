@@ -1,11 +1,11 @@
 // Display names and icons of skills, monsters, jobs and so on, read by the app from the game client.
 import { defineStore } from 'pinia'
-import { ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { api, iconUrl, useIconsVersion } from '@/lib/backend'
 import { effectIcon as iconOfEffect } from '@/lib/effectIcon'
 import { setGameTerms } from '@/lib/gameTerms'
 import { t } from '@/lib/i18n'
-import { EXTRA_SKILL, type ActorView, type GameNames } from '@/types'
+import { EXTRA_SKILL, type ActorView, type GameNames, type PlaceSpot } from '@/types'
 
 const EMPTY: GameNames = {
   skills: {},
@@ -18,6 +18,7 @@ const EMPTY: GameNames = {
   skillIcons: {},
   jobIcons: {},
   buffs: {},
+  hiddenBuffs: [],
   missions: {},
   abyssSeasons: {},
   raidGroups: {},
@@ -51,6 +52,7 @@ const EMPTY: GameNames = {
   questCategories: {},
   uiTerms: {},
   recipes: {},
+  unreadStartRows: {},
 }
 
 export const useNamesStore = defineStore('names', () => {
@@ -65,10 +67,15 @@ export const useNamesStore = defineStore('names', () => {
     setGameTerms(names.value.uiTerms)
   }
 
-  /** The places the core ships with and those the app has seen since (asked for again as more are seen). */
+  /** Where we stand in the zone (told once it moved). */
+  const standing = ref<PlaceSpot | null>(null)
+
+  /** The places the core ships with and those the app has seen since, and where we stand (asked for again). */
   async function loadSpots() {
-    const spots = await api.placeSpots()
-    if (spots) names.value = { ...names.value, placeSpots: spots }
+    const book = await api.placeSpots()
+    if (!book) return
+    standing.value = book.at
+    names.value = { ...names.value, placeSpots: book.spots }
   }
 
   const monsterName = (key: number | null | undefined) =>
@@ -83,6 +90,8 @@ export const useNamesStore = defineStore('names', () => {
   const jobName = (a: ActorView) =>
     a.job != null ? names.value.jobs[a.job] || undefined : a.companion != null ? t('common.npc') : a.pet ? t('common.pet') : undefined
   const buffName = (key: number) => names.value.buffs[key] || t('common.effectLabel', { key })
+  /** Status effects the game does not show, as a set (kept out of what was on a target). */
+  const hiddenBuffs = computed(() => new Set(names.value.hiddenBuffs))
   const skillSlot = (id: number) => names.value.slots[id]
   const skillIcon = (id: number) => {
     const n = iconsReady.value ? names.value.skillIcons[id] : undefined
@@ -103,12 +112,14 @@ export const useNamesStore = defineStore('names', () => {
     iconsReady,
     load,
     loadSpots,
+    standing,
     monsterName,
     actorName,
     zoneName,
     skillName,
     jobName,
     buffName,
+    hiddenBuffs,
     skillSlot,
     skillIcon,
     effectIcon,

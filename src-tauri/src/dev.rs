@@ -1,5 +1,6 @@
 //! Dev builds (the `dev` feature): playing a recording in place of capturing, and a data folder of their own.
 #[cfg(feature = "dev")]
+use crate::msg::Msg;
 use crate::{App, begin, log};
 #[cfg(feature = "dev")]
 use parking_lot::Mutex;
@@ -62,9 +63,9 @@ pub(crate) async fn dev_replay(
     app: AppHandle,
     path: Option<String>,
     speed: Option<f64>,
-) -> Result<(), String> {
+) -> Result<(), Msg> {
     if dev_data_dir().is_none() && path.as_deref().is_some_and(|p| !p.is_empty()) {
-        return Err("err.dev.replayNeedsDir".into());
+        return Err(Msg::key("err.dev.replayNeedsDir"));
     }
     *REPLAY.lock() = path
         .filter(|p| !p.is_empty())
@@ -75,7 +76,7 @@ pub(crate) async fn dev_replay(
         begin(&a)
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(Msg::text)?
     .map(|_| ())
 }
 

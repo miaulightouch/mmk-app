@@ -18,7 +18,7 @@ import { compact, units } from '@/lib/format'
 import { at, smoothPoints } from '@/lib/series'
 import { alpha, theme } from '@/lib/theme'
 import { useNamesStore } from '@/stores/names'
-import { t, t as text } from '@/lib/i18n'
+import { lang, t, t as text } from '@/lib/i18n'
 
 const props = defineProps<{
   fight: Fight
@@ -280,7 +280,7 @@ useTimeGestures(canvas, {
   },
 })
 
-watch(() => [props.fight, props.who, props.compare, props.range, props.view, props.yView, props.best, lines.value, units.value], schedule)
+watch(() => [props.fight, props.who, props.compare, props.range, props.view, props.yView, props.best, lines.value, units.value, lang.value], schedule)
 </script>
 
 <template>

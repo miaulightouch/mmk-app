@@ -4,6 +4,7 @@
 //! fetches (and renews when it nears its end); devices on the tailnet then open the page over https with
 //! nothing to install. Without Tailscale, or with HTTPS off, the page is served over http only.
 
+use crate::msg::Msg;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio_rustls::rustls;
@@ -17,7 +18,7 @@ pub enum Https {
         config: Arc<rustls::ServerConfig>,
     },
     /// Why not, to show.
-    Off(String),
+    Off(Msg),
 }
 
 /// Tailscale's command line, where its installer puts it, or on the path.
@@ -38,7 +39,7 @@ pub fn installed() -> bool {
     exe().is_some()
 }
 
-fn run(exe: &Path, args: &[&str]) -> Result<String, String> {
+fn run(exe: &Path, args: &[&str]) -> Result<String, Msg> {
     let mut cmd = std::process::Command::new(exe);
     cmd.args(args);
     #[cfg(windows)]
@@ -47,21 +48,21 @@ fn run(exe: &Path, args: &[&str]) -> Result<String, String> {
         // No console window.
         cmd.creation_flags(0x0800_0000);
     }
-    let out = cmd.output().map_err(|e| e.to_string())?;
+    let out = cmd.output().map_err(Msg::text)?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+        Err(Msg::text(String::from_utf8_lossy(&out.stderr).trim()))
     }
 }
 
 /// This PC's name on its tailnet, from `tailscale status --json`; or why there is none.
-fn domain(exe: &Path) -> Result<String, String> {
+fn domain(exe: &Path) -> Result<String, Msg> {
     let status = run(exe, &["status", "--json"])
-        .map_err(|e| crate::msg::with("err.tailscale.noResponse", &[("e", &e)]))?;
-    let v: serde_json::Value = serde_json::from_str(&status).map_err(|e| e.to_string())?;
+        .map_err(|e| Msg::with("err.tailscale.noResponse", &[("e", &e)]))?;
+    let v: serde_json::Value = serde_json::from_str(&status).map_err(Msg::text)?;
     if v["BackendState"].as_str() != Some("Running") {
-        return Err("err.tailscale.notConnected".into());
+        return Err(Msg::key("err.tailscale.notConnected"));
     }
     let name = v["Self"]["DNSName"]
         .as_str()
@@ -73,46 +74,46 @@ fn domain(exe: &Path) -> Result<String, String> {
         .map(|a| a.iter().filter_map(|d| d.as_str()).collect())
         .unwrap_or_default();
     if name.is_empty() || !domains.contains(&name.as_str()) {
-        return Err("err.tailscale.httpsOff".into());
+        return Err(Msg::key("err.tailscale.httpsOff"));
     }
     Ok(name)
 }
 
 /// Fetch (or renew) this PC's certificate into `dir` and read it; `tailscale cert` keeps it and renews it
 /// only when it nears its end, so this is cheap to repeat.
-fn certificate(exe: &Path, dir: &Path, domain: &str) -> Result<Arc<rustls::ServerConfig>, String> {
+fn certificate(exe: &Path, dir: &Path, domain: &str) -> Result<Arc<rustls::ServerConfig>, Msg> {
     use rustls_pki_types::pem::PemObject;
     use rustls_pki_types::{CertificateDer, PrivateKeyDer};
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(dir).map_err(Msg::text)?;
     let (cert, key) = (dir.join("cert.pem"), dir.join("key.pem"));
     let (c, k) = (
         cert.to_string_lossy().into_owned(),
         key.to_string_lossy().into_owned(),
     );
     run(exe, &["cert", "--cert-file", &c, "--key-file", &k, domain])
-        .map_err(|e| crate::msg::with("err.tailscale.certFailed", &[("e", &e)]))?;
+        .map_err(|e| Msg::with("err.tailscale.certFailed", &[("e", &e)]))?;
     let chain = CertificateDer::pem_file_iter(&cert)
-        .map_err(|e| e.to_string())?
+        .map_err(Msg::text)?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
-    let key = PrivateKeyDer::from_pem_file(&key).map_err(|e| e.to_string())?;
+        .map_err(Msg::text)?;
+    let key = PrivateKeyDer::from_pem_file(&key).map_err(Msg::text)?;
     // ring rather than aws-lc-rs (which needs CMake and NASM to build); without post-quantum key exchange.
     #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
-        .map_err(|e| e.to_string())?
+        .map_err(Msg::text)?
         .with_no_client_auth()
         .with_single_cert(chain, key)
-        .map_err(|e| e.to_string())?;
+        .map_err(Msg::text)?;
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     Ok(Arc::new(config))
 }
 
 /// This PC's name on its tailnet right now (a quick local call), or why there is none. The name changes when
 /// the PC moves to another tailnet.
-pub fn current_domain() -> Result<String, String> {
-    let exe = exe().ok_or_else(|| "err.tailscale.notInstalled".to_string())?;
+pub fn current_domain() -> Result<String, Msg> {
+    let exe = exe().ok_or_else(|| Msg::key("err.tailscale.notInstalled"))?;
     domain(&exe)
 }
 
@@ -120,7 +121,7 @@ pub fn current_domain() -> Result<String, String> {
 /// data folder). Blocks (the first certificate can take half a minute).
 pub fn https_for(dir: &Path, domain: &str) -> Https {
     let Some(exe) = exe() else {
-        return Https::Off("err.tailscale.notInstalled".into());
+        return Https::Off(Msg::key("err.tailscale.notInstalled"));
     };
     match certificate(&exe, dir, domain) {
         Ok(config) => Https::Ready {

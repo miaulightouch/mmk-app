@@ -6,6 +6,7 @@
 //! file in the data folder (`push.json`), never in a profile and never in the log (an endpoint is a secret: whoever has
 //! it can send to that phone).
 
+use crate::msg::Msg;
 use crate::notify::{Channel, Device, Notice, Sink};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
@@ -454,15 +455,17 @@ fn deliver_to(app: &AppHandle, subs: Vec<(String, Subscription)>, n: &Notice) {
 }
 
 /// A test message to one device (its own page asks for it), in its language.
-pub fn try_device(app: &AppHandle, id: &str) -> Result<(), String> {
-    let push = app.try_state::<Push>().ok_or("err.push.notReady")?;
+pub fn try_device(app: &AppHandle, id: &str) -> Result<(), Msg> {
+    let push = app
+        .try_state::<Push>()
+        .ok_or(Msg::key("err.push.notReady"))?;
     let (_, (sub, _)) = push
         .file
         .lock()
         .subs
         .get_key_value(id)
         .map(|(k, v)| (k.clone(), v.clone()))
-        .ok_or("err.push.notEnabled")?;
+        .ok_or(Msg::key("err.push.notEnabled"))?;
     let n = Notice {
         id: 0,
         at: crate::notify::unix_now(),
@@ -471,9 +474,9 @@ pub fn try_device(app: &AppHandle, id: &str) -> Result<(), String> {
         quiet: false,
         channels: vec![Channel::Push],
     };
-    let json = serde_json::to_string(&n).map_err(|e| e.to_string())?;
-    let shown: serde_json::Value = serde_json::from_str(&crate::notice_for(app, Some(id), &json))
-        .map_err(|e| e.to_string())?;
+    let json = serde_json::to_string(&n).map_err(Msg::text)?;
+    let shown: serde_json::Value =
+        serde_json::from_str(&crate::notice_for(app, Some(id), &json)).map_err(Msg::text)?;
     let message = message_of(&shown, "mmk-test", true);
     match send(
         &push,
@@ -485,12 +488,12 @@ pub fn try_device(app: &AppHandle, id: &str) -> Result<(), String> {
         Sent::Done => Ok(()),
         Sent::Gone => {
             push.unsubscribe(id);
-            Err("err.push.expired".into())
+            Err(Msg::key("err.push.expired"))
         }
         Sent::Failed(e) => {
             crate::log::warn(format_args!("push: test to {}: {e}", sub.service()));
             let _ = e;
-            Err("err.push.rejected".into())
+            Err(Msg::key("err.push.rejected"))
         }
     }
 }

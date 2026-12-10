@@ -31,11 +31,11 @@ import type {
   TimelineDetail,
   UpdateState,
   WebAccess,
-  PlaceSpot,
+  PlaceBook,
 } from '@/types'
 
 /** The floating windows over the game (src/overlay/). */
-export type OverlayWidget = 'notice' | 'minimap' | 'meter'
+export type OverlayWidget = 'notice' | 'minimap' | 'meter' | 'altering'
 
 export interface Backend {
   invoke<T>(cmd: Command, args?: Record<string, unknown>): Promise<T>
@@ -109,7 +109,7 @@ export const api = {
   /** The recordings folder holds files. */
   hasCaptures: () => call<boolean>('has_captures'),
   gameNames: () => call<GameNames | null>('game_names'),
-  placeSpots: () => call<{ [key in string]: PlaceSpot }>('place_spots'),
+  placeSpots: () => call<PlaceBook>('place_spots'),
   iconsReady: () => call<boolean>('icons_ready'),
   /** Our characters' daily and weekly missions as last heard (changes: `progress` events). */
   progress: () => call<Progress>('progress'),

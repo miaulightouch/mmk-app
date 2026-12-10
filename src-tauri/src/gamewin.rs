@@ -4,7 +4,8 @@ use std::mem::zeroed;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClientRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    EnumWindows, GetClientRect, GetForegroundWindow, GetWindowThreadProcessId, IsIconic,
+    IsWindowVisible,
 };
 
 /// The game's drawing area on the desktop (pixels).
@@ -56,14 +57,51 @@ unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> i32 {
     1
 }
 
-/// The game's client area now; none when it is not running, hidden or minimized.
-pub fn client() -> Option<Rect> {
+/// What there is to see of the game's window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    /// Its client area; none when it is not running, hidden or minimized.
+    pub rect: Option<Rect>,
+    /// What the user has in front is the game (or this app, whose own windows must not make the others go): not another
+    /// program's window over it.
+    pub front: bool,
+}
+
+impl Look {
+    /// A window that shows the game's view (the minimap, the lists) is worth showing only while the game is in front.
+    pub fn shows_game(&self) -> bool {
+        self.rect.is_some() && self.front
+    }
+}
+
+/// Look at the game's window now.
+pub fn look() -> Look {
     let pids = crate::sysstat::pids(crate::config::GAME_EXE);
     if pids.is_empty() {
-        return None;
+        return Look {
+            rect: None,
+            front: false,
+        };
     }
-    let mut s = Search { pids, best: None };
+    let mut s = Search {
+        pids: pids.clone(),
+        best: None,
+    };
     // SAFETY: the callback only reads the windows and writes `s`, which outlives the call.
     unsafe { EnumWindows(Some(each), &mut s as *mut Search as LPARAM) };
-    s.best
+    let mut front_pid = 0u32;
+    // SAFETY: plain Win32 calls; no foreground window is a null handle, which gives pid 0.
+    unsafe {
+        GetWindowThreadProcessId(GetForegroundWindow(), &mut front_pid);
+        let ours = windows_sys::Win32::System::Threading::GetCurrentProcessId();
+        Look {
+            rect: s.best,
+            front: front_pid != 0 && (front_pid == ours || pids.contains(&front_pid)),
+        }
+    }
+}
+
+/// The game's client area now; none when it is not running, hidden or minimized.
+pub fn client() -> Option<Rect> {
+    look().rect
 }

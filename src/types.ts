@@ -1,6 +1,8 @@
 // Shapes of what the backend sends, generated from the Rust types (src-tauri/src/types_ts.rs).
 // Do not edit: change the Rust types and run `npm run types`.
 
+export type Msg = string | { key: string; params: { [key in string]: string } }
+
 export type SkillView = {
   id: number
   total: number
@@ -47,7 +49,9 @@ export type ActorView = {
   hits: number
   crits: number
   /**
-   * Hits with the 強擊, the 連擊 and the 追擊 flag.
+   * Hits with the 強擊, the 連擊 and the 追擊 flag. 追擊 is the DoubleHit flag: a character's DoubleHit points go
+   * with its rate of it (r = 0.55 over 629 characters-in-a-recording of 244 recordings, against 0.05 for AdditionalHit), and the
+   * game's 追擊 text shows at a hit that carries it (2026-12-10).
    */
   powerful: number
   rapid: number
@@ -431,8 +435,8 @@ export type EngineState = 'idle' | 'waiting' | 'live' | 'error'
 
 export type Status = {
   state: EngineState
-  source: string
-  error: string | null
+  source: Msg
+  error: Msg | null
   packets: number
   frames: number
   messages: number
@@ -739,6 +743,7 @@ export type OverlayConfig = {
   noticeSecs: number
   minimap: MinimapConfig
   meter: MeterConfig
+  altering: AlteringConfig
 }
 
 /**
@@ -764,6 +769,11 @@ export type MinimapConfig = {
    */
   orbs: boolean
 }
+
+/**
+ * What the altering (加工) facilities are making.
+ */
+export type AlteringConfig = { on: boolean; frame: OverlayFrame }
 
 /**
  * The damage ranking of the fight going on.
@@ -960,12 +970,12 @@ export type PushStatus = {
 
 export type WebAccess = {
   running: boolean
-  error: string | null
+  error: Msg | null
   urls: Array<AccessUrl>
   /**
    * Why there is no https link (on the tailnet), to show; None when there is one, or while looking.
    */
-  httpsOff: string | null
+  httpsOff: Msg | null
 }
 
 export type AccessUrl = {
@@ -1016,6 +1026,10 @@ export type GameNames = {
    * Names of all status effects, by Status effect key.
    */
   buffs: { [key in number]: string }
+  /**
+   * Status effects the game does not show (`GameData.hidden_buffs`), by key.
+   */
+  hiddenBuffs: Array<number>
   /**
    * Daily and weekly missions by mission key.
    */
@@ -1147,6 +1161,11 @@ export type GameNames = {
    * Gems and runes (`Gear.socketKeys`, `Gear.runeKey`, `SocketableStock.key`) by key.
    */
   socketables: { [key in number]: Socketable }
+  /**
+   * The client's tables whose rows' start times (when they open) were not all read, by table name: how many rows
+   * (`GameData.unread_start_rows`). An official build left those rows out, a local build kept them.
+   */
+  unreadStartRows: { [key in string]: number }
 }
 
 /**
@@ -1283,7 +1302,7 @@ export type ArbeitKind = 'unknown' | 'basic' | 'dayOfWeek' | 'special'
 export type ArbeitDifficulty = 'unknown' | 'easy' | 'normal' | 'hard'
 
 /**
- * A fixed place in a field zone (metres on the zone's plane, as `Character.x` and `y` are).
+ * A fixed place in a field zone (metres on the zone's plane, as `PlaceBook.at` is).
  */
 export type PlaceSpot = {
   /**
@@ -1292,6 +1311,17 @@ export type PlaceSpot = {
   zone: number
   x: number
   y: number
+}
+
+/**
+ * The places known and where we stand (`place_spots` command).
+ */
+export type PlaceBook = {
+  spots: { [key in string]: PlaceSpot }
+  /**
+   * Our own place (none until the zone tells it).
+   */
+  at: PlaceSpot | null
 }
 
 /**
@@ -2058,6 +2088,10 @@ export type RuneEnhanceStep = {
    */
   gold: number
   materials: Array<EnhanceMaterial>
+  /**
+   * What a try may also use (not part of its cost); missing: this step cannot use one.
+   */
+  catalyst: EnhanceMaterial | null
 }
 
 export type EnhanceMaterial = {
@@ -2087,12 +2121,6 @@ export type Character = {
    * Zone key (`GameNames.zones`; 0: in a zone not known).
    */
   zone: number | null
-  /**
-   * Where it stands in that zone, in metres on the zone's plane, on a 2 m grid (so a walk tells little: what it
-   * is for, a part-time job's distance, needs no more); none until the zone tells it.
-   */
-  x: number | null
-  y: number | null
   bag: Load | null
   accountStorage: Load | null
   characterStorage: Load | null
@@ -2120,7 +2148,7 @@ export type UpdateState = {
   /**
    * Why the last look failed.
    */
-  error: string | null
+  error: Msg | null
 }
 
 /**
@@ -2445,6 +2473,18 @@ export const DEFAULT_CONFIG: Config = {
       },
       rows: 6,
       opacity: 90,
+    },
+    altering: {
+      on: false,
+      frame: {
+        pinned: false,
+        x: null,
+        y: null,
+        scale: 100,
+        relX: null,
+        relY: null,
+        refH: null,
+      },
     },
   },
 }

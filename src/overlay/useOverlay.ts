@@ -3,6 +3,7 @@
 // page was loading. Each page says only what its window shows.
 import { type Ref, type ShallowRef, computed, onMounted, onUnmounted, ref } from 'vue'
 import { type OverlayWidget, api, listen } from '@/lib/backend'
+import { report } from '@/lib/report'
 import type { OverlayConfig, OverlayFrame } from '@/types'
 
 type Options<C extends { frame: OverlayFrame }, E> = {
@@ -52,8 +53,8 @@ export function useOverlay<C extends { frame: OverlayFrame }, E>(o: Options<C, E
     for (const j of await api.overlayTake(o.widget)) {
       try {
         o.take(j)
-      } catch {
-        // Not what this window shows.
+      } catch (e) {
+        report(`overlay ${o.widget}: what came before the page listened`)(e)
       }
     }
     size = new ResizeObserver(fit)

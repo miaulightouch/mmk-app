@@ -17,6 +17,7 @@
 //! those without one now); the others carry the end of their timelines.
 
 use crate::App;
+use crate::msg::Msg;
 use axum::Extension;
 use axum::Router;
 use axum::body::Body;
@@ -72,7 +73,7 @@ struct Running {
     tailscale: bool,
     /// Looks up Tailscale's certificate now and then, while `tailscale` (the integration) is on.
     https: tauri::async_runtime::JoinHandle<()>,
-    error: Arc<Mutex<Option<String>>>,
+    error: Arc<Mutex<Option<Msg>>>,
 }
 
 impl Hub {
@@ -477,7 +478,7 @@ pub fn apply(
             Ok(l) => l,
             Err(err) => {
                 crate::log::warn(format_args!("web: port {port} not available: {err}"));
-                *e.lock() = Some(crate::msg::with(
+                *e.lock() = Some(Msg::with(
                     "err.web.portUnavailable",
                     &[("port", &port), ("err", &err)],
                 ));
@@ -490,7 +491,7 @@ pub fn apply(
     });
     let ticker = tauri::async_runtime::spawn(tick(app.clone()));
     *hub.https.lock() =
-        (!tailscale).then(|| crate::tailscale::Https::Off("err.tailscale.disabled".into()));
+        (!tailscale).then(|| crate::tailscale::Https::Off(Msg::key("err.tailscale.disabled")));
     let https = tauri::async_runtime::spawn(follow_https(app.clone(), tailscale));
     *running = Some(Running {
         port,
@@ -507,10 +508,10 @@ pub fn apply(
 #[serde(rename_all = "camelCase")]
 pub struct Access {
     running: bool,
-    error: Option<String>,
+    error: Option<Msg>,
     urls: Vec<AccessUrl>,
     /// Why there is no https link (on the tailnet), to show; None when there is one, or while looking.
-    https_off: Option<String>,
+    https_off: Option<Msg>,
 }
 
 #[derive(Serialize)]
@@ -681,7 +682,7 @@ async fn follow_https(app: AppHandle, on: bool) {
     loop {
         let name = tauri::async_runtime::spawn_blocking(crate::tailscale::current_domain)
             .await
-            .unwrap_or_else(|e| Err(e.to_string()));
+            .unwrap_or_else(|e| Err(Msg::text(e)));
         let have = match app.state::<Hub>().https.lock().as_ref() {
             Some(Https::Ready { domain, .. }) => Some(domain.clone()),
             _ => None,
@@ -901,12 +902,22 @@ async fn health(
             json,
         )
             .into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => refuse(StatusCode::INTERNAL_SERVER_ERROR, &Msg::text(e)),
     }
 }
 
+/// An answer that says why not: the status, and the `Msg` as JSON (the UI reads it with `host()`).
+fn refuse(status: StatusCode, msg: &Msg) -> Response {
+    (
+        status,
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::to_string(msg).unwrap_or_default(),
+    )
+        .into_response()
+}
+
 fn denied() -> Response {
-    (StatusCode::UNAUTHORIZED, "err.web.keyNeeded").into_response()
+    refuse(StatusCode::UNAUTHORIZED, &Msg::key("err.web.keyNeeded"))
 }
 
 async fn events(
@@ -969,7 +980,7 @@ async fn call(
         return StatusCode::NOT_FOUND.into_response();
     };
     let Some(web) = command.web else {
-        return (StatusCode::FORBIDDEN, "err.web.readOnly").into_response();
+        return refuse(StatusCode::FORBIDDEN, &Msg::key("err.web.readOnly"));
     };
     let answer = match Args::parse(&body) {
         Ok(args) => web(app, args.with_admin(who == Role::Admin)).await,
@@ -977,10 +988,10 @@ async fn call(
     };
     match answer {
         Ok(json) => ([(header::CONTENT_TYPE, "application/json")], json).into_response(),
-        Err(Refused::Args(e)) => (StatusCode::BAD_REQUEST, e).into_response(),
-        Err(Refused::NotFound(e)) => (StatusCode::NOT_FOUND, e).into_response(),
-        Err(Refused::Forbidden(e)) => (StatusCode::FORBIDDEN, e).into_response(),
-        Err(Refused::Failed(e)) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+        Err(Refused::Args(e)) => refuse(StatusCode::BAD_REQUEST, &e),
+        Err(Refused::NotFound(e)) => refuse(StatusCode::NOT_FOUND, &e),
+        Err(Refused::Forbidden(e)) => refuse(StatusCode::FORBIDDEN, &e),
+        Err(Refused::Failed(e)) => refuse(StatusCode::INTERNAL_SERVER_ERROR, &e),
     }
 }
 

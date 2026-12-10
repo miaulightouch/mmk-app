@@ -19,7 +19,7 @@ import { SCALE, useChartViewStore } from '@/stores/chartView'
 import { useMeterStore } from '@/stores/meter'
 import { useNamesStore } from '@/stores/names'
 import { usePrefsStore } from '@/stores/prefs'
-import { t, t as text } from '@/lib/i18n'
+import { lang, t, t as text } from '@/lib/i18n'
 
 const MAX_LINES = 6
 const PAD = { l: 50, r: 12, t: 4, b: 22 }
@@ -223,7 +223,7 @@ useTimeGestures(canvas, {
   reset: () => cv.reset(),
 })
 
-watch([() => meter.view, () => cv.win, lines, units], schedule)
+watch([() => meter.view, () => cv.win, lines, units, lang], schedule)
 let release = () => {}
 onMounted(() => (release = cv.use()))
 onBeforeUnmount(() => {
