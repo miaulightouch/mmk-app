@@ -371,11 +371,10 @@ impl Fights {
     }
 
     /// Whether `h` keeps the current fight going (the idle time counts from the last such hit). In an open-world
-    /// field only our own character's hits do, once which one is ours is known: other players fighting nearby,
-    /// and monsters hitting us, do not keep a fight of ours going. Elsewhere every hit does.
+    /// field only the hits of our own character and its pets do, once which one is ours is known: other players
+    /// fighting nearby, and monsters hitting us, do not keep a fight of ours going. Elsewhere every hit does.
     fn keeps_going(&self, h: &v1::Hit) -> bool {
-        !(self.in_field() && self.self_known(&self.current))
-            || self.roster.self_ids.contains(&h.src)
+        !(self.in_field() && self.self_known(&self.current)) || self.roster.is_ours(h.src)
     }
 
     fn close_if_idle(&mut self, t: f64) -> bool {
