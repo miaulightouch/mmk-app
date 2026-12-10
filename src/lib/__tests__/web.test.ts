@@ -62,7 +62,7 @@ describe('a viewer whose connection comes back', () => {
   })
 
   it('reads our character, the settings and the guild chat again: their events were sent to no one meanwhile', async () => {
-    const web = createWeb()
+    const web = await createWeb()
     const got: [string, unknown][] = []
     for (const name of ['character', 'config', 'guild-chat-missed', 'history'])
       await web.listen(name, (p) => got.push([name, p]))
