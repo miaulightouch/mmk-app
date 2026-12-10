@@ -918,7 +918,7 @@ impl History {
         let snapshot = trimmed.as_deref().unwrap_or(snapshot);
         let data = encode(meta, snapshot, events, count, &summary);
         let file = file_name(meta.start, meta.id);
-        std::fs::create_dir_all(&self.dir).map_err(Msg::text)?;
+        // `write_atomic` makes the folder.
         crate::fs::write_atomic(&self.dir.join(&file), &data).map_err(Msg::text)?;
         let mut saved = self.saved.lock();
         if self.deleted.lock().contains(&summary.id) {
@@ -1151,12 +1151,7 @@ fn drop_old(files: &[PathBuf], keep: Duration) -> usize {
     };
     files
         .iter()
-        .filter(|p| {
-            !(old(p)
-                && std::fs::remove_file(p)
-                    .map_err(|e| crate::log::warn(format_args!("history: {}: {e}", p.display())))
-                    .is_ok())
-        })
+        .filter(|p| !(old(p) && crate::fs::remove("history", p, false)))
         .count()
 }
 

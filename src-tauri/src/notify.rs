@@ -2085,10 +2085,60 @@ mod tests {
         n.tick(&plan, &rules, NOW - 1.0, false);
         n.tick(&plan, &rules, NOW, false);
         assert_eq!(n.store.lock().retries.len(), 1);
+        crate::log::take_logged();
         n.tick(&plan, &rules, NOW + 100.0, false);
         let s = n.store.lock();
         assert!(s.retries.is_empty(), "given up");
         assert_eq!(s.log[0].failed, [Channel::Native], "and shown so");
+        assert_eq!(
+            given_up_lines(),
+            [
+                "WARN notify: notice 1 not delivered to Native after 1 tries, given up (Late): down (asked for None)"
+            ],
+            "and logged"
+        );
+    }
+
+    /// The lines logged on this thread saying a delivery was given up, taken.
+    fn given_up_lines() -> Vec<String> {
+        crate::log::take_logged()
+            .into_iter()
+            .filter(|l| l.contains("given up"))
+            .collect()
+    }
+
+    #[test]
+    fn a_retry_whose_notice_left_the_list_is_given_up_and_logged() {
+        let tmp = tempfile::tempdir().unwrap();
+        let kept = std::sync::Arc::new(Mutex::new(vec![]));
+        let down = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let n = Notifier::new(
+            tmp.path().join("notify.json"),
+            vec![Box::new(Kept(kept.clone(), Channel::Native, down))],
+            &crate::fs::Found::default(),
+        );
+        let rules = NotifyConfig::default();
+        let first = vec![planned("first", NOW, NOW + 3600.0)];
+        n.tick(&first, &rules, NOW - 1.0, false);
+        n.tick(&first, &rules, NOW, false);
+        assert_eq!(n.store.lock().retries[0].notice, 1, "kept to try again");
+        // As many again before it is tried: it leaves the list, and is given up there and then.
+        let more: Vec<_> = (0..LOG_MAX)
+            .map(|i| planned(&format!("k{i}"), NOW + 1.0, NOW + 3600.0))
+            .collect();
+        crate::log::take_logged();
+        n.tick(&more, &rules, NOW + 1.0, false);
+        assert!(
+            n.store.lock().log.iter().all(|x| x.id != 1),
+            "the first left the list"
+        );
+        assert!(n.store.lock().retries.iter().all(|r| r.notice != 1));
+        assert_eq!(
+            given_up_lines(),
+            [
+                "WARN notify: notice 1 not delivered to Native after 1 tries, given up (Unlisted): down (asked for None)"
+            ]
+        );
     }
 
     #[test]

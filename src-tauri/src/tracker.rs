@@ -39,7 +39,13 @@ impl Change {
         self.closed |= c.closed;
         self.world |= matches!(
             e.kind,
-            Some(Kind::Zone(_) | Kind::Actor(_) | Kind::IdChanged(_) | Kind::SelfNamed(_))
+            Some(
+                Kind::Zone(_)
+                    | Kind::Actor(_)
+                    | Kind::IdChanged(_)
+                    | Kind::SelfNamed(_)
+                    | Kind::CoreReset(_)
+            )
         );
     }
 }
@@ -248,6 +254,11 @@ impl Tracker {
                     news.ended = Some(std::mem::take(&mut c.error));
                     false
                 }
+                Some(Kind::CoreReset(r)) => {
+                    // Kept for the meter and the minimap: each forgets who is who.
+                    crate::log::warn(format_args!("core: started over: {}", r.error));
+                    true
+                }
                 _ => true,
             });
             if b.events.is_empty() && b.message.is_none() {
@@ -381,7 +392,9 @@ mod tests {
                 t,
                 src: 1,
                 dst: 9,
-                source: mmk_meter::source_of(5),
+                source: Some(v1::HitSource {
+                    of: Some(v1::hit_source::Of::Skill(5)),
+                }),
                 amount: 10,
                 ..Default::default()
             })),
@@ -406,6 +419,28 @@ mod tests {
         t.fights.record_fields = true;
         t.facts(vec![zone(0.0, 7), hit(1, 1.0)]);
         assert_eq!(t.fights.current.total(), 10);
+    }
+
+    #[test]
+    fn a_core_reset_reaches_the_meter() {
+        let mut t = Tracker::new(20.0);
+        let mut news = News::default();
+        let reset = v1::Event {
+            kind: Some(Kind::CoreReset(v1::CoreReset {
+                t: 3.0,
+                error: "x".into(),
+            })),
+        };
+        let a = t.apply(
+            [v1::Events {
+                t: 3.0,
+                events: vec![zone(0.0, 8), hit(1, 1.0), hit(2, 2.0), reset],
+                message: None,
+            }],
+            &mut news,
+        );
+        assert!(a.change.closed && a.change.world);
+        assert_eq!(t.fights.zone, None);
     }
 
     #[test]

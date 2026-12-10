@@ -371,6 +371,7 @@ export type CalcNote =
   | 'seasonModuleRateUnread'
   | 'basicAttackStagesShareId'
   | 'killingHitCappedByHp'
+  | 'unknown'
 
 export type CalcStep = {
   kind: StepKind

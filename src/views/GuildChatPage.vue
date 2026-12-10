@@ -123,6 +123,14 @@ watch([search, day], () => {
   timer = window.setTimeout(reload, 200)
 })
 
+// Lines said while a viewer's connection was away: the log is asked for again.
+watch(
+  () => chat.missed,
+  () => {
+    if (loaded.value) void reload()
+  },
+)
+
 // Lines heard while the page is open join the end of what is shown, when nothing narrows it.
 watch(
   () => chat.tick,

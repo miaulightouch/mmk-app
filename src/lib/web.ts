@@ -124,6 +124,11 @@ export async function createWeb(): Promise<Backend> {
       fire('names', null)
       if (await invoke<boolean>('icons_ready')) fire('icons', null)
       fire('progress', await invoke('progress'))
+      // Our character, the settings (a page on another device may have changed them) and the guild chat heard while
+      // away: their events were sent to no one.
+      fire('character', await invoke('character'))
+      fire('config', null)
+      fire('guild-chat-missed', null)
       // Problems standing now: those told while away, and not those over meanwhile (MMK may have started again).
       fire('problems', await invoke('problems'))
       // Notices sent while away.
