@@ -88,8 +88,6 @@ export function sampleCharacter(): Character {
     job: 100005,
     level: 85,
     combatScore: 42367,
-    x: null,
-    y: null,
     zone: 100002,
     bag: { weight: 869.7, capacity: 1230 },
     accountStorage: { weight: 3120.5, capacity: 5000 },

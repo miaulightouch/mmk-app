@@ -47,7 +47,9 @@ export type ActorView = {
   hits: number
   crits: number
   /**
-   * Hits with the 強擊, the 連擊 and the 追擊 flag.
+   * Hits with the 強擊, the 連擊 and the 追擊 flag. 追擊 is the DoubleHit flag: a character's DoubleHit points go
+   * with its rate of it (r = 0.55 over 629 characters-in-a-recording of 244 recordings, against 0.05 for AdditionalHit), and the
+   * game's 追擊 text shows at a hit that carries it (2026-12-10).
    */
   powerful: number
   rapid: number
@@ -1147,6 +1149,11 @@ export type GameNames = {
    * Gems and runes (`Gear.socketKeys`, `Gear.runeKey`, `SocketableStock.key`) by key.
    */
   socketables: { [key in number]: Socketable }
+  /**
+   * The client's tables whose rows' start times (when they open) were not all read, by table name: how many rows
+   * (`GameData.unread_start_rows`). An official build left those rows out, a local build kept them.
+   */
+  unreadStartRows: { [key in string]: number }
 }
 
 /**
@@ -1283,7 +1290,7 @@ export type ArbeitKind = 'unknown' | 'basic' | 'dayOfWeek' | 'special'
 export type ArbeitDifficulty = 'unknown' | 'easy' | 'normal' | 'hard'
 
 /**
- * A fixed place in a field zone (metres on the zone's plane, as `Character.x` and `y` are).
+ * A fixed place in a field zone (metres on the zone's plane, as `PlaceBook.at` is).
  */
 export type PlaceSpot = {
   /**
@@ -1292,6 +1299,17 @@ export type PlaceSpot = {
   zone: number
   x: number
   y: number
+}
+
+/**
+ * The places known and where we stand (`place_spots` command).
+ */
+export type PlaceBook = {
+  spots: { [key in string]: PlaceSpot }
+  /**
+   * Our own place (none until the zone tells it).
+   */
+  at: PlaceSpot | null
 }
 
 /**
@@ -2087,12 +2105,6 @@ export type Character = {
    * Zone key (`GameNames.zones`; 0: in a zone not known).
    */
   zone: number | null
-  /**
-   * Where it stands in that zone, in metres on the zone's plane, on a 2 m grid (so a walk tells little: what it
-   * is for, a part-time job's distance, needs no more); none until the zone tells it.
-   */
-  x: number | null
-  y: number | null
   bag: Load | null
   accountStorage: Load | null
   characterStorage: Load | null

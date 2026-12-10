@@ -335,6 +335,10 @@ message GameData {
   // Where the NPCs who give part-time jobs and the moon gates they send you to stand, by the internal name a job
   // names them with (ArbeitJob.npc, or `$moongate, <name>$` in its title). Since contract 1.21.
   map<string, PlaceSpot> place_spots = 55;
+  // The client's tables whose rows say when they open, where a row's start time could not be read: by table name,
+  // how many rows. An official build leaves those rows out (a row it cannot date is not shown); a local build keeps
+  // them. Empty: every row read. Since contract 1.21.
+  map<string, uint32> unread_start_rows = 56;
 }
 
 // A fixed place in a field zone. Since contract 1.21.
@@ -751,6 +755,8 @@ message Event {
     MapObjectGone map_object_gone = 24;
     // Since contract 1.21.
     PlaceSeen place_seen = 25;
+    // Since contract 1.21.
+    PositionGone position_gone = 26;
   }
 }
 
@@ -798,7 +804,17 @@ message EntityPosition {
   optional float heading = 5;
 }
 
-// Who is in our party, as far as they are in view (told whole, when it changes). Since contract 1.21.
+// An entity whose position was told left view (or the zone): where it is is not known any more, and its last
+// position must not be taken for where it is. It stays in the party (PartyMembers is what tells who is in it).
+// Since contract 1.21.
+message PositionGone {
+  // Packet time.
+  double t = 1;
+  uint64 id = 2;
+}
+
+// Who is in our party, of the players seen in this zone (told whole, when it changes); one who left view stays in
+// it (PositionGone tells that their place is not known). Since contract 1.21.
 message PartyMembers {
   // Packet time.
   double t = 1;

@@ -31,7 +31,7 @@ import type {
   TimelineDetail,
   UpdateState,
   WebAccess,
-  PlaceSpot,
+  PlaceBook,
 } from '@/types'
 
 /** The floating windows over the game (src/overlay/). */
@@ -109,7 +109,7 @@ export const api = {
   /** The recordings folder holds files. */
   hasCaptures: () => call<boolean>('has_captures'),
   gameNames: () => call<GameNames | null>('game_names'),
-  placeSpots: () => call<{ [key in string]: PlaceSpot }>('place_spots'),
+  placeSpots: () => call<PlaceBook>('place_spots'),
   iconsReady: () => call<boolean>('icons_ready'),
   /** Item icons drawn in grey with no dye though dyeable: their colours are not known. */
   dyeUnknownIcons: () => call<string[]>('dye_unknown_icons'),
