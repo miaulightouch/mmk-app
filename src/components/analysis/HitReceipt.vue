@@ -1,13 +1,13 @@
 <script setup lang="ts">
 // One hit's damage as a receipt: the base (attack × the skill's coefficient × its enhancement), a line per kind of
 // bonus with the effects behind it (their skill and stacks), what the game's flags add, the forecast, then the
-// target's own factor and what is left (the game rolls ±5%). Lines worked out from the data only are marked 推論.
+// target's own factor and what is left (within the game's own roll, the tables' variance). Lines worked out from the data only are marked 推論.
 // Each line starts with its icon where the game has one: the skill's on the base, an effect's (a rune's own for
 // what a rune puts on) on its source; a source with none keeps the room so the column stays straight.
 import { computed, ref } from 'vue'
 import IconOrSlot from '@/components/IconOrSlot.vue'
 import { compact, fmt } from '@/lib/format'
-import { STEP_NAME, STEP_NOTE, multiplies, pct, times, triggerName, type HitCalc } from '@/lib/hitCalc'
+import { STEP_NAME, STEP_NOTE, gapText, multiplies, pct, rollPct, times, triggerName, withinRoll, type HitCalc } from '@/lib/hitCalc'
 import { useNamesStore } from '@/stores/names'
 import { t } from '@/lib/i18n'
 import type { CalcSource } from '@/types'
@@ -26,7 +26,7 @@ const names = useNamesStore()
 const open = ref(true)
 const rest = computed(() => props.calc.rest)
 /** Within the game's own roll: the receipt adds up. */
-const fits = computed(() => rest.value >= 0.94 && rest.value <= 1.06)
+const fits = computed(() => withinRoll(props.calc, props.amount + props.absorbed))
 /** An effect's name; one the game gives none (a skill's season module) by what it is. */
 const sourceName = (kind: string, key: number) => (!key ? '—' : names.names.buffs[key] || (kind === 'skillBonus' ? t('analysis.skillModule') : names.buffName(key)))
 /** The skill behind a source, unless it bears the effect's own name (no need to say it twice). */
@@ -92,7 +92,7 @@ const iconColumn = computed(() => props.calc.steps.some((s) => s.sources.some((x
       <li flex flex-wrap items-baseline gap-x-2>
         <span w-24 shrink-0 font-sans text-text>{{ t('analysis.randomRollError') }}</span>
         <b :class="fits ? 'text-strong' : 'text-accent'">{{ times(rest) }}</b>
-        <span font-sans text-xs text-muted>{{ fits ? t('analysis.rollNote') : t('analysis.beyondRoll') }}</span>
+        <span font-sans text-xs text-muted>{{ t(fits ? 'analysis.rollNote' : 'analysis.beyondRoll', { n: rollPct(calc.variance) }) }}</span>
       </li>
       <li flex flex-wrap items-baseline gap-x-2 border-t border-line pt-0.5>
         <span w-24 shrink-0 font-sans text-strong>{{ t('analysis.actual') }}</span>
@@ -101,7 +101,7 @@ const iconColumn = computed(() => props.calc.steps.some((s) => s.sources.some((x
       </li>
     </ol>
     <ul v-if="calc.missing.length" font-sans text-xs text-muted flex flex-col>
-      <li v-for="(m, i) in calc.missing" :key="i">{{ t('analysis.unresolved', { m }) }}</li>
+      <li v-for="(m, i) in calc.missing" :key="i">{{ t('analysis.unresolved', { m: gapText(m) }) }}</li>
     </ul>
   </section>
 </template>

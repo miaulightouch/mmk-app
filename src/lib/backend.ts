@@ -133,7 +133,8 @@ export const api = {
   notifyDevice: (id: string, lang: Language, browser: string, prefs: DevicePrefs) =>
     call<void>('notify_device', { id, lang, browser, prefs }),
   /** Show what a notice looks like where `channels` say (the settings' 試發): not kept. */
-  notifyTry: (channels: Channel[]) => call<void>('notify_try', { channels }),
+  /** Where it could not be delivered (none: it went everywhere asked). */
+  notifyTry: (channels: Channel[]) => call<Channel[]>('notify_try', { channels }),
   /** The floating notice window (the app's own): the notices that came before its page listened. */
   overlayTake: (widget: OverlayWidget) => call<string[]>('overlay_take', { widget }),
   /** Open it to be placed: not pinned, with its handle. */
