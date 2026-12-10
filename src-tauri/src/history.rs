@@ -419,6 +419,8 @@ pub struct History {
     /// Fights being recorded, by id.
     live: Mutex<HashMap<u32, LiveRecord>>,
     jobs: Mutex<mpsc::Sender<Job>>,
+    /// Writes `index.json`, with no lock held while the disk is written: its content is taken under `saved`.
+    index: crate::fs::Writer,
 }
 
 impl History {
@@ -487,6 +489,7 @@ impl History {
         }
         let (tx, rx) = mpsc::channel();
         let h = Arc::new(Self {
+            index: crate::fs::Writer::new(dir.join(INDEX)),
             dir,
             region: region.into(),
             saved: Mutex::new(saved),
@@ -510,10 +513,8 @@ impl History {
         }
         h.recover();
         if found {
-            let saved = h.saved.lock();
-            if let Err(e) = h.write_index(&saved) {
-                crate::log::warn(format_args!("history: index: {e}"));
-            }
+            let taken = h.take_index(&h.saved.lock());
+            h.keep_index(taken);
         }
         h.prune();
         if h.saved.lock().iter().any(|s| s.rules < RULES_VERSION) {
@@ -552,7 +553,9 @@ impl History {
                         part: Some(part),
                     });
                 }
-                Ok(_) => crate::fs::remove("history", &part, false),
+                Ok(_) => {
+                    crate::fs::remove("history", &part, false);
+                }
                 Err(e) => {
                     crate::fs::set_aside(&part, "history", &e);
                 }
@@ -594,10 +597,8 @@ impl History {
         }
         if done > 0 {
             *self.last.lock() = None;
-            let saved = self.saved.lock();
-            if let Err(e) = self.write_index(&saved) {
-                crate::log::warn(format_args!("history: index: {e}"));
-            }
+            let taken = self.take_index(&self.saved.lock());
+            self.keep_index(taken);
             crate::log::info(format_args!(
                 "history: worked out {done} fights again by the current rules"
             ));
@@ -871,13 +872,16 @@ impl History {
         let mut saved = self.saved.lock();
         if self.deleted.lock().contains(&summary.id) {
             // Deleted while it was being written.
+            drop(saved);
             crate::fs::remove("history", &self.dir.join(&file), false);
             return Ok(());
         }
+        // A file it was saved in before, under another name: deleted once nothing is locked.
+        let mut replaced = None;
         if let Some(i) = saved.iter().position(|s| s.summary.id == summary.id) {
             let old = saved.remove(i);
             if old.file != file {
-                crate::fs::remove("history", &self.dir.join(old.file), false);
+                replaced = Some(self.dir.join(old.file));
             }
         }
         let mut last = self.last.lock();
@@ -894,7 +898,13 @@ impl History {
             bytes: data.len() as u64,
         });
         saved.sort_by(|a, b| a.summary.start.total_cmp(&b.summary.start));
-        self.write_index(&saved)
+        let taken = self.take_index(&saved);
+        drop(saved);
+        if let Some(old) = replaced {
+            crate::fs::remove("history", &old, false);
+        }
+        let (n, b) = taken?;
+        self.index.write(n, b).map_err(Msg::text)
     }
 
     fn name(&self, id: u32, name: &str, job: Option<u32>) -> Result<(), Msg> {
@@ -919,12 +929,19 @@ impl History {
         self.write(&p.meta, &snapshot, &events, p.count, summary)
     }
 
-    fn write_index(&self, saved: &[Saved]) -> Result<(), Msg> {
-        crate::fs::write_atomic(
-            &self.dir.join(INDEX),
-            &serde_json::to_vec(saved).map_err(Msg::text)?,
-        )
-        .map_err(Msg::text)
+    /// The index's content and its place in the order of writes: taken with `saved` locked.
+    fn take_index(&self, saved: &[Saved]) -> Result<(u64, Vec<u8>), Msg> {
+        Ok((
+            self.index.ticket(),
+            serde_json::to_vec(saved).map_err(Msg::text)?,
+        ))
+    }
+
+    /// Write what [`History::take_index`] took, with nothing locked; a failure is logged.
+    fn keep_index(&self, taken: Result<(u64, Vec<u8>), Msg>) {
+        if let Err(e) = taken.and_then(|(n, b)| self.index.write(n, b).map_err(Msg::text)) {
+            crate::log::warn(format_args!("history: index: {e}"));
+        }
     }
 
     /// Drop fights older than the days kept.
@@ -936,29 +953,33 @@ impl History {
     /// Delete the saved fights `doomed` picks; how many were.
     fn remove_where(&self, doomed: impl Fn(&FightSummary) -> bool) -> usize {
         let mut saved = self.saved.lock();
-        let before = saved.len();
+        // Deleted once nothing is locked: no longer listed, nothing reads them.
+        let mut gone = vec![];
         saved.retain(|s| {
-            let gone = doomed(&s.summary);
-            if gone {
-                crate::fs::remove("history", &self.dir.join(&s.file), false);
+            let doomed = doomed(&s.summary);
+            if doomed {
+                gone.push(self.dir.join(&s.file));
             }
-            !gone
+            !doomed
         });
-        let removed = before - saved.len();
-        if removed > 0 {
-            let mut last = self.last.lock();
-            if last
-                .as_ref()
-                .is_some_and(|(id, _)| !saved.iter().any(|s| s.summary.id == *id))
-            {
-                *last = None;
-            }
-            drop(last);
-            if let Err(e) = self.write_index(&saved) {
-                crate::log::warn(format_args!("history: index: {e}"));
-            }
+        if gone.is_empty() {
+            return 0;
         }
-        removed
+        let mut last = self.last.lock();
+        if last
+            .as_ref()
+            .is_some_and(|(id, _)| !saved.iter().any(|s| s.summary.id == *id))
+        {
+            *last = None;
+        }
+        drop(last);
+        let taken = self.take_index(&saved);
+        drop(saved);
+        for f in &gone {
+            crate::fs::remove("history", f, false);
+        }
+        self.keep_index(taken);
+        gone.len()
     }
 
     /// Delete saved fights by id; how many were.
