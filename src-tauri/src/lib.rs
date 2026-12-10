@@ -85,9 +85,15 @@ fn open_main_window(app: &AppHandle, gpu: bool) -> tauri::Result<()> {
             return Err(e);
         }
     };
+    let handle = app.clone();
     w.on_window_event(move |e| {
         if let tauri::WindowEvent::Destroyed = e {
             web::window_closed(n);
+            // Closing this window quits when the settings say so; closing any other (the panels over the game)
+            // never does, even when it was the last one open (main window in the tray).
+            if handle.state::<App>().config.lock().close_action == CloseAction::Exit {
+                handle.exit(0);
+            }
         }
     });
     Ok(())
@@ -1323,17 +1329,16 @@ pub fn run() {
         .build(context)
         .expect("error while running MMK")
         .run(|app, ev| match ev {
-            // The window was closed: keep running in the tray unless closing it should quit. Quitting from
-            // the tray or for an update asks with a code, and goes ahead.
+            // The last window was closed: keep running in the tray. That window may be the panels' (main window in
+            // the tray, a notice closed), so closing the main window quits through its own handler
+            // (open_main_window), as quitting from the tray or for an update does: with a code, and goes ahead.
             tauri::RunEvent::ExitRequested {
                 code: None, api, ..
             } => {
-                if app.state::<App>().config.lock().close_action == CloseAction::Tray {
-                    api.prevent_exit();
-                    // Where the window was, kept should MMK not get to quit normally.
-                    use tauri_plugin_window_state::AppHandleExt;
-                    let _ = app.save_window_state(WINDOW_STATE);
-                }
+                api.prevent_exit();
+                // Where the window was, kept should MMK not get to quit normally.
+                use tauri_plugin_window_state::AppHandleExt;
+                let _ = app.save_window_state(WINDOW_STATE);
             }
             // Keep the fight in progress; let the extensions keep what they keep.
             tauri::RunEvent::Exit => {
