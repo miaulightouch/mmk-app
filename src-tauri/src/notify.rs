@@ -217,6 +217,14 @@ impl NotifyConfig {
     }
 }
 
+/// What a barter product gives: the item as the game shows it (None: not known), and how many.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Got {
+    pub item: Option<String>,
+    pub amount: u32,
+}
+
 /// What a notice is about, with what its words need (game names stay as the game's client gives them).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(
@@ -226,13 +234,15 @@ impl NotifyConfig {
 )]
 pub enum Subject {
     Altering {
-        item: String,
+        /// As the game shows it (None: not known).
+        item: Option<String>,
         facility: String,
         end: f64,
     },
     /// A facility's queue is done: its last work item, of count in all.
     AlteringAll {
-        item: String,
+        /// As the game shows it (None: not known).
+        item: Option<String>,
         facility: String,
         count: u32,
         end: f64,
@@ -246,7 +256,7 @@ pub enum Subject {
         reset: f64,
     },
     Barter {
-        items: Vec<String>,
+        items: Vec<Got>,
     },
     Quest {
         /// As the game shows it (`rules::game_text`).
@@ -362,7 +372,6 @@ fn altering(
                     .get(&id)
                     .map(|i| i.name.clone())
                     .filter(|n| !n.is_empty())
-                    .unwrap_or_else(|| format!("#{id}"))
             };
             if let Some(lead) = all {
                 out.push(Planned {
@@ -480,22 +489,15 @@ fn push_restock(
     out: &mut Vec<Planned>,
 ) {
     for (reset, products) in by_reset {
-        let mut items: Vec<String> = products
+        let mut items: Vec<Got> = products
             .iter()
-            .map(|pr| {
-                let item = if pr.item.is_empty() {
-                    format!("#{}", pr.key)
-                } else {
-                    pr.item.clone()
-                };
-                if pr.amount > 1 {
-                    format!("{item} ×{}", pr.amount)
-                } else {
-                    item
-                }
+            .map(|pr| Got {
+                item: (!pr.item.is_empty()).then(|| pr.item.clone()),
+                amount: pr.amount,
             })
             .collect();
-        items.dedup();
+        // The same item from two products is said once; two not known may be two items, so both are said.
+        items.dedup_by(|a, b| a.item.is_some() && a == b);
         let at = reset as f64;
         out.push(Planned {
             key: format!("barter:{who}:{reset}"),
@@ -709,8 +711,14 @@ fn some_of(items: &[String], lang: Language) -> String {
     }
 }
 
+/// A name the game gives, or the words for one not known.
+fn named(name: &Option<String>, lang: Language) -> String {
+    name.clone()
+        .unwrap_or_else(|| text(lang, "common.nameUnknown", &[]))
+}
+
 /// Title and body of `s`, sent for `character` at `at`, in `lang` (`Auto` and `Region` must be resolved first).
-/// The texts are `notice.…` in src/locales.
+/// The texts are `notice.…` in src/locales, and the few shared with the pages (tools/gen-rust-locales.mjs).
 pub fn words(s: &Subject, character: &str, at: f64, lang: Language) -> (String, String) {
     let who = character;
     match s {
@@ -729,6 +737,7 @@ pub fn words(s: &Subject, character: &str, at: f64, lang: Language) -> (String, 
                     &[("who", who), ("facility", facility)],
                 )
             };
+            let item = named(item, lang);
             let item = [("item", item.as_str())];
             if soon {
                 let left = duration(*end - at, lang);
@@ -751,12 +760,13 @@ pub fn words(s: &Subject, character: &str, at: f64, lang: Language) -> (String, 
             end,
         } => {
             let soon = *end - at >= 60.0;
+            let item = named(item, lang);
             // The facility's name leads (the queue); without it, the last item stands for it.
-            let what = if facility.is_empty() { item } else { facility };
+            let what = if facility.is_empty() { &item } else { facility };
             let detail = text(
                 lang,
                 "notice.alteringAll.detail",
-                &[("who", who), ("count", &count.to_string()), ("item", item)],
+                &[("who", who), ("count", &count.to_string()), ("item", &item)],
             );
             if soon {
                 let left = duration(*end - at, lang);
@@ -792,7 +802,22 @@ pub fn words(s: &Subject, character: &str, at: f64, lang: Language) -> (String, 
             )
         }
         Subject::Barter { items } => {
-            let list = some_of(items, lang);
+            let items: Vec<String> = items
+                .iter()
+                .map(|g| {
+                    let name = named(&g.item, lang);
+                    if g.amount > 1 {
+                        text(
+                            lang,
+                            "common.countOf",
+                            &[("name", &name), ("n", &g.amount.to_string())],
+                        )
+                    } else {
+                        name
+                    }
+                })
+                .collect();
+            let list = some_of(&items, lang);
             // Limited per account: for whichever character is played.
             let who = if who.is_empty() {
                 text(lang, "notice.barter.accountWide", &[])
@@ -1177,6 +1202,93 @@ mod tests {
     }
 
     #[test]
+    fn the_same_item_is_said_once_and_items_not_known_each() {
+        let product = |key: u32, item: &str| BarterProduct {
+            key,
+            item: item.into(),
+            amount: 1,
+            ..Default::default()
+        };
+        let products = [
+            product(1, "藥水"),
+            product(2, "藥水"),
+            product(3, ""),
+            product(4, ""),
+        ];
+        let mut out = vec![];
+        push_restock(
+            HashMap::from([(1_800_000_000, products.iter().collect())]),
+            "101",
+            "甲",
+            &mut out,
+        );
+        let unknown = Got {
+            item: None,
+            amount: 1,
+        };
+        assert_eq!(
+            out[0].subject,
+            Subject::Barter {
+                items: vec![
+                    Got {
+                        item: Some("藥水".into()),
+                        amount: 1
+                    },
+                    unknown.clone(),
+                    unknown
+                ]
+            }
+        );
+    }
+
+    #[test]
+    fn a_name_the_game_does_not_give_is_said_as_unknown_not_as_its_key() {
+        let barter = Subject::Barter {
+            items: vec![
+                Got {
+                    item: None,
+                    amount: 3,
+                },
+                Got {
+                    item: Some("藥水".into()),
+                    amount: 1,
+                },
+            ],
+        };
+
+        assert_eq!(
+            words(&barter, "甲", NOW, Language::ZhTw).1,
+            "甲：（名稱未知） ×3、藥水"
+        );
+        assert_eq!(
+            words(&barter, "甲", NOW, Language::Ja).1,
+            "甲：（名称不明） ×3、藥水"
+        );
+        assert_eq!(
+            words(&barter, "甲", NOW, Language::En).1,
+            "甲: (name unknown) ×3, 藥水"
+        );
+        let one = Subject::Altering {
+            item: None,
+            facility: String::new(),
+            end: NOW,
+        };
+        assert_eq!(
+            words(&one, "甲", NOW, Language::ZhTw).0,
+            "加工完成：（名稱未知）"
+        );
+        let all = Subject::AlteringAll {
+            item: None,
+            facility: String::new(),
+            count: 2,
+            end: NOW,
+        };
+        let (title, body) = words(&all, "甲", NOW, Language::En);
+        assert_eq!(title, "All processing done: (name unknown)");
+        assert_eq!(body, "甲 · 2 in all, the last (name unknown)");
+    }
+
+    #[test]
     fn a_processing_job_is_told_when_it_is_done() {
         let altering = AlteringState {
             queues: vec![AlteringQueueState {
@@ -1429,7 +1541,10 @@ mod tests {
         assert_eq!(
             barter[0].subject,
             Subject::Barter {
-                items: vec!["藥水".into()]
+                items: vec![Got {
+                    item: Some("藥水".into()),
+                    amount: 1
+                }]
             }
         );
         assert_eq!(
@@ -1442,7 +1557,10 @@ mod tests {
         assert_eq!(
             barter[1].subject,
             Subject::Barter {
-                items: vec!["礦石 ×5".into()]
+                items: vec![Got {
+                    item: Some("礦石".into()),
+                    amount: 5
+                }]
             }
         );
         assert_eq!(
