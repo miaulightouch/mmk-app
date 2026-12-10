@@ -2,7 +2,8 @@
 // by shape (paths, hosts, credentials, directories that must not exist). Rules naming specific things live
 // outside this repository.
 //   node tools/public-scan.mjs              the tracked files of the working tree
-//   node tools/public-scan.mjs --history    also every line ever added on any ref of this clone (a fresh clone: its one commit)
+//   node tools/public-scan.mjs --history    also every line ever added on any ref of this clone (a fresh clone: its one commit),
+//                                           and every commit's author / committer / trailer email
 //   node tools/public-scan.mjs --strict     the "pending" list fails too (it is only reported by default)
 //   node tools/public-scan.mjs --pre-push [remote url]   git pre-push hook mode (reads the refs from stdin): only what the
 //                                           push would send is scanned: added lines, new paths, commit messages, ref names; always strict
@@ -72,6 +73,27 @@ if (extraPath) {
   )
 }
 
+// Emails in commit metadata (author, committer, and every address in the message, e.g. Co-authored-by trailers): only placeholder, GitHub-noreply
+// and bot addresses may appear; a personal address in a commit is public once pushed (a squash merge copies trailers).
+const EMAIL_RULE = { id: 'email', tier: 'block', re: /(?!)/, why: 'personal email in commit metadata (allowed: users.noreply.github.com, noreply@github.com, noreply@anthropic.com)' }
+RULES.push(EMAIL_RULE)
+const EMAIL_OK = /@users\.noreply\.github\.com$|^(noreply@github\.com|noreply@anthropic\.com)$/i
+// Any address-shaped text; a final alphabetic label keeps `pkg@1.2.3` out.
+const EMAIL_RE = /[^\s<>@,;()'"`]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g
+/** Check the identities and trailer emails of the commits `git log <revs>` lists. */
+const BASELINE = new URL('./commit-email-baseline.txt', import.meta.url) // full hashes already public before the rule existed (history mode only)
+const baseline = new Set(readFileSync(BASELINE, 'utf8').split('\n').map((l) => l.trim()).filter((l) => /^[0-9a-f]{40}$/.test(l)))
+const scanCommitEmails = (revs, tag) => {
+  for (const c of git('log', '--format=%H%x1f%ae%x1f%ce%x1f%B%x1e', ...revs).split('\x1e')) {
+    const [full, ae, ce, body = ''] = c.trim().split('\x1f')
+    if (!full || (tag === 'history' && baseline.has(full))) continue
+    const h = full.slice(0, 7)
+    const found = [ae, ce]
+    found.push(...(body.match(EMAIL_RE) ?? [])) // the whole message: trailers (indented ones too, as in a squash body) and free text
+    for (const e of new Set(found)) if (e && !EMAIL_OK.test(e)) add(EMAIL_RULE, `${tag}:${h}`, 0, e)
+  }
+}
+
 const SKIP = /\.(png|ico|mp4|ttf|woff2?)$/i
 const git = (...a) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 1 << 30 })
 
@@ -103,6 +125,7 @@ const scanPush = () => {
   }
   if (!revArgs.length) return
   const revs = [...new Set(revArgs), '--not', '--remotes'] // what is not already on a remote
+  scanCommitEmails(revs, 'push')
   for (const m of git('log', '--format=%B%x00', ...revs).split('\0')) scan('commit-message', m, () => 0)
   let file = ''
   for (const l of git('log', '-p', '-U0', '--no-color', '--format=@@commit %h', ...revs).split('\n')) {
@@ -122,6 +145,7 @@ for (const f of git('ls-files', '-z').split('\0').filter(Boolean)) {
 }
 
 if (history) {
+  scanCommitEmails(['HEAD'], 'history') // this checkout's own history: a PR is checked for its commits, other branches by their own PRs
   // Every line ever added on any ref, with the file it went into.
   let file = ''
   for (const l of git('log', '--all', '-p', '-U0', '--no-color', '--format=@@commit %h').split('\n')) {
