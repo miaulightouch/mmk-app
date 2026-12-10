@@ -81,8 +81,11 @@ fn write(level: &str, msg: Arguments) {
             .ok();
     }
     let Some(l) = g.as_mut() else { return };
-    if l.file.write_all(line.as_bytes()).is_ok() {
-        l.len += line.len() as u64;
+    match l.file.write_all(line.as_bytes()) {
+        Ok(()) => l.len += line.len() as u64,
+        // The line is not lost from stderr (a release build has none open: then it is lost, and only this says so
+        // where a console is attached).
+        Err(e) => eprint!("log: {e}: {line}"),
     }
 }
 
