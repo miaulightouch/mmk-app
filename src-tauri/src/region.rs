@@ -10,8 +10,28 @@
 //! followed last.
 use std::path::{Path, PathBuf};
 
-/// The services, by their stable short id (the contract's `Client.region`).
+/// The services, by their stable short id (the contract's `Region`, in [`to_v1`] / [`of_v1`]).
 pub const REGIONS: [&str; 2] = ["tw", "jp"];
+
+/// The contract's value for a service id ([`REGIONS`]; any other: UNSPECIFIED).
+pub fn to_v1(id: &str) -> mmk_proto::v1::Region {
+    use mmk_proto::v1::Region as R;
+    match known(id) {
+        Some("tw") => R::Tw,
+        Some("jp") => R::Jp,
+        _ => R::Unspecified,
+    }
+}
+
+/// The service id ([`REGIONS`]) of the contract's value; None for UNSPECIFIED.
+pub fn of_v1(r: mmk_proto::v1::Region) -> Option<&'static str> {
+    use mmk_proto::v1::Region as R;
+    match r {
+        R::Tw => Some("tw"),
+        R::Jp => Some("jp"),
+        R::Unspecified => None,
+    }
+}
 /// `Config::region` that follows the client running.
 pub const AUTO: &str = "auto";
 

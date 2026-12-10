@@ -63,7 +63,7 @@ pub struct ActorView {
     pub hits: u32,
     pub crits: u32,
     /// Hits with the 強擊, the 連擊 and the 追擊 flag. 追擊 is taken to be the DoubleHit flag (INFERRED: a
-    /// character's DoubleHit points go with its rate of it, r ≈ 0.55 against ≈ 0.05 for AdditionalHit, but the game's
+    /// character's DoubleHit points go with its rate of it, r ≈ 0.55 against ≈ 0.05 for the Additional flag, but the game's
     /// 追擊 numbers are not yet matched to it hit by hit; the 追擊率 card says so; the core's hit notes say how to confirm).
     pub powerful: u32,
     pub rapid: u32,
@@ -678,7 +678,7 @@ mod tests {
             t,
             src,
             dst: 9,
-            skill: 7,
+            source: crate::source_of(7),
             amount,
             flags: 1,
             ..Default::default()
@@ -905,7 +905,7 @@ mod tests {
                 t: 0.1,
                 src,
                 dst: 1000 + dst,
-                skill,
+                source: crate::source_of(skill),
                 amount,
                 ..Default::default()
             })));

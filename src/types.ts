@@ -50,7 +50,7 @@ export type ActorView = {
   crits: number
   /**
    * Hits with the 強擊, the 連擊 and the 追擊 flag. 追擊 is taken to be the DoubleHit flag (INFERRED: a
-   * character's DoubleHit points go with its rate of it, r ≈ 0.55 against ≈ 0.05 for AdditionalHit, but the game's
+   * character's DoubleHit points go with its rate of it, r ≈ 0.55 against ≈ 0.05 for the Additional flag, but the game's
    * 追擊 numbers are not yet matched to it hit by hit; the 追擊率 card says so; the core's hit notes say how to confirm).
    */
   powerful: number
@@ -353,14 +353,24 @@ export type HitCalc = {
 }
 
 /**
- * A known gap in a hit's working out. The UI says it in its language (`analysis.gap*`); only the core's own notes
- * come as text.
+ * A known gap in a hit's working out. The UI says it in its language (`analysis.gap*`, `analysis.note*`).
  */
 export type CalcGap =
   | { kind: 'manyCoefs' }
   | { kind: 'gradeNotInTable'; grade: number }
   | { kind: 'gradeUnknown' }
-  | { kind: 'note'; note: string }
+  | { kind: 'note'; note: CalcNote }
+
+/**
+ * Why a calculation rule is only partly known ([v1::CalcNote]): the UI words it (`analysis.note*`).
+ */
+export type CalcNote =
+  | 'factorSourceUnknown'
+  | 'coefFromExplosion'
+  | 'enhanceFromBaseSkill'
+  | 'seasonModuleRateUnread'
+  | 'basicAttackStagesShareId'
+  | 'killingHitCappedByHp'
 
 export type CalcStep = {
   kind: StepKind
@@ -384,7 +394,7 @@ export type StepKind =
   | 'skillBonus'
   | 'measured'
   | 'crit'
-  | 'multiHit'
+  | 'multiStrike'
   | 'counter'
   | 'rapid'
   | 'break'
@@ -1140,7 +1150,7 @@ export type GameNames = {
   /**
    * Daily and weekly missions by mission key.
    */
-  missions: { [key in number]: MissionInfo }
+  missions: { [key in number]: MissionEntry }
   /**
    * Abyss dungeon seasons' names by key.
    */
@@ -1168,7 +1178,7 @@ export type GameNames = {
   /**
    * When each raid rotation runs, a week at a time, earliest first.
    */
-  raidSchedules: Array<RaidSchedule>
+  raidSchedules: Array<RaidRotation>
   /**
    * Limits of black hole entries, once read.
    */
@@ -1221,21 +1231,17 @@ export type GameNames = {
    */
   runeIcons: { [key in number]: string }
   /**
-   * What the altering facilities make, by `AlteringWorkState.item`.
+   * What the altering facilities make, by `AlterStationWork.item`.
    */
   alteringItems: { [key in number]: AlteringItem }
   /**
-   * The altering facilities' names as the game shows them, by `AlteringFacility` (missing: not known).
+   * The altering facilities' names as the game shows them, by `AlterStation` (missing: not known).
    */
-  alteringFacilities: Partial<Record<AlteringFacility, string>>
+  alteringFacilities: Partial<Record<AlterStation, string>>
   /**
-   * The altering facilities' icons (`icon://localhost/facility/<name>.png`), by `AlteringFacility` (missing: none read).
+   * The altering facilities' icons (`icon://localhost/facility/<name>.png`), by `AlterStation` (missing: none read).
    */
-  alteringFacilityIcons: Partial<Record<AlteringFacility, string>>
-  /**
-   * Words in a quest's text as the game shows them, by marker (`world,<area>`, `fakeitem,<id>`).
-   */
-  questWords: { [key in string]: string }
+  alteringFacilityIcons: Partial<Record<AlterStation, string>>
   /**
    * The side quests' categories (`Epic`, `Guide`, …), by `QuestState.name`.
    */
@@ -1251,11 +1257,11 @@ export type GameNames = {
   /**
    * Every consumable (`ItemStockState.key`): its name and icon.
    */
-  items: { [key in number]: ItemInfo }
+  items: { [key in number]: ItemLabel }
   /**
    * The moneys (`MoneyStockState.money`): name and icon.
    */
-  moneys: { [key in number]: ItemInfo }
+  moneys: { [key in number]: ItemLabel }
   /**
    * The client's own words for the app's labels, by term id (`GameData.ui_terms`).
    */
@@ -1279,7 +1285,7 @@ export type GameNames = {
 /**
  * A daily or weekly mission as the client describes it.
  */
-export type MissionInfo = {
+export type MissionEntry = {
   title: string
   description: string
   /**
@@ -1364,7 +1370,7 @@ export type AbyssSchedule = {
   maxWeeklyRewards: number
 }
 
-export type RaidSchedule = {
+export type RaidRotation = {
   /**
    * When it runs (Unix seconds).
    */
@@ -1395,7 +1401,7 @@ export type ArbeitInfo = {
    */
   place: string
   kind: ArbeitKind
-  difficulty: ArbeitDifficulty
+  difficulty: PartTimeLevel
   /**
    * What it is about (empty for some).
    */
@@ -1407,7 +1413,7 @@ export type ArbeitInfo = {
  */
 export type ArbeitKind = 'unknown' | 'basic' | 'dayOfWeek' | 'special'
 
-export type ArbeitDifficulty = 'unknown' | 'easy' | 'normal' | 'hard'
+export type PartTimeLevel = 'unknown' | 'easy' | 'normal' | 'hard'
 
 /**
  * A fixed place in a field zone (metres on the zone's plane, as `PlaceBook.at` is).
@@ -1524,7 +1530,7 @@ export type AlteringItem = {
 /**
  * An item's or a money's name and icon.
  */
-export type ItemInfo = {
+export type ItemLabel = {
   /**
    * As the game shows it ('': not known).
    */
@@ -1553,7 +1559,7 @@ export type Recipe = {
    */
   amount: number
   /**
-   * The altering facility (`AlteringFacility` number) it is made at; 0: crafting.
+   * The altering facility (`AlterStation` number) it is made at; 0: crafting.
    */
   facility: number
   /**
@@ -1590,8 +1596,8 @@ export type CharacterProgress = {
    * When they were last told (Unix seconds).
    */
   updated: number
-  daily: Array<MissionState>
-  weekly: Array<MissionState>
+  daily: Array<MissionProgress>
+  weekly: Array<MissionProgress>
   /**
    * Milestone rewards taken (milestone numbers).
    */
@@ -1612,7 +1618,7 @@ export type CharacterProgress = {
 /**
  * One mission: its mission key (names and goals are in `GameNames::missions`).
  */
-export type MissionState = {
+export type MissionProgress = {
   key: number
   count: number
   /**
@@ -1657,7 +1663,7 @@ export type Records = {
   /**
    * What the altering (processing) facilities are making, once told.
    */
-  altering: AlteringState | null
+  altering: AlterStationState | null
   /**
    * The quests the game's quest log lists (not the part-time jobs), once told.
    */
@@ -1784,17 +1790,17 @@ export type BarterPurchaseState = {
 /**
  * The altering facilities, each with its queue (names in `GameNames::altering_items`).
  */
-export type AlteringState = { queues: Array<AlteringQueueState> }
+export type AlterStationState = { queues: Array<AlteringQueueState> }
 
 export type AlteringQueueState = {
-  facility: AlteringFacility
+  facility: AlterStation
   /**
    * In the order they are made: each starts when the one before it ends. One done stays until its result is taken.
    */
-  works: Array<AlteringWorkState>
+  works: Array<AlterStationWork>
 }
 
-export type AlteringWorkState = {
+export type AlterStationWork = {
   /**
    * What it makes (`GameNames::altering_items`).
    */
@@ -1809,7 +1815,7 @@ export type AlteringWorkState = {
 /**
  * An altering facility, by what it works.
  */
-export type AlteringFacility = 'unknown' | 'metal' | 'wood' | 'cloth' | 'leather' | 'medicine' | 'food'
+export type AlterStation = 'unknown' | 'metal' | 'wood' | 'cloth' | 'leather' | 'medicine' | 'food'
 
 /**
  * What the character holds: items by kind, and money.
@@ -1872,7 +1878,7 @@ export type HeldEquipmentState = {
 /**
  * Where an item is held (`unknown`: not told).
  */
-export type ItemPlace = 'unknown' | 'bag' | 'accountStorage' | 'characterStorage'
+export type ItemPlace = 'unknown' | 'bag' | 'accountChest' | 'characterChest'
 
 /**
  * One effect, as the game words it, and what it does to damage where known.
@@ -1906,9 +1912,9 @@ export type Socketable = {
   icon: string
   rune: boolean
   /**
-   * As the game numbers it; missing: not read.
+   * Its rarity (`unknown`: not read, or one the contract has no value for).
    */
-  rarity: number | null
+  rarity: Rarity
   effects: Array<GearEffect>
 }
 
@@ -1982,9 +1988,9 @@ export type QuestObjectiveState = {
 }
 
 /**
- * The client's quest types (`main`, `side`, `lowMain`, `event`).
+ * The quest kinds (`main`, `side`, `subMain`, `event`).
  */
-export type QuestKind = 'unknown' | 'main' | 'side' | 'lowMain' | 'event'
+export type QuestKind = 'unknown' | 'main' | 'side' | 'subMain' | 'event'
 
 /**
  * Where a quest is (`open`: not accepted).
@@ -2072,7 +2078,7 @@ export type MissionRow = {
    */
   count: number
   /**
-   * The count it takes (`MissionInfo.goal`); None when the game data does not give it (no such mission, or a goal
+   * The count it takes (`MissionEntry.goal`); None when the game data does not give it (no such mission, or a goal
    * of 0): not made up.
    */
   goal: number | null
@@ -2085,7 +2091,7 @@ export type MissionRow = {
    */
   rewarded: boolean
   /**
-   * The membership it needs (`MissionInfo.membership`; 0: none).
+   * The membership it needs (`MissionEntry.membership`; 0: none).
    */
   membership: number
   /**
@@ -2232,7 +2238,7 @@ export type ArbeitRow = {
    */
   reward: string
   kind: ArbeitKind
-  difficulty: ArbeitDifficulty
+  difficulty: PartTimeLevel
   status: ArbeitStatus
   rewarded: boolean
   /**
@@ -2455,14 +2461,14 @@ export type RuneEnhanceStep = {
    * What one try costs.
    */
   gold: number
-  materials: Array<EnhanceMaterial>
+  materials: Array<UpgradeMaterial>
   /**
    * What a try may also use (not part of its cost); missing: this step cannot use one.
    */
-  catalyst: EnhanceMaterial | null
+  catalyst: UpgradeMaterial | null
 }
 
-export type EnhanceMaterial = {
+export type UpgradeMaterial = {
   /**
    * The item's key (`GameNames.items`).
    */
@@ -2592,6 +2598,11 @@ export type ExtensionInfo = {
    * Why it is not in use.
    */
   error: string | null
+  /**
+   * Its texts ([`Manifest::locales`]): `name`, `description`, the pages' titles and the hooks' names and
+   * descriptions are keys of these. Empty for one that could not be read, whose `name` is its file's name.
+   */
+  locales: Record<string, Record<string, string>>
 }
 
 /**

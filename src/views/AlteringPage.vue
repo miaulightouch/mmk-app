@@ -13,7 +13,7 @@ import { iconUrl } from '@/lib/backend'
 import { t } from '@/lib/i18n'
 import { useNamesStore } from '@/stores/names'
 import { useProgressStore } from '@/stores/progress'
-import type { AlteringFacility } from '@/types'
+import type { AlterStation } from '@/types'
 import CharacterPicker from '@/components/CharacterPicker.vue'
 import { usePickedCharacter } from '@/lib/pickedCharacter'
 
@@ -28,9 +28,9 @@ const { pick, char } = usePickedCharacter(chars)
 const altering = computed(() => char.value?.records?.altering ?? null)
 const board = computed(() => altering.value && facilities(altering.value, names.names, now.value))
 
-const facilityName = (f: AlteringFacility) => nameOf(names.names, f)
+const facilityName = (f: AlterStation) => nameOf(names.names, f)
 // The facility's own icon, where the game data names one and it loads (`IconOrSlot`); none else (no stand-in).
-const facilityIcon = (f: AlteringFacility) => {
+const facilityIcon = (f: AlterStation) => {
   const n = facilityIconName(names.names, f)
   return names.iconsReady && n ? iconUrl('facility', n) : ''
 }

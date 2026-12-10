@@ -729,10 +729,15 @@ impl Ctx {
                 crate::log::warn(format_args!("core callback: {l}"));
             }
             if self.stop.load(Ordering::Relaxed) && !stopping {
-                // What the core still has comes in after it stops capturing; fed packets (a replay) end the same
-                // way, so what the core held back for packets to come is handed over.
+                // What the core still has comes in after it stops capturing; fed packets (a replay) are ended
+                // instead, so what the core held back for packets to come is handed over.
                 stopping = true;
-                if let Err(e) = dec.ask(request::Kind::StopCapture(v1::StopCapture {})) {
+                let stop = match &*src {
+                    Packets::Live(_) => dec.ask(request::Kind::StopCapture(v1::StopCapture {})),
+                    #[cfg(feature = "dev")]
+                    Packets::Replay(_) => dec.end_feed(),
+                };
+                if let Err(e) = stop {
                     crate::log::warn(format_args!("core: stop: {e}"));
                 }
             }
@@ -1055,10 +1060,10 @@ fn unreadable_warning(unreadable: u64, messages: u64) -> Option<String> {
         .then(|| format!("{unreadable} / {messages}"))
 }
 
-/// A fight is going on at `now`: `current` has hits, the last less than `idle` seconds ago (a fight is closed only
-/// by the first hit after that, or a change of zone).
+/// A fight is going on at `now`: `current` has hits, the last that keeps it going less than `idle` seconds ago (a
+/// fight is closed only by the first hit after that, or a change of zone).
 fn in_combat(current: &mmk_meter::Fight, idle: f64, now: f64) -> bool {
-    !current.is_empty() && now - current.last < idle
+    !current.is_empty() && now - current.active < idle
 }
 
 #[cfg(test)]
@@ -1109,16 +1114,22 @@ mod tests {
     }
 
     #[test]
-    fn a_fight_goes_on_until_the_idle_time_after_its_last_hit() {
+    fn a_fight_goes_on_until_the_idle_time_after_its_last_hit_that_keeps_it_going() {
         let mut f = mmk_meter::Fight::new(1, None);
         assert!(!super::in_combat(&f, 20.0, 100.0), "no hits yet");
-        (f.start, f.last) = (Some(100.0), 105.0);
+        // A later hit that does not keep it going (another player's, in a field) counts for nothing here.
+        (f.start, f.active, f.last) = (Some(100.0), 105.0, 115.0);
         assert!(super::in_combat(&f, 20.0, 124.9));
         assert!(!super::in_combat(&f, 20.0, 125.0));
     }
 
     fn flow(client_port: u32) -> v1::Flow {
-        let ep = |ip, port| Some(v1::Endpoint { ip, port });
+        let ep = |ip, port| {
+            Some(v1::Endpoint {
+                addr: Some(v1::endpoint::Addr::V4(ip)),
+                port,
+            })
+        };
         v1::Flow {
             server: ep(0x0a00_0001, 16000),
             client: ep(0x0a00_0002, client_port),

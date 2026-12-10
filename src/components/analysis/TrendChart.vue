@@ -142,7 +142,7 @@ const { schedule } = useCanvas(canvas, ({ w, h, begin }) => {
   ctx.restore()
 
   drawYGrid(ctx, plot, ya.hi, 4, t, ya.lo)
-  drawXLabels(ctx, ax.from, ax.to, Math.max(3, Math.floor(w / 70)), X, h - PAD.b + 6, t)
+  drawXLabels(ctx, ax.from, ax.to, X, h - PAD.b + 6, t)
 
   // Lines; the first over the area it fills (one player). Zoomed into the values, what is past the plot's top or
   // bottom is cut off too.

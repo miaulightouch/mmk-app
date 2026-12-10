@@ -146,10 +146,14 @@ impl Tracker {
             }
             _ => true,
         });
-        let raw = b
-            .message
-            .as_ref()
-            .map(|m| (m.t, m.flow.unwrap_or_default(), m.kind, m.body.as_deref()));
+        let raw = b.message.as_ref().map(|m| {
+            (
+                m.t,
+                m.flow.clone().unwrap_or_default(),
+                m.kind,
+                m.body.as_deref(),
+            )
+        });
         self.ext.process(raw, &mut evs);
         let mut c = self.count(&mut evs);
         c.progress |= told;
@@ -174,14 +178,16 @@ impl Tracker {
             let tracker = this.clone();
             dec.set_rewriter(Some(Box::new(move |m: v1::GameMessage| {
                 let flow = m.flow.unwrap_or_default();
-                let out = tracker
-                    .lock()
-                    .ext
-                    .rewrite_message(m.t, flow, m.kind, m.body.as_deref());
+                let out = tracker.lock().ext.rewrite_message(
+                    m.t,
+                    flow.clone(),
+                    m.kind,
+                    m.body.as_deref(),
+                );
                 Some(
                     out.into_iter()
                         .map(|(kind, body)| v1::GameMessage {
-                            flow: Some(flow),
+                            flow: Some(flow.clone()),
                             kind,
                             body: Some(body),
                             t: m.t,
@@ -373,7 +379,7 @@ mod tests {
                 t,
                 src: 1,
                 dst: 9,
-                skill: 5,
+                source: mmk_meter::source_of(5),
                 amount: 10,
                 ..Default::default()
             })),
