@@ -394,6 +394,15 @@ message GameData {
   // of elements (the one it reads a hit's element in). The core uses it to tell which effect on the target a tick of
   // damage over time came from when the tick names none. Absent: no element. Since contract 1.22.
   map<uint32, uint32> buff_elements = 65;
+  // The status effects each skill puts on, by skill key (as Hit.source's skill): status effect keys (buffs). The core
+  // uses it to tell which effect a tick of damage over time came from when the tick names the skill instead of the
+  // effect. Absent: none known. Since contract 1.22.
+  map<uint32, EffectKeys> skill_buffs = 66;
+}
+
+// Status effect keys (GameData.buffs). Since contract 1.22.
+message EffectKeys {
+  repeated uint32 keys = 1;
 }
 
 // How many of one kind of GameData's names did not come out translated. Since contract 1.22.
