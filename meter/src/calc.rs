@@ -304,6 +304,9 @@ pub struct HitCalc {
     pub target: Option<f64>,
     /// actual / (predicted × target): what is left, the game's ±variance included.
     pub rest: f64,
+    /// The game's own roll on every hit, ± this fraction of it (the tables' `variance`): a `rest` within it is the
+    /// roll, beyond it something not worked out.
+    pub variance: f64,
     /// Known gaps.
     pub missing: Vec<CalcGap>,
     /// The measured case the hit fits, (skill, case, scale): it learns a target factor of its own. Its kind's
@@ -630,6 +633,7 @@ pub(crate) fn work_out(d: &CalcData, h: &HitIn, actual: u64) -> Option<HitCalc> 
         defence: def.and(h.defence),
         target: None,
         rest: round(rest, 4),
+        variance: d.variance,
         missing,
         own,
     })
@@ -792,7 +796,8 @@ mod tests {
     fn data() -> CalcData {
         let mut d = CalcData {
             defence: 0.5,
-            variance: 0.05,
+            // Not a value any game table is known to have, so a fixed number in its place would show.
+            variance: 0.07,
             ..Default::default()
         };
         d.coefs.insert(7, vec![2.0]);
@@ -858,6 +863,8 @@ mod tests {
             fresh: &[],
         };
         let c = work_out(&d, &h, 20_000).unwrap();
+        // The roll is the tables' own, carried for the receipt.
+        assert_eq!(c.variance, d.variance);
         assert_eq!((c.coef, c.enhance, c.base), (2.0, 1.5, 3000.0));
         let kinds: Vec<(StepKind, f64, bool)> = c
             .steps
@@ -1178,6 +1185,7 @@ mod tests {
                 defence: None,
                 target: None,
                 rest: 0.0,
+                variance: 0.05,
                 missing: vec![],
                 own: None,
             })
@@ -1223,6 +1231,7 @@ mod tests {
                 defence: Some(1),
                 target: None,
                 rest: 0.0,
+                variance: 0.05,
                 missing: vec![],
                 own: None,
             })
@@ -1346,6 +1355,7 @@ mod tests {
                 defence: Some(1),
                 target: None,
                 rest: 0.0,
+                variance: 0.05,
                 missing: vec![],
                 own,
             })
