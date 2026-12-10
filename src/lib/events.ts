@@ -11,7 +11,7 @@ import { useNotifyStore } from '@/stores/notify'
 import { usePrefsStore } from '@/stores/prefs'
 import { useProgressStore } from '@/stores/progress'
 import type { BarterTrack, Character, ChatHeard, FightSummary, MeterView, Notification, Prefs, Progress, Status } from '@/types'
-import { report, showProblem } from '@/lib/report'
+import { problemGone, report, showProblem } from '@/lib/report'
 
 export async function connect() {
   const app = useAppStore()
@@ -70,6 +70,7 @@ export async function connect() {
     // A notice, in this device's language; the list again after a reconnect (lib/web.ts).
     listen<Notification>('notify', (n) => notify.hear(n)),
     listen<{ where: string; message: string }>('problem', showProblem),
+    listen<string>('problem-gone', problemGone),
     listen('notices', () => notify.load()),
     // Changed outside the settings page (`MMK.exe --web on|off`).
     listen('config', async () => (app.config = await api.getConfig())),

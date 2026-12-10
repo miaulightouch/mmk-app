@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { dismissProblems, problems, report, showProblem } from '../report'
+import { dismissProblems, problemGone, problems, report, showProblem } from '../report'
 
 afterEach(() => {
   dismissProblems()
@@ -30,4 +30,12 @@ test('a failure the backend tells is kept for the status bar, once while it last
     ['save', 'disk full'],
     ['err.progress.unreadable', 'progress.json'],
   ])
+})
+
+test('a failure the backend says is over leaves the list, the others stay', () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  report('save', { show: true })(new Error('disk full'))
+  showProblem({ where: 'err.progress.unreadable', message: 'progress.json' })
+  problemGone('err.progress.unreadable')
+  expect(problems.value.map((p) => p.where)).toEqual(['save'])
 })

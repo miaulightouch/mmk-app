@@ -750,6 +750,11 @@ impl Ctx {
                         match joined {
                             Some(joined) => {
                                 crate::progress::save(&path, &joined);
+                                crate::web::emit(
+                                    &self.app,
+                                    "problem-gone",
+                                    "err.progress.unreadable",
+                                );
                                 p = joined;
                             }
                             None => crate::web::emit(

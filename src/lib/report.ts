@@ -29,6 +29,11 @@ export function showProblem(p: { where: string; message: string }) {
   problems.value = [...problems.value.filter((x) => x.where !== p.where), { ...p, at: Date.now() }].slice(-KEEP)
 }
 
+/** A failure the backend told is over (`problem-gone`, with its key): its entry goes. */
+export function problemGone(where: string) {
+  problems.value = problems.value.filter((x) => x.where !== where)
+}
+
 export function dismissProblems() {
   problems.value = []
 }
