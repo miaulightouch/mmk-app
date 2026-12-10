@@ -336,6 +336,9 @@ message GameData {
   // how many rows. An official build leaves those rows out (a row it cannot date is not shown); a local build keeps
   // them. Empty: every row read. Since contract 1.21.
   map<string, uint32> unread_start_rows = 56;
+  // Status effects whose icon the game hides (the Buff sheet's IconHidden), by key: kept out of the lists of what
+  // was on a target. Since contract 1.21.
+  repeated uint32 hidden_buffs = 57;
 }
 
 // A fixed place in a field zone. Since contract 1.21.

@@ -1019,6 +1019,10 @@ export type GameNames = {
    */
   buffs: { [key in number]: string }
   /**
+   * Status effects the game does not show (`GameData.hidden_buffs`), by key.
+   */
+  hiddenBuffs: Array<number>
+  /**
    * Daily and weekly missions by mission key.
    */
   missions: { [key in number]: MissionInfo }

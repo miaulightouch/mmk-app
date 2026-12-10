@@ -232,6 +232,8 @@ pub struct GameNames {
     pub job_icons: HashMap<u32, String>,
     /// Names of all status effects, by Status effect key.
     pub buffs: HashMap<u32, String>,
+    /// Status effects the game does not show (`GameData.hidden_buffs`), by key.
+    pub hidden_buffs: Vec<u32>,
     /// Daily and weekly missions by mission key.
     pub missions: HashMap<u32, MissionInfo>,
     /// Abyss dungeon seasons' names by key.
@@ -745,6 +747,7 @@ impl From<&v1::GameData> for GameNames {
             skill_icons: m(&g.skill_icons),
             job_icons: m(&g.job_icons),
             buffs: m(&g.buffs),
+            hidden_buffs: g.hidden_buffs.clone(),
             missions: g
                 .missions
                 .iter()
