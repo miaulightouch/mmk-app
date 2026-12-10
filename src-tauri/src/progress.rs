@@ -605,19 +605,33 @@ pub struct Book {
     me: Option<u64>,
     /// Its name, once told.
     name: Option<String>,
+    /// The file it was read from could not be opened: it is not written over.
+    unreadable: bool,
 }
 
 impl Book {
-    pub fn new(progress: Progress) -> Self {
-        Self {
-            progress,
-            ..Default::default()
-        }
+    pub fn new(kept: Kept) -> Self {
+        let mut b = Self::default();
+        b.replace(kept);
+        b
     }
 
     /// What another profile keeps, in place of what is kept (what is waiting for our character's key stays).
-    pub fn replace(&mut self, progress: Progress) {
-        self.progress = progress;
+    pub fn replace(&mut self, kept: Kept) {
+        self.unreadable = !kept.writable();
+        self.progress = kept.progress();
+    }
+
+    /// Whether what is kept may be written to the file it was read from.
+    pub fn writable(&self) -> bool {
+        !self.unreadable
+    }
+
+    /// Write what is kept, unless the file it was read from could not be opened.
+    pub fn save(&self, path: &Path) {
+        if self.writable() {
+            save(path, &self.progress);
+        }
     }
 
     /// Our character's name on the connection in use, once told.
@@ -750,55 +764,55 @@ impl Book {
 
 /// Files that could not be opened (locked for a while, no rights …) this run: their content is not known, so they are
 /// not written over (a later load that reads one takes it off).
-static UNREAD: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
+/// What reading the kept file found.
+#[derive(Debug, PartialEq)]
+pub enum Kept {
+    Read(Progress),
+    /// No file: nothing kept yet.
+    Missing,
+    /// Its content did not read (damaged, or of a build that kept characters by name); moved here, if it could be.
+    SetAside(Option<std::path::PathBuf>),
+    /// It is there but could not be opened: left as it is, and not to be written over.
+    Unreadable,
+}
 
-fn unread(path: &Path, is: bool) {
-    let mut v = UNREAD.lock().unwrap_or_else(|e| e.into_inner());
-    v.retain(|p| p != path);
-    if is {
-        v.push(path.to_path_buf());
+impl Kept {
+    /// Whether what is kept may be written in its place.
+    pub fn writable(&self) -> bool {
+        !matches!(self, Kept::Unreadable)
+    }
+
+    /// What it holds (nothing, but when read).
+    pub fn progress(self) -> Progress {
+        match self {
+            Kept::Read(p) => p,
+            _ => Progress::default(),
+        }
     }
 }
 
-/// Read what an earlier run kept: nothing if there is none. A file whose content does not read (damaged, or of a
-/// build that kept characters by name) is set aside as `<name>.bad` and logged. One that cannot be opened at all is
-/// left as it is, logged, and not written over this run ([`save`]).
-pub fn load(path: &Path) -> Progress {
+/// Read what an earlier run kept. A file whose content does not read is set aside as `<name>.bad` and logged; one
+/// that cannot be opened at all is left as it is and logged ([`Kept::Unreadable`]: the caller does not write it).
+pub fn load(path: &Path) -> Kept {
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            unread(path, false);
-            return Progress::default();
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Kept::Missing,
         Err(e) => {
             crate::log::warn(format_args!(
-                "progress: {}: {e}; left as it is and not written this run",
+                "progress: {}: {e}; left as it is and not written over",
                 path.display()
             ));
-            unread(path, true);
-            return Progress::default();
+            return Kept::Unreadable;
         }
     };
-    unread(path, false);
     match serde_json::from_slice(&bytes) {
-        Ok(p) => p,
-        Err(e) => {
-            crate::fs::set_aside(path, "progress", &e);
-            Progress::default()
-        }
+        Ok(p) => Kept::Read(p),
+        Err(e) => Kept::SetAside(crate::fs::set_aside(path, "progress", &e)),
     }
 }
 
-/// Write `p` whole or not at all; not over a file this run could not open.
+/// Write what is kept (see [`Book::save`] for a book read from a file).
 pub fn save(path: &Path, p: &Progress) {
-    if UNREAD
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .any(|x| x == path)
-    {
-        return;
-    }
     let Ok(b) = serde_json::to_vec(p) else { return };
     if let Err(e) = crate::fs::write_atomic(path, &b) {
         crate::log::warn(format_args!("progress: {e}"));
@@ -958,8 +972,8 @@ mod tests {
         b.event(&id(10));
         b.event(&missions(1.0, true, 3));
         save(&p, &b.progress);
-        assert_eq!(load(&p), b.progress);
-        assert_eq!(load(&dir.join("none.json")), Progress::default());
+        assert_eq!(load(&p), Kept::Read(b.progress));
+        assert_eq!(load(&dir.join("none.json")), Kept::Missing);
         assert!(!dir.join("none.json.bad").exists());
     }
 
@@ -970,7 +984,10 @@ mod tests {
         // As kept by a build that kept characters by name (no `id`).
         let old = br#"{"characters":[{"name":"x","updated":1,"daily":[],"weekly":[],"dailyMilestones":[],"weeklyMilestones":[],"dailyReset":0,"weeklyReset":0}]}"#;
         std::fs::write(&p, old).unwrap();
-        assert_eq!(load(&p), Progress::default());
+        assert_eq!(
+            load(&p),
+            Kept::SetAside(Some(tmp.path().join("progress.json.bad")))
+        );
         assert_eq!(
             std::fs::read(tmp.path().join("progress.json.bad")).unwrap(),
             old
@@ -983,14 +1000,15 @@ mod tests {
         // A folder in its place: it is there, but does not open as a file.
         let p = tmp.path().join("progress.json");
         std::fs::create_dir(&p).unwrap();
-        assert_eq!(load(&p), Progress::default());
-        save(&p, &Progress::default());
+        let b = Book::new(load(&p));
+        assert!(!b.writable());
+        b.save(&p);
         assert!(p.is_dir());
         assert!(!tmp.path().join("progress.json.bad").exists());
         // Once it reads (here: gone), it is written again.
         std::fs::remove_dir(&p).unwrap();
-        load(&p);
-        save(&p, &Progress::default());
+        let b = Book::new(load(&p));
+        b.save(&p);
         assert!(p.is_file());
     }
     #[test]

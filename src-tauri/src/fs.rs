@@ -17,8 +17,12 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
 
 /// Keep a file whose content could not be read beside it as `<name>.bad` (`<name>.bad.2`, `.3` … when one is there
 /// already: none is replaced), so what is written next does not take its place unseen; both the reason and the
-/// outcome are logged (`what` says whose file it is).
-pub fn set_aside(path: &Path, what: &str, why: &dyn std::fmt::Display) {
+/// outcome are logged (`what` says whose file it is). Returns where it went, if it was moved.
+pub fn set_aside(
+    path: &Path,
+    what: &str,
+    why: &dyn std::fmt::Display,
+) -> Option<std::path::PathBuf> {
     let named = |n: u32| {
         let mut bad = path.as_os_str().to_owned();
         bad.push(".bad");
@@ -32,18 +36,24 @@ pub fn set_aside(path: &Path, what: &str, why: &dyn std::fmt::Display) {
             "{what}: {}: {why}; not set aside: too many kept already",
             path.display()
         ));
-        return;
+        return None;
     };
     match std::fs::rename(path, &bad) {
-        Ok(()) => crate::log::warn(format_args!(
-            "{what}: {}: {why}; set aside as {}",
-            path.display(),
-            bad.display()
-        )),
-        Err(e) => crate::log::warn(format_args!(
-            "{what}: {}: {why}; could not be set aside: {e}",
-            path.display()
-        )),
+        Ok(()) => {
+            crate::log::warn(format_args!(
+                "{what}: {}: {why}; set aside as {}",
+                path.display(),
+                bad.display()
+            ));
+            Some(bad)
+        }
+        Err(e) => {
+            crate::log::warn(format_args!(
+                "{what}: {}: {why}; could not be set aside: {e}",
+                path.display()
+            ));
+            None
+        }
     }
 }
 
