@@ -10,9 +10,9 @@ const view: Ranking = {
   dps: 123456,
   total: 9259200,
   rows: [
-    { name: '甲', job: null, total: 5000000, dps: 66000, share: 0.54, mine: true, pet: false },
-    { name: '乙', job: null, total: 2500000, dps: 33000, share: 0.27, mine: false, pet: false },
-    { name: '', job: null, total: 500000, dps: 6600, share: 0.05, mine: false, pet: true },
+    { name: '甲', job: null, total: 5000000, mine: true, pet: false },
+    { name: '乙', job: null, total: 2500000, mine: false, pet: false },
+    { name: '', job: null, total: 500000, mine: false, pet: true },
   ],
 }
 
