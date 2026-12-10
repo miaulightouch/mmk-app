@@ -1,6 +1,8 @@
 // Checks the rules of the project's "no shortcut" standard that a machine can check. Run on a repository root:
 //   node tools/shortcut-lint.mjs [root]                 report every hit, exit 0 (warning mode)
 //   node tools/shortcut-lint.mjs [root] --strict        exit 1 when there is a hit
+//   Exit 2 when the script itself fails (a bad argument, git or a file it cannot read): never taken for "no hits" or
+//   for "hits" (a CI step checks for it apart from the hits it prints).
 //   node tools/shortcut-lint.mjs [root] --pr <base> --pr-body <file>
 //                                                       also the checks of a change: B6 (against the diff from <base>), P3 (the PR text)
 // Each hit prints `<rule> <path>:<line> <text>`. A hit is waived by a comment on its line or the line above:
@@ -260,14 +262,21 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith
     const i = args.indexOf(f)
     return i < 0 ? undefined : args[i + 1]
   }
-  const root = args.find((a, i) => !a.startsWith('--') && !['--pr', '--pr-body'].includes(args[i - 1])) ?? '.'
-  const hits = lintTree(root)
-  const base = flag('--pr')
-  if (base) {
-    const diff = execFileSync('git', ['-C', root, 'diff', '-U0', `${base}...HEAD`], { encoding: 'utf8', maxBuffer: 1 << 28 })
-    hits.push(...checkB6(diff))
+  let code
+  try {
+    const root = args.find((a, i) => !a.startsWith('--') && !['--pr', '--pr-body'].includes(args[i - 1])) ?? '.'
+    const hits = lintTree(root)
+    const base = flag('--pr')
+    if (base) {
+      const diff = execFileSync('git', ['-C', root, 'diff', '-U0', `${base}...HEAD`], { encoding: 'utf8', maxBuffer: 1 << 28 })
+      hits.push(...checkB6(diff))
+    }
+    const bodyFile = flag('--pr-body')
+    if (bodyFile !== undefined) hits.push(...checkP3(readFileSync(bodyFile, 'utf8')))
+    code = report(hits, args.includes('--strict'))
+  } catch (e) {
+    console.error(`shortcut-lint: failed: ${e?.stack ?? e}`)
+    code = 2
   }
-  const bodyFile = flag('--pr-body')
-  if (bodyFile !== undefined) hits.push(...checkP3(readFileSync(bodyFile, 'utf8')))
-  process.exit(report(hits, args.includes('--strict')))
+  process.exit(code)
 }

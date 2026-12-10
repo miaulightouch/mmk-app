@@ -1,7 +1,12 @@
 // One sample that must hit and one that must not, for every rule of tools/shortcut-lint.mjs.
 //   node --test tools/shortcut-lint.test.mjs
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { checkB6, checkP3, fnBodyLines, lintFile, rustViews, testRanges } from './shortcut-lint.mjs'
 
 const rules = (path, text) => lintFile(path, text).filter((h) => !h.waived).map((h) => `${h.rule}:${h.line}`)
@@ -78,4 +83,20 @@ test('the scanner: strings, raw strings and lifetimes do not confuse the braces'
   assert.deepEqual(testRanges(shape), [[6, 9]])
   assert.ok(fnBodyLines(shape).has(2))
   assert.ok(!fnBodyLines(shape).has(10))
+})
+
+test('exit codes: 0 in warning mode, 1 for a hit with --strict, 2 when the script itself fails', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'shortcut-lint-'))
+  try {
+    writeFileSync(join(dir, 'a.ts'), "const n = '強擊'\n")
+    const run = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL('./shortcut-lint.mjs', import.meta.url)), dir, ...args], { encoding: 'utf8' })
+    assert.equal(run().status, 0)
+    assert.equal(run('--strict').status, 1)
+    // Not a git repository: the diff for --pr cannot be read.
+    const failed = run('--pr', 'origin/main')
+    assert.equal(failed.status, 2)
+    assert.match(failed.stderr, /shortcut-lint: failed/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
