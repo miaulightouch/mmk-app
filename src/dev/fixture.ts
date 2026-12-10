@@ -251,7 +251,7 @@ export async function createFixture(): Promise<Backend> {
     ext_open_dir: () => {},
     open_captures_dir: () => {},
     has_captures: () => params.has('captures'),
-    place_spots: () => ({}),
+    place_spots: () => ({ spots: {}, at: null }),
     game_names: () => ({
       ...names,
       missions: SAMPLE_MISSIONS,
@@ -261,6 +261,8 @@ export async function createFixture(): Promise<Backend> {
       equipmentIcons: SAMPLE_EQUIPMENT_ICONS,
       ...LOCAL_ALTERING?.names,
       ...LOCAL_NAMES,
+      // `?unreadStart`: some rows' opening times were not read (GameData.unread_start_rows).
+      ...(params.has('unreadStart') ? { unreadStartRows: { NPCShopProduct: 2, AbyssDungeonSchedule: 1 } } : {}),
     }),
     progress: () => {
       let p = LOCAL_PROGRESS ?? sampleProgress()

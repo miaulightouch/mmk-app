@@ -5,7 +5,7 @@ import { computed, onMounted, ref } from 'vue'
 import { iconUrl } from '@/lib/backend'
 import { SLOT_NAMES } from '@/lib/character'
 import { N, t, type Key } from '@/lib/i18n'
-import { type Confidence, gearEffects, suggest, sumEffects } from '@/lib/runePlan'
+import { type Confidence, gearEffects, shownEffects, suggest, sumEffects } from '@/lib/runePlan'
 import { RECENT_FIGHTS, recentOwnHits } from '@/lib/recentHits'
 import { useNamesStore } from '@/stores/names'
 import type { Gear, GearEffect, GearEffectKind, HitView, Socketable, SocketableStockState } from '@/types'
@@ -64,8 +64,6 @@ const total = computed(() => {
   })
 })
 
-/** A held stock's own effects; where the core gives none (a rune carries no rolls of its own), the effects of the gem or rune as the game has it. */
-const heldEffects = (h: SocketableStockState) => (h.effects.length ? h.effects : info(h.key)?.effects)
 const heldRows = computed(() => [...props.held].filter((h) => h.count > 0).sort((a, b) => b.count - a.count))
 
 // Suggestions, from the latest saved fights.
@@ -125,9 +123,7 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
               <span min-w-0 break-words>
                 <template v-if="k">
                   {{ label(k) }}
-                  <span class="hint">{{
-                    effectText(g.socketEffects[i]?.length ? g.socketEffects[i] : info(k)?.effects)
-                  }}</span>
+                  <span class="hint">{{ effectText(shownEffects(g.socketEffects[i], k, sockets)) }}</span>
                 </template>
                 <span v-else class="hint">{{ t('character.slotEmpty') }}</span>
               </span>
@@ -150,7 +146,7 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
               </span>
             </li>
             <li v-if="g.enchantEffects.length" text-sm class="hint" break-words data-enchant>
-              {{ t('character.enchantment') }}：{{ effectText(g.enchantEffects) }}
+              {{ t('character.enchantmentIs', { effects: effectText(g.enchantEffects) }) }}
             </li>
           </ul>
         </li>
@@ -177,7 +173,7 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
             />
             <span min-w-0 break-words>
               {{ label(h.key) }} ×{{ h.count }}
-              <span class="hint">{{ effectText(heldEffects(h)) }}</span>
+              <span class="hint">{{ effectText(shownEffects(h.effects, h.key, sockets)) }}</span>
             </span>
           </li>
         </ul>
@@ -199,10 +195,13 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
           <li v-for="(s, i) in tips" :key="i" flex items-start justify-between gap-2 text-sm data-tip>
             <span min-w-0 break-words>
               {{ gearOfKey(s.gearKey) ? gearName(gearOfKey(s.gearKey)!) : '' }}
-              {{ t('character.socket', { n: s.socket + 1 }) }}：{{
-                s.from ? label(s.from) : t('character.slotEmpty')
+              {{
+                t('character.tipSwap', {
+                  n: s.socket + 1,
+                  from: s.from ? label(s.from) : t('character.slotEmpty'),
+                  to: label(s.to),
+                })
               }}
-              → {{ label(s.to) }}
             </span>
             <span shrink-0 text-right>
               <b class="text-green-400" tabular-nums>{{ pct(s.change) }}</b>
