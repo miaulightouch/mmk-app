@@ -3,6 +3,7 @@
 // would do to the damage of our latest fights (worked out hit by hit: lib/runePlan.ts).
 import { computed, onMounted, ref } from 'vue'
 import { iconUrl } from '@/lib/backend'
+import { fmt } from '@/lib/format'
 import { SLOT_NAMES } from '@/lib/character'
 import { N, t, type Key } from '@/lib/i18n'
 import { type Confidence, gearEffects, shownEffects, suggest, sumEffects } from '@/lib/runePlan'
@@ -154,7 +155,7 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
 
       <div v-if="total.length" data-total>
         <p class="hint">{{ t('character.gearTotal') }}</p>
-        <p text-sm break-words>{{ total.map((x) => x.text).join('　') }}</p>
+        <p text-sm break-words>{{ total.map((x) => x.text).join(t('character.gearTotalSeparator')) }}</p>
       </div>
 
       <div v-if="heldRows.length" data-held>
@@ -172,7 +173,7 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
               @error="failed(iconOf(h.key))"
             />
             <span min-w-0 break-words>
-              {{ label(h.key) }} ×{{ h.count }}
+              {{ t('common.countOf', { name: label(h.key), n: fmt(h.count) }) }}
               <span class="hint">{{ effectText(shownEffects(h.effects, h.key, sockets)) }}</span>
             </span>
           </li>
@@ -183,7 +184,8 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
         <p class="hint">
           {{ t('character.suggestions') }}
           <template v-if="hits && hits.length"
-            >{{ t('common.sep') }}{{
+            >{{ t('common.sep')
+            }}{{
               t('character.workedOutOver', { n: Math.min(fights, RECENT_FIGHTS), m: hits.length.toLocaleString() })
             }}</template
           >

@@ -2,6 +2,7 @@
 // is enhanced, who it is in between, what it is doing (and the quest it is on) and where; under them the places for
 // the runes, and the place for planning equipment, not made yet. On a phone it is one column, nothing wider than the page. A
 // change told by the app shows at once. What it carries is the items page (items.spec.ts).
+import zhTW from '../src/locales/zh-TW'
 import { expect, expectLongNameWhole, open, test } from './lib'
 
 test('character: gear, who and where, the places not made yet', async ({ page }, info) => {
@@ -45,7 +46,9 @@ test('character: gear, who and where, the places not made yet', async ({ page },
   await expect(page.locator('[data-worn-gear]').first().locator('[data-carved]')).toContainText('樣本符文')
   await expect(page.locator('[data-total]')).toContainText('攻擊力 +8%')
   await expect(page.locator('[data-held-row]')).toHaveCount(3)
-  await expect(page.locator('[data-held-row]').first()).toContainText('樣本寶石甲 ×3')
+  await expect(page.locator('[data-held-row]').first()).toContainText(
+    zhTW['common.countOf'].replace('{name}', '樣本寶石甲').replace('{n}', '3'),
+  )
   await info.attach('character', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
 
   // The app tells of a change: shown as it comes.

@@ -43,7 +43,7 @@ const pct = (v: number) => `${(Math.round(v * 1000) / 10).toString()}%`
             <li v-for="n in p.needs" :key="n.key" flex items-start gap-2 text-sm data-need>
               <img v-if="itemIcon(n.key)" :src="itemIcon(n.key)" alt="" w-6 h-6 shrink-0 object-contain />
               <span min-w-0 break-words>
-                {{ itemName(n.key) }} ×{{ n.amount.toLocaleString() }}
+                {{ t('common.countOf', { name: itemName(n.key), n: n.amount.toLocaleString() }) }}
                 <span class="hint">{{ t('character.heldCount', { n: n.held.toLocaleString() }) }}</span>
                 <b v-if="n.lacking" class="text-bad" ml-1 data-lacking>
                   {{ t('character.lacking', { n: n.lacking.toLocaleString() }) }}
