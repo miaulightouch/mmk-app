@@ -825,6 +825,10 @@ export default {
   'status.unreadKind.skillSlot': 'スキルスロット',
   'status.waitingForGameStart': 'ゲームの起動を待っています',
   'status.waitingGame': 'ゲーム待機中',
+  'status.warnRecording': 'パケットが記録されていません：{detail}',
+  'status.warnStalled': 'キャプチャが {detail} 停止しています。MMK を再起動して報告してください',
+  'status.warnUnreadable': '読み取れないゲームメッセージがあります（{detail}）',
+  'status.unreadable': '読み取れないメッセージ',
 
   // topBar
   'topBar.solo': '個人',

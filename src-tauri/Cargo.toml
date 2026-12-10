@@ -10,10 +10,11 @@ license.workspace = true
 name = "mmk_lib"
 
 [features]
-# Tools for developing (playing a recording in place of capturing: MMK_REPLAY). On in every build but the
+# Tools for developing (playing a recording in place of capturing: MMK_REPLAY; parking_lot's deadlock detector, read by
+# the watchdog). On in every build but the
 # ones made for release, which turn it off: `tauri build -- --no-default-features`.
 default = ["dev"]
-dev = []
+dev = ["parking_lot/deadlock_detection"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

@@ -98,6 +98,15 @@ test('the warning goes once the account is known', async ({ page }, info) => {
   }
 })
 
+test('a capture problem is shown in the bar, with its reason', async ({ page }) => {
+  await open(page, { fights: [BOSS], warn: true })
+  const warn = page.locator('footer.statusbar [data-warning]')
+  await expect(warn).toHaveCount(1)
+  await expect(warn).toContainText('disk full')
+  // The usual bar stays: the capture goes on.
+  await expect(page.locator('footer.statusbar')).toContainText('CPU')
+})
+
 // The game data's rows whose opening times were not read are told: in the bar, in the warning colour, and their
 // tables and counts in the details. None: nothing of it.
 test('the status bar tells of game data rows whose opening times were not read', async ({ page }) => {
