@@ -74,7 +74,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run type-check
-      # ESLint (eslint.config.js), warning mode: what it finds is listed, the step passes (audit #19).
+      # ESLint (eslint.config.js): anything it finds fails the job (audit #19).
       - run: npx eslint .
       # All of them: the whole unit suite takes about a second.
       - run: npm run test:ui
@@ -271,10 +271,12 @@ jobs:
           grep -E '^(B6|P3) |^shortcut-lint' "$RUNNER_TEMP/lint-pr.txt" || true
           [ "$code" = 0 ] || { echo "shortcut-lint failed (exit $code)"; exit 1; }
 
-  # The required check: every job above passed or had nothing to do.
+  # The required check: every job above passed or had nothing to do. A run cancelled as a whole (a newer commit of
+  # the branch replaced it) skips it, rather than failing it: the newer run gives the answer, and a failure here would
+  # mail a failure for a run nobody needs.
   ci-ok:
     needs: [changes, ui, e2e, rust, crates, public-scan, shortcut-lint]
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - run: |
