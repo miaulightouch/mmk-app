@@ -2,17 +2,30 @@
 
 use std::path::Path;
 
-/// Write `data` to `path` through a temporary file beside it (`<name>.tmp`), so a write cut short leaves the file
-/// as it was and it is never seen half written.
+/// Write `data` to `path` through a temporary file beside it, so a write cut short leaves the file as it was and it
+/// is never seen half written. The temporary file's name is new each time (`.<name>.<random>.tmp`), so two writers of
+/// the same file (a setting saved from the window and from a viewer at once) never write into one temporary file:
+/// the last to finish is what is kept, whole. Its content is flushed to the disk before it takes the file's place,
+/// so a power cut right after does not leave an empty file in its place.
 pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
+    use std::io::Write;
+    let dir = match path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        Some(d) => d,
+        None => Path::new("."),
+    };
     // A service's folder (src/region.rs) is made by the first thing kept in it.
-    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-        std::fs::create_dir_all(dir)?;
-    }
-    std::fs::write(&tmp, data)?;
-    std::fs::rename(&tmp, path)
+    std::fs::create_dir_all(dir)?;
+    let mut prefix = std::ffi::OsString::from(".");
+    prefix.push(path.file_name().unwrap_or_default());
+    prefix.push(".");
+    let mut tmp = tempfile::Builder::new()
+        .prefix(&prefix)
+        .suffix(".tmp")
+        .tempfile_in(dir)?;
+    tmp.write_all(data)?;
+    tmp.as_file().sync_all()?;
+    // On failure the temporary file is removed as the error is dropped.
+    tmp.persist(path).map(drop).map_err(|e| e.error)
 }
 
 /// `r`'s value; its error, if any, logged with `path` (`what` says whose file it is). For a write whose failure the
@@ -209,6 +222,33 @@ mod tests {
         super::write_atomic(&path, b"one").unwrap();
         super::write_atomic(&path, b"two").unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"two");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    /// Writers of one file at once: each write lands whole (never a mix, never an error from a temporary file another
+    /// writer moved away), and no temporary file is left. With one fixed temporary name (`a.json.tmp`, as before)
+    /// writers write into the same file and rename it from under each other.
+    #[test]
+    fn writers_of_one_file_at_once_each_land_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.json");
+        let bodies: Vec<Vec<u8>> = (0..8u8).map(|i| vec![b'a' + i; 64 * 1024]).collect();
+        std::thread::scope(|s| {
+            for body in &bodies {
+                let path = &path;
+                s.spawn(move || {
+                    for _ in 0..50 {
+                        super::write_atomic(path, body).unwrap();
+                        let now = std::fs::read(path).unwrap();
+                        assert!(bodies_contains(&now), "a mixed file was read");
+                    }
+                });
+            }
+        });
+        fn bodies_contains(b: &[u8]) -> bool {
+            b.len() == 64 * 1024 && b.iter().all(|&c| c == b[0])
+        }
+        assert!(bodies_contains(&std::fs::read(&path).unwrap()));
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }
