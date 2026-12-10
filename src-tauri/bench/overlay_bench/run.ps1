@@ -100,10 +100,11 @@ function Run-Bench([string]$name, [string[]]$a, [switch]$Fps, [switch]$Sampled) 
     # As a job (its own PowerShell, output kept), the way PresentMon wrote its file when run by hand; started with
     # Start-Process -WindowStyle Hidden it exited 0 without writing one (2026-12-10, cause unknown).
     $pm = Start-Job -ScriptBlock {
-      param($exe, $csv, $secs)
-      $o = & $exe --process_name MabinogiMobile.exe --output_file $csv --timed $secs --terminate_after_timed --stop_existing_session --session_name mmk_overlay_bench 2>&1
+      param($exe, $csv, $secs, $gamePid)
+      # By process id: by name it sometimes wrote nothing (exit 0), cause unknown (2026-12-10).
+      $o = & $exe --process_id $gamePid --output_file $csv --timed $secs --terminate_after_timed --stop_existing_session --session_name mmk_overlay_bench 2>&1
       [pscustomobject]@{ exit = $LASTEXITCODE; out = ($o | Out-String) }
-    } -ArgumentList $PresentMon, $csv, [string]($Secs - 5)
+    } -ArgumentList @($PresentMon, $csv, [string]($Secs - 5), [string](Get-Process -Name MabinogiMobile | Select-Object -First 1).Id)
   }
   $rows = @()
   if ($Sampled -and $proc) { $rows = Sample $proc 5 }
