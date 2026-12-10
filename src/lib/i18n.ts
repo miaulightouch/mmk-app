@@ -16,12 +16,7 @@ export type { Args, Key, Lang, Params }
  * 正體中文, 日版 in 日本語). */
 export type LangPref = 'auto' | 'region' | Lang
 
-/** Native names: each is found by its own readers whatever the UI's language is. */
-export const LANGS: { value: Lang; text: string }[] = [
-  { value: 'zh-TW', text: '正體中文' },
-  { value: 'ja', text: '日本語' },
-  { value: 'en', text: 'English' },
-]
+export { LANGS } from '@/lib/localeText'
 
 const KEY = 'mmk.lang'
 const REGION_KEY = 'mmk.region'

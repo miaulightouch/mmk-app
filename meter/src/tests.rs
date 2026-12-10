@@ -964,3 +964,68 @@ fn our_name_told_later_drops_the_fights_kept_while_we_were_not_known() {
     let outs = f.take_records();
     assert_eq!(outs, [record::Out::Discard { id: 1 }]);
 }
+
+#[test]
+fn breaks_and_skill_uses_past_what_a_fight_keeps_are_counted_and_follow_a_new_id() {
+    use crate::fight::{MAX_BREAKS, MAX_CASTS};
+    let mut f = Fights::new(1e6);
+    // Hits on broken 9, each more than BREAK_GAP after the one before: a break each.
+    let evs: Vec<_> = (0..MAX_BREAKS + 3)
+        .map(|i| hit(i as u64 + 1, i as f64 * 4.0, 1, 9, 5, 1, 2))
+        .collect();
+    run(&mut f, &evs);
+    assert_eq!(f.current.breaks.len(), MAX_BREAKS);
+    assert_eq!(f.current.breaks_left_out, HashMap::from([(9, 3)]));
+    for i in 0..MAX_CASTS + 2 {
+        f.current.cast(i as f64, 1, 5);
+    }
+    f.current.cast(0.0, 2, 5);
+    assert_eq!(f.current.casts[&1].len(), MAX_CASTS);
+    assert_eq!(f.current.casts_left_out, HashMap::from([(1, 2)]));
+    // 1 goes on as 2: its kept uses and 2's one are more than a fight keeps, and what was left out goes along.
+    f.current.rename(1, 2);
+    f.current.rename(9, 8);
+    assert_eq!(f.current.casts[&2].len(), MAX_CASTS);
+    assert_eq!(f.current.casts_left_out, HashMap::from([(2, 3)]));
+    assert_eq!(f.current.breaks_left_out, HashMap::from([(8, 3)]));
+}
+
+#[test]
+fn the_fights_waiting_for_our_name_are_only_those_still_kept() {
+    let mut f = Fights::new(20.0);
+    f.keep = 2;
+    // Ours, with no name yet, in each of four fights (a zone change closes each).
+    for i in 0..4u64 {
+        let t = i as f64 * 10.0;
+        run(
+            &mut f,
+            &[
+                zone(t, 7 + i as u32),
+                ev(Kind::Actor(actor(i + 1, ActorKind::Self_, None))),
+                hit(i * 10 + 1, t + 1.0, i + 1, 9, 5, 5, 0),
+                hit(i * 10 + 2, t + 2.0, i + 1, 9, 5, 5, 0),
+            ],
+        );
+    }
+    run(&mut f, &[zone(50.0, 20)]);
+    let kept: Vec<u32> = f.done.iter().map(|d| d.id).collect();
+    assert_eq!(kept.len(), 2);
+    assert_eq!(f.unnamed, kept);
+    // Which one is ours not known at all: each fight kept to be judged once it is.
+    let mut f = Fights::new(20.0);
+    f.keep = 2;
+    for i in 0..4u64 {
+        let t = i as f64 * 100.0;
+        run(
+            &mut f,
+            &[
+                hit(i * 10 + 1, t + 1.0, 2, 9, 5, 5, 0),
+                hit(i * 10 + 2, t + 2.0, 2, 9, 5, 5, 0),
+            ],
+        );
+    }
+    f.split();
+    let kept: Vec<u32> = f.done.iter().map(|d| d.id).collect();
+    assert_eq!(kept.len(), 2);
+    assert_eq!(f.unjudged, kept);
+}

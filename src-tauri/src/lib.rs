@@ -137,8 +137,8 @@ struct App {
     replays: replay::Replays,
     /// The folders of the extensions' pages, by id (ext.rs).
     ext_ui: std::collections::HashMap<String, PathBuf>,
-    /// The kinds of the game's markers left unknown so far (`rules::MarkerDrift`).
-    markers: Mutex<rules::MarkerDrift>,
+    /// What the game's rules could not work out so far, logged once each (`rules::Drift`).
+    drift: Mutex<rules::Drift>,
 }
 
 impl App {
@@ -683,12 +683,18 @@ fn progress_now(state: State<'_, App>) -> Option<rules::ProgressNow> {
     let progress = state.engine.tracker.lock().progress.progress.clone();
     let now = rules::progress_now(&progress, &game.names, notify::unix_now());
     note_markers(&state, &now.unknown_markers);
+    let new = state.drift.lock().new_missions(&now.unknown_missions);
+    for key in new {
+        log::warn(format_args!(
+            "rules: mission {key} has no goal in the game data (not in it, or 0): shown as not known"
+        ));
+    }
     Some(now)
 }
 
 /// Logs the kinds of the game's markers left unknown in `unknown` not logged before this run.
 fn note_markers(state: &App, unknown: &std::collections::BTreeMap<String, u32>) {
-    let new = state.markers.lock().new_kinds(unknown);
+    let new = state.drift.lock().new_kinds(unknown);
     for (kind, n) in new {
         log::warn(format_args!(
             "rules: {n} of the game's markers of kind '{kind}' could not be filled in (a kind not known, or a word the game data lacks)"
@@ -940,10 +946,9 @@ fn place_spots(state: State<'_, App>) -> game::PlaceBook {
 /// Display names by table key, empty until read from the game client.
 #[tauri::command]
 fn game_names(state: State<'_, App>) -> Option<game::GameNames> {
-    state
-        .game
-        .get()
-        .map(|g| rules::shown_names(g.names.clone()))
+    let (names, unknown) = rules::shown_names(state.game.get()?.names.clone());
+    note_markers(&state, &unknown);
+    Some(names)
 }
 
 commands::commands! {
@@ -1408,7 +1413,7 @@ pub fn run() {
                 gpu,
                 replays: Default::default(),
                 ext_ui,
-                markers: Default::default(),
+                drift: Default::default(),
             };
             app.manage(st);
             // Only now: requests from pages left open (the app restarting) use the state above.

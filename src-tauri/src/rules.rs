@@ -9,7 +9,7 @@ use crate::progress::{
     QuestKind, QuestState, QuestStatus, Records,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 pub const DAY: f64 = 86_400.0;
 pub const WEEK: f64 = 7.0 * DAY;
@@ -197,14 +197,16 @@ fn fill_marker(m: &str, names: &GameNames, depth: u32) -> Text {
     }
 }
 
-/// The kinds of marker left unknown this run, so each is logged once (with how many there were when first seen),
-/// not on every look: a new kind of marker, or a word the game data lacks, is something the parsing missed.
+/// What the rules could not work out this run, so each is logged once, not on every look: the kinds of marker left
+/// unknown (with how many there were when first seen: a new kind of marker, or a word the game data lacks), and the
+/// missions whose goal the game data does not give.
 #[derive(Debug, Default)]
-pub struct MarkerDrift {
+pub struct Drift {
     logged: HashSet<String>,
+    missions: HashSet<u32>,
 }
 
-impl MarkerDrift {
+impl Drift {
     /// The kinds of `unknown` not logged yet, with their counts, now taken as logged: the caller logs them (after
     /// letting go of any lock this is behind).
     pub fn new_kinds(&mut self, unknown: &BTreeMap<String, u32>) -> Vec<(String, u32)> {
@@ -212,6 +214,15 @@ impl MarkerDrift {
             .iter()
             .filter(|(k, _)| self.logged.insert((*k).clone()))
             .map(|(k, n)| (k.clone(), *n))
+            .collect()
+    }
+
+    /// The missions of `unknown` not logged yet, now taken as logged.
+    pub fn new_missions(&mut self, unknown: &BTreeSet<u32>) -> Vec<u32> {
+        unknown
+            .iter()
+            .copied()
+            .filter(|k| self.missions.insert(*k))
             .collect()
     }
 }
@@ -251,8 +262,10 @@ pub struct MissionRow {
     pub key: u32,
     /// As far as it goes this period (0 once started over, till told again), up to its goal.
     pub count: u32,
-    pub goal: u32,
-    /// Reached its goal.
+    /// The count it takes (`MissionInfo.goal`); None when the game data does not give it (no such mission, or a goal
+    /// of 0): not made up.
+    pub goal: Option<u32>,
+    /// Reached its goal (false while the goal is not known).
     pub done: bool,
     /// Its reward was taken (this period).
     pub rewarded: bool,
@@ -303,14 +316,18 @@ pub fn mission_rows(
             if !open {
                 return None;
             }
-            let goal = n.map_or(1, |n| n.goal.max(1));
-            let count = if fresh { 0 } else { m.count.min(goal) };
+            let goal = n.map(|n| n.goal).filter(|g| *g > 0);
+            let count = match (fresh, goal) {
+                (true, _) => 0,
+                (false, Some(g)) => m.count.min(g),
+                (false, None) => m.count,
+            };
             let membership = n.map_or(0, |n| n.membership);
             Some(MissionRow {
                 key: m.key,
                 count,
                 goal,
-                done: count >= goal,
+                done: goal.is_some_and(|g| count >= g),
                 rewarded: !fresh && m.rewarded,
                 membership,
                 locked: membership != 0
@@ -785,6 +802,8 @@ pub struct ProgressNow {
     /// The game's markers left unknown in the texts, by kind: how many (a new kind of marker, or a word the game
     /// data lacks).
     pub unknown_markers: BTreeMap<String, u32>,
+    /// The missions open whose goal the game data does not give, by key.
+    pub unknown_missions: BTreeSet<u32>,
 }
 
 /// How `p` stands at `at` (Unix seconds), with the game's names.
@@ -792,6 +811,7 @@ pub fn progress_now(p: &Progress, names: &GameNames, at: f64) -> ProgressNow {
     let held = memberships(p);
     let account = latest_purchases(&p.characters);
     let mut unknown_markers = BTreeMap::new();
+    let mut unknown_missions = BTreeSet::new();
     let characters = p
         .characters
         .iter()
@@ -809,10 +829,17 @@ pub fn progress_now(p: &Progress, names: &GameNames, at: f64) -> ProgressNow {
             for j in arbeit.iter().flat_map(|b| &b.rows) {
                 count_unknown(&j.title, &mut unknown_markers);
             }
+            let daily = missions(c, MissionKind::Daily, names, held, at);
+            let weekly = missions(c, MissionKind::Weekly, names, held, at);
+            for m in daily.rows.iter().chain(&weekly.rows) {
+                if m.goal.is_none() {
+                    unknown_missions.insert(m.key);
+                }
+            }
             CharacterNow {
                 id: c.id.clone(),
-                daily: missions(c, MissionKind::Daily, names, held, at),
-                weekly: missions(c, MissionKind::Weekly, names, held, at),
+                daily,
+                weekly,
                 quests,
                 arbeit,
                 shops: shop_stocks(c, &account, names, at),
@@ -824,13 +851,20 @@ pub fn progress_now(p: &Progress, names: &GameNames, at: f64) -> ProgressNow {
         characters,
         memberships: held.map(<[MembershipState]>::to_vec),
         unknown_markers,
+        unknown_missions,
     }
 }
 
 /// `names` with the game's markers in item and money names filled in (a rune's tier, a word the client names): what
-/// the pages show of them. A name with a marker not known is left empty (the page shows its own label then).
-pub fn shown_names(mut names: GameNames) -> GameNames {
-    let fill = |s: &str, n: &GameNames| whole(&game_text(s, n)).unwrap_or_default();
+/// the pages show of them. A name with a marker not known is left empty (the page shows its own label then); the
+/// markers left unknown are counted by kind, as `ProgressNow.unknown_markers`.
+pub fn shown_names(mut names: GameNames) -> (GameNames, BTreeMap<String, u32>) {
+    let unknown = std::cell::RefCell::new(BTreeMap::new());
+    let fill = |s: &str, n: &GameNames| {
+        let t = game_text(s, n);
+        count_unknown(&t, &mut unknown.borrow_mut());
+        whole(&t).unwrap_or_default()
+    };
     let items: Vec<(u32, String)> = names
         .items
         .iter()
@@ -851,7 +885,85 @@ pub fn shown_names(mut names: GameNames) -> GameNames {
             v.name = n;
         }
     }
-    names
+    (names, unknown.into_inner())
+}
+
+/// The dev server's and the e2e tests' `progress_now` (src/dev/fixture.ts): what these rules make of the sample
+/// progress (src/dev/progress.ts) at a fixed moment, written to src/dev/progress-now.json from the sample as
+/// src/dev/rules-input.json holds it (`npm run fixture:rules`), so the fake backend shows what the app would and holds
+/// no copy of the rules. A test fails when either file is out of date.
+#[cfg(test)]
+mod fixture {
+    use super::*;
+    use crate::game::{ArbeitInfo, BarterShop, MissionInfo};
+    use std::path::PathBuf;
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Names {
+        missions: HashMap<u32, MissionInfo>,
+        barter_shops: Vec<BarterShop>,
+        npcs: HashMap<String, String>,
+        quest_words: HashMap<String, String>,
+        quest_categories: HashMap<String, String>,
+        arbeits: HashMap<u64, ArbeitInfo>,
+        arbeit_renew_minutes: u32,
+    }
+
+    #[derive(Deserialize)]
+    struct Input {
+        at: f64,
+        /// The samples by name (`SampleKind` in src/dev/progress.ts).
+        progress: BTreeMap<String, Progress>,
+        names: Names,
+    }
+
+    fn dev(file: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../src/dev")
+            .join(file)
+    }
+
+    fn made() -> String {
+        let input: Input = serde_json::from_slice(
+            &std::fs::read(dev("rules-input.json")).expect("rules-input.json"),
+        )
+        .expect("rules-input.json");
+        let n = input.names;
+        let names = GameNames {
+            missions: n.missions,
+            barter_shops: n.barter_shops,
+            npcs: n.npcs,
+            quest_words: n.quest_words,
+            quest_categories: n.quest_categories,
+            arbeits: n.arbeits,
+            arbeit_renew_minutes: n.arbeit_renew_minutes,
+            ..Default::default()
+        };
+        let made: BTreeMap<&str, ProgressNow> = input
+            .progress
+            .iter()
+            .map(|(kind, p)| (kind.as_str(), progress_now(p, &names, input.at)))
+            .collect();
+        let mut s = serde_json::to_string_pretty(&made).expect("progress_now");
+        s.push('\n');
+        s
+    }
+
+    #[test]
+    fn the_fake_backend_s_progress_now_is_what_the_rules_make_of_the_sample() {
+        let kept = std::fs::read_to_string(dev("progress-now.json")).expect("progress-now.json");
+        assert!(
+            kept.replace("\r\n", "\n") == made(),
+            "src/dev/progress-now.json is out of date: npm run fixture:rules"
+        );
+    }
+
+    #[test]
+    #[ignore = "writes src/dev/progress-now.json (npm run fixture:rules)"]
+    fn write_progress_now() {
+        std::fs::write(dev("progress-now.json"), made()).expect("progress-now.json");
+    }
 }
 
 #[cfg(test)]
@@ -943,7 +1055,7 @@ mod tests {
 
     #[test]
     fn each_kind_of_unknown_marker_is_logged_once() {
-        let mut d = MarkerDrift::default();
+        let mut d = Drift::default();
         let m = |v: &[(&str, u32)]| v.iter().map(|(k, n)| (k.to_string(), *n)).collect();
         assert_eq!(d.new_kinds(&m(&[("item", 2)])), [("item".to_string(), 2)]);
         assert_eq!(
@@ -951,6 +1063,8 @@ mod tests {
             [("world".to_string(), 1)]
         );
         assert!(d.new_kinds(&m(&[("item", 1), ("world", 1)])).is_empty());
+        assert_eq!(d.new_missions(&[3, 9].into()), [3, 9]);
+        assert_eq!(d.new_missions(&[3, 4].into()), [4]);
     }
 
     #[test]
@@ -1012,7 +1126,11 @@ mod tests {
                 .iter()
                 .map(|r| (r.key, r.count, r.goal, r.done))
                 .collect::<Vec<_>>(),
-            [(1, 2, 2, true), (2, 0, 1, false), (3, 1, 2, false)],
+            [
+                (1, 2, Some(2), true),
+                (2, 0, Some(1), false),
+                (3, 1, Some(2), false)
+            ],
             "mission 4 not open yet; counts up to the goal"
         );
         assert_eq!((l.reset, l.stale), (1000.0, false));
@@ -1027,6 +1145,26 @@ mod tests {
         assert!(past.stale);
         assert_eq!(past.reset, 1000.0 + 2.0 * DAY);
         assert!(past.rows.iter().all(|r| r.count == 0 && !r.rewarded));
+    }
+
+    #[test]
+    fn a_mission_whose_goal_the_game_data_does_not_give_has_none_and_is_not_done() {
+        let mut n = mission_names();
+        n.missions.get_mut(&1).unwrap().goal = 0;
+        let c = char_with(&[(1, 5, false), (9, 3, false)], 1000.0);
+        let l = missions(&c, MissionKind::Daily, &n, None, 300.0);
+        assert_eq!(
+            l.rows
+                .iter()
+                .map(|r| (r.key, r.count, r.goal, r.done))
+                .collect::<Vec<_>>(),
+            [(1, 5, None, false), (9, 3, None, false)],
+            "a goal of 0, and a mission not in the data: not known, the count as told"
+        );
+        let p = Progress {
+            characters: vec![c],
+        };
+        assert_eq!(progress_now(&p, &n, 300.0).unknown_missions, [1, 9].into());
     }
 
     #[test]
@@ -1160,6 +1298,19 @@ mod tests {
             )
             .is_empty()
         );
+    }
+
+    #[test]
+    fn a_weekly_shop_follows_the_weekly_reset() {
+        let mut n = shop_names();
+        n.barter_shops[0].cycle = BarterCycle::Weekly;
+        let now = 100.0 * DAY;
+        let mut a = bought("a", 101.0 * DAY, &[(2, now - 3.0 * DAY, 1)]);
+        a.weekly_reset = 102.0 * DAY;
+        let s = shop_stocks(&a, &HashMap::new(), &n, now);
+        assert_eq!(s[0].reset, 102.0 * DAY);
+        // Bought five days before the reset: in this week's cycle, though before the day's.
+        assert_eq!(s[0].rows[1].left, Some(2));
     }
 
     #[test]
@@ -1317,8 +1468,9 @@ mod tests {
                 ..Default::default()
             },
         );
-        let s = shown_names(n);
+        let (s, unknown) = shown_names(n);
         assert_eq!(s.items[&1].name, "★3符文");
         assert_eq!(s.items[&2].name, "");
+        assert_eq!(unknown, [("item".to_string(), 1)].into_iter().collect());
     }
 }
