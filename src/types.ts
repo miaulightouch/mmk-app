@@ -1668,6 +1668,10 @@ export type InventoryState = {
    * Gems and runes held.
    */
   socketables: Array<SocketableStockState>
+  /**
+   * Every piece of equipment held, worn or not.
+   */
+  equipment: Array<HeldEquipmentState>
 }
 
 /**
@@ -1694,6 +1698,28 @@ export type SocketableStockState = {
    */
   effects: Array<GearEffect>
 }
+
+/**
+ * One piece of equipment held (`GameNames.equipment` key).
+ */
+export type HeldEquipmentState = {
+  /**
+   * Its instance, as a decimal string (it does not fit a JS number).
+   */
+  id: string
+  key: number
+  enhance: number
+  place: ItemPlace
+  /**
+   * Worn now.
+   */
+  equipped: boolean
+}
+
+/**
+ * Where an item is held (`unknown`: not told).
+ */
+export type ItemPlace = 'unknown' | 'bag' | 'accountStorage' | 'characterStorage'
 
 /**
  * One effect, as the game words it, and what it does to damage where known.
@@ -1975,6 +2001,56 @@ export type Gear = {
    * What each socket gives (one list for each of `socket_keys`): the gem's own effects and its own rolls.
    */
   socketEffects: Array<Array<GearEffect>>
+  /**
+   * What raising its rune further takes (missing: no rune, or no table for it).
+   */
+  runeEnhance: RuneEnhance | null
+}
+
+/**
+ * Where a carved rune's enhancement stands and what the steps after it take.
+ */
+export type RuneEnhance = {
+  /**
+   * The enhancement points collected.
+   */
+  points: number
+  /**
+   * The steps still to go, in order.
+   */
+  steps: Array<RuneEnhanceStep>
+  /**
+   * The points its current "+N" began at.
+   */
+  base: number
+}
+
+export type RuneEnhanceStep = {
+  /**
+   * The "+N" it raises the rune to.
+   */
+  step: number
+  /**
+   * The chance it succeeds (0 to 1).
+   */
+  success: number
+  /**
+   * The points the rune has to have collected for this step.
+   */
+  points: number
+  /**
+   * What one try costs.
+   */
+  gold: number
+  materials: Array<EnhanceMaterial>
+}
+
+export type EnhanceMaterial = {
+  /**
+   * The item's key (`GameNames.items`).
+   */
+  key: number
+  amount: number
 }
 
 /**

@@ -86,7 +86,7 @@ function settings() {
             <ul pb-1>
               <li v-for="(n, i) in notify.upcoming" :key="i" flex items-baseline gap-2 px-3 py-1 text-xs>
                 <time w-20 shrink-0 font-mono text-muted>{{ upcomingAt(n.at, now) }}</time>
-                <span min-w-0 flex-1 truncate :title="`${n.title}・${n.body}`">{{ n.title }}<span text-muted>・{{ n.character || t('common.accountWide') }}</span></span>
+                <span min-w-0 flex-1 truncate :title="`${n.title}${t('common.sep')}${n.body}`">{{ n.title }}<span text-muted>{{ t('common.sep') }}{{ n.character || t('common.accountWide') }}</span></span>
               </li>
             </ul>
           </template>

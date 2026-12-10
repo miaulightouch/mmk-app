@@ -3,7 +3,7 @@
 import { useIntervalFn } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { type Ref, computed, ref, watch } from 'vue'
-import { type Need, type ShopStock, needs, shopStock, sortShops } from '@/lib/barter'
+import { type Need, type ShopStock, heldIn, itemIndex, needs, shopStock, sortShops } from '@/lib/barter'
 import { defaultPicks, expand, keptPicks, recipeId, recipeIndex } from '@/lib/recipes'
 import { useBarterStore } from '@/stores/barter'
 import { useNamesStore } from '@/stores/names'
@@ -71,11 +71,7 @@ export function useBarterNeeds(char: Ref<CharacterProgress | undefined>, chars: 
     }
   }
   /** The inventory by item key, built once for each inventory. */
-  const byKey = computed(() => new Map(inventory.value?.items.map((x) => [x.key, x])))
-  const heldOf = (key: number) => {
-    const it = byKey.value.get(key)
-    return { bag: it?.bag ?? 0, storage: (it?.accountStorage ?? 0) + (it?.characterStorage ?? 0) }
-  }
+  const byKey = computed(() => itemIndex(inventory.value))
   /** The materials taken apart (when the switch is on and the inventory is known): the base ones, and what is made. */
   const taken = computed(() => {
     if (!expanding.value || !inventory.value) return null
@@ -85,7 +81,7 @@ export function useBarterNeeds(char: Ref<CharacterProgress | undefined>, chars: 
     const out = expand(
       want,
       (k) => {
-        const h = heldOf(k)
+        const h = heldIn(byKey.value, k)
         return h.bag + h.storage
       },
       recipes.value,
@@ -93,7 +89,7 @@ export function useBarterNeeds(char: Ref<CharacterProgress | undefined>, chars: 
       (r) => r.start <= nowSec,
     )
     const baseNeeds = [...out.total].map(([k, total]) => {
-      const n = itemNeed(k, total, heldOf(k))
+      const n = itemNeed(k, total, heldIn(byKey.value, k))
       n.missing = out.base.get(k) ?? 0
       return n
     })

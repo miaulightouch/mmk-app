@@ -1,0 +1,28 @@
+// A failure nobody handles is still a failure: `report(where)` is the handler for a call whose result nobody awaits.
+// It says what failed in the console, and keeps the last few for the status bar to show when the user asked for the
+// action (`show`); a background read that failed is only logged.
+import { shallowRef } from 'vue'
+
+export type Problem = { where: string; message: string; at: number }
+
+/** The failures shown in the status bar (newest last). */
+export const problems = shallowRef<Problem[]>([])
+
+const KEEP = 3
+
+export function messageOf(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}
+
+/** A handler for `.catch`: logs `where` and the error; with `show`, the status bar shows it too. */
+export function report(where: string, opts: { show?: boolean } = {}): (e: unknown) => undefined {
+  return (e) => {
+    console.warn(`[mmk] ${where}:`, e)
+    if (opts.show) problems.value = [...problems.value, { where, message: messageOf(e), at: Date.now() }].slice(-KEEP)
+    return undefined
+  }
+}
+
+export function dismissProblems() {
+  problems.value = []
+}

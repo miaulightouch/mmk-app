@@ -2,7 +2,14 @@
 // bought and when last; a purchase from before the cycle now running counts for nothing (the game does not
 // zero them), so what is left is the limit less those of this cycle. The cycle's start is worked out from the
 // character's reset time as the missions' (the shops' own is not known to be the same).
-import type { BarterProduct, BarterPurchaseState, BarterShop, CharacterProgress, InventoryState } from '@/types'
+import type {
+  BarterProduct,
+  BarterPurchaseState,
+  BarterShop,
+  CharacterProgress,
+  InventoryState,
+  ItemStockState,
+} from '@/types'
 
 const DAY = 86400
 
@@ -167,6 +174,28 @@ export type Need = {
   missing: number | null
 }
 
+/**
+ * How many of an item are held: in the bag, and in the storages (the account's and the character's together). Whether
+ * what is in a storage can be used where it is wanted is not known (INFERRED: the app counts it, and shows both).
+ */
+export function heldOf(inventory: InventoryState | null | undefined, key: number): { bag: number; storage: number } {
+  return heldItem(inventory?.items.find((x) => x.key === key))
+}
+
+/** The inventory's items by key: built once, for looking many of them up (see `heldIn`). */
+export function itemIndex(inventory: InventoryState | null | undefined): Map<number, ItemStockState> {
+  return new Map(inventory?.items.map((x) => [x.key, x]))
+}
+
+/** `heldOf`, from an `itemIndex`. */
+export function heldIn(index: Map<number, ItemStockState>, key: number): { bag: number; storage: number } {
+  return heldItem(index.get(key))
+}
+
+function heldItem(it: ItemStockState | undefined): { bag: number; storage: number } {
+  return { bag: it?.bag ?? 0, storage: (it?.accountStorage ?? 0) + (it?.characterStorage ?? 0) }
+}
+
 /** What the products in `stocks` still to buy cost, by what is paid, against `inventory` (an item not in it is held
     none; a money not in its wallet is not known). The ones with something lacking, or not known, come first. */
 export function needs(stocks: ShopStock[], inventory: InventoryState | null | undefined): Need[] {
@@ -193,13 +222,13 @@ export function needs(stocks: ShopStock[], inventory: InventoryState | null | un
       all.set(id, n)
     }
   }
-  const items = new Map(inventory?.items.map((x) => [x.key, x]))
+  const items = itemIndex(inventory)
   for (const n of all.values()) {
     if (!inventory) continue
     if (n.kind === 'item') {
-      const it = items.get(n.key)
-      n.bag = it?.bag ?? 0
-      n.storage = (it?.accountStorage ?? 0) + (it?.characterStorage ?? 0)
+      const h = heldIn(items, n.key)
+      n.bag = h.bag
+      n.storage = h.storage
     } else {
       const w = inventory.wallet.find((x) => x.money === n.key)
       if (w) n.bag = w.amount

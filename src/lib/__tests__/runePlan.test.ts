@@ -64,7 +64,15 @@ describe('swapRatio', () => {
 describe('suggest', () => {
   const sockets = { 1: gem(0.02), 2: gem(0.05), 3: gem(0, 'text') }
   const gear = [
-    { slot: 'weapon', key: 9, socketKeys: [1, 0], runeEffects: [], enchantEffects: [], socketEffects: [] },
+    {
+      slot: 'weapon',
+      key: 9,
+      socketKeys: [1, 0],
+      runeEffects: [],
+      enchantEffects: [],
+      socketEffects: [],
+      runeEnhance: null,
+    },
   ] as unknown as Gear[]
   it('ranks swaps best first and skips what changes nothing', () => {
     const got = suggest(
@@ -99,6 +107,7 @@ describe('suggest', () => {
       runeEffects: [{ text: 'r', kind: 'text', value: 0 }],
       enchantEffects: [],
       socketEffects: [],
+      runeEnhance: null,
     } as unknown as Gear
     expect(gearEffects(g, sockets)).toHaveLength(2)
   })

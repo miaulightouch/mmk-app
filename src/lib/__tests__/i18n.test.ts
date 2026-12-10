@@ -20,7 +20,10 @@ function sources(dir: string, exts: RegExp): string[] {
 function mentioned(): Set<string> {
   const out = new Set<string>()
   for (const p of [...sources(SRC, /\.(vue|ts)$/), ...sources(TAURI, /\.rs$/)])
-    for (const m of readFileSync(p, 'utf8').matchAll(/["']([a-z][A-Za-z]*(?:\.[A-Za-z0-9]+)+)["']/g)) out.add(m[1]!)
+    for (const m of readFileSync(p, 'utf8')
+      .replace(/^\s*(?:\/\/|\/\*|\*).*$/gm, '') // a key named in a comment is not a use
+      .matchAll(/["']([a-z][A-Za-z]*(?:\.[A-Za-z0-9]+)+)["']/g))
+      out.add(m[1]!)
   return out
 }
 
@@ -80,6 +83,7 @@ describe('i18n', () => {
     )
     expect(host('unknown message')).toBe('unknown message')
     expect(host('err.no.such.key')).toBe('err.no.such.key')
+    expect(host('err.tailscale.noResponse {broken')).toBe('err.tailscale.noResponse {broken')
     setLangPref('zh-TW')
     expect(host('err.capture.noNic')).toBe('尚未選擇網路卡')
   })
