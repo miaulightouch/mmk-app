@@ -47,7 +47,7 @@ mod watchdog;
 mod web;
 
 use crate::msg::Msg;
-use engine::{Engine, Recording, Source, Status};
+use engine::{Engine, Source, Status};
 use mmk_meter::view::{self, FightSummary};
 use mmk_proto::v1::{self, request};
 use parking_lot::Mutex;
@@ -153,16 +153,7 @@ struct App {
 impl App {
     /// The folder recordings are saved to now.
     fn captures_dir(&self) -> PathBuf {
-        self.captures_dir_of(&self.config.lock())
-    }
-
-    /// The folder recordings are saved to with the settings `c`.
-    fn captures_dir_of(&self, c: &Config) -> PathBuf {
-        if c.capture_dir.is_empty() {
-            self.default_captures_dir.clone()
-        } else {
-            PathBuf::from(&c.capture_dir)
-        }
+        self.config.lock().captures_dir(&self.default_captures_dir)
     }
 }
 
@@ -296,7 +287,7 @@ fn change_config(
     };
     // Failing to keep them, they still take effect this run (and the failure is told).
     let saved = save_config(state);
-    state.engine.apply(&config);
+    state.engine.apply(&config, &state.default_captures_dir);
     web::apply(
         app,
         config.web_enabled,
@@ -320,13 +311,12 @@ fn change_config(
         log::info(format_args!("service: {} set; starting again", follow));
         update::restart(app);
     } else {
-        // The recording follows its settings without capture starting again.
-        state.engine.set_recording(recording(state, &config));
-        let restart = before.restarts_capture(&config);
-        if restart {
-            state.starter.changed();
-        }
-        if !restart && state.engine.status.lock().state == engine::State::Live {
+        // The recording follows its settings without capture starting again (`Engine::apply`, above).
+        let live = state.engine.status.lock().state == engine::State::Live;
+        if !state
+            .starter
+            .after_save(before.restarts_capture(&config), live)
+        {
             return Ok(config);
         }
         let a = app.clone();
@@ -451,88 +441,84 @@ async fn start_live(app: AppHandle) -> Result<(), Msg> {
         .map(|_| ())
 }
 
-/// Where packets are recorded with the settings `c` (`None`: not recorded). Raw packets are kept in dev builds only.
-fn recording(st: &App, c: &Config) -> Option<Recording> {
-    (cfg!(feature = "dev") && c.save_captures).then(|| Recording {
-        dir: st.captures_dir_of(c),
-        keep: c.keep(),
-    })
-}
+/// Every start of capture: [`begin`] is private here, so nothing starts capture but through the starter.
+mod capture {
+    use super::*;
 
-/// [`begin`], one at a time ([`starter`]): asked while another start runs, it runs once more after that one if the
-/// settings capture uses changed meanwhile, else not at all. Ok(true): capture runs with the settings as they are.
-fn start_capture(app: &AppHandle) -> Result<bool, Msg> {
-    let st = app.state::<App>();
-    match st.starter.run(
-        || st.engine.is_running(),
-        || {
-            let r = begin(app);
-            (matches!(r, Ok(true)), r)
-        },
-    ) {
-        starter::Asked::Ran(r) => r,
-        starter::Asked::Current => Ok(true),
-        starter::Asked::Queued => Ok(false),
+    /// [`begin`], one at a time ([`starter`]): asked while another start runs, it runs once more after that one if the
+    /// settings capture uses changed meanwhile, else not at all. Ok(true): capture runs with the settings as they are.
+    pub(crate) fn start_capture(app: &AppHandle) -> Result<bool, Msg> {
+        let st = app.state::<App>();
+        st.starter.start(&st.engine, || begin(app))
     }
-}
 
-/// Start capturing if the game runs, detecting the adapter unless one was picked by hand.
-/// Ok(false): not started yet (no game, or no game traffic seen); worth retrying.
-fn begin(app: &AppHandle) -> Result<bool, Msg> {
-    let st = app.state::<App>();
-    let port = st.config.lock().port;
+    /// Stop capture and start it again from another source (`dev_replay`), through the starter like any start.
     #[cfg(feature = "dev")]
-    if let Some((path, speed)) = replay() {
-        st.engine
-            .start(app.clone(), Source::Replay { path, speed }, port);
-        return Ok(true);
+    pub(crate) fn restart_capture(app: &AppHandle) -> Result<bool, Msg> {
+        let st = app.state::<App>();
+        st.starter.restart(&st.engine, || begin(app))
     }
-    #[cfg(not(feature = "dev"))]
-    let _ = port;
-    if mmk_core::get().is_none() {
-        st.engine.wait_for_game(app, mmk_core::missing());
-        return Ok(false);
-    }
-    let running = region::running();
-    if !running.contains(&st.region.region) {
-        let msg = match running.first() {
-            None => Msg::key("status.waitingForGameStart"),
-            Some(&"jp") => Msg::key("status.regionJpRunning"),
-            Some(_) => Msg::key("status.regionTwRunning"),
-        };
-        st.engine.wait_for_game(app, msg);
-        return Ok(false);
-    }
-    let mut c = st.config.lock().clone();
-    if !(c.device_manual && c.device.is_some()) {
-        st.engine
-            .wait_for_game(app, Msg::key("status.detectingNic"));
-        let Some(d) = find_devices(c.port)?.into_iter().next() else {
-            return Ok(false);
-        };
-        let mut cfg = st.config.lock();
-        if cfg.device_manual {
+
+    /// Start capturing if the game runs (only through the starter: private to this module), detecting the adapter unless one was picked by hand.
+    /// Ok(false): not started yet (no game, or no game traffic seen); worth retrying.
+    fn begin(app: &AppHandle) -> Result<bool, Msg> {
+        let st = app.state::<App>();
+        let port = st.config.lock().port;
+        #[cfg(feature = "dev")]
+        if let Some((path, speed)) = replay() {
+            st.engine
+                .start(app.clone(), Source::Replay { path, speed }, port);
+            return Ok(true);
+        }
+        #[cfg(not(feature = "dev"))]
+        let _ = port;
+        if mmk_core::get().is_none() {
+            st.engine.wait_for_game(app, mmk_core::missing());
             return Ok(false);
         }
-        (cfg.device, cfg.device_description) = (Some(d.name), Some(d.description));
-        c = cfg.clone();
+        let running = region::running();
+        if !running.contains(&st.region.region) {
+            let msg = match running.first() {
+                None => Msg::key("status.waitingForGameStart"),
+                Some(&"jp") => Msg::key("status.regionJpRunning"),
+                Some(_) => Msg::key("status.regionTwRunning"),
+            };
+            st.engine.wait_for_game(app, msg);
+            return Ok(false);
+        }
+        let mut c = st.config.lock().clone();
+        if !(c.device_manual && c.device.is_some()) {
+            st.engine
+                .wait_for_game(app, Msg::key("status.detectingNic"));
+            let Some(d) = find_devices(c.port)?.into_iter().next() else {
+                return Ok(false);
+            };
+            let mut cfg = st.config.lock();
+            if cfg.device_manual {
+                return Ok(false);
+            }
+            (cfg.device, cfg.device_description) = (Some(d.name), Some(d.description));
+            c = cfg.clone();
+        }
+        let device = c.device.clone().ok_or(Msg::key("err.capture.noNic"))?;
+        let description = c
+            .device_description
+            .clone()
+            .unwrap_or_else(|| device.clone());
+        st.engine.start(
+            app.clone(),
+            Source::Live {
+                device,
+                description,
+            },
+            c.port,
+        );
+        Ok(true)
     }
-    let device = c.device.clone().ok_or(Msg::key("err.capture.noNic"))?;
-    let description = c
-        .device_description
-        .clone()
-        .unwrap_or_else(|| device.clone());
-    st.engine.set_recording(recording(&st, &c));
-    st.engine.start(
-        app.clone(),
-        Source::Live {
-            device,
-            description,
-        },
-        c.port,
-    );
-    Ok(true)
 }
+#[cfg(feature = "dev")]
+use capture::restart_capture;
+use capture::start_capture;
 
 #[tauri::command]
 fn status(state: State<'_, App>) -> Status {
@@ -1418,7 +1404,7 @@ pub fn run() {
                 &app.package_info().version.to_string(),
             );
             engine.tracker.lock().ext = host;
-            engine.apply(&config);
+            engine.apply(&config, &default_captures_dir);
             let game_dir = game::GAME_DIR.get_or_init(|| dirs.game()).clone();
             // The core: kept or downloaded (core_dl.rs); the game data is read through it once it is there.
             {
@@ -1555,31 +1541,57 @@ fn open_data(data_dir: &std::path::Path) -> Arc<fs::Found> {
 mod tests {
     use super::*;
 
-    /// Every start of capture goes through the starter (`start_capture`), so two never run at once: the game watch
-    /// and a save each starting it was capture starting twice after every save. Whatever calls `begin` by itself,
-    /// or starts the engine outside `begin`, fails here.
+    /// Every start of capture goes through the starter, so two never run at once: the game watch and a save each
+    /// starting it was capture starting twice after every save. `begin` is private to the `capture` module (the
+    /// compiler holds that); here: no file starts the engine but that module, with a source made anywhere else.
     #[test]
     fn capture_is_started_only_through_the_starter() {
-        // The code of every file that may start capture, comments and spaces left out.
+        // The code of a file, comments, spaces and its tests left out (the tests name what is looked for).
         let code = |src: &str| -> String {
-            // Not the tests (these lines name what they look for).
             let src = src.split("#[cfg(test)]\nmod tests {").next().unwrap_or(src);
             src.lines()
                 .filter(|l| !l.trim_start().starts_with("//"))
                 .flat_map(|l| l.chars().filter(|c| !c.is_whitespace()))
                 .collect()
         };
-        let (lib, dev) = (code(include_str!("lib.rs")), code(include_str!("dev.rs")));
-        let n = |needle: &str| lib.matches(needle).count() + dev.matches(needle).count();
-        // `begin(app)` in `start_capture`, the one place it is called.
-        assert_eq!(
-            n("begin("),
-            2,
-            "`fn begin(` and the call in `start_capture`"
-        );
-        assert_eq!(n("letr=begin(app);"), 1);
-        // The engine is started in `begin` only (live, and the dev replay).
-        assert_eq!(n("engine.start("), 2);
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let (mut files, mut dirs) = (Vec::new(), vec![dir.clone()]);
+        while let Some(d) = dirs.pop() {
+            for e in std::fs::read_dir(&d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    dirs.push(p);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    files.push(p);
+                }
+            }
+        }
+        assert!(files.len() > 20, "the sources: {}", dir.display());
+        // `mod capture` in lib.rs: from its start to the `use` after it.
+        let lib = code(include_str!("lib.rs"));
+        let from = lib.find("modcapture{").expect("mod capture");
+        let module = from..from + lib[from..].find("usecapture::").expect("use capture::");
+        let (mut inside, mut outside) = (0, Vec::new());
+        for f in &files {
+            let name = f.strip_prefix(&dir).unwrap().to_string_lossy().to_string();
+            // The engine itself takes the source; anywhere else, one is made (or the engine started) to start it.
+            if name == "engine.rs" {
+                continue;
+            }
+            let src = code(&std::fs::read_to_string(f).unwrap());
+            for needle in ["engine.start(", "Source::Live{", "Source::Replay{"] {
+                for (at, _) in src.match_indices(needle) {
+                    if name == "lib.rs" && module.contains(&at) {
+                        inside += 1;
+                    } else {
+                        outside.push((name.clone(), needle));
+                    }
+                }
+            }
+        }
+        assert_eq!(outside, [], "capture started outside `mod capture`");
+        // `engine.start(` and its source: the live one and the dev replay, in `begin`.
+        assert_eq!(inside, 4);
     }
 
     /// Each start of the app is noted where `--rebuild` reads it.
