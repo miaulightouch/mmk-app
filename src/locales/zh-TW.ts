@@ -768,6 +768,7 @@ const zhTW = {
   'status.cpu': '主程式 {app}% + 介面 {ui}%',
   'status.detectingNic': '偵測網路卡中',
   'status.error': '錯誤',
+  'status.gameData': '遊戲資料',
   'status.latencyTip': '接收到解碼完成 (Avg/Max)',
   'status.lossTip': '擷取驅動丟掉的封包 / 因漏包而跳過的資料段',
   'status.memory': '主程式 {app} MB + 介面 {ui} MB',
@@ -778,6 +779,8 @@ const zhTW = {
   'status.regionTwRunning': '執行中的是台版遊戲，MMK 目前跟隨日版',
   'status.replaying': '重播 {path}',
   'status.status': '狀態',
+  'status.unreadStart': '讀不出開放時間的列：{tables}',
+  'status.unreadStartShort': '資料表讀不全',
   'status.waitingForGameStart': '等待遊戲啟動',
   'status.waitingGame': '等待遊戲',
 

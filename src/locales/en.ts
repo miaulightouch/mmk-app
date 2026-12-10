@@ -776,6 +776,7 @@ export default {
   'status.cpu': 'App {app}% + UI {ui}%',
   'status.detectingNic': 'Detecting the network adapter',
   'status.error': 'Error',
+  'status.gameData': 'Game data',
   'status.latencyTip': 'Received to decoded (Avg/Max)',
   'status.lossTip': 'Packets the capture driver dropped / data segments skipped because of lost packets',
   'status.memory': 'App {app} MB + UI {ui} MB',
@@ -787,6 +788,8 @@ export default {
   'status.regionTwRunning': 'The Taiwan client is running, but MMK is following Japan',
   'status.replaying': 'Replay {path}',
   'status.status': 'Status',
+  'status.unreadStart': 'Rows whose opening time could not be read: {tables}',
+  'status.unreadStartShort': 'Tables not fully read',
   'status.waitingForGameStart': 'Waiting for the game to start',
   'status.waitingGame': 'Waiting for game',
 
