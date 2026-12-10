@@ -82,16 +82,6 @@ describe('questLog', () => {
   })
 })
 
-describe('inTown', () => {
-  it('matches a place to the zone by the town its text starts with', async () => {
-    const { inTown } = await import('@/lib/quests')
-    expect(inTown('堤爾克那食品店', '堤爾克那')).toBe(true)
-    expect(inTown('庫漢旅館', '庫漢')).toBe(true)
-    expect(inTown('杜巴頓銀行', '堤爾克那')).toBe(false)
-    expect(inTown('杜巴頓銀行', '')).toBe(false)
-  })
-})
-
 describe('arbeitLog by distance', () => {
   const row = (quest: number, place: string, spot: { zone: number; x: number; y: number } | null) => ({
     quest,
@@ -108,7 +98,7 @@ describe('arbeitLog by distance', () => {
     deadline: 0,
   })
   const board = (rows: ReturnType<typeof row>[]) => ({ rows, done: 0, next: 0, stale: false })
-  it('puts the nearest in the zone first, then the town by name, then the rest; the distance is floored to 5 m', async () => {
+  it('puts the nearest in the zone first, then the rest in board order, whatever their text says; the distance is floored to 5 m', async () => {
     const { arbeitLog } = await import('@/lib/quests')
     const rows = [
       row(1, '庫漢旅館', { zone: 9, x: 0, y: 0 }),
@@ -116,9 +106,9 @@ describe('arbeitLog by distance', () => {
       row(3, '杜巴頓鐵匠鋪', { zone: 7, x: -49.77, y: 43.74 }),
       row(4, '杜巴頓學校', { zone: 7, x: -30, y: 0 }),
     ]
-    const g = arbeitLog(board(rows), 0, '杜巴頓', { zone: 7, x: -30.17, y: -7.32 })
+    const g = arbeitLog(board(rows), 0, { zone: 7, x: -30.17, y: -7.32 })
     const order = g.flatMap((x) => x.rows.map((r) => r.quest))
-    expect(order).toEqual([4, 3, 2, 1])
+    expect(order).toEqual([4, 3, 1, 2])
     expect(g[0]!.rows[1]!.sub).toContain('50m')
     expect(g[0]!.rows[2]!.sub).not.toMatch(/\dm/)
   })
