@@ -29,6 +29,7 @@ const inv: InventoryState = {
   items: [{ key: 7, bag: 1000, accountStorage: 100, characterStorage: 50 }],
   wallet: [],
   socketables: [],
+  equipment: [],
 }
 
 describe('plans', () => {
