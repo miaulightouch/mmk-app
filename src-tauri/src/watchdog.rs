@@ -59,29 +59,36 @@ pub fn start(hb: Arc<Heartbeat>, status: Arc<Mutex<Status>>, app: AppHandle) -> 
     let spawned = std::thread::Builder::new()
         .name("mmk-watchdog".into())
         .spawn(move || {
-            let mut stalled = false;
+            // What the log has been told, and what the bar shows: apart, so a bar not reached (its lock held) is
+            // tried again the next second instead of being left wrong.
+            let (mut logged, mut shown) = (false, false);
             while !d.load(Ordering::Relaxed) {
                 std::thread::sleep(Duration::from_secs(1));
                 let now = hb.silent_for().filter(|s| *s >= STALL);
-                if now.is_some() == stalled {
+                if now.is_some() == logged && now.is_some() == shown {
                     continue;
                 }
-                stalled = now.is_some();
-                match now {
-                    Some(silent) => {
-                        crate::log::error(format_args!(
-                            "watchdog: the capture loop has not run for {} s",
-                            silent.as_secs()
-                        ));
-                        report_deadlocks();
+                if now.is_some() != logged {
+                    logged = now.is_some();
+                    match now {
+                        Some(silent) => {
+                            crate::log::error(format_args!(
+                                "watchdog: the capture loop has not run for {} s",
+                                silent.as_secs()
+                            ));
+                            report_deadlocks();
+                        }
+                        None => {
+                            crate::log::info(format_args!("watchdog: the capture loop runs again"))
+                        }
                     }
-                    None => crate::log::info(format_args!("watchdog: the capture loop runs again")),
                 }
                 // The status lock may be the one that is stuck: waited for a while, not for ever.
                 if let Some(mut s) = status.try_lock_for(Duration::from_secs(2)) {
                     let detail = now.map(|d| format!("{} s", d.as_secs()));
                     set_warning(&mut s.warnings, WarnKind::Stalled, detail);
                     crate::web::emit(&app, "status", s.clone());
+                    shown = now.is_some();
                 }
             }
         });

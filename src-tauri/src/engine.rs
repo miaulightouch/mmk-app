@@ -636,6 +636,11 @@ impl Ctx {
                         .map_err(|e| self.recording_failed("open", &e))
                         .ok()
                 });
+                if out.is_some() || record.is_none() {
+                    // A recording that failed in an earlier run is not this run's trouble.
+                    let mut s = self.status.lock();
+                    set_warning(&mut s.warnings, WarnKind::Recording, None);
+                }
                 self.pump(&dec, Packets::Live(out), Some(device))
             }
             #[cfg(feature = "dev")]
@@ -921,13 +926,8 @@ impl Ctx {
                 s.gaps = core.gaps;
                 s.dropped = core.dropped;
                 s.unreadable = core.unreadable;
-                // Some unreadable is noise; a share of the messages is a game that is not understood.
-                let bad = core.unreadable > 0 && core.unreadable * 100 >= core.messages.max(1);
-                set_warning(
-                    &mut s.warnings,
-                    WarnKind::Unreadable,
-                    bad.then(|| format!("{} / {}", core.unreadable, core.messages)),
-                );
+                let warn = unreadable_warning(core.unreadable, core.messages);
+                set_warning(&mut s.warnings, WarnKind::Unreadable, warn);
                 s.latency_avg_ms = if lat_n > 0 {
                     lat_sum / lat_n as f64
                 } else {
@@ -966,6 +966,16 @@ impl Ctx {
     }
 }
 
+/// The share of the core's messages that, unread, is said in the bar: 1 in [`UNREADABLE_SHARE`]. Chosen, not measured:
+/// how many unreadable messages a recording of a game this build understands has is unknown (listed in the PR).
+pub(crate) const UNREADABLE_SHARE: u64 = 100;
+
+/// The bar's words for `unreadable` of `messages` unread ("n / m"), when that is at least 1 in [`UNREADABLE_SHARE`].
+fn unreadable_warning(unreadable: u64, messages: u64) -> Option<String> {
+    (unreadable > 0 && unreadable * UNREADABLE_SHARE >= messages.max(1))
+        .then(|| format!("{unreadable} / {messages}"))
+}
+
 /// A fight is going on at `now`: `current` has hits, the last less than `idle` seconds ago (a fight is closed only
 /// by the first hit after that, or a change of zone).
 fn in_combat(current: &mmk_meter::Fight, idle: f64, now: f64) -> bool {
@@ -976,6 +986,37 @@ fn in_combat(current: &mmk_meter::Fight, idle: f64, now: f64) -> bool {
 mod tests {
     use mmk_proto::{Message, v1};
     use std::time::{Duration, SystemTime};
+
+    #[test]
+    fn unread_messages_are_warned_of_from_one_in_a_hundred() {
+        assert_eq!(super::unreadable_warning(0, 0), None);
+        assert_eq!(super::unreadable_warning(0, 500), None);
+        assert_eq!(super::unreadable_warning(4, 500), None);
+        assert_eq!(super::unreadable_warning(5, 500), Some("5 / 500".into()));
+        assert_eq!(super::unreadable_warning(1, 0), Some("1 / 0".into()));
+    }
+
+    #[test]
+    fn a_warning_replaces_its_kind_and_none_takes_it_out() {
+        use super::{WarnKind, set_warning};
+        let mut w = Vec::new();
+        set_warning(&mut w, WarnKind::Recording, Some("a".into()));
+        set_warning(&mut w, WarnKind::Stalled, Some("15 s".into()));
+        set_warning(&mut w, WarnKind::Recording, Some("b".into()));
+        assert_eq!(w.len(), 2);
+        assert_eq!(
+            w.iter()
+                .find(|x| x.kind == WarnKind::Recording)
+                .unwrap()
+                .detail,
+            "b"
+        );
+        set_warning(&mut w, WarnKind::Recording, None);
+        assert_eq!(
+            w.iter().map(|x| x.kind).collect::<Vec<_>>(),
+            [WarnKind::Stalled]
+        );
+    }
 
     #[test]
     fn a_fight_goes_on_until_the_idle_time_after_its_last_hit() {
