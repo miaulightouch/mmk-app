@@ -51,7 +51,6 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tauri::{AppHandle, Manager, State};
 
-use config::load_config;
 pub use config::{BarterTrack, CloseAction, Config, Language, LimitBy, Prefs};
 use dev::{data_dir, replay};
 
@@ -123,11 +122,15 @@ struct App {
     /// The game client's data, once read ([`game`]).
     game: Arc<OnceLock<Arc<game::Game>>>,
     icons: Arc<AtomicBool>,
-    config: Mutex<Config>,
-    config_path: PathBuf,
-    /// `config_path` was there but could not be opened at start: it is not written over this run
-    /// ([`crate::fs::Kept::Unreadable`]).
-    config_unreadable: bool,
+    /// The settings (`config.json`).
+    config: config::KeptFile<Config>,
+    /// How the meter is shown (`prefs.json`); None until the UI first saves them.
+    prefs: config::KeptFile<Option<Prefs>>,
+    /// The service followed last ("tw", "jp"; `last-region.json`): auto follows it while no client runs. Kept by MMK.
+    last_region: config::KeptFile<String>,
+    /// The barter shops the account in use follows (its profile's `barter.json`); None until a device first saves it
+    /// (then a device may bring what it remembered), or while the account is not known.
+    barter: Mutex<Option<BarterTrack>>,
     /// `gpu_acceleration` as it was at start.
     gpu: bool,
     /// Saved fights viewers are playing again.
@@ -151,20 +154,15 @@ impl App {
 }
 
 fn save_config(app: &App) -> Result<(), Msg> {
-    if app.config_unreadable {
-        log::warn(format_args!(
-            "config: {} could not be opened at start; not written over",
-            app.config_path.display()
-        ));
-        return Err(Msg::key("err.config.unreadable"));
-    }
-    let mut c = app.config.lock().clone();
-    // Each account's own are in its profile (`barter.json`), not in the settings.
-    c.barter = None;
-    if let Some(dir) = app.config_path.parent() {
-        std::fs::create_dir_all(dir).map_err(Msg::text)?;
-    }
-    fs::write_atomic(&app.config_path, &serde_json::to_vec_pretty(&c).unwrap()).map_err(Msg::text)
+    app.config.save()
+}
+
+/// The data folder (where `config.json` is).
+pub(crate) fn data_folder(app: &App) -> &std::path::Path {
+    app.config
+        .path()
+        .parent()
+        .unwrap_or(std::path::Path::new("."))
 }
 
 #[derive(Serialize)]
@@ -240,46 +238,93 @@ fn get_config(state: State<'_, App>) -> Config {
 }
 
 #[tauri::command]
-fn set_config(app: AppHandle, state: State<'_, App>, config: Config) -> Result<(), Msg> {
-    let mut config = config.clamped();
-    // Kept by MMK, not the page.
-    config.last_region = state.config.lock().last_region.clone();
-    let follow = region::resolve(&config.region, &config.last_region, &region::running());
-    // Changed only through set_prefs.
-    config.prefs = state.config.lock().prefs.clone();
-    // Likewise through set_barter.
-    config.barter = state.config.lock().barter.clone();
-    // Where the floating windows are and whether they are pinned are changed by the windows themselves (overlay.rs).
-    let now = state.config.lock().overlay.clone();
-    config.overlay.keep_placement_of(&now);
-    if config.web_key.is_empty() {
-        config.web_key = state.config.lock().web_key.clone();
-    }
-    // Admin mode on: an admin key, unlike the view key (made when first turned on).
-    if config.web_admin
-        && (config.web_admin_key.is_empty() || config.web_admin_key == config.web_key)
-    {
-        config.web_admin_key = web::new_key();
-    }
+fn get_prefs(state: State<'_, App>) -> Option<Prefs> {
+    state.prefs.lock().clone()
+}
+
+#[tauri::command]
+fn get_barter(state: State<'_, App>) -> Option<BarterTrack> {
+    state.barter.lock().clone()
+}
+
+/// Change the settings named in `changes` (as in the file: `{"idleSecs": 30}`), the others staying as they are now;
+/// returns the settings as kept. Capture starts again when a setting it uses changed, or when it is not running.
+#[tauri::command]
+fn set_config(
+    app: AppHandle,
+    state: State<'_, App>,
+    changes: serde_json::Map<String, serde_json::Value>,
+) -> Result<Config, Msg> {
+    change_config(&app, &state, &changes, false)
+}
+
+fn change_config(
+    app: &AppHandle,
+    state: &App,
+    changes: &serde_json::Map<String, serde_json::Value>,
+    remote: bool,
+) -> Result<Config, Msg> {
+    let (before, config) = {
+        let mut c = state.config.lock();
+        let before = c.clone();
+        let mut next = before.with_changes(changes, remote)?;
+        // Where the floating windows are and whether they are pinned are changed by the windows themselves
+        // (overlay.rs), whatever a form loaded earlier sent.
+        next.overlay.keep_placement_of(&before.overlay);
+        if next.web_key.is_empty() {
+            next.web_key = before.web_key.clone();
+        }
+        // Admin mode on: an admin key, unlike the view key (made when first turned on).
+        if next.web_admin && (next.web_admin_key.is_empty() || next.web_admin_key == next.web_key) {
+            next.web_admin_key = web::new_key();
+        }
+        *c = next.clone();
+        (before, next)
+    };
+    // Failing to keep them, they still take effect this run (and the failure is told).
+    let saved = save_config(state);
     state.engine.apply(&config);
     web::apply(
-        &app,
+        app,
         config.web_enabled,
         config.web_port,
         &config.web_key,
         config.admin_key(),
         config.web_tailscale,
     );
-    *state.config.lock() = config;
-    save_config(&state)?;
-    overlay::apply(&app);
-    tray::refresh(&app);
+    overlay::apply(app);
+    tray::refresh(app);
+    // The other pages show the settings as they are now.
+    web::emit(app, "config", ());
+    saved?;
+    let follow = region::resolve(
+        &config.region,
+        &state.last_region.lock().clone(),
+        &region::running(),
+    );
     // Another service: its fights and game data are opened at start.
     if follow != state.region.region {
         log::info(format_args!("service: {} set; starting again", follow));
-        update::restart(&app);
+        update::restart(app);
+    } else if before.restarts_capture(&config)
+        || state.engine.status.lock().state != engine::State::Live
+    {
+        let a = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = start_live(a.clone()).await {
+                log::warn(format_args!("capture: {e}"));
+                web::emit(
+                    &a,
+                    "problem",
+                    web::Problem {
+                        r#where: "startLive".into(),
+                        message: e,
+                    },
+                );
+            }
+        });
     }
-    Ok(())
+    Ok(config)
 }
 
 /// A viewer may change the settings only with the admin key.
@@ -292,25 +337,26 @@ fn admin_only(args: &commands::Args) -> Result<(), commands::Refused> {
     )))
 }
 
-/// `set_config` for a viewer.
+/// `set_config` for a viewer: only the settings a viewer may change ([`config::Setting::remote`]); others refuse the
+/// whole change.
 fn set_config_remote(app: AppHandle, mut args: commands::Args) -> commands::Answer {
     admin_only(&args)?;
-    let state = app.state::<App>();
-    let config: Config = args.get("config")?;
-    let config = config.for_remote(&state.config.lock());
-    set_config(app.clone(), app.state(), config).map_err(commands::Refused::Failed)?;
-    commands::ok(())
+    let changes: serde_json::Map<String, serde_json::Value> = args.get("changes")?;
+    let config = change_config(&app, &app.state::<App>(), &changes, true)
+        .map_err(commands::Refused::Failed)?;
+    commands::ok(config.for_viewer())
 }
 
 #[tauri::command]
 fn set_prefs(app: AppHandle, state: State<'_, App>, prefs: Prefs) -> Result<(), Msg> {
-    let mut c = state.config.lock();
-    if c.prefs.as_ref() == Some(&prefs) {
-        return Ok(());
+    {
+        let mut p = state.prefs.lock();
+        if p.as_ref() == Some(&prefs) {
+            return Ok(());
+        }
+        *p = Some(prefs.clone());
     }
-    c.prefs = Some(prefs.clone());
-    drop(c);
-    save_config(&state)?;
+    state.prefs.save()?;
     web::emit(&app, "prefs", prefs);
     Ok(())
 }
@@ -318,7 +364,7 @@ fn set_prefs(app: AppHandle, state: State<'_, App>, prefs: Prefs) -> Result<(), 
 /// The barter page's choices, changed from any device (a viewer too: it is a list on a page, not a setting of the PC).
 #[tauri::command]
 fn set_barter(app: AppHandle, state: State<'_, App>, barter: BarterTrack) -> Result<(), Msg> {
-    if state.config.lock().barter.as_ref() == Some(&barter) {
+    if state.barter.lock().as_ref() == Some(&barter) {
         return Ok(());
     }
     // Each account follows its own: kept in the profile in use, once it is known whose game it is.
@@ -334,7 +380,7 @@ fn set_barter(app: AppHandle, state: State<'_, App>, barter: BarterTrack) -> Res
     }
     let b = serde_json::to_vec_pretty(&barter).map_err(Msg::text)?;
     fs::write_atomic(&path, &b).map_err(Msg::text)?;
-    state.config.lock().barter = Some(barter.clone());
+    *state.barter.lock() = Some(barter.clone());
     web::emit(&app, "barter", barter);
     Ok(())
 }
@@ -354,7 +400,7 @@ pub(crate) fn profile_changed(app: &AppHandle) {
             // Nothing kept, set aside, or not opened (logged; `set_barter` does not write over it).
             _ => None,
         };
-        st.config.lock().barter = barter.clone();
+        *st.barter.lock() = barter.clone();
         web::emit(app, "barter", barter.unwrap_or_default());
     }
     web::emit(app, "profile", info);
@@ -370,8 +416,7 @@ fn profile(state: State<'_, App>) -> profile::ProfileInfo {
     state.engine.store().lock().info()
 }
 
-/// Start capturing again (after the settings changed, or to retry after an error).
-#[tauri::command]
+/// Start capturing again (after the settings changed: `change_config`).
 async fn start_live(app: AppHandle) -> Result<(), Msg> {
     let a = app.clone();
     tauri::async_runtime::spawn_blocking(move || begin(&a))
@@ -695,10 +740,8 @@ fn guild_chat_guilds(state: State<'_, App>) -> chat::ChatGuilds {
 fn notice_plan(app: &AppHandle, now: f64) -> Option<Vec<notify::Planned>> {
     let st = app.state::<App>();
     let game = st.game.get()?.clone();
-    let (rules, barter) = {
-        let c = st.config.lock();
-        (c.notify.clone(), c.barter.clone())
-    };
+    let rules = st.config.lock().notify.clone();
+    let barter = st.barter.lock().clone();
     let progress = st.engine.tracker.lock().progress.progress.clone();
     let plan = notify::plan(&progress, &game.names, barter.as_ref(), &rules, now);
     let mut unknown = std::collections::BTreeMap::new();
@@ -907,23 +950,16 @@ commands::commands! {
     list_devices,
     detect_devices,
     // Nothing about this PC's adapters or the key.
-    get_config => |app, args| {
-        let mut c = get_config(app.state());
-        (c.device, c.device_description, c.web_key, c.web_admin_key) = (None, None, String::new(), String::new());
-        commands::ok(c)
-    },
-    // Only with the admin key (`Role::Admin`), and with what must stay the host's put back (`Config::for_remote`).
+    get_config => |app, args| commands::ok(get_config(app.state()).for_viewer()),
+    // Only with the admin key (`Role::Admin`), and only the settings a viewer may change (`config::SETTINGS`).
     set_config => |app, args| set_config_remote(app, args),
+    get_prefs => |app, args| commands::ok(get_prefs(app.state())),
     set_prefs,
+    get_barter => |app, args| commands::ok(get_barter(app.state())),
     // The barter page's list: any viewer may change it.
     set_barter => |app, args| {
         set_barter(app.clone(), app.state(), args.get("barter")?).map_err(commands::Refused::Failed)?;
         commands::ok(())
-    },
-    // After a setting that restarts capture was saved from a viewer.
-    start_live => |app, args| {
-        admin_only(&args)?;
-        commands::ok(start_live(app.clone()).await.map_err(commands::Refused::Failed)?)
     },
     #[cfg(feature = "dev")]
     dev::dev_replay,
@@ -1019,9 +1055,9 @@ fn switch_region(app: &AppHandle) -> bool {
     log::info(format_args!(
         "service: the {other} client runs; starting again to follow it"
     ));
-    st.config.lock().last_region = other.into();
-    if let Err(e) = save_config(&st) {
-        log::warn(format_args!("config: {e}"));
+    *st.last_region.lock() = other.into();
+    if let Err(e) = st.last_region.save() {
+        log::warn(format_args!("last region: {e}"));
         return false;
     }
     update::restart(app)
@@ -1089,8 +1125,8 @@ fn region_info(state: State<'_, App>) -> RegionInfo {
 }
 
 /// Capture only while the game runs: start when it appears, stop when it exits. Until game traffic is
-/// found, detection is retried every few seconds; after an error, when the game starts again (or by hand,
-/// `start_live`). With `MMK_REPLAY`, the recording plays once instead.
+/// found, detection is retried every few seconds; after an error, when the game starts again (or when a setting
+/// capture uses is saved, `change_config`). With `MMK_REPLAY`, the recording plays once instead.
 fn watch_game(app: AppHandle) {
     dev::replay_from_env();
     std::thread::spawn(move || {
@@ -1256,10 +1292,9 @@ pub fn run() {
             log::init(&data_dir);
             // For `--rebuild`: whether the app started again between two captures.
             starts::record(&data_dir);
-            let config_path = data_dir.join("config.json");
-            let kept = load_config(&config_path);
-            let config_unreadable = !kept.writable();
-            let mut config = kept.or_default().clamped();
+            let kept_config =
+                config::KeptFile::<Config>::load(data_dir.join("config.json"), "config");
+            let mut config = kept_config.lock().clone().clamped();
             let new_key = config.web_key.is_empty();
             if new_key {
                 config.web_key = web::new_key();
@@ -1277,8 +1312,11 @@ pub fn run() {
             let cache_dir = dev::cache_dir(app.handle(), &data_dir);
             // The service followed this run: each keeps its own fights, world and game data.
             let running = region::running();
+            let last_region =
+                config::KeptFile::<String>::load(data_dir.join("last-region.json"), "last region");
+            let last = last_region.lock().clone();
             let dirs = region::Dirs::new(
-                region::resolve(&config.region, &config.last_region, &running),
+                region::resolve(&config.region, &last, &running),
                 &data_dir,
                 &cache_dir,
             );
@@ -1286,14 +1324,14 @@ pub fn run() {
                 "service {} (setting {}, running {running:?})",
                 dirs.region, config.region
             ));
-            let remember = config.last_region != dirs.region;
-            config.last_region = dirs.region.into();
+            let remember = last != dirs.region;
+            if remember {
+                *last_region.lock() = dirs.region.into();
+            }
             let default_captures_dir = dirs.captures();
             // Each account's data apart (profile.rs): none known until the game tells whose it is.
             let store = profile::Store::open(dirs.profiles(), dirs.region, config.history_days);
             let engine = Engine::new(config.idle_secs, store);
-            // Each account's list is in its profile (`profile_changed`): the settings' is not read.
-            config.barter = None;
             let (host, ext_ui) = ext::load(
                 &data_dir,
                 &cache_dir,
@@ -1359,9 +1397,14 @@ pub fn run() {
                 default_captures_dir,
                 game,
                 icons,
-                config: Mutex::new(config),
-                config_path,
-                config_unreadable,
+                config: {
+                    *kept_config.lock() = config;
+                    kept_config
+                },
+                prefs: config::KeptFile::load(data_dir.join("prefs.json"), "prefs"),
+                last_region,
+                // The account's, once it is known (`profile_changed`).
+                barter: Mutex::new(None),
                 gpu,
                 replays: Default::default(),
                 ext_ui,
@@ -1374,11 +1417,14 @@ pub fn run() {
             if !in_tray {
                 open_main_window(app.handle(), gpu)?;
             }
-            if new_key || remember {
+            if new_key {
                 // A new key not kept changes on the next start: told in the log.
                 if let Err(e) = save_config(&app.state::<App>()) {
                     log::error(format_args!("config: the new settings were not saved: {e}"));
                 }
+            }
+            if remember && let Err(e) = app.state::<App>().last_region.save() {
+                log::warn(format_args!("last region: not saved at start: {e}"));
             }
             watch_game(app.handle().clone());
             update::watch(app.handle().clone());
@@ -1484,7 +1530,7 @@ mod tests {
             ..Config::default()
         };
         std::fs::write(&p, serde_json::to_vec(&mine).unwrap()).unwrap();
-        let Kept::Read(c) = load_config(&p) else {
+        let Kept::Read(c) = fs::load_json::<Config>("config", &p) else {
             panic!("not read")
         };
         assert_eq!(
@@ -1499,7 +1545,10 @@ mod tests {
         ] {
             std::fs::write(&p, &other).unwrap();
             assert!(
-                matches!(load_config(&p), Kept::SetAside(Some(_))),
+                matches!(
+                    fs::load_json::<Config>("config", &p),
+                    Kept::SetAside(Some(_))
+                ),
                 "{other}"
             );
             assert!(!p.exists());
@@ -1555,7 +1604,7 @@ mod tests {
         let p = d.join("config.json");
         std::fs::write(&p, b"{\"chartStep\": 0.").unwrap();
         assert!(matches!(
-            load_config(&p),
+            fs::load_json::<Config>("config", &p),
             crate::fs::Kept::SetAside(Some(_))
         ));
         assert_eq!(
@@ -1563,7 +1612,7 @@ mod tests {
             b"{\"chartStep\": 0."
         );
         assert!(matches!(
-            load_config(&d.join("none.json")),
+            fs::load_json::<Config>("config", &d.join("none.json")),
             crate::fs::Kept::Missing
         ));
     }

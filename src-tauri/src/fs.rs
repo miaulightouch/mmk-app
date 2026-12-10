@@ -61,6 +61,87 @@ pub fn remove(what: &str, path: &Path, dir: bool) {
     found(what, path, r);
 }
 
+/// One file's writes, each told how it went, without a lock held while the disk is written (E21): a write hands in
+/// its content numbered by [`Writer::ticket`] (taken where the content was taken, so the numbers follow the content's
+/// order), and the content with the highest number is the one left on disk. One caller at a time writes, the latest
+/// content handed in; the others wait for a write of their content or a later one, and get how that write went.
+pub struct Writer {
+    path: std::path::PathBuf,
+    tickets: std::sync::atomic::AtomicU64,
+    state: parking_lot::Mutex<WriterState>,
+    done: parking_lot::Condvar,
+}
+
+struct WriterState {
+    /// The latest content handed in and not written yet.
+    waiting: Option<(u64, Vec<u8>)>,
+    /// The highest number handed in: waiting, being written, or written. Content numbered at or below it is not
+    /// taken (the number being written is not in `written` until its write ends, so that alone let an older content
+    /// in behind it, to be written over it).
+    newest: u64,
+    /// A caller is writing.
+    writing: bool,
+    /// The number of the last content written (or failed to be).
+    written: u64,
+    /// How that write went.
+    last: Result<(), (std::io::ErrorKind, String)>,
+}
+
+impl Writer {
+    pub fn new(path: std::path::PathBuf) -> Self {
+        Self {
+            path,
+            tickets: std::sync::atomic::AtomicU64::new(0),
+            state: parking_lot::Mutex::new(WriterState {
+                waiting: None,
+                newest: 0,
+                writing: false,
+                written: 0,
+                last: Ok(()),
+            }),
+            done: parking_lot::Condvar::new(),
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The next content's number: take it with the content (under the lock that guards what is serialized).
+    pub fn ticket(&self) -> u64 {
+        self.tickets
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1
+    }
+
+    /// Write `data`, numbered `n`, unless a later content is written first; returns how the write that left `data`
+    /// or a later content on disk went.
+    pub fn write(&self, n: u64, data: Vec<u8>) -> std::io::Result<()> {
+        let mut s = self.state.lock();
+        if n > s.newest {
+            s.newest = n;
+            s.waiting = Some((n, data));
+        }
+        if s.writing {
+            while s.written < n {
+                self.done.wait(&mut s);
+            }
+        } else {
+            s.writing = true;
+            while let Some((m, b)) = s.waiting.take() {
+                let r = parking_lot::MutexGuard::unlocked(&mut s, || write_atomic(&self.path, &b));
+                s.written = m;
+                s.last = r.map_err(|e| (e.kind(), e.to_string()));
+                self.done.notify_all();
+            }
+            s.writing = false;
+        }
+        s.last
+            .clone()
+            .map_err(|(kind, text)| std::io::Error::new(kind, text))
+    }
+}
+
 /// What reading a file MMK keeps found.
 #[derive(Debug, PartialEq)]
 pub enum Kept<T> {
@@ -223,6 +304,43 @@ mod tests {
         std::fs::write(d.join("in"), b"a").unwrap();
         super::remove("test", &d, true);
         assert!(d.join("in").exists());
+    }
+
+    #[test]
+    fn of_writes_at_once_the_content_taken_last_is_left_and_each_is_told_how_it_went() {
+        let dir = tempfile::tempdir().unwrap();
+        let w = std::sync::Arc::new(super::Writer::new(dir.path().join("a.json")));
+        // Tickets taken in one order, writes handed in in another.
+        let tickets: Vec<u64> = (0..64).map(|_| w.ticket()).collect();
+        let threads: Vec<_> = tickets
+            .iter()
+            .rev()
+            .map(|&n| {
+                let w = w.clone();
+                std::thread::spawn(move || w.write(n, n.to_string().into_bytes()))
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap().unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(w.path()).unwrap(), "64");
+        // One taken before the last written: nothing written, told how the later write went.
+        w.write(3, b"3".to_vec()).unwrap();
+        assert_eq!(std::fs::read_to_string(w.path()).unwrap(), "64");
+    }
+
+    #[test]
+    fn a_write_that_fails_says_so_and_a_later_one_still_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let blocker = dir.path().join("not-a-folder");
+        std::fs::write(&blocker, b"").unwrap();
+        let w = super::Writer::new(blocker.join("a.json"));
+        let n = w.ticket();
+        assert!(w.write(n, b"1".to_vec()).is_err());
+        std::fs::remove_file(&blocker).unwrap();
+        let n = w.ticket();
+        w.write(n, b"2".to_vec()).unwrap();
+        assert_eq!(std::fs::read(w.path()).unwrap(), b"2");
     }
 
     #[test]

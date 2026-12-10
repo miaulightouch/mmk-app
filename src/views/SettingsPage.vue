@@ -137,10 +137,13 @@ const instead = computed(() => {
   if (remote && app.config && !app.admin) return t('settings.general.adminOnly')
   return form.value ? undefined : t('settings.general.loading')
 })
+/** The settings the form was filled from: what is saved is what differs from them (another page's changes stay). */
+let filledFrom: Config | null = null
 /** The extensions found at start (none while they were off). */
 const extensions = useExtensions()
 
 function fill(c: Config) {
+  filledFrom = JSON.parse(JSON.stringify(c)) as Config
   form.value = {
     ...(JSON.parse(JSON.stringify(c)) as Config),
     // Empty: detected each time the game starts.
@@ -192,29 +195,39 @@ async function save() {
   const c = app.config
   if (!f || !c) return
   const { showPets, smoothSecs, units, foldPets, hideSmall, hideMembershipMissions, ...cfg } = f
+  const base = filledFrom ?? c
+  const picked = cfg.device || null
   const chartActors = Math.min(32, atLeast1(cfg.chartActors, c.chartActors))
   const restep = cfg.chartStep !== c.chartStep || chartActors !== c.chartActors
   error.value = ''
   try {
     await prefs.setPrefs({ showPets, smoothSecs, units, foldPets, hideSmall, hideMembershipMissions })
-    await app.saveConfig({
-      ...cfg,
-      // Kept at once, not with the form (the side menu changes it too).
-      language: readOnly() ? cfg.language : c.language,
-      device: cfg.device || null,
-      deviceManual: !!cfg.device,
-      deviceDescription: devices.value.find((d) => d.name === cfg.device)?.description || null,
-      port: or(cfg.port, c.port),
-      idleSecs: or(cfg.idleSecs, c.idleSecs),
-      chartActors,
-      historyDays: atLeast1(cfg.historyDays, c.historyDays),
-      recordFields: !!cfg.recordFields,
-      captureDays: atLeast1(cfg.captureDays, c.captureDays),
-      captureCount: atLeast1(cfg.captureCount, c.captureCount),
-      captureDir: (cfg.captureDir ?? '').trim(),
-      webPort: Math.min(65535, Math.max(1024, Math.round(or(cfg.webPort, c.webPort)))),
-      prefs: c.prefs ?? null,
-    })
+    await app.saveConfig(
+      {
+        ...cfg,
+        // Kept at once, not with the form (the side menu changes it too).
+        language: readOnly() ? cfg.language : c.language,
+        // None picked: the adapter found last stays (detected again when the game starts); a viewer is not shown it
+        // and leaves it as it is.
+        device: picked ?? (base.deviceManual ? null : base.device),
+        deviceManual: readOnly() ? base.deviceManual : !!picked,
+        deviceDescription: picked
+          ? devices.value.find((d) => d.name === picked)?.description || null
+          : base.deviceManual
+            ? null
+            : base.deviceDescription,
+        port: or(cfg.port, c.port),
+        idleSecs: or(cfg.idleSecs, c.idleSecs),
+        chartActors,
+        historyDays: atLeast1(cfg.historyDays, c.historyDays),
+        recordFields: !!cfg.recordFields,
+        captureDays: atLeast1(cfg.captureDays, c.captureDays),
+        captureCount: atLeast1(cfg.captureCount, c.captureCount),
+        captureDir: (cfg.captureDir ?? '').trim(),
+        webPort: Math.min(65535, Math.max(1024, Math.round(or(cfg.webPort, c.webPort)))),
+      },
+      filledFrom,
+    )
     if (restep) await meter.refresh()
   } catch (e) {
     error.value = t('settings.general.saveFailed', { e: host(e) })

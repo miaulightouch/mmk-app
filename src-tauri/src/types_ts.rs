@@ -265,6 +265,18 @@ fn generate() -> String {
         ": Config",
         serde_json::to_string_pretty(&AppConfig::default()).unwrap(),
     );
+    value(
+        "Display preferences until the app has some (`units` aside: until chosen, the UI follows the language's).",
+        "DEFAULT_PREFS",
+        ": Prefs",
+        serde_json::to_string_pretty(&Prefs::default()).unwrap(),
+    );
+    value(
+        "The barter page's choices until the account in use has some.",
+        "DEFAULT_BARTER",
+        ": BarterTrack",
+        serde_json::to_string_pretty(&BarterTrack::default()).unwrap(),
+    );
     out
 }
 
