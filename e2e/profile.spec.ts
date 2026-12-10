@@ -127,7 +127,7 @@ test('the status bar tells of game data rows whose opening times were not read',
   await expect(page.locator('.pop')).toContainText(
     [
       L('common.countOf', { name: L('status.unreadKind.abyssSchedule'), n: 1 }),
-      L('common.countOf', { name: 'NPC 商店商品', n: 2 }),
+      L('common.countOf', { name: L('status.unreadKind.shopProduct'), n: 2 }),
       L('common.countOf', { name: L('status.unreadKind.other'), n: 3 }),
     ].join(L('common.listSeparator')),
   )
