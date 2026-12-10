@@ -454,12 +454,6 @@ mod version_tests {
     /// Two events, each its length then the event (`SkillGrades`: field 11, one map entry 7 → 3).
     const ENCODED: &[u8] = &[8, 90, 6, 10, 4, 8, 7, 16, 3, 8, 90, 6, 10, 4, 8, 7, 16, 3];
 
-    /// What a record's bytes mean is the contract's `Event` and every message it holds: for each, its fields by
-    /// number with their wire kind (a scalar's type, `enum <name>`, `message <name>`, or a map's), read from
-    /// mmk.proto, and each enum those fields use, its values by number with their names. Names of fields do not
-    /// count (renaming one keeps the bytes); a field moved, removed, retyped or added does, and so does an enum value
-    /// renumbered (its number in old records now means another), added, removed or renamed (whether a renamed value
-    /// still means the same, this cannot tell).
     /// Enums a recorded field holds by number rather than as its type (so no field names them), with the field:
     /// their values are part of what is recorded.
     const BY_NUMBER: [(&str, &str); 1] = [("Hit.flags", "HitMark")];
@@ -467,6 +461,12 @@ mod version_tests {
     /// `IconKind` names which icons a name is of; the name is recorded, not the kind).
     const NAMED_ONLY: [&str; 1] = ["IconKind"];
 
+    /// What a record's bytes mean is the contract's `Event` and every message it holds: for each, its fields by
+    /// number with their wire kind (a scalar's type, `enum <name>`, `message <name>`, or a map's), read from
+    /// mmk.proto, and each enum those fields use, its values by number with their names. Names of fields do not
+    /// count (renaming one keeps the bytes); a field moved, removed, retyped or added does, and so does an enum value
+    /// renumbered (its number in old records now means another), added, removed or renamed (whether a renamed value
+    /// still means the same, this cannot tell).
     fn record_schema(proto: &str) -> String {
         schema_and_named(proto).0
     }
