@@ -100,6 +100,9 @@ test('the rates of the hit kinds come from the fight\'s hits, not zero', async (
     ['追擊率', '12.3%'],
   ] as const)
     await expect(card(label), label).toContainText(text)
+  // 追擊 = DoubleHit is inferred: the card says so (under the value where there is room, always in its popover).
+  await card('追擊率').click()
+  await expect(page.getByText('以命中旗標 DoubleHit 計算', { exact: false })).toBeVisible()
 })
 
 test('the replay bar is one row', async ({ page }) => {
