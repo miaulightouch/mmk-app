@@ -96,6 +96,49 @@ pub struct Gear {
     pub enchant_effects: Vec<GearEffect>,
     /// What each socket gives (one list for each of `socket_keys`): the gem's own effects and its own rolls.
     pub socket_effects: Vec<Vec<GearEffect>>,
+    /// What raising its rune further takes (missing: no rune, or no table for it).
+    pub rune_enhance: Option<RuneEnhance>,
+}
+
+/// Where a carved rune's enhancement stands and what the steps after it take.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct RuneEnhance {
+    /// The enhancement points collected.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub points: i64,
+    /// The steps still to go, in order.
+    pub steps: Vec<RuneEnhanceStep>,
+    /// The points its current "+N" began at.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub base: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct RuneEnhanceStep {
+    /// The "+N" it raises the rune to.
+    pub step: u32,
+    /// The chance it succeeds (0 to 1).
+    pub success: f64,
+    /// The points the rune has to have collected for this step.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub points: i64,
+    /// What one try costs.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub gold: u64,
+    pub materials: Vec<EnhanceMaterial>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct EnhanceMaterial {
+    /// The item's key (`GameNames.items`).
+    pub key: u32,
+    pub amount: u32,
 }
 
 impl From<&v1::EquippedItem> for Gear {
@@ -123,6 +166,28 @@ impl From<&v1::EquippedItem> for Gear {
                 .iter()
                 .map(|s| s.effects.iter().map(GearEffect::from).collect())
                 .collect(),
+            rune_enhance: i.rune_enhance.as_ref().map(|r| RuneEnhance {
+                points: r.points,
+                base: r.base,
+                steps: r
+                    .steps
+                    .iter()
+                    .map(|x| RuneEnhanceStep {
+                        step: x.step,
+                        success: x.success,
+                        points: x.points,
+                        gold: x.gold,
+                        materials: x
+                            .materials
+                            .iter()
+                            .map(|m| EnhanceMaterial {
+                                key: m.key,
+                                amount: m.amount,
+                            })
+                            .collect(),
+                    })
+                    .collect(),
+            }),
         }
     }
 }
