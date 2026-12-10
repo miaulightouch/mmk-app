@@ -2,6 +2,7 @@
 // is enhanced, who it is in between, what it is doing (and the quest it is on) and where; under them the places for
 // the runes, and the place for planning equipment, not made yet. On a phone it is one column, nothing wider than the page. A
 // change told by the app shows at once. What it carries is the items page (items.spec.ts).
+import zhTW from '../src/locales/zh-TW'
 import { expect, expectLongNameWhole, open, test } from './lib'
 
 test('character: gear, who and where, the places not made yet', async ({ page }, info) => {
@@ -48,7 +49,9 @@ test('character: gear, who and where, the places not made yet', async ({ page },
   await expect(page.locator('[data-enhance-row]').first().locator('[data-need]').first()).toContainText('保管箱 0')
   await expect(page.locator('[data-enhance-row]').first().locator('[data-estimate]')).toContainText('估計')
   // The catalyst is optional: the first piece lists it (none held), the second does not, and it is never a shortage.
-  await expect(page.locator('[data-enhance-row]').first().locator('[data-catalyst]')).toContainText('合金粉 ×5')
+  await expect(page.locator('[data-enhance-row]').first().locator('[data-catalyst]')).toContainText(
+    zhTW['common.countOf'].replace('{name}', '合金粉').replace('{n}', '5'),
+  )
   await expect(page.locator('[data-enhance-row]').first().locator('[data-catalyst]')).toContainText('選用')
   await expect(page.locator('[data-enhance-row]').nth(1).locator('[data-catalyst]')).toHaveCount(0)
   // The runes: what is set in each worn piece (src/dev/character.ts), the total, and the gems held.
@@ -58,7 +61,9 @@ test('character: gear, who and where, the places not made yet', async ({ page },
   await expect(page.locator('[data-worn-gear]').first().locator('[data-carved]')).toContainText('樣本符文')
   await expect(page.locator('[data-total]')).toContainText('攻擊力 +8%')
   await expect(page.locator('[data-held-row]')).toHaveCount(3)
-  await expect(page.locator('[data-held-row]').first()).toContainText('樣本寶石甲 ×3')
+  await expect(page.locator('[data-held-row]').first()).toContainText(
+    zhTW['common.countOf'].replace('{name}', '樣本寶石甲').replace('{n}', '3'),
+  )
   await info.attach('character', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
 
   // The app tells of a change: shown as it comes.

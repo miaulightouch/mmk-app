@@ -135,10 +135,13 @@ impl Tracker {
     /// it first (with the message itself, if one asked for its kind), then it is counted.
     pub fn events(&mut self, b: v1::Events) -> Change {
         let mut evs = b.events;
-        // Whose game it is is the app's alone.
+        // Whose game it is is the app's alone: the profile follows it, and our missions are kept by it; not given to
+        // extensions nor counted in fights.
+        let mut told = false;
         evs.retain(|e| match &e.kind {
             Some(Kind::SelfIdentity(s)) => {
                 self.identity = Some((s.character_id, s.realm));
+                told |= self.progress.event(e);
                 false
             }
             _ => true,
@@ -152,7 +155,9 @@ impl Tracker {
             )
         });
         self.ext.process(raw, &mut evs);
-        self.count(&mut evs)
+        let mut c = self.count(&mut evs);
+        c.progress |= told;
+        c
     }
 
     /// Have `dec` send its facts to the returned receiver, extensions' preprocessors rewriting the game messages
@@ -333,6 +338,33 @@ impl Tracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn our_missions_are_kept_by_the_key_the_core_tells_though_it_is_not_counted() {
+        let mut tr = Tracker::new(10.0);
+        let ev = |k| v1::Event { kind: Some(k) };
+        let c = tr.facts(vec![
+            ev(Kind::SelfIdentity(v1::SelfIdentity {
+                t: 0.0,
+                character_id: 10,
+                realm: 1,
+            })),
+            ev(Kind::Missions(v1::Missions {
+                t: 5.0,
+                snapshot: true,
+                daily: vec![v1::Mission {
+                    key: 7,
+                    count: 1,
+                    rewarded: false,
+                }],
+                ..Default::default()
+            })),
+        ]);
+        assert!(c.progress);
+        assert_eq!(tr.take_identity(), Some((10, 1)));
+        let p = &tr.progress.progress.characters;
+        assert_eq!((p.len(), p[0].id.as_str()), (1, "10"));
+    }
 
     fn zone(t: f64, zone: u32) -> v1::Event {
         v1::Event {

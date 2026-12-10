@@ -49,9 +49,9 @@ export type ActorView = {
   hits: number
   crits: number
   /**
-   * Hits with the 強擊, the 連擊 and the 追擊 flag. 追擊 is the DoubleHit flag: a character's DoubleHit points go
-   * with its rate of it (r = 0.55 over 629 characters-in-a-recording of 244 recordings, against 0.05 for AdditionalHit), and the
-   * game's 追擊 text shows at a hit that carries it (2026-12-10).
+   * Hits with the 強擊, the 連擊 and the 追擊 flag. 追擊 is taken to be the DoubleHit flag (INFERRED: a
+   * character's DoubleHit points go with its rate of it, r ≈ 0.55 against ≈ 0.05 for AdditionalHit, but the game's
+   * 追擊 numbers are not yet matched to it hit by hit; the 追擊率 card says so; the core's hit notes say how to confirm).
    */
   powerful: number
   rapid: number
@@ -1162,8 +1162,9 @@ export type GameNames = {
    */
   socketables: { [key in number]: Socketable }
   /**
-   * The client's tables whose rows' start times (when they open) were not all read, by table name: how many rows
-   * (`GameData.unread_start_rows`). An official build left those rows out, a local build kept them.
+   * The kinds of game data whose entries' start times (when they open) were not all read, by kind
+   * (`GameData.unread_start_rows`: `raid_schedule`, `shop_product`, …): how many. An official build left those
+   * entries out, a local build kept them.
    */
   unreadStartRows: { [key in string]: number }
 }
