@@ -22,6 +22,7 @@
     "e2e:affected": "node tools/affected-e2e.mjs origin/main",
     "types": "cd src-tauri && cargo test -q -p mmk --lib -- --ignored --exact types_ts::write_types_ts && prettier --write --log-level warn ../src/types.ts",
     "locales": "node tools/gen-rust-locales.mjs",
+    "fixture:rules": "node tools/gen-rules-fixture.mjs",
     "locales:check": "npm run locales && git diff --exit-code -- src-tauri/src/locales.json",
     "types:check": "npm run types && git diff --exit-code -- src/types.ts"
   },

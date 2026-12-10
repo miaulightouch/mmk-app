@@ -111,7 +111,9 @@ const views = computed(() => {
   return panes.value.map((kind) => {
     const rows = rowsOf(kind)
     const top = Math.max(1, ...rows.map((r) => r.total))
-    return { kind, rows: rows.map((r) => ({ ...r, width: (r.total / top) * 100 + '%', amount: fmt(r.total), share: pct(r.total / total) })) }
+    // What the view's lists leave out of each actor (core of the meter: meter/src/view.rs).
+    const leftOut = sources.value.reduce((s, a) => s + (kind === 'skills' ? a.skillsLeftOut : a.targetsLeftOut), 0)
+    return { kind, leftOut, rows: rows.map((r) => ({ ...r, width: (r.total / top) * 100 + '%', amount: fmt(r.total), share: pct(r.total / total) })) }
   })
 })
 </script>
@@ -163,6 +165,7 @@ const views = computed(() => {
           </tr>
         </tbody>
       </table>
+      <p v-if="v.leftOut" class="hint" px-2 py-1 data-left-out>{{ t(v.kind === 'skills' ? 'meter.skillsLeftOut' : 'meter.targetsLeftOut', { n: fmt(v.leftOut) }) }}</p>
       <p v-if="!v.rows.length" class="empty">{{ t('meter.waitingData') }}</p>
     </div>
   </section>

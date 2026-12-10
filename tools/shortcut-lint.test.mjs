@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { checkB6, checkP3, fnBodyLines, lintFile, rustViews, testRanges } from './shortcut-lint.mjs'
+import { checkB6, checkE2eTexts, checkP3, fnBodyLines, lintFile, rustViews, testRanges } from './shortcut-lint.mjs'
 
 const rules = (path, text) => lintFile(path, text).filter((h) => !h.waived).map((h) => `${h.rule}:${h.line}`)
 
@@ -99,4 +99,30 @@ test('exit codes: 0 in warning mode, 1 for a hit with --strict, 2 when the scrip
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('A2 in e2e: a literal that is part of a UI text hits; a name from the test data, a comment and a waiver do not', () => {
+  const texts = ['已重置，進度要等這個角色上線後才會更新。', 'NPC 商店商品']
+  const hits = (path, text) => checkE2eTexts(path, text, texts).filter((h) => !h.waived).map((h) => h.line)
+  assert.deepEqual(hits('e2e/a.spec.ts', "await expect(x.getByText('已重置')).toHaveCount(1)\n"), [1])
+  assert.deepEqual(hits('e2e/a.spec.ts', "L('common.countOf', { name: 'NPC 商店商品', n: 2 })\n"), [1])
+  // Test data, a comment, one character, a waiver; and not an e2e file.
+  assert.deepEqual(hits('e2e/a.spec.ts', "await expect(x).toHaveText('角色甲')\n// 已重置\nfill('米')\n"), [])
+  assert.deepEqual(hits('e2e/a.spec.ts', "// shortcut-ok(A2): test data\nfill('已重置')\n"), [])
+  assert.deepEqual(hits('src/lib/a.ts', "const s = '已重置'\n"), [])
+  // No locale files (another repository): nothing to compare with.
+  assert.deepEqual(checkE2eTexts('e2e/a.spec.ts', "getByText('已重置')\n", []), [])
+})
+
+test('A2 in e2e: a UI text with its values filled in hits, written out or as a template literal', () => {
+  const texts = ['另有 {n} 次破防未標出', 'ほか {n} 回のブレイクは未表示', '{name} 共 {n|次|次}']
+  const hits = (text) => checkE2eTexts('e2e/a.spec.ts', text, texts).filter((h) => !h.waived).map((h) => h.line)
+  assert.deepEqual(hits("getByText('另有 3 次破防未標出')\n"), [1])
+  assert.deepEqual(hits("getByText('ほか 3 回のブレイクは未表示')\n"), [1])
+  assert.deepEqual(hits("getByText(`另有 ${n} 次破防`)\n"), [1])
+  assert.deepEqual(hits("getByText('3 次破防未標出')\n"), [1])
+  // Pieces of two different texts are not one text; one character of a text is not a hit; test data is not.
+  assert.deepEqual(hits("getByText(`另有 ${n} 回のブレイク`)\n"), [])
+  assert.deepEqual(hits("getByText('角色甲 共 3 次')\n"), [])
+  assert.deepEqual(hits("getByText('另有一位玩家')\n"), [])
 })

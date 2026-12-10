@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { dayKey, dayRange, GAP_MS, guildLabel, join, nameHue, pick, rows } from '@/lib/chat'
+import { t } from '@/lib/i18n'
 import type { ChatGuilds, ChatLine } from '@/types'
 
 const at = (y: number, mo: number, d: number, h = 12, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime()
@@ -67,6 +68,6 @@ describe('guild choice', () => {
   it('names a guild by its name, else says it is unknown', () => {
     expect(guildLabel({ id: '7', name: 'A' }, '?')).toBe('A')
     expect(guildLabel({ id: '0', name: '' }, '?')).toBe('?')
-    expect(guildLabel({ id: '7', name: '' }, '?')).toBe('公會 7')
+    expect(guildLabel({ id: '7', name: '' }, '?')).toBe(t('chat.guildLabel', { id: '7' }))
   })
 })
