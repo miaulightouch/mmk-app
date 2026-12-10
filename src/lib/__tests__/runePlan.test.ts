@@ -54,7 +54,21 @@ describe('swapRatio', () => {
   it('changes the expected share of critical hits', () => {
     const hits = [hit(100, { crit: true }, [{ kind: 'crit', factor: 2.4 }]), hit(100), hit(100), hit(100)]
     // 25% → 35%: (1+.35×1.4)/(1+.25×1.4)
-    expect(swapRatio(hits, {}, { critRate: 0.1 }).ratio).toBeCloseTo((1 + 0.35 * 1.4) / (1 + 0.25 * 1.4))
+    expect(swapRatio(hits, {}, { critRate: 0.1 }, {}, 2.4).ratio).toBeCloseTo((1 + 0.35 * 1.4) / (1 + 0.25 * 1.4))
+  })
+  it("takes the crit multiplier from the core's rules, not from a number of its own", () => {
+    const hits = [hit(100, { crit: true }), hit(100)]
+    // 50% → 60% with the core's ×2: (1+.6)/(1+.5).
+    expect(swapRatio(hits, {}, { critRate: 0.1 }, {}, 2).ratio).toBeCloseTo(1.6 / 1.5)
+    // +0.5 crit damage on the crit hit: (2+.5)/2 on half the damage.
+    expect(swapRatio(hits, {}, { critDamage: 0.5 }, {}, 2).ratio).toBeCloseTo((125 + 100) / 200)
+  })
+  it("works out no crit change without the core's crit multiplier", () => {
+    const hits = [hit(100, { crit: true }, [{ kind: 'crit', factor: 2.4 }]), hit(100)]
+    expect(swapRatio(hits, {}, { critRate: 0.1 })).toEqual({ ratio: 1, used: 0 })
+    expect(swapRatio(hits, {}, { critDamage: 0.1 })).toEqual({ ratio: 1, used: 0 })
+    // What needs no crit multiplier is still worked out.
+    expect(swapRatio(hits, {}, { damage: 0.1 }).ratio).toBeCloseTo(1.1)
   })
   it('leaves out hits without a receipt', () => {
     expect(swapRatio([hit(100, { calc: null })], {}, { damage: 1 })).toEqual({ ratio: 1, used: 0 })
@@ -83,6 +97,7 @@ describe('suggest', () => {
         { key: 3, count: 4 },
       ],
       [hit(100)],
+      2.4,
     )
     // Gem 3 is words only: into the empty socket it changes nothing; over gem 1 it only loses.
     expect(got.map((s) => [s.socket, s.to])).toEqual([

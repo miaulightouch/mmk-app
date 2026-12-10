@@ -113,12 +113,22 @@ fn app_dir() -> Option<PathBuf> {
 
 /// Run `--rebuild`: the exit code.
 pub fn main(a: Args) -> i32 {
-    let _ = std::fs::create_dir_all(&a.out);
-    let mut log = std::fs::File::create(a.out.join("rebuild.log")).ok();
+    // Every line goes to stderr; rebuild.log is a copy, and a copy that cannot be kept is said there once.
+    let path = a.out.join("rebuild.log");
+    let mut log = std::fs::create_dir_all(&a.out)
+        .and_then(|()| std::fs::File::create(&path))
+        .map_err(|e| eprintln!("rebuild: {}: {e}", path.display()))
+        .ok();
     let mut say = |line: &str| {
         eprintln!("{line}");
-        if let Some(f) = log.as_mut() {
-            let _ = writeln!(f, "{line}");
+        if let Some(f) = log.as_mut()
+            && let Err(e) = writeln!(f, "{line}")
+        {
+            eprintln!(
+                "rebuild: {}: {e}; the lines from here are on stderr only",
+                path.display()
+            );
+            log = None;
         }
     };
     match run(&a, &mut say) {

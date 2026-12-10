@@ -80,6 +80,37 @@ pub enum State {
     Error,
 }
 
+/// Something that is wrong while capturing goes on, and that the bar shows until it stops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "WarningKind"))]
+#[serde(rename_all = "lowercase")]
+pub enum WarnKind {
+    /// The packets are not being saved to a recording (it could not be opened, or writing failed): history cannot be
+    /// rebuilt from what is not recorded.
+    Recording,
+    /// The capture loop has not run for a while (stuck: a lock, a slow disk).
+    Stalled,
+    /// Some of the core's messages could not be read (a changed game, a damaged stream).
+    Unreadable,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "Warning"))]
+#[serde(rename_all = "camelCase")]
+pub struct Warn {
+    pub kind: WarnKind,
+    /// What the system or the core said, or the numbers (shown as it is).
+    pub detail: String,
+}
+
+/// Put `kind` in `warnings` with `detail` (replacing the one of its kind), or take it out (`None`).
+pub(crate) fn set_warning(warnings: &mut Vec<Warn>, kind: WarnKind, detail: Option<String>) {
+    warnings.retain(|w| w.kind != kind);
+    if let Some(detail) = detail {
+        warnings.push(Warn { kind, detail });
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -94,6 +125,10 @@ pub struct Status {
     /// Packets the capture driver dropped, and stream holes skipped.
     pub dropped: u64,
     pub gaps: u64,
+    /// Messages of the game the core could not read.
+    pub unreadable: u64,
+    /// What is wrong, if anything (see [`WarnKind`]).
+    pub warnings: Vec<Warn>,
     /// Capture→decode latency over the last second, ms.
     pub latency_avg_ms: f64,
     pub latency_max_ms: f64,
@@ -135,11 +170,7 @@ pub(crate) const WORLD_MAX_AGE: Duration = Duration::from_secs(12 * 3600);
 /// seen again, `try_resume`).
 fn resume_of(root: &Path, region: &str) -> Option<v1::Resume> {
     let recent = |t: &SystemTime| t.elapsed().is_ok_and(|a| a < WORLD_MAX_AGE);
-    let read = |p: &Path| {
-        std::fs::read(p)
-            .ok()
-            .and_then(|b| v1::Resume::decode(&b[..]).ok())
-    };
+    let read = |p: &Path| crate::fs::read_with("world", p, |b| v1::Resume::decode(b));
     let worlds = crate::profile::worlds(root, region);
     let (first, rest) = worlds.split_first().filter(|(f, _)| recent(&f.0))?;
     let mut resume = read(&first.1)?;
@@ -226,7 +257,9 @@ impl Engine {
     pub fn stop(&self) {
         if let Some((stop, h)) = self.running.lock().take() {
             stop.store(true, Ordering::Relaxed);
-            let _ = h.join();
+            if h.join().is_err() {
+                crate::log::error(format_args!("capture: the capture thread ended by a panic"));
+            }
             self.save_current();
         }
     }
@@ -241,7 +274,9 @@ impl Engine {
     pub fn shutdown(&self) {
         if let Some((stop, h)) = self.running.lock().take() {
             stop.store(true, Ordering::Relaxed);
-            let _ = h.join();
+            if h.join().is_err() {
+                crate::log::error(format_args!("capture: the capture thread ended by a panic"));
+            }
         }
         let history = self.history();
         history.finish_all(&self.tracker.lock().fights);
@@ -286,7 +321,9 @@ impl Engine {
         let mut running = self.running.lock();
         if let Some((stop, h)) = running.take() {
             stop.store(true, Ordering::Relaxed);
-            let _ = h.join();
+            if h.join().is_err() {
+                crate::log::error(format_args!("capture: the capture thread ended by a panic"));
+            }
             self.save_current();
         }
         let stop = Arc::new(AtomicBool::new(false));
@@ -301,6 +338,7 @@ impl Engine {
             status: self.status.clone(),
             port,
             resume: self.resume.clone(),
+            heartbeat: Arc::new(Default::default()),
         };
         let h = std::thread::Builder::new()
             .name("mmk-capture".into())
@@ -321,6 +359,8 @@ struct Ctx {
     status: Arc<Mutex<Status>>,
     port: u16,
     resume: Arc<Mutex<Option<v1::Resume>>>,
+    /// Beaten by the capture loop; the watchdog says when it stops.
+    heartbeat: Arc<crate::watchdog::Heartbeat>,
 }
 
 /// Where packets come from: the core's own capture (and the recording made of it), or a recording played.
@@ -437,7 +477,7 @@ impl Replay {
 
 /// Delete recordings beyond `keep`, leaving room for one more when keeping by count.
 fn prune(dir: &Path, keep: Keep, now: SystemTime) {
-    let Ok(rd) = std::fs::read_dir(dir) else {
+    let Some(rd) = crate::fs::read_dir("recordings", &dir) else {
         return;
     };
     let mut old: Vec<(SystemTime, PathBuf)> = rd
@@ -468,16 +508,21 @@ fn prune(dir: &Path, keep: Keep, now: SystemTime) {
             .collect(),
     };
     for p in doomed {
-        let _ = std::fs::remove_file(p);
+        crate::fs::remove("recordings", p, false);
     }
 }
 
-fn open_recording(rec: &Recording, linktype: u32) -> Option<pcapfile::Writer<BufWriter<File>>> {
-    std::fs::create_dir_all(&rec.dir).ok()?;
+fn open_recording(
+    rec: &Recording,
+    linktype: u32,
+) -> Result<pcapfile::Writer<BufWriter<File>>, String> {
+    std::fs::create_dir_all(&rec.dir).map_err(|e| format!("{}: {e}", rec.dir.display()))?;
     prune(&rec.dir, rec.keep, SystemTime::now());
     let name = local_stamp(unix_now());
-    let f = File::create(rec.dir.join(format!("{name}.pcap"))).ok()?;
-    pcapfile::Writer::new(BufWriter::new(f), linktype).ok()
+    let path = rec.dir.join(format!("{name}.pcap"));
+    let f = File::create(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    pcapfile::Writer::new(BufWriter::new(f), linktype)
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn local(unix: f64) -> windows_sys::Win32::Foundation::SYSTEMTIME {
@@ -529,6 +574,17 @@ fn status_log() -> Option<&'static PathBuf> {
 }
 
 impl Ctx {
+    /// Recording the packets stopped (or never began): said in the log and in the status bar. The recording is the
+    /// only source history can be rebuilt from, so this must not go unseen.
+    fn recording_failed(&self, what: &str, e: &str) {
+        crate::log::error(format_args!(
+            "recording: {what} failed, packets are not being saved: {e}"
+        ));
+        let mut s = self.status.lock();
+        set_warning(&mut s.warnings, WarnKind::Recording, Some(e.to_string()));
+        crate::web::emit(&self.app, "status", s.clone());
+    }
+
     fn set_error(&self, e: Msg) {
         crate::log::error(format_args!("capture: {e}"));
         let mut s = self.status.lock();
@@ -557,6 +613,11 @@ impl Ctx {
             };
         }
         crate::log::info(format_args!("capture: start on {name}"));
+        let _watchdog = crate::watchdog::start(
+            self.heartbeat.clone(),
+            self.status.clone(),
+            self.app.clone(),
+        );
         // Who is who as the last run left it; a replay comes out the same every time: nothing taken over.
         let resume = self.resume.lock().take();
         #[cfg(feature = "dev")]
@@ -572,9 +633,16 @@ impl Ctx {
         }
         match source {
             Source::Live { device, record, .. } => {
-                let out = record
-                    .as_ref()
-                    .and_then(|rec| open_recording(rec, LINKTYPE_ETHERNET));
+                let out = record.as_ref().and_then(|rec| {
+                    open_recording(rec, LINKTYPE_ETHERNET)
+                        .map_err(|e| self.recording_failed("open", &e))
+                        .ok()
+                });
+                if out.is_some() || record.is_none() {
+                    // A recording that failed in an earlier run is not this run's trouble.
+                    let mut s = self.status.lock();
+                    set_warning(&mut s.warnings, WarnKind::Recording, None);
+                }
                 self.pump(&dec, Packets::Live(out), Some(device))
             }
             #[cfg(feature = "dev")]
@@ -616,14 +684,19 @@ impl Ctx {
             Ok(rx) => self.count(dec, &mut src, &rx),
             Err(e) => self.set_error(Msg::text(e)),
         }
+        // `count` also ends by an early return: the loop is not running, whichever way it ended.
+        self.heartbeat.pause();
         if device.is_some() {
             if let Err(e) = dec.ask(request::Kind::StopCapture(v1::StopCapture {})) {
                 crate::log::warn(format_args!("core: stop: {e}"));
             }
         }
         Tracker::disconnect(dec);
-        if let Packets::Live(Some(w)) = &mut src {
-            let _ = w.flush();
+        if let Packets::Live(Some(w)) = &mut src
+            && let Err(e) = w.flush()
+        {
+            // The last second of the recording is lost; this run's recording stops here anyway.
+            self.recording_failed("flush", &e.to_string());
         }
     }
 
@@ -633,6 +706,8 @@ impl Ctx {
         let mut history_dirty = true;
         let mut last_emit = Instant::now() - EMIT_MIN;
         let mut last_status = Instant::now();
+        // The status log (`status_log`) could not be written last time: said once until it works again.
+        let mut status_log_failed = false;
         let (mut lat_sum, mut lat_n, mut lat_max) = (0.0f64, 0u32, 0.0f64);
         let mut core = v1::Status::default();
         #[cfg(feature = "dev")]
@@ -642,6 +717,7 @@ impl Ctx {
         // The progress file's trouble told to the page, if any: told gone once it is over.
         let mut progress_problem: Option<crate::msg::Msg> = None;
         loop {
+            self.heartbeat.beat();
             // What the core's callbacks could not pass on (they only count: no file is written there).
             for l in dec.lost_news() {
                 crate::log::warn(format_args!("core callback: {l}"));
@@ -735,14 +811,16 @@ impl Ctx {
                 core = st;
             }
             if let Packets::Live(Some(w)) = &mut *src {
-                if raw.iter().any(|p| w.write(p.ts, &p.data).is_err()) {
+                if let Some(e) = raw.iter().find_map(|p| w.write(p.ts, &p.data).err()) {
+                    self.recording_failed("write", &e.to_string());
                     *src = Packets::Live(None);
                 }
             }
             if let Packets::Live(Some(w)) = &mut *src {
                 if last_flush.elapsed() >= Duration::from_secs(1) {
                     last_flush = Instant::now();
-                    if w.flush().is_err() {
+                    if let Err(e) = w.flush() {
+                        self.recording_failed("flush", &e.to_string());
                         *src = Packets::Live(None);
                     }
                 }
@@ -861,6 +939,9 @@ impl Ctx {
                 s.flows = core.flows as usize;
                 s.gaps = core.gaps;
                 s.dropped = core.dropped;
+                s.unreadable = core.unreadable;
+                let warn = unreadable_warning(core.unreadable, core.messages);
+                set_warning(&mut s.warnings, WarnKind::Unreadable, warn);
                 s.latency_avg_ms = if lat_n > 0 {
                     lat_sum / lat_n as f64
                 } else {
@@ -876,17 +957,28 @@ impl Ctx {
                 crate::web::emit(&self.app, "status", s.clone());
                 if let Some(p) = status_log() {
                     use std::io::Write;
-                    if let Ok(mut f) = std::fs::OpenOptions::new()
+                    let written = std::fs::OpenOptions::new()
                         .create(true)
                         .append(true)
                         .open(p)
-                    {
-                        let _ = writeln!(f, "{}", serde_json::to_string(&*s).unwrap_or_default());
+                        .and_then(|mut f| {
+                            let line = serde_json::to_string(&*s).map_err(std::io::Error::other)?;
+                            writeln!(f, "{line}")
+                        });
+                    // Said once a run, then again only after it worked: it is tried each second.
+                    match written {
+                        Err(e) if !status_log_failed => {
+                            status_log_failed = true;
+                            crate::log::warn(format_args!("status log: {}: {e}", p.display()));
+                        }
+                        Err(_) => {}
+                        Ok(()) => status_log_failed = false,
                     }
                 }
                 (lat_sum, lat_n, lat_max) = (0.0, 0, 0.0);
             }
         }
+        self.heartbeat.pause();
         let mut s = self.status.lock();
         s.state = State::Idle;
         s.in_combat = false;
@@ -896,6 +988,16 @@ impl Ctx {
         ));
         crate::web::emit(&self.app, "status", s.clone());
     }
+}
+
+/// The share of the core's messages that, unread, is said in the bar: 1 in [`UNREADABLE_SHARE`]. Chosen, not measured:
+/// how many unreadable messages a recording of a game this build understands has is unknown (listed in the PR).
+pub(crate) const UNREADABLE_SHARE: u64 = 100;
+
+/// The bar's words for `unreadable` of `messages` unread ("n / m"), when that is at least 1 in [`UNREADABLE_SHARE`].
+fn unreadable_warning(unreadable: u64, messages: u64) -> Option<String> {
+    (unreadable > 0 && unreadable * UNREADABLE_SHARE >= messages.max(1))
+        .then(|| format!("{unreadable} / {messages}"))
 }
 
 /// A fight is going on at `now`: `current` has hits, the last less than `idle` seconds ago (a fight is closed only
@@ -908,6 +1010,37 @@ fn in_combat(current: &mmk_meter::Fight, idle: f64, now: f64) -> bool {
 mod tests {
     use mmk_proto::{Message, v1};
     use std::time::{Duration, SystemTime};
+
+    #[test]
+    fn unread_messages_are_warned_of_from_one_in_a_hundred() {
+        assert_eq!(super::unreadable_warning(0, 0), None);
+        assert_eq!(super::unreadable_warning(0, 500), None);
+        assert_eq!(super::unreadable_warning(4, 500), None);
+        assert_eq!(super::unreadable_warning(5, 500), Some("5 / 500".into()));
+        assert_eq!(super::unreadable_warning(1, 0), Some("1 / 0".into()));
+    }
+
+    #[test]
+    fn a_warning_replaces_its_kind_and_none_takes_it_out() {
+        use super::{WarnKind, set_warning};
+        let mut w = Vec::new();
+        set_warning(&mut w, WarnKind::Recording, Some("a".into()));
+        set_warning(&mut w, WarnKind::Stalled, Some("15 s".into()));
+        set_warning(&mut w, WarnKind::Recording, Some("b".into()));
+        assert_eq!(w.len(), 2);
+        assert_eq!(
+            w.iter()
+                .find(|x| x.kind == WarnKind::Recording)
+                .unwrap()
+                .detail,
+            "b"
+        );
+        set_warning(&mut w, WarnKind::Recording, None);
+        assert_eq!(
+            w.iter().map(|x| x.kind).collect::<Vec<_>>(),
+            [WarnKind::Stalled]
+        );
+    }
 
     #[test]
     fn a_fight_goes_on_until_the_idle_time_after_its_last_hit() {

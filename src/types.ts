@@ -415,6 +415,11 @@ export type HitLog = {
    * Whether the record has effects at all.
    */
   hasEffects: boolean
+  /**
+   * The multiplier of a critical hit the receipts are worked out with (the core's `CalcRules.crit`); `None`
+   * without the core's rules. Gear suggestions take it from here so that the app holds no number of its own.
+   */
+  crit: number | null
 }
 
 export type Usage = {
@@ -447,6 +452,14 @@ export type Status = {
   dropped: number
   gaps: number
   /**
+   * Messages of the game the core could not read.
+   */
+  unreadable: number
+  /**
+   * What is wrong, if anything (see [`WarnKind`]).
+   */
+  warnings: Array<Warning>
+  /**
    * Capture→decode latency over the last second, ms.
    */
   latencyAvgMs: number
@@ -465,6 +478,19 @@ export type Status = {
   unidentified: boolean
   usage: Usage
 }
+
+export type Warning = {
+  kind: WarningKind
+  /**
+   * What the system or the core said, or the numbers (shown as it is).
+   */
+  detail: string
+}
+
+/**
+ * Something that is wrong while capturing goes on, and that the bar shows until it stops.
+ */
+export type WarningKind = 'recording' | 'stalled' | 'unreadable'
 
 export type Config = {
   /**

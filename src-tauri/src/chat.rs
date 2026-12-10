@@ -157,7 +157,7 @@ impl ChatBook {
 
     fn load_files(dir: &Path) -> Self {
         let mut b = Self::default();
-        let Ok(rd) = std::fs::read_dir(dir.join("guild-chat")) else {
+        let Some(rd) = crate::fs::read_dir("chat", &dir.join("guild-chat")) else {
             return b;
         };
         let mut files: Vec<(u64, PathBuf)> = rd
@@ -173,15 +173,25 @@ impl ChatBook {
         // Guilds first, then the lines told with none.
         files.sort_by_key(|(g, _)| (*g == 0, *g));
         for (guild, path) in files {
-            let Ok(text) = std::fs::read_to_string(&path) else {
+            let Some(text) =
+                crate::fs::read_with("chat", &path, |b| std::str::from_utf8(b).map(str::to_owned))
+            else {
                 continue;
             };
             let log = b.guilds.entry(guild).or_default();
             let mut lines = vec![];
-            for row in text
+            let mut bad = 0usize;
+            let rows: Vec<Row> = text
                 .lines()
-                .filter_map(|l| serde_json::from_str::<Row>(l).ok())
-            {
+                .filter_map(|l| serde_json::from_str::<Row>(l).map_err(|_| bad += 1).ok())
+                .collect();
+            if bad > 0 {
+                crate::log::warn(format_args!(
+                    "chat: {}: {bad} lines not read",
+                    path.display()
+                ));
+            }
+            for row in rows {
                 match row {
                     Row::Name { guild_name } => log.name = guild_name,
                     Row::Line(l) => lines.push(l),
@@ -326,7 +336,9 @@ impl ChatBook {
     /// told again with it) leave it, and the file with them when none is left.
     fn compact_unknown(&self, dir: &Path) {
         let path = file(dir, 0);
-        let Ok(text) = std::fs::read_to_string(&path) else {
+        let Some(text) =
+            crate::fs::read_with("chat", &path, |b| std::str::from_utf8(b).map(str::to_owned))
+        else {
             return;
         };
         let keep: BTreeSet<&str> = self
@@ -335,24 +347,39 @@ impl ChatBook {
             .map(|l| l.lines.iter().map(|x| x.id.as_str()).collect())
             .unwrap_or_default();
         let rows: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+        // A line that cannot be read is kept as it is: only lines known to be elsewhere leave.
+        let mut unread = 0;
         let kept: Vec<&str> = rows
             .iter()
             .copied()
-            .filter(|l| {
-                serde_json::from_str::<ChatLine>(l).is_ok_and(|x| keep.contains(x.id.as_str()))
+            .filter(|l| match serde_json::from_str::<ChatLine>(l) {
+                Ok(x) => keep.contains(x.id.as_str()),
+                Err(_) => {
+                    unread += 1;
+                    true
+                }
             })
             .collect();
+        if unread > 0 {
+            crate::log::warn(format_args!(
+                "chat: {}: {unread} line(s) cannot be read; kept as they are",
+                path.display()
+            ));
+        }
         if kept.len() == rows.len() {
             return;
         }
         if kept.is_empty() {
-            let _ = std::fs::remove_file(&path);
+            crate::fs::remove("chat", &path, false);
             return;
         }
         let tmp = path.with_extension("jsonl.tmp");
         let body = kept.join("\n") + "\n";
-        if std::fs::write(&tmp, body).is_ok() && std::fs::rename(&tmp, &path).is_err() {
-            let _ = std::fs::remove_file(&tmp);
+        let written = crate::fs::logged("chat", &tmp, std::fs::write(&tmp, body));
+        if written.is_some()
+            && crate::fs::logged("chat", &path, std::fs::rename(&tmp, &path)).is_none()
+        {
+            crate::fs::remove("chat", &tmp, false);
         }
     }
 }
@@ -574,6 +601,30 @@ mod tests {
         assert!(
             !again.event(&said(1, 1_000, 7, "甲會", "甲", "hello")) && again.take_new().is_empty()
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn compacting_guild_0_keeps_a_line_it_cannot_read() {
+        let dir = std::env::temp_dir().join(format!("mmk-chat-compact-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let line = |id: &str, t: i64| ChatLine {
+            id: id.into(),
+            time_ms: t,
+            sender: "丙".into(),
+            text: "y".into(),
+        };
+        append(&dir, 0, None, &[line("3", 3_000)]).unwrap();
+        let bad = "{not a line";
+        let mut body = std::fs::read_to_string(file(&dir, 0)).unwrap();
+        body.push_str(bad);
+        body.push('\n');
+        std::fs::write(file(&dir, 0), body).unwrap();
+        // "3" moves to guild 7: guild 0's file is rewritten, and the unreadable line stays in it.
+        append(&dir, 7, Some("甲會"), &[line("3", 3_000)]).unwrap();
+        ChatBook::load(&dir);
+        let left = std::fs::read_to_string(file(&dir, 0)).unwrap();
+        assert_eq!(left.lines().collect::<Vec<_>>(), vec![bad]);
         let _ = std::fs::remove_dir_all(dir);
     }
 

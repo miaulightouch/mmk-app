@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { t } from '@/lib/i18n'
 import { sampleCharacter } from '@/dev/character'
 import {
   LEFT,
@@ -32,8 +33,10 @@ describe('character page', () => {
   })
 
   it('says how much is carried, what is not known as ?', () => {
-    expect(loadText({ weight: 869.7, capacity: 1230 })).toBe(`869.7 / ${(1230).toLocaleString()}`)
-    expect(loadText({ weight: null, capacity: 2000 })).toBe(`? / ${(2000).toLocaleString()}`)
+    expect(loadText({ weight: 869.7, capacity: 1230 })).toBe(t('items.load', { weight: '869.7', capacity: (1230).toLocaleString() }))
+    expect(loadText({ weight: null, capacity: 2000 })).toBe(
+      t('items.load', { weight: t('items.loadUnknown'), capacity: (2000).toLocaleString() }),
+    )
     expect(loadText({ weight: null, capacity: null })).toBeNull()
     expect(loadText(null)).toBeNull()
     expect(loadShare({ weight: 615, capacity: 1230 })).toBe(0.5)

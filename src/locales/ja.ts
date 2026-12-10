@@ -474,6 +474,8 @@ export default {
   'items.characterStorage': 'キャラクター倉庫',
   'items.empty': 'ここにアイテムはありません。',
   'items.itemLabel': 'アイテム {key}',
+  'items.load': '{weight} / {capacity}',
+  'items.loadUnknown': '?',
   'items.noWallet': 'まだ所持金が届いていません。キャラクターがログインすると表示されます。',
   'items.weight': '重量',
 
@@ -825,6 +827,10 @@ export default {
   'status.unreadKind.skillSlot': 'スキルスロット',
   'status.waitingForGameStart': 'ゲームの起動を待っています',
   'status.waitingGame': 'ゲーム待機中',
+  'status.warnRecording': 'パケットが記録されていません：{detail}',
+  'status.warnStalled': 'キャプチャが {detail} 停止しています。MMK を再起動して報告してください',
+  'status.warnUnreadable': '読み取れないゲームメッセージがあります（{detail}）',
+  'status.unreadable': '読み取れないメッセージ',
 
   // topBar
   'topBar.solo': '個人',

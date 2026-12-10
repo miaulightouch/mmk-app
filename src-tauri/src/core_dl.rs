@@ -50,7 +50,7 @@ fn major(v: &str) -> Option<u32> {
 
 /// Cores kept in `dir` of this contract's major version, newest first.
 fn kept(dir: &Path) -> Vec<(String, PathBuf)> {
-    let Ok(rd) = std::fs::read_dir(dir) else {
+    let Some(rd) = crate::fs::read_dir("core", &dir) else {
         return vec![];
     };
     let mut v: Vec<(String, PathBuf)> = rd
@@ -64,7 +64,7 @@ fn kept(dir: &Path) -> Vec<(String, PathBuf)> {
 
 /// Remove kept cores but the newest (one still loaded by an earlier run stays until it is not).
 fn prune(dir: &Path) {
-    let Ok(rd) = std::fs::read_dir(dir) else {
+    let Some(rd) = crate::fs::read_dir("core", &dir) else {
         return;
     };
     let newest = kept(dir).into_iter().next().map(|(v, _)| v);
@@ -72,7 +72,7 @@ fn prune(dir: &Path) {
         let name = e.file_name().to_string_lossy().into_owned();
         let v = kept_version(name.trim_end_matches(".sig"));
         if v.is_some() && v != newest {
-            let _ = std::fs::remove_file(e.path());
+            crate::fs::remove("core", &e.path(), false);
         }
     }
 }
