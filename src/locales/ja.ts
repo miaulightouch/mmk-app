@@ -68,8 +68,7 @@ export default {
   'analysis.hitCount': 'ヒット {n}',
   'analysis.hitDotsHint': '点が1ヒットです。タップでその前後を表示',
   'analysis.hitKindRates': '強打 {a}・連打 {b}・ダブルヒット {c}',
-  'analysis.hitRatesNote':
-    '命中 {n}。強打・連打・ダブルヒットは本人の命中に占める割合です（召喚物と NPC は含みません）',
+  'analysis.hitRatesNote': '命中 {n}。強打・連打・ダブルヒットは本人の命中に占める割合です（召喚物と NPC は含みません）',
   'analysis.hitsN': '{n} ヒット',
   'analysis.hitsTab': '単発',
   'analysis.holy': '聖',

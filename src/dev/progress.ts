@@ -356,10 +356,10 @@ export const SAMPLE_RECORD_NAMES = {
     leather: 'facility_altering_cloth',
     medicine: 'facility_altering_herb',
   },
-  // The character page's items and wallet (no icons: the fixture has none).
+  // The character page's items and wallet: one plain icon, one dyeable drawn in grey (its dye not told), one missing.
   items: {
-    1: { name: '錠塊甲', icon: '', rune: false, rarity: 'rare' },
-    2: { name: '錠塊乙', icon: '', rune: false, rarity: 'epic' },
+    1: { name: '錠塊甲', icon: 'sample_ingot', rune: false, rarity: 'rare' },
+    2: { name: '錠塊乙', icon: 'sample_top', rune: false, rarity: 'epic' },
     3: { name: '無圖道具', icon: 'sample_missing', rune: false, rarity: 'unknown' },
     // What the made ones below are made of.
     4: { name: '米', icon: '', rune: false, rarity: 'unknown' },

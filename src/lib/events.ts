@@ -10,17 +10,7 @@ import { useNamesStore } from '@/stores/names'
 import { useNotifyStore } from '@/stores/notify'
 import { usePrefsStore } from '@/stores/prefs'
 import { useProgressStore } from '@/stores/progress'
-import type {
-  BarterTrack,
-  Character,
-  ChatHeard,
-  FightSummary,
-  MeterView,
-  Notification,
-  Prefs,
-  Progress,
-  Status,
-} from '@/types'
+import type { BarterTrack, Character, ChatHeard, FightSummary, MeterView, Notification, Prefs, Progress, Status } from '@/types'
 import { report } from '@/lib/report'
 
 export async function connect() {

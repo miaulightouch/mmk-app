@@ -122,8 +122,8 @@ const barTone = (s: number | null) =>
                   object-contain
                   @error="failed(itemIcon(x))"
                 />
-                <DyeUnknownMark v-if="itemIcon(x) && names.dyeUnknown.has(x.icon)" />
                 <span v-else text-xs text-muted truncate px-0.5>{{ itemName(x).slice(0, 2) }}</span>
+                <DyeUnknownMark v-if="itemIcon(x) && names.dyeUnknown.has(x.icon)" />
                 <b
                   absolute
                   right-0.5

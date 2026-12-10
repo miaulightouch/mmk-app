@@ -86,19 +86,9 @@ export const useNamesStore = defineStore('names', () => {
     a.name || companionName(a.companion) || petName(a) || monsterName(a.npc) || `#${a.id}`
   const zoneName = (key: number | null | undefined) => (key != null ? names.value.zones[key] || undefined : undefined)
   const skillName = (id: number) =>
-    id === 0
-      ? t('common.dotOrOther')
-      : id === EXTRA_SKILL
-        ? t('common.extraDamage')
-        : names.value.skills[id] || t('common.skillId', { id })
+    id === 0 ? t('common.dotOrOther') : id === EXTRA_SKILL ? t('common.extraDamage') : names.value.skills[id] || t('common.skillId', { id })
   const jobName = (a: ActorView) =>
-    a.job != null
-      ? names.value.jobs[a.job] || undefined
-      : a.companion != null
-        ? t('common.npc')
-        : a.pet
-          ? t('common.pet')
-          : undefined
+    a.job != null ? names.value.jobs[a.job] || undefined : a.companion != null ? t('common.npc') : a.pet ? t('common.pet') : undefined
   const buffName = (key: number) => names.value.buffs[key] || t('common.effectLabel', { key })
   const skillSlot = (id: number) => names.value.slots[id]
   const skillIcon = (id: number) => {
