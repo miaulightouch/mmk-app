@@ -500,6 +500,7 @@ export default {
   'meter.clearFilterTitle': 'Remove the filter and show the whole team',
   'meter.damageRanking': 'Damage ranking',
   'meter.doubleRate': 'Double hit rate',
+  'meter.immuneHitsNote': 'Attacks on an immune target count as hits of 0 damage, in this rate too. That the game counts them as hits is inferred.',
   'meter.doubleRateNote': 'Counted from the DoubleHit hit flag. Double hit points go with its rate, but the game\'s double hit numbers are not yet matched to it hit by hit, so this is inferred.',
   'meter.fightTime': 'Fight time',
   'meter.markSelf': 'Mark as you',
