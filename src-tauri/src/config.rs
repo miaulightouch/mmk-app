@@ -5,7 +5,6 @@ use parking_lot::Mutex;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The game server's port, as the settings start with.
 pub const GAME_PORT: u16 = 16000;
@@ -408,16 +407,13 @@ fn setting(key: &str) -> Option<&'static Setting> {
 
 /// A JSON file MMK keeps ([`crate::fs::load_json`]) and what it holds now.
 pub struct KeptFile<T> {
-    path: PathBuf,
     /// Names it in the log.
     what: &'static str,
     value: Mutex<T>,
     /// It was there but could not be opened at start: not written over this run.
     unreadable: bool,
-    /// Each change's number (taken with `value` held), and the last one written: an older value is never written
-    /// after a newer one.
-    changes: AtomicU64,
-    written: Mutex<u64>,
+    /// Its writes: an older value is never left on disk after a newer one, and no lock is held while writing.
+    file: crate::fs::Writer,
 }
 
 impl<T: Serialize + DeserializeOwned + Default> KeptFile<T> {
@@ -426,12 +422,10 @@ impl<T: Serialize + DeserializeOwned + Default> KeptFile<T> {
         let kept = crate::fs::load_json::<T>(what, &path);
         let unreadable = !kept.writable();
         Self {
-            path,
             what,
             value: Mutex::new(kept.or_default()),
             unreadable,
-            changes: AtomicU64::new(0),
-            written: Mutex::new(0),
+            file: crate::fs::Writer::new(path),
         }
     }
 
@@ -441,36 +435,35 @@ impl<T: Serialize + DeserializeOwned + Default> KeptFile<T> {
     }
 
     pub fn path(&self) -> &Path {
-        &self.path
+        self.file.path()
     }
 
-    /// Write what it holds now. Refused (and logged) when the file could not be opened at start. Two saves at once
-    /// write in the order their values were taken; one whose value a later save already wrote does nothing.
+    /// Write what it holds now. Refused (and logged) when the file could not be opened at start. Saves at once leave
+    /// the value taken last on disk ([`crate::fs::Writer`]).
     pub fn save(&self) -> Result<(), Msg> {
         if self.unreadable {
             crate::log::warn(format_args!(
                 "{}: {} could not be opened at start; not written over",
                 self.what,
-                self.path.display()
+                self.path().display()
             ));
             return Err(Msg::key("err.config.unreadable"));
         }
         let (n, bytes) = {
             let v = self.value.lock();
-            let n = self.changes.fetch_add(1, Ordering::Relaxed) + 1;
-            (n, serde_json::to_vec_pretty(&*v).map_err(Msg::text)?)
+            (
+                self.file.ticket(),
+                serde_json::to_vec_pretty(&*v).map_err(Msg::text)?,
+            )
         };
-        // Only saves of this file wait here, for the one writing: no other lock is taken while it is held.
-        let mut written = self.written.lock();
-        if *written > n {
-            return Ok(());
-        }
-        crate::fs::write_atomic(&self.path, &bytes).map_err(|e| {
-            crate::log::warn(format_args!("{}: {}: {e}", self.what, self.path.display()));
+        self.file.write(n, bytes).map_err(|e| {
+            crate::log::warn(format_args!(
+                "{}: {}: {e}",
+                self.what,
+                self.path().display()
+            ));
             Msg::text(e)
-        })?;
-        *written = n;
-        Ok(())
+        })
     }
 }
 
