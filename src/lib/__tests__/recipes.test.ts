@@ -81,27 +81,26 @@ describe('expand', () => {
 })
 
 describe('defaultPicks', () => {
-  it('starts with the recipe of the fewest base materials, one with an unknown item last', () => {
+  it('starts with the recipe of the fewest base materials, then the first listed', () => {
     const recipes = { 10: [r(1, [20, 1], [21, 1], [22, 1]), r(1, [23, 2])], 11: [r(1, [30, 1]), r(1, [31, 1])] }
-    const picks = defaultPicks(recipes, (k) => k !== 30)
+    const picks = defaultPicks(recipes)
     expect(picks.get(10)).toBe(1)
-    expect(picks.get(11)).toBe(1)
+    expect(picks.get(11), 'a tie: the first').toBe(0)
   })
 
   it('counts through the layers', () => {
     const recipes = { 10: [r(1, [20, 1]), r(1, [21, 4])], 20: [r(1, [30, 9])] }
-    expect(defaultPicks(recipes, () => true).get(10)).toBe(1)
+    expect(defaultPicks(recipes).get(10)).toBe(1)
   })
 
-  it('puts a recipe with an item not known by name after one with many known items (inferred: not to be got)', () => {
-    // 10: 1 of 40 (no name, no recipe) against 50 of 41 (named); 40 is taken to be one that cannot be got.
+  it('does not rank by names: a material with no name counts as any other', () => {
+    // 40 has no name in the client, 41 has one: the ranking only sees keys and amounts, so 1 of 40 is the fewer.
     const recipes = { 10: [r(1, [40, 1]), r(1, [41, 50])] }
-    expect(defaultPicks(recipes, (k) => k !== 40).get(10)).toBe(1)
-    // With a name, the one item is the cheaper.
-    expect(defaultPicks(recipes, () => true).get(10)).toBe(0)
+    expect(defaultPicks(recipes).get(10)).toBe(0)
+    // The same with the two materials' keys swapped round.
+    expect(defaultPicks({ 10: [r(1, [41, 1]), r(1, [40, 50])] }).get(10)).toBe(0)
   })
 })
-
 describe('recipe picks', () => {
   const a = r(1, [20, 2], [21, 1])
   const b = r(1, [22, 3])

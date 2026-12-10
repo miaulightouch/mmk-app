@@ -33,7 +33,7 @@ export function useBarterNeeds(char: Ref<CharacterProgress | undefined>, chars: 
   const recipes = computed(() => names.names.recipes ?? {})
   const canExpand = computed(() => Object.keys(recipes.value).length > 0)
   /** What the items made in more than one way start with (the fewest base materials), and the player's picks over it. */
-  const starts = computed(() => defaultPicks(recipes.value, (k) => !!names.names.items[k]?.name))
+  const starts = computed(() => defaultPicks(recipes.value))
   /** The recipe picked for `key` (an index), when it is still in the list; -1: none picked, or it is gone. */
   const pickedAt = (key: number) => {
     const id = recipePick.value[key]
@@ -49,7 +49,10 @@ export function useBarterNeeds(char: Ref<CharacterProgress | undefined>, chars: 
     (list) => {
       if (!Object.keys(list).length) return // not loaded yet: nothing to check against
       const kept = keptPicks(list, recipePick.value)
-      if (kept !== recipePick.value) recipePick.value = kept
+      if (kept === recipePick.value) return
+      const gone = Object.keys(recipePick.value).filter((k) => !(k in kept))
+      console.warn('recipe picks the game data no longer has, back to the default:', gone)
+      recipePick.value = kept
     },
     { immediate: true },
   )

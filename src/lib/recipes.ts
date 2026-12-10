@@ -18,12 +18,11 @@ export function recipeId(r: Recipe): string {
   return `${r.facility}/${r.amount}/${ing}`
 }
 
-/**
- * INFERRED (推論): what an item that is not made costs, as base materials, when the client gives it no name. Such an
- * item is taken to be one that cannot be got (no name: not shown anywhere in the game), so a recipe with it is put
- * after the others; an item met again while its own cost is being worked out (a loop) costs the same.
- */
-const UNKNOWN_COST = 1000
+/** What one base material (an item with no recipe) counts for. */
+const BASE_COST = 1
+
+/** What an item met again while its own cost is being worked out (a loop) costs: more than any real way. */
+const LOOP_COST = 1000
 
 /** What an expansion comes to. */
 export type Expansion = {
@@ -57,16 +56,15 @@ export function keptPicks(recipes: Record<number, Recipe[]>, picks: Record<numbe
 }
 
 /**
- * The cheapest recipe to start with for each item made in more than one way: the one with the fewest base materials
- * in all, those with an item not known by name (`known` says) after the others, then the first listed.
- * INFERRED (推論): an item with a name and no recipe is a base material that can be got (cost 1 each); one with no
- * name costs UNKNOWN_COST.
+ * The recipe to start with for each item made in more than one way: the one with the fewest base materials in all
+ * (every item with no recipe counts 1 each, whatever it is), then the first listed. Whether a base material can be got
+ * at all is not known here: no field of the game data says it.
  */
-export function defaultPicks(recipes: Record<number, Recipe[]>, known: (key: number) => boolean): Map<number, number> {
+export function defaultPicks(recipes: Record<number, Recipe[]>): Map<number, number> {
   const memo = new Map<number, number>()
   const cost = (key: number, via?: Recipe): number => {
     const r = via ?? recipes[key]?.[0]
-    if (!r) return known(key) ? 1 : UNKNOWN_COST
+    if (!r) return BASE_COST
     let sum = r.amount > 0 ? 0 : 1
     for (const i of r.ingredients) sum += (i.amount * itemCost(i.key)) / Math.max(r.amount, 1)
     return sum
@@ -74,10 +72,10 @@ export function defaultPicks(recipes: Record<number, Recipe[]>, known: (key: num
   const itemCost = (key: number): number => {
     const hit = memo.get(key)
     if (hit !== undefined) return hit
-    memo.set(key, UNKNOWN_COST) // met again while it is being worked out: a loop, the dearest
+    memo.set(key, LOOP_COST) // met again while it is being worked out
     const list = recipes[key]
     let best: number
-    if (!list?.length) best = known(key) ? 1 : UNKNOWN_COST
+    if (!list?.length) best = BASE_COST
     else best = Math.min(...list.map((r) => cost(key, r)))
     memo.set(key, best)
     return best
