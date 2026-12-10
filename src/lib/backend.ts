@@ -2,6 +2,7 @@
 import { convertFileSrc, invoke as tauriInvoke } from '@tauri-apps/api/core'
 import type { Tail } from '@/lib/tail'
 import type {
+  ProgressNow,
   BarterTrack,
   BuildInfo,
   Character,
@@ -120,6 +121,8 @@ export const api = {
   dyeUnknownIcons: () => call<string[]>('dye_unknown_icons'),
   /** Our characters' daily and weekly missions as last heard (changes: `progress` events). */
   progress: () => call<Progress>('progress'),
+  /** How our characters' progress stands now, by the game's rules (null until the game's names are read). */
+  progressNow: () => call<ProgressNow | null>('progress_now'),
   /** Our character now (changes: `character` events). */
   character: () => call<Character>('character'),
   /** The guild channel's lines heard (new ones come as `guild-chat` events). */
