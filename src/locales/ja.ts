@@ -408,6 +408,7 @@ export default {
   'err.update.upToDate': '最新バージョンです',
   'err.update.writeFailed': '新しいバージョンを書き込めません（フォルダが書き込み不可？）：{e}',
   'err.web.adminKeyNeeded': '管理モードのキーが必要です',
+  'err.web.badArgs': '呼び出しの引数が正しくありません：{e}',
   'err.web.keyNeeded': 'アクセスキーが必要です',
   'err.web.portUnavailable': 'ポート {port} を使用できません：{err}',
   'err.web.readOnly': '読み取り専用',

@@ -409,6 +409,7 @@ export default {
   'err.update.upToDate': 'Already up to date',
   'err.update.writeFailed': 'Couldn’t write the new version (is the folder read-only?): {e}',
   'err.web.adminKeyNeeded': 'An admin-mode key is needed',
+  'err.web.badArgs': 'The call’s arguments are wrong: {e}',
   'err.web.keyNeeded': 'An access key is needed',
   'err.web.portUnavailable': 'Can’t use port {port}: {err}',
   'err.web.readOnly': 'Read-only',

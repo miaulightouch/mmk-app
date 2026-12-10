@@ -48,7 +48,7 @@ impl Args {
         }
         serde_json::from_str(body)
             .map(|m| Self(m, false))
-            .map_err(|e| Refused::Args(Msg::text(e)))
+            .map_err(|e| Refused::Args(Msg::with("err.web.badArgs", &[("e", &e)])))
     }
 
     /// The call came with the admin key (set by the server from the request, never from its body).
@@ -64,8 +64,12 @@ impl Args {
 
     /// The argument `name`, as the type the command takes it as; one left out is `null`.
     pub fn get<T: DeserializeOwned>(&mut self, name: &str) -> Result<T, Refused> {
-        serde_json::from_value(self.0.remove(name).unwrap_or(Value::Null))
-            .map_err(|e| Refused::Args(Msg::text(format!("{name}: {e}"))))
+        serde_json::from_value(self.0.remove(name).unwrap_or(Value::Null)).map_err(|e| {
+            Refused::Args(Msg::with(
+                "err.web.badArgs",
+                &[("e", &format!("{name}: {e}"))],
+            ))
+        })
     }
 }
 
