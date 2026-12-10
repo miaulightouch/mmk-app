@@ -20,6 +20,7 @@ const log: HitLog = {
     { entity: 1, caster: 1, key: 70, from: 8, to: null, fromSeq: 25, toSeq: null, before: false, stacks: [[8, 1, 25]] },
   ],
   hasEffects: true,
+  crit: null,
 }
 const names: Record<number, string> = { 50: '計數', 51: '計數', 52: '新的', 60: '舊的', 61: '內部', 70: '效果甲' }
 const nameOf = (k: number) => names[k] ?? String(k)
@@ -41,7 +42,7 @@ describe('hit causes', () => {
 
   it('counts what was on before the fight for its first hit (both at place 0)', () => {
     const first: HitView = { ...hit(0, 5), seq: 0 }
-    const l: HitLog = { hits: [first], effects: [{ entity: 9, caster: 1, key: 70, from: -3, to: null, fromSeq: 0, toSeq: null, before: true, stacks: [[-3, 2, 0]] }], hasEffects: true }
+    const l: HitLog = { hits: [first], effects: [{ entity: 9, caster: 1, key: 70, from: -3, to: null, fromSeq: 0, toSeq: null, before: true, stacks: [[-3, 2, 0]] }], hasEffects: true, crit: null }
     expect(effectsAt(l, 9, first, new Set([1]), nameOf)).toEqual([{ key: 70, name: '效果甲', stacks: 2, count: 1, mine: true, on: 3, endedBy: false }])
     expect(effectsAt({ ...l, effects: [{ ...l.effects[0]!, before: false }] }, 9, first, new Set([1]), nameOf)).toEqual([])
   })
@@ -74,6 +75,7 @@ describe('stacks used up', () => {
       { entity: 9, caster: 2, key: 6, from: 1, to: null, fromSeq: 12, toSeq: null, before: false, stacks: [[1, 3, 12], [4, 1, 40]] },
     ],
     hasEffects: true,
+    crit: null,
   }
   const mine = new Set([1])
 

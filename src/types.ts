@@ -415,6 +415,11 @@ export type HitLog = {
    * Whether the record has effects at all.
    */
   hasEffects: boolean
+  /**
+   * The multiplier of a critical hit the receipts are worked out with (the core's `CalcRules.crit`); `None`
+   * without the core's rules. Gear suggestions take it from here so that the app holds no number of its own.
+   */
+  crit: number | null
 }
 
 export type Usage = {
