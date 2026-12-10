@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { best, buildFight, folded, gaps, perSecond, rotation, skillRows, spanOf, spanSecs, stats, type Naming } from '@/lib/analysis'
+import { best, buildFight, folded, gaps, hitKindRates, perSecond, rotation, skillRows, spanOf, spanSecs, stats, type Naming } from '@/lib/analysis'
 import type { ActorView, MeterView, TimelineDetail } from '@/types'
 
 const actor = (id: number, over: Partial<ActorView> = {}): ActorView => ({
@@ -234,5 +234,18 @@ describe('pets in their owners', () => {
 
   it('lists pets on their own when not folded', () => {
     expect(folded(f(), false).map((w) => w.id)).toEqual([2, 1, 3])
+  })
+})
+
+describe('hitKindRates', () => {
+  it('shares players\' flagged hits over their own hits, pets left out', () => {
+    const p1 = actor(1, { kind: 'self', hits: 10, powerful: 5, rapid: 2, double: 1 })
+    const p2 = actor(2, { hits: 30, powerful: 15, rapid: 6, double: 0 })
+    const pet = actor(3, { kind: 'pet', hits: 100 })
+    expect(hitKindRates([p1, p2, pet])).toEqual({ powerful: 0.5, rapid: 0.2, double: 0.025 })
+  })
+  it('is null where no player hit', () => {
+    expect(hitKindRates([actor(3, { kind: 'pet', hits: 5 })])).toBeNull()
+    expect(hitKindRates([])).toBeNull()
   })
 })

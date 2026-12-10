@@ -4,7 +4,7 @@
 import { computed } from 'vue'
 import { t } from '@/lib/i18n'
 import { compact, dur, fmt, pct } from '@/lib/format'
-import type { ActorView } from '@/types'
+import { hitKindRates } from '@/lib/analysis'
 import { useMeterStore } from '@/stores/meter'
 import { usePrefsStore } from '@/stores/prefs'
 import StatCards, { type StatCard } from './StatCards.vue'
@@ -20,10 +20,8 @@ const cards = computed(() => {
   const has = !!v && v.hits > 0 && !!s && s.hits > 0
   let max = 0
   if (has) for (const a of me ? [me] : v.actors) max = Math.max(max, a.maxHit)
-  // Strong (強擊), rapid (連擊) and double (追擊) hits as shares of players' own hits (pets and NPCs carry no such flags).
-  const rated = (me ? [me] : (v?.actors ?? [])).filter((a) => a.kind === 'self' || a.kind === 'player')
-  const ratedHits = rated.reduce((n, a) => n + a.hits, 0)
-  const rate = (f: (a: ActorView) => number) => (has && ratedHits ? pct(rated.reduce((n, a) => n + f(a), 0) / ratedHits) : '—')
+  const kinds = has ? hitKindRates(me ? [me] : v.actors) : null
+  const rate = (k: 'powerful' | 'rapid' | 'double') => (kinds ? pct(kinds[k]) : '—')
   const big = (n: number) => (has ? { text: compact(n), full: fmt(n) } : { text: '—' })
   return {
     totals: [
@@ -34,9 +32,9 @@ const cards = computed(() => {
     ] as StatCard[],
     rates: [
       { label: t('common.critRate'), text: has ? pct(s.crits / s.hits) : '—', spark: 'crit' },
-      { label: t('meter.strongRate'), text: rate((a) => a.powerful ?? 0) },
-      { label: t('meter.rapidRate'), text: rate((a) => a.rapid ?? 0) },
-      { label: t('meter.doubleRate'), text: rate((a) => a.double ?? 0) },
+      { label: t('meter.strongRate'), text: rate('powerful') },
+      { label: t('meter.rapidRate'), text: rate('rapid') },
+      { label: t('meter.doubleRate'), text: rate('double') },
     ] as StatCard[],
   }
 })

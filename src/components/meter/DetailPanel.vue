@@ -65,16 +65,16 @@ function rowsOf(kind: Tab): Row[] {
       const name = names.skillName(s.id)
       const key = `${a.id}:${name}`
       const g = m.get(key)
-      if (!g) m.set(key, { name, color: meter.colorOf(a), owner: names.actorName(a), total: s.total, hits: s.hits, crits: s.crits, powerful: s.powerful ?? 0, rapid: s.rapid ?? 0, double: s.double ?? 0, max: s.max, slot: names.skillSlot(s.id), icon: names.skillIcon(s.id) })
+      if (!g) m.set(key, { name, color: meter.colorOf(a), owner: names.actorName(a), total: s.total, hits: s.hits, crits: s.crits, powerful: s.powerful, rapid: s.rapid, double: s.double, max: s.max, slot: names.skillSlot(s.id), icon: names.skillIcon(s.id) })
       else {
         g.slot ??= names.skillSlot(s.id)
         g.icon ??= names.skillIcon(s.id)
         g.total += s.total
         g.hits += s.hits
         g.crits += s.crits
-        g.powerful += s.powerful ?? 0
-        g.rapid += s.rapid ?? 0
-        g.double += s.double ?? 0
+        g.powerful += s.powerful
+        g.rapid += s.rapid
+        g.double += s.double
         g.max = Math.max(g.max, s.max)
       }
     }

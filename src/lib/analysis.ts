@@ -298,6 +298,16 @@ export interface Stats {
   gapShare: number
 }
 
+/** Shares of hits with the 強擊, 連擊 and 追擊 flag among the players' own hits in `actors` (pets and companions carry
+ * no such flags, so they are left out); null where no player hit. */
+export function hitKindRates(actors: ActorView[]): { powerful: number; rapid: number; double: number } | null {
+  const rated = actors.filter((a) => a.kind === 'self' || a.kind === 'player')
+  const hits = rated.reduce((t, a) => t + a.hits, 0)
+  if (!hits) return null
+  const share = (n: (a: ActorView) => number) => rated.reduce((t, a) => t + n(a), 0) / hits
+  return { powerful: share((a) => a.powerful), rapid: share((a) => a.rapid), double: share((a) => a.double) }
+}
+
 /** Numbers of one actor, or of our whole side (null), over `span`; its place among `peers` (as listed: with
  * pets in their owners or not) and those the view left out. */
 export function stats(f: Fight, who: Who | null, span: Span, whole: boolean, peers: Who[] = f.actors): Stats {
@@ -324,10 +334,7 @@ export function stats(f: Fight, who: Who | null, span: Span, whole: boolean, pee
         // Whose: for our whole side, and a pet's of a player with them.
         maxWho = who?.id === w.id ? '' : w.name
       }
-  // Players' own hits (pets and companions carry no such flags): the flagged over all of theirs.
-  const rated = (who ? [who.actor] : f.actors.map((w) => w.actor)).filter((a) => a.kind === 'self' || a.kind === 'player')
-  const ratedHits = rated.reduce((t, a) => t + a.hits, 0)
-  const rate = (n: (a: ActorView) => number) => (whole && ratedHits ? rated.reduce((t, a) => t + n(a), 0) / ratedHits : null)
+  const kinds = whole ? hitKindRates(who ? [who.actor] : f.actors.map((w) => w.actor)) : null
   return {
     dmg,
     dps: dmg / secs,
@@ -336,9 +343,9 @@ export function stats(f: Fight, who: Who | null, span: Span, whole: boolean, pee
     of: peers.length + Math.max(0, f.count - f.actors.length),
     crit: hits ? crits / hits : 0,
     hits,
-    powerful: rate((a) => a.powerful ?? 0),
-    rapid: rate((a) => a.rapid ?? 0),
-    double: rate((a) => a.double ?? 0),
+    powerful: kinds && kinds.powerful,
+    rapid: kinds && kinds.rapid,
+    double: kinds && kinds.double,
     maxHit,
     maxSkill,
     maxWho,
