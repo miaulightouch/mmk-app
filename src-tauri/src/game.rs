@@ -255,7 +255,7 @@ pub struct GameNames {
     pub job_icons: HashMap<u32, String>,
     /// Names of all status effects, by Status effect key.
     pub buffs: HashMap<u32, String>,
-    /// Status effects the game does not show (`GameData.hidden_buffs`), by key.
+    /// Status effects whose icon the game hides (`GameData.hidden_buffs`), by key.
     pub hidden_buffs: Vec<u32>,
     /// Daily and weekly missions by mission key.
     pub missions: HashMap<u32, MissionInfo>,
