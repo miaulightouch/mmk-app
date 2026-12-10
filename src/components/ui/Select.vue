@@ -4,7 +4,7 @@
 // its longest option (at least the field), up to the window less a margin; past that, an option is cut short with ….
 import { computed } from 'vue'
 import { SelectContent, SelectItem, SelectItemIndicator, SelectItemText, SelectPortal, SelectRoot, SelectScrollDownButton, SelectScrollUpButton, SelectTrigger, SelectValue, SelectViewport } from 'reka-ui'
-import Icon, { type IconName } from '@/components/Icon.vue'
+import Icon, { type GlyphName } from '@/components/Icon.vue'
 
 defineOptions({ inheritAttrs: false })
 const model = defineModel<T>({ required: true })
@@ -18,7 +18,7 @@ const props = defineProps<{
   /** Larger options, easy to pick with a finger (the replay bar). */
   large?: boolean
   /** Only this icon is shown, in place of the value (a narrow menu); the caller styles the button. */
-  icon?: IconName
+  icon?: GlyphName
 }>()
 
 const index = computed({

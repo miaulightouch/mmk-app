@@ -30,7 +30,7 @@ import type {
   Status,
   Subscription,
   TimelineDetail,
-  UpdateState,
+  UpdaterState,
   WebAccess,
   PlaceBook,
 } from '@/types'
@@ -112,6 +112,8 @@ export const api = {
   gameNames: () => call<GameNames | null>('game_names'),
   placeSpots: () => call<PlaceBook>('place_spots'),
   iconsReady: () => call<boolean>('icons_ready'),
+  /** Kept files found not to read or open since MMK started (the status bar shows them; later ones come as `problem` events). */
+  keptProblems: () => call<{ where: string; message: unknown }[]>('kept_problems'),
   /** Item icons drawn in grey with no dye though dyeable: their colours are not known. */
   dyeUnknownIcons: () => call<string[]>('dye_unknown_icons'),
   /** Our characters' daily and weekly missions as last heard (changes: `progress` events). */
@@ -131,7 +133,8 @@ export const api = {
   notifyDevice: (id: string, lang: Language, browser: string, prefs: DevicePrefs) =>
     call<void>('notify_device', { id, lang, browser, prefs }),
   /** Show what a notice looks like where `channels` say (the settings' 試發): not kept. */
-  notifyTry: (channels: Channel[]) => call<void>('notify_try', { channels }),
+  /** Where it could not be delivered (none: it went everywhere asked). */
+  notifyTry: (channels: Channel[]) => call<Channel[]>('notify_try', { channels }),
   /** The floating notice window (the app's own): the notices that came before its page listened. */
   overlayTake: (widget: OverlayWidget) => call<string[]>('overlay_take', { widget }),
   /** Open it to be placed: not pinned, with its handle. */
@@ -164,9 +167,9 @@ export const api = {
   /** What the host runs: the app's build and its core (a viewer gets the host's). */
   buildInfo: () => call<BuildInfo>('build_info'),
   /** What the app's last look for an update found (it looks at start and every few hours; changes come as `update-state` events). */
-  updateState: () => call<UpdateState>('update_state'),
+  updateState: () => call<UpdaterState>('update_state'),
   /** Look for an update now. */
-  checkUpdate: () => call<UpdateState>('check_update'),
+  checkUpdate: () => call<UpdaterState>('check_update'),
   /** Install the newer version and restart into it (progress: `update-progress` events). False: installed,
    * but it could not be started; MMK has to be opened again by hand. */
   installUpdate: () => call<boolean>('install_update'),

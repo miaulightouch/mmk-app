@@ -41,21 +41,6 @@ struct Play {
     end: f64,
 }
 
-/// When `e` happened, for events that tell.
-fn time(e: &v1::Event) -> Option<f64> {
-    Some(match e.kind.as_ref()? {
-        Kind::Zone(x) => x.t,
-        Kind::Actor(x) => x.t,
-        Kind::IdChanged(x) => x.t,
-        Kind::Hit(x) => x.t,
-        Kind::Cast(x) => x.t,
-        Kind::Effect(x) => x.t,
-        Kind::EffectEnd(x) => x.t,
-        Kind::SelfNamed(x) => x.t,
-        _ => return None,
-    })
-}
-
 impl Play {
     fn open(id: u32, path: &Path) -> Result<Play, String> {
         let p = playable(path)?;
@@ -68,11 +53,11 @@ impl Play {
             Ok(f)
         };
         let events = record::decode(&p.events)?;
-        let mut last = events.iter().find_map(time).unwrap_or(0.0);
+        let mut last = events.iter().find_map(record::time).unwrap_or(0.0);
         let times: Vec<f64> = events
             .iter()
             .map(|e| {
-                last = time(e).unwrap_or(last);
+                last = record::time(e).unwrap_or(last);
                 last
             })
             .collect();

@@ -3,13 +3,13 @@
 // (`aria-pressed`) named by the place; with `text` (room to spare) the place's name is beside its icon,
 // else the icon alone, which the legend above the rows explains. A place offered with a `note` (nobody has it yet) can
 // still be chosen; the note is in the name and the tooltip.
-import Icon, { type IconName } from '@/components/Icon.vue'
+import Icon, { type GlyphName } from '@/components/Icon.vue'
 import { t } from '@/lib/i18n'
 import { toggled } from '@/lib/notify'
 
 const model = defineModel<T[]>({ required: true })
 const props = defineProps<{
-  options: readonly { value: T; text: string; icon: IconName; note?: string }[]
+  options: readonly { value: T; text: string; icon: GlyphName; note?: string }[]
   /** Names the group (what the buttons choose for). */
   label: string
   text?: boolean
