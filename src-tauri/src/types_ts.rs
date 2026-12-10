@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 use ts_rs::{Config, TS};
 
-use crate::character::{Character, EquipSlot, Gear, Load};
+use crate::character::{
+    Character, EnhanceMaterial, EquipSlot, Gear, Load, RuneEnhance, RuneEnhanceStep,
+};
 use crate::chat::{ChatGuild, ChatGuilds, ChatHeard, ChatLine, ChatPage, ChatQuery, ChatRegion};
 use crate::dev::{DevRecording, DevReplayInfo};
 use crate::engine::{State, Status};
@@ -178,6 +180,9 @@ fn generate() -> String {
         EquipSlot,
         Load,
         Gear,
+        RuneEnhance,
+        RuneEnhanceStep,
+        EnhanceMaterial,
         Character,
         UpdateState,
         BuildInfo,
