@@ -46,8 +46,10 @@ pub fn skill_of(source: Option<&v1::HitSource>) -> u32 {
     }
 }
 
-/// Where a hit's damage comes from, for a skill id the meter keeps (the other way from [`skill_of`]).
-pub fn source_of(skill: u32) -> Option<v1::HitSource> {
+/// Where a hit's damage comes from, for a skill id the meter keeps (the other way from [`skill_of`]). Only tests
+/// make hits by the meter's skill id; the app only reads the core's.
+#[cfg(test)]
+pub(crate) fn source_of(skill: u32) -> Option<v1::HitSource> {
     use v1::hit_source::Of;
     let of = match skill {
         0 => return None,
@@ -273,6 +275,23 @@ impl Fights {
                 });
                 self.lead.clear();
                 self.effects.clear();
+            }
+            Some(Kind::CoreReset(_)) => {
+                // The core forgot who is who and where we are (as at the start of a capture): what it tells next
+                // cannot be tied to what came before, so the fight going on closes, as when the app starts anew.
+                // The skill grades are the character's, kept as with a zone.
+                c.updated = true;
+                c.closed = self.split();
+                self.zone = None;
+                self.current.zone = None;
+                let grades = std::mem::take(&mut Arc::make_mut(&mut self.roster).grades);
+                self.roster = Arc::new(Roster {
+                    grades,
+                    ..Default::default()
+                });
+                self.lead.clear();
+                self.effects.clear();
+                self.unnamed.clear();
             }
             Some(Kind::Actor(a)) => {
                 Arc::make_mut(&mut self.roster).learn(a);

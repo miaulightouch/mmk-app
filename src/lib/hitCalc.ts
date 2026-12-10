@@ -14,6 +14,7 @@ const NOTE: Record<CalcNote, Key> = {
   seasonModuleRateUnread: N('analysis.noteSeasonModuleRateUnread'),
   basicAttackStagesShareId: N('analysis.noteBasicAttackStagesShareId'),
   killingHitCappedByHp: N('analysis.noteKillingHitCappedByHp'),
+  unknown: N('analysis.noteUnknown'),
 }
 
 /** A known gap in a hit's working out, in words. */

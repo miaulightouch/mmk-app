@@ -170,6 +170,7 @@ export default {
   'analysis.noteSeasonModuleRateUnread': 'The season module’s rate for this skill was not read',
   'analysis.noteBasicAttackStagesShareId': 'The basic attack’s stages share one coefficient',
   'analysis.noteKillingHitCappedByHp': 'A killing hit may be cut to the target’s remaining HP',
+  'analysis.noteUnknown': 'A note this version cannot show (update MMK to see it)',
   'analysis.unresolved': 'Unresolved: {m}',
   'analysis.water': 'Water',
   'analysis.whoDidHowMuch': 'Who did how much',
