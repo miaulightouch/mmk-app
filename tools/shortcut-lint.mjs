@@ -224,7 +224,8 @@ export function checkP3(body) {
 
 function* walk(dir, root) {
   for (const name of readdirSync(dir)) {
-    if (name === '.git' || name === 'node_modules' || name === 'target' || name === 'dist') continue
+    // Not a dot directory either (.git, .github, a checkout of this script's own repository for another's CI).
+    if (name.startsWith('.') || name === 'node_modules' || name === 'target' || name === 'dist') continue
     const p = join(dir, name)
     const st = statSync(p)
     if (st.isDirectory()) yield* walk(p, root)
