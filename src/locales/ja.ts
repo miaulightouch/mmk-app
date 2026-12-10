@@ -494,6 +494,7 @@ export default {
   'meter.clearFilterTitle': '絞り込みを解除して全体を表示',
   'meter.damageRanking': 'ダメージランキング',
   'meter.doubleRate': 'ダブルヒット率',
+  'meter.immuneHitsNote': '無敵の対象への攻撃は 0 ダメージの一撃として数え、この率にも含む。ゲームが一撃と数えているかは推定。',
   'meter.doubleRateNote': 'DoubleHit フラグで集計。ダブルヒットのポイントとその率は相関するが、画面のダブルヒット数値とは一撃ずつ未照合のため推定。',
   'meter.fightTime': '戦闘時間',
   'meter.markSelf': '自分としてマーク',
