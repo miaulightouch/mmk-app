@@ -2,11 +2,13 @@
 // The notices' floating window (src-tauri/src/overlay.rs makes the window; this is its page). Not pinned: a handle to
 // drag it by, a button to pin it, and a sample where the notices will show. Pinned: only the notices, and the mouse
 // goes through them to the game. Each goes after the seconds the settings say, then a pinned window with none closes.
-import { onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import { onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import Icon from '@/components/Icon.vue'
-import { api, listen } from '@/lib/backend'
+import { api } from '@/lib/backend'
 import { t } from '@/lib/i18n'
 import type { Notification } from '@/types'
+import OverlayHandle from './OverlayHandle.vue'
+import { useOverlay } from './useOverlay'
 
 /** How many show at once. */
 const MAX = 5
@@ -15,34 +17,30 @@ const IDLE_MS = 800
 
 type Shown = Notification & { key: number }
 const toasts = ref<Shown[]>([])
-const pinned = ref(false)
-const secs = ref(8)
 const root = useTemplateRef('root')
 let seq = 0
 let idle = 0
 
+const { cfg, pinned, pin, loaded } = useOverlay({
+  root,
+  widget: 'notice',
+  pick: (o) => ({ frame: o.notice, secs: o.noticeSecs }),
+  event: 'notify',
+  on: (n: Notification | null) => n && pop(n),
+  take: (j) => pop(JSON.parse(j) as Notification),
+})
+
 function pop(n: Notification) {
   const s: Shown = { ...n, key: ++seq }
   toasts.value = [...toasts.value, s].slice(-MAX)
-  if (secs.value > 0) setTimeout(() => dismiss(s.key), secs.value * 1000)
+  // The seconds are the settings' (a notice that came before they were read waits for them).
+  void loaded.then(() => {
+    const secs = cfg.value?.secs ?? 0
+    if (secs > 0) setTimeout(() => dismiss(s.key), secs * 1000)
+  })
 }
 function dismiss(key: number) {
   toasts.value = toasts.value.filter((x) => x.key !== key)
-}
-
-async function frame() {
-  const c = (await api.getConfig()).overlay
-  pinned.value = c.notice.pinned
-  secs.value = c.noticeSecs
-  fit()
-}
-function fit() {
-  const el = root.value
-  if (el) void api.overlayFit('notice', el.offsetWidth, el.offsetHeight)
-}
-function pin(v: boolean) {
-  pinned.value = v
-  void api.overlayPin('notice', v)
 }
 
 watch(
@@ -53,57 +51,12 @@ watch(
   },
   { flush: 'post' },
 )
-
-const stops: Array<() => void> = []
-let size: ResizeObserver | undefined
-onMounted(async () => {
-  stops.push(await listen<Notification | null>('notify', (n) => n && pop(n)))
-  stops.push(await listen('overlay', () => void frame()))
-  await frame()
-  // What came while this page was loading.
-  for (const j of await api.overlayTake('notice')) {
-    try {
-      pop(JSON.parse(j) as Notification)
-    } catch {
-      // Not a notice.
-    }
-  }
-  size = new ResizeObserver(fit)
-  if (root.value) size.observe(root.value)
-})
-onUnmounted(() => {
-  stops.forEach((s) => s())
-  size?.disconnect()
-  clearTimeout(idle)
-})
+onUnmounted(() => clearTimeout(idle))
 </script>
 
 <template>
   <div ref="root" data-overlay w-85 flex flex-col gap-2 p-1>
-    <div
-      v-if="!pinned"
-      data-tauri-drag-region
-      data-overlay-handle
-      flex
-      items-center
-      gap-2
-      pl-2
-      pr-1
-      h-8
-      rounded-lg
-      bg-raised
-      border
-      border-line-strong
-      cursor-move
-      shadow-xl
-    >
-      <Icon name="grip" :size="14" text-muted pointer-events-none />
-      <span flex-1 text-xs text-muted pointer-events-none>{{ t('common.dragMove') }}</span>
-      <button type="button" class="btn" h-6 px-2 text-xs data-overlay-pin @click="pin(true)">
-        <Icon name="pin" :size="12" />
-        {{ t('common.pin') }}
-      </button>
-    </div>
+    <OverlayHandle v-if="!pinned" @pin="pin(true)" />
     <div
       v-for="n in toasts"
       :key="n.key"

@@ -2,8 +2,10 @@
 //! taskbar) showing a page of the UI (`#/overlay/<name>`, src/overlay/).
 //!
 //! A window is either being placed (`OverlayFrame::pinned` false: a handle to drag it by, a button to pin it, it takes the
-//! mouse) or pinned (no handle, the mouse goes through it to the game). A pinned window is open only while it has
-//! something to show.
+//! mouse) or pinned (no handle, the mouse goes through it to the game). A pinned notice window is open only while it
+//! has something to show; the others are open while the settings ask for them. A pinned window tied to the game's window
+//! (`OverlayFrame::rel_x`) follows it, and is hidden while the game is not to be seen. The ranking keeps showing the last
+//! fight until the next one starts.
 //!
 //! Three windows so far: the notices' (`Channel::Overlay`: the `Sink` here hands each notice to it), the minimap's
 //! (drawn over the game's own, from where we and our party are: map.rs) and the damage ranking's.
@@ -13,6 +15,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
@@ -29,36 +32,51 @@ pub enum Widget {
     Meter,
 }
 
+/// What sets a window apart from the others: everything about a widget that is not in its page.
+struct Spec {
+    label: &'static str,
+    page: &'static str,
+    /// Its size before the page says what it needs (logical pixels, at the scale of 100).
+    size: (f64, f64),
+    /// Where it is first, as a corner of the main screen: (at the right, at the bottom, further from the top by
+    /// the margin again).
+    corner: (bool, bool),
+}
+
 impl Widget {
+    /// Every widget, in the order of `index` (a test holds them to it: a new one is listed here, in `spec`, and in
+    /// the config's `frame`/`frame_mut`/`on`, which the compiler checks).
     const ALL: [Widget; 3] = [Widget::Notice, Widget::Minimap, Widget::Meter];
 
     fn index(self) -> usize {
         self as usize
     }
 
+    const fn spec(self) -> Spec {
+        match self {
+            Widget::Notice => Spec {
+                label: "ov-notice",
+                page: "index.html#/overlay/notice",
+                size: (340.0, 120.0),
+                corner: (true, true),
+            },
+            Widget::Minimap => Spec {
+                label: "ov-minimap",
+                page: "index.html#/overlay/minimap",
+                size: (200.0, 232.0),
+                corner: (true, false),
+            },
+            Widget::Meter => Spec {
+                label: "ov-meter",
+                page: "index.html#/overlay/meter",
+                size: (260.0, 200.0),
+                corner: (false, false),
+            },
+        }
+    }
+
     fn label(self) -> &'static str {
-        match self {
-            Widget::Notice => "ov-notice",
-            Widget::Minimap => "ov-minimap",
-            Widget::Meter => "ov-meter",
-        }
-    }
-
-    fn page(self) -> &'static str {
-        match self {
-            Widget::Notice => "index.html#/overlay/notice",
-            Widget::Minimap => "index.html#/overlay/minimap",
-            Widget::Meter => "index.html#/overlay/meter",
-        }
-    }
-
-    /// Its size before the page says what it needs (logical pixels, at the scale of 100).
-    fn start_size(self) -> (f64, f64) {
-        match self {
-            Widget::Notice => (340.0, 120.0),
-            Widget::Minimap => (200.0, 232.0),
-            Widget::Meter => (260.0, 200.0),
-        }
+        self.spec().label
     }
 }
 
@@ -135,6 +153,26 @@ impl OverlayConfig {
         self.meter.rows = self.meter.rows.clamp(1, 10);
         self.meter.opacity = self.meter.opacity.clamp(30, 100);
         self
+    }
+
+    /// What the windows themselves set (where they are, whether they are pinned and tied to the game) is `now`'s,
+    /// whatever a settings form that was loaded earlier holds; the rest (the scale…) is this one's. Every window
+    /// there is, by `Widget::ALL`.
+    pub fn keep_placement_of(&mut self, now: &OverlayConfig) {
+        for w in Widget::ALL {
+            let (f, n) = (self.frame_mut(w), now.frame(w));
+            (f.x, f.y, f.pinned) = (n.x, n.y, n.pinned);
+            (f.rel_x, f.rel_y, f.ref_h) = (n.rel_x, n.rel_y, n.ref_h);
+        }
+    }
+
+    /// The window is asked for by the settings (the notices' is made as a notice comes, so it always is).
+    fn on(&self, w: Widget) -> bool {
+        match w {
+            Widget::Notice => true,
+            Widget::Minimap => self.minimap.on,
+            Widget::Meter => self.meter.on,
+        }
     }
 
     fn frame(&self, w: Widget) -> &OverlayFrame {
@@ -219,16 +257,94 @@ struct Slot {
     moved: AtomicU64,
     /// Opening, in another thread now.
     opening: AtomicBool,
+    /// Hidden because the game's window is not to be seen.
+    hidden: AtomicBool,
     /// The zoom it has now (f64 bits; 0: none yet), with the game's size in it.
     zoom: AtomicU64,
     /// What its page asked for (css pixels), to size it again when the zoom changes.
     fit: Mutex<(f64, f64)>,
 }
 
+/// Lets one item through now and then, and keeps the latest of those it holds back, so that the last of a run is not
+/// lost: the caller sends what `flush` returns once the wait is over.
+#[derive(Debug)]
+struct Gate<T> {
+    last: Option<Instant>,
+    held: Option<T>,
+    /// A flush is on its way.
+    waiting: bool,
+}
+
+impl<T> Default for Gate<T> {
+    fn default() -> Self {
+        Self {
+            last: None,
+            held: None,
+            waiting: false,
+        }
+    }
+}
+
+/// What `Gate::offer` says to do with an item.
+#[derive(Debug, PartialEq)]
+enum Offer<T> {
+    /// Send it now.
+    Send(T),
+    /// Held; `Some(wait)`: flush after that long (none: a flush is already coming).
+    Held(Option<Duration>),
+}
+
+impl<T> Gate<T> {
+    fn offer(&mut self, now: Instant, every: Duration, item: T) -> Offer<T> {
+        let since = self.last.map(|t| now.saturating_duration_since(t));
+        match since {
+            Some(d) if d < every => {
+                self.held = Some(item);
+                if self.waiting {
+                    Offer::Held(None)
+                } else {
+                    self.waiting = true;
+                    Offer::Held(Some(every - d))
+                }
+            }
+            _ => {
+                self.last = Some(now);
+                self.held = None;
+                Offer::Send(item)
+            }
+        }
+    }
+
+    /// The wait is over: what was held back, if anything.
+    fn flush(&mut self, now: Instant) -> Option<T> {
+        self.waiting = false;
+        let item = self.held.take();
+        if item.is_some() {
+            self.last = Some(now);
+        }
+        item
+    }
+}
+
+/// The ranking window is asked for: the engine makes meter views for it even with the main window in the tray.
+pub fn meter_wanted(app: &AppHandle) -> bool {
+    app.try_state::<Overlay>()
+        .is_some_and(|o| o.meter_on.load(Ordering::Relaxed))
+}
+
+/// The ranking goes out at most this often.
+const RANK_EVERY: Duration = Duration::from_millis(200);
+
 /// What the windows hold in the running app.
 #[derive(Default)]
 pub struct Overlay {
-    slots: [Slot; 3],
+    slots: [Slot; Widget::ALL.len()],
+    /// The settings ask for the ranking window (read by the engine for every packet, so not behind the config lock).
+    meter_on: AtomicBool,
+    /// The follower of the game window is running.
+    following: AtomicBool,
+    /// The ranking waiting to go out (see `Gate`).
+    rank: Mutex<Gate<Ranking>>,
 }
 
 impl Overlay {
@@ -264,6 +380,16 @@ fn target_for(
     }
 }
 
+/// Where a window at `p` is in the game's window, as `OverlayFrame` holds it: fractions of its width and height, and
+/// its height.
+fn rel_of(p: PhysicalPosition<i32>, g: crate::gamewin::Rect) -> (f64, f64, u32) {
+    (
+        f64::from(p.x - g.x) / f64::from(g.w.max(1)),
+        f64::from(p.y - g.y) / f64::from(g.h.max(1)),
+        g.h.max(1) as u32,
+    )
+}
+
 /// Set the zoom and the size that goes with it.
 fn zoom(app: &AppHandle, w: Widget, win: &tauri::WebviewWindow, z: f64) {
     let slot = app.state::<Overlay>();
@@ -297,8 +423,17 @@ fn follow(app: AppHandle) {
                     game = crate::gamewin::client();
                     looked = true;
                 }
+                // The game is not there to be seen (not running, minimized): its windows go with it, and come back.
+                let st = app.state::<Overlay>();
+                let hidden = &st.of(w).hidden;
                 if game.is_none() {
+                    if !hidden.swap(true, Ordering::SeqCst) {
+                        let _ = win.hide();
+                    }
                     continue;
+                }
+                if hidden.swap(false, Ordering::SeqCst) {
+                    let _ = win.show();
                 }
                 zoom(&app, w, &win, zoom_for(&f, game));
                 if let Some(t) = target_for(&f, game)
@@ -321,22 +456,23 @@ fn save(app: &AppHandle) {
 /// Where a window goes when it has no place yet: the bottom right of the main screen (the minimap, a little higher up
 /// the right edge).
 fn start_position(app: &AppHandle, w: Widget, scale: f64) -> Option<PhysicalPosition<i32>> {
-    let size = w.start_size();
+    let spec = w.spec();
+    let size = spec.size;
     let m = app.primary_monitor().ok()??;
     let f = m.scale_factor();
     let (pw, ph) = ((size.0 * scale * f) as i32, (size.1 * scale * f) as i32);
     let (mw, mh) = (m.size().width as i32, m.size().height as i32);
     let margin = (MARGIN * f) as i32;
-    let (x, y) = match w {
-        Widget::Notice => (
-            m.position().x + mw - pw - margin,
-            m.position().y + mh - ph - margin * 2,
-        ),
-        Widget::Minimap => (
-            m.position().x + mw - pw - margin,
-            m.position().y + margin * 2,
-        ),
-        Widget::Meter => (m.position().x + margin, m.position().y + margin * 2),
+    let (right, bottom) = spec.corner;
+    let x = if right {
+        m.position().x + mw - pw - margin
+    } else {
+        m.position().x + margin
+    };
+    let y = if bottom {
+        m.position().y + mh - ph - margin * 2
+    } else {
+        m.position().y + margin * 2
     };
     Some(PhysicalPosition::new(x, y))
 }
@@ -374,7 +510,7 @@ fn build(app: &AppHandle, w: Widget) -> tauri::Result<()> {
         None
     };
     let scale = zoom_for(&f, game);
-    let size = w.start_size();
+    let size = w.spec().size;
     let gpu = app.state::<App>().gpu;
     // The same arguments as the main window's: windows of one app must be made alike.
     let base = app
@@ -385,7 +521,7 @@ fn build(app: &AppHandle, w: Widget) -> tauri::Result<()> {
         .find(|x| x.label == crate::web::MAIN_WINDOW)
         .and_then(|x| x.additional_browser_args.clone())
         .unwrap_or_default();
-    let win = WebviewWindowBuilder::new(app, w.label(), WebviewUrl::App(w.page().into()))
+    let win = WebviewWindowBuilder::new(app, w.label(), WebviewUrl::App(w.spec().page.into()))
         .title("MMK")
         .decorations(false)
         .transparent(true)
@@ -498,9 +634,6 @@ pub struct RankRow {
     pub job: Option<u32>,
     #[cfg_attr(test, ts(type = "number"))]
     pub total: u64,
-    pub dps: f64,
-    /// Of what the rows listed made.
-    pub share: f64,
     /// One of ours (our own character, or one marked by hand).
     pub mine: bool,
     pub pet: bool,
@@ -520,7 +653,7 @@ pub struct Ranking {
     pub rows: Vec<RankRow>,
 }
 
-/// The best `rows` of a fight, pets left out unless shown, shares of what is left.
+/// The best `rows` of a fight, pets left out unless shown.
 pub fn ranking(v: &mmk_meter::view::MeterView, rows: usize, pets: bool, own: &[String]) -> Ranking {
     use mmk_meter::view::Role;
     let mut all: Vec<&mmk_meter::view::ActorView> = v
@@ -529,7 +662,6 @@ pub fn ranking(v: &mmk_meter::view::MeterView, rows: usize, pets: bool, own: &[S
         .filter(|a| pets || a.kind != Role::Pet)
         .collect();
     all.sort_by(|a, b| b.total.cmp(&a.total));
-    let sum = all.iter().map(|a| a.total).sum::<u64>().max(1);
     Ranking {
         id: v.id,
         duration: v.duration,
@@ -542,8 +674,6 @@ pub fn ranking(v: &mmk_meter::view::MeterView, rows: usize, pets: bool, own: &[S
                 name: a.name.clone().unwrap_or_default(),
                 job: a.job,
                 total: a.total,
-                dps: a.dps,
-                share: a.total as f64 / sum as f64,
                 mine: a.kind == Role::Me || a.name.as_ref().is_some_and(|n| own.contains(n)),
                 pet: a.kind == Role::Pet,
             })
@@ -551,9 +681,9 @@ pub fn ranking(v: &mmk_meter::view::MeterView, rows: usize, pets: bool, own: &[S
     }
 }
 
-/// The fight going on, to the ranking window if it is on: at most a few times a second.
+/// The fight going on, to the ranking window if it is on: at most a few times a second, and the last of a run goes out
+/// as soon as the wait is over.
 pub fn meter(app: &AppHandle, v: &mmk_meter::view::MeterView) {
-    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
     let (on, rows, pets, own) = {
         let st = app.state::<App>();
         let c = st.config.lock();
@@ -568,13 +698,26 @@ pub fn meter(app: &AppHandle, v: &mmk_meter::view::MeterView) {
     if !on {
         return;
     }
-    let mut last = LAST.lock();
-    if last.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(200)) {
-        return;
+    let r = ranking(v, rows, pets, &own);
+    let offer = app
+        .state::<Overlay>()
+        .rank
+        .lock()
+        .offer(Instant::now(), RANK_EVERY, r);
+    match offer {
+        Offer::Send(r) => feed(app, Widget::Meter, "ranking", &r),
+        Offer::Held(None) => {}
+        Offer::Held(Some(wait)) => {
+            let app = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(wait);
+                let r = app.state::<Overlay>().rank.lock().flush(Instant::now());
+                if let Some(r) = r {
+                    feed(&app, Widget::Meter, "ranking", &r);
+                }
+            });
+        }
     }
-    *last = Some(std::time::Instant::now());
-    drop(last);
-    feed(app, Widget::Meter, "ranking", &ranking(v, rows, pets, &own));
 }
 
 /// Notices for the window, by `Channel::Overlay`; none in quiet hours.
@@ -595,14 +738,17 @@ impl Sink for Notices {
 /// The windows the settings ask for are there, the others are not; the scale is taken. At start, and as the settings
 /// change.
 pub fn apply(app: &AppHandle) {
-    static FOLLOWING: std::sync::Once = std::sync::Once::new();
-    FOLLOWING.call_once(|| follow(app.clone()));
+    let st = app.state::<Overlay>();
+    if !st.following.swap(true, Ordering::SeqCst) {
+        follow(app.clone());
+    }
+    let on = app.state::<App>().config.lock().overlay.meter.on;
+    st.meter_on.store(on, Ordering::Relaxed);
     for w in Widget::ALL {
         let open_now = app.get_webview_window(w.label());
         let wanted = match w {
             Widget::Notice => open_now.is_some(),
-            Widget::Minimap => app.state::<App>().config.lock().overlay.minimap.on,
-            Widget::Meter => app.state::<App>().config.lock().overlay.meter.on,
+            _ => app.state::<App>().config.lock().overlay.on(w),
         };
         match (open_now, wanted) {
             (Some(win), true) => {
@@ -640,12 +786,7 @@ pub fn overlay_edit(app: AppHandle, widget: Widget) {
     {
         let st = app.state::<App>();
         let mut c = st.config.lock();
-        let off = match widget {
-            Widget::Notice => false,
-            Widget::Minimap => !c.overlay.minimap.on,
-            Widget::Meter => !c.overlay.meter.on,
-        };
-        if off {
+        if !c.overlay.on(widget) {
             return;
         }
         let f = c.overlay.frame_mut(widget);
@@ -683,9 +824,8 @@ pub fn overlay_pin(app: AppHandle, widget: Widget, pinned: bool) {
             (Some(p), Some(g)) => {
                 f.x = Some(p.x);
                 f.y = Some(p.y);
-                f.rel_x = Some(f64::from(p.x - g.x) / f64::from(g.w));
-                f.rel_y = Some(f64::from(p.y - g.y) / f64::from(g.h));
-                f.ref_h = Some(g.h as u32);
+                let (rx, ry, rh) = rel_of(p, g);
+                (f.rel_x, f.rel_y, f.ref_h) = (Some(rx), Some(ry), Some(rh));
             }
             _ => {
                 f.rel_x = None;
@@ -755,5 +895,198 @@ mod tests {
         c.notice_secs = 9999;
         let c = c.clamped();
         assert_eq!((c.notice.scale, c.notice_secs), (50, 300));
+    }
+
+    use crate::gamewin::Rect;
+    use mmk_meter::view::{ActorView, MeterView, Role};
+
+    fn game(x: i32, y: i32, w: i32, h: i32) -> Rect {
+        Rect { x, y, w, h }
+    }
+
+    fn pinned(rel: (f64, f64), ref_h: u32, scale: u32) -> OverlayFrame {
+        OverlayFrame {
+            pinned: true,
+            scale,
+            rel_x: Some(rel.0),
+            rel_y: Some(rel.1),
+            ref_h: Some(ref_h),
+            ..OverlayFrame::default()
+        }
+    }
+
+    #[test]
+    fn saving_the_settings_keeps_where_every_window_is() {
+        let mut now = OverlayConfig::default();
+        for (i, w) in Widget::ALL.into_iter().enumerate() {
+            let f = now.frame_mut(w);
+            *f = pinned((0.25, 0.5), 900, 100);
+            (f.x, f.y) = (Some(10 + i as i32), Some(20));
+        }
+        // A form loaded before: nothing placed, another scale, a setting changed.
+        let mut form = OverlayConfig::default();
+        for w in Widget::ALL {
+            form.frame_mut(w).scale = 150;
+        }
+        form.meter.rows = 3;
+        form.keep_placement_of(&now);
+        for w in Widget::ALL {
+            let f = form.frame(w);
+            let n = now.frame(w);
+            assert_eq!(f.scale, 150);
+            assert_eq!(
+                (f.x, f.y, f.pinned, f.rel_x, f.rel_y, f.ref_h),
+                (n.x, n.y, n.pinned, n.rel_x, n.rel_y, n.ref_h)
+            );
+        }
+        assert_eq!(form.meter.rows, 3);
+    }
+
+    #[test]
+    fn every_widget_is_listed_in_its_place() {
+        for (i, w) in Widget::ALL.into_iter().enumerate() {
+            assert_eq!(w.index(), i);
+            assert!(w.label().starts_with("ov-"));
+        }
+        assert_eq!(Overlay::default().slots.len(), Widget::ALL.len());
+    }
+
+    #[test]
+    fn the_place_in_the_game_window_is_kept_and_found_again() {
+        let g = game(100, 50, 1600, 900);
+        let (rx, ry, rh) = rel_of(PhysicalPosition::new(1300, 140), g);
+        assert_eq!((rx, ry, rh), (0.75, 0.1, 900));
+        let f = pinned((rx, ry), rh, 100);
+        assert_eq!(
+            target_for(&f, Some(g)),
+            Some(PhysicalPosition::new(1300, 140))
+        );
+        // The game window moved and grew: the window goes with it.
+        let g2 = game(0, 0, 800, 450);
+        assert_eq!(
+            target_for(&f, Some(g2)),
+            Some(PhysicalPosition::new(600, 45))
+        );
+    }
+
+    #[test]
+    fn a_window_not_pinned_or_not_tied_keeps_to_itself() {
+        let g = game(0, 0, 1600, 900);
+        let mut f = pinned((0.5, 0.5), 900, 100);
+        f.pinned = false;
+        assert_eq!(target_for(&f, Some(g)), None);
+        assert_eq!(zoom_for(&f, Some(g)), 1.0);
+        let mut f = pinned((0.5, 0.5), 900, 100);
+        f.rel_x = None;
+        assert_eq!(target_for(&f, Some(g)), None);
+        // No game window: nowhere to put it, and its own size.
+        let f = pinned((0.5, 0.5), 900, 150);
+        assert_eq!(target_for(&f, None), None);
+        assert_eq!(zoom_for(&f, None), 1.5);
+    }
+
+    #[test]
+    fn the_zoom_follows_the_game_windows_height() {
+        let f = pinned((0.1, 0.1), 900, 120);
+        assert_eq!(zoom_for(&f, Some(game(0, 0, 1600, 900))), 1.2);
+        assert_eq!(zoom_for(&f, Some(game(0, 0, 800, 450))), 0.6);
+        assert_eq!(zoom_for(&f, Some(game(0, 0, 3200, 1800))), 2.4);
+        // A tiny or huge window does not make it unreadable or wild.
+        assert_eq!(zoom_for(&f, Some(game(0, 0, 10, 10))), 0.3);
+        assert_eq!(zoom_for(&f, Some(game(0, 0, 9000, 9000))), 4.0);
+    }
+
+    #[test]
+    fn the_gate_lets_one_through_and_keeps_the_last_for_after() {
+        let t0 = Instant::now();
+        let every = Duration::from_millis(200);
+        let mut g = Gate::default();
+        assert_eq!(g.offer(t0, every, 1), Offer::Send(1));
+        // Within the wait: held, and a flush asked for once.
+        assert_eq!(
+            g.offer(t0 + Duration::from_millis(50), every, 2),
+            Offer::Held(Some(Duration::from_millis(150)))
+        );
+        assert_eq!(
+            g.offer(t0 + Duration::from_millis(80), every, 3),
+            Offer::Held(None)
+        );
+        // The last one is the one that goes out.
+        assert_eq!(g.flush(t0 + Duration::from_millis(200)), Some(3));
+        assert_eq!(g.flush(t0 + Duration::from_millis(210)), None);
+        // After the wait, the next goes at once.
+        assert_eq!(
+            g.offer(t0 + Duration::from_millis(500), every, 4),
+            Offer::Send(4)
+        );
+    }
+
+    fn actor(id: u64, name: &str, kind: Role, total: u64) -> ActorView {
+        ActorView {
+            id,
+            name: Some(name.into()),
+            kind,
+            job: None,
+            npc: None,
+            companion: None,
+            pet: None,
+            total,
+            hits: 0,
+            crits: 0,
+            powerful: 0,
+            rapid: 0,
+            max_hit: 0,
+            dps: 0.0,
+            share: 0.0,
+            active: 0.0,
+            skills: vec![],
+            targets: vec![],
+            timeline: vec![],
+            casts: vec![],
+            hit_timeline: vec![],
+        }
+    }
+
+    fn fight(actors: Vec<ActorView>) -> MeterView {
+        MeterView {
+            id: 7,
+            start: 0.0,
+            duration: 10.0,
+            total: actors.iter().map(|a| a.total).sum(),
+            hits: 0,
+            crits: 0,
+            dps: 5.0,
+            actor_count: actors.len(),
+            step: 1.0,
+            timeline: vec![],
+            hit_timeline: vec![],
+            actors,
+            zone: None,
+            breaks: vec![],
+            personal_only: false,
+        }
+    }
+
+    #[test]
+    fn the_ranking_is_the_best_first_with_pets_and_ours_marked() {
+        let v = fight(vec![
+            actor(1, "A", Role::Player, 100),
+            actor(2, "Me", Role::Me, 300),
+            actor(3, "Pet", Role::Pet, 500),
+            actor(4, "Friend", Role::Player, 200),
+        ]);
+        let own = vec!["Friend".to_string()];
+        let r = ranking(&v, 10, false, &own);
+        let names: Vec<_> = r.rows.iter().map(|x| x.name.as_str()).collect();
+        assert_eq!(names, ["Me", "Friend", "A"]);
+        assert_eq!(
+            r.rows.iter().map(|x| x.mine).collect::<Vec<_>>(),
+            [true, true, false]
+        );
+        // Pets shown: they count, and are marked.
+        let r = ranking(&v, 2, true, &own);
+        assert_eq!(r.rows.len(), 2);
+        assert!(r.rows[0].pet && r.rows[0].name == "Pet");
+        assert_eq!((r.id, r.total), (7, 1100));
     }
 }

@@ -14,11 +14,11 @@ const cards = computed<StatCard[]>(() => {
   return [
     { label: 'DPS', text: compact(s.dps), full: fmt(s.dps), sub: props.one ? t('analysis.rankOf', { rank: s.rank, of: s.of }) : t('analysis.teamCombined', { team: props.team ?? t('common.peopleN', { n: s.of }) }), accent: true, color: props.one ? props.color : undefined },
     { label: t('common.totalDamage'), text: compact(s.dmg), full: fmt(s.dmg), sub: props.one ? t('analysis.shareOfTeam', { pct: pct(s.share) }) : fmt(s.dmg) },
-    // Strike (強擊) and combo (連擊) shares are known for the whole fight only: with a range picked, the hit count.
+    // Strong (強擊), rapid (連擊) and double (追擊) hit shares are known for the whole fight only: with a range picked, the hit count.
     {
       label: t('common.critRate'),
       text: s.hits ? pct(s.crit) : '—',
-      sub: s.powerful !== null && s.rapid !== null ? t('analysis.strongRapid', { a: pct(s.powerful), b: pct(s.rapid) }) : t('analysis.hitCount', { n: fmt(s.hits) }),
+      sub: s.powerful !== null && s.rapid !== null && s.double !== null ? t('analysis.hitKindRates', { a: pct(s.powerful), b: pct(s.rapid), c: pct(s.double) }) : t('analysis.hitCount', { n: fmt(s.hits) }),
       note: t('analysis.hitRatesNote', { n: fmt(s.hits) }),
     },
     s.maxHit === null

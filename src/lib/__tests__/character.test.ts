@@ -10,8 +10,10 @@ import {
   loadText,
   seenMoneys,
   others,
+  progressOf,
   wallet,
 } from '@/lib/character'
+import { sampleProgress } from '@/dev/progress'
 import type { Character, QuestState } from '@/types'
 
 describe('character page', () => {
@@ -41,6 +43,7 @@ describe('character page', () => {
 
   it('knows nothing until something is told', () => {
     const none: Character = {
+      id: null,
       name: null,
       job: null,
       level: null,
@@ -92,6 +95,7 @@ describe('what it carries', () => {
     ],
     wallet: [{ money: 16, amount: 300 }],
     socketables: [],
+    equipment: [],
   }
   it('lists what is in a place, most first, named where known', () => {
     const items = { 2: { name: '乙', icon: 'item_b', rune: false, rarity: 'epic' as const } }
@@ -107,7 +111,7 @@ describe('what it carries', () => {
       seenMoneys([
         { records: { inventory: inv } },
         { records: null },
-        { records: { inventory: { items: [], wallet: [{ money: 3, amount: 1 }], socketables: [] } } },
+        { records: { inventory: { items: [], wallet: [{ money: 3, amount: 1 }], socketables: [], equipment: [] } } },
       ]),
     ).toEqual([3, 16])
   })
@@ -118,3 +122,15 @@ describe('what it carries', () => {
   })
 })
 
+describe('the current character', () => {
+  const all = sampleProgress().characters
+  it('is found among those kept by its key', () => {
+    expect(progressOf(sampleCharacter(), all)?.id).toBe(sampleCharacter().id)
+    // Not by its name: another character named the same is another one.
+    expect(progressOf({ ...sampleCharacter(), id: '5', name: all[0]!.name }, all)).toBeUndefined()
+  })
+  it('is none while its key is not told, never another character', () => {
+    expect(progressOf({ ...sampleCharacter(), id: null }, all)).toBeUndefined()
+    expect(progressOf(null, all)).toBeUndefined()
+  })
+})

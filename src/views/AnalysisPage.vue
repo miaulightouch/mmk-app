@@ -152,7 +152,7 @@ const whoNote = computed(() => {
   const w = who.value
   if (!w) return ''
   const owner = w.owner !== null ? fight.value?.actors.find((o) => o.id === w.owner)?.name : undefined
-  return [w.job, owner ? t('analysis.ownerSummon', { name: owner }) : '', w.parts ? t('analysis.inclSummons', { n: w.parts.length - 1 }) : ''].filter(Boolean).join('・')
+  return [w.job, owner ? t('analysis.ownerSummon', { name: owner }) : '', w.parts ? t('analysis.inclSummons', { n: w.parts.length - 1 }) : ''].filter(Boolean).join(t('common.sep'))
 })
 const side = computed(() => (fight.value ? sideText(fight.value) : ''))
 const skills = computed(() => (fight.value && who.value ? skillRows(fight.value, who.value, span.value, whole.value) : []))
@@ -337,7 +337,7 @@ const empty = computed(() => (!meter.view?.hits ? t('common.noFights') : detail.
           <TabsContent v-if="who" value="skills" class="card" flex flex-col>
             <div class="card-head">
               <h2 class="card-title">{{ t('analysis.skillContribution') }}</h2>
-              <span class="hint" truncate>{{ rangeText ?? t('analysis.wholeFight') }}・{{ t('analysis.tapSkillSeeEach') }}</span>
+              <span class="hint" truncate>{{ rangeText ?? t('analysis.wholeFight') }}{{ t('common.sep') }}{{ t('analysis.tapSkillSeeEach') }}</span>
             </div>
             <!-- With pets: whose each skill is, on its color mark. -->
             <SkillBars :rows="skills" :owners="!!who.parts" :whole="whole" @pick="pickSkill" />

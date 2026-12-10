@@ -63,7 +63,7 @@ function hint(r: BarterRow) {
     : r.scope === 'account'
       ? t('barter.limitPerAccount', { n: r.limit })
       : t('barter.limitPerCharacter', { n: r.limit })
-  return [`${r.priceItem} ×${r.price}`, limit, r.conditional ? t('barter.conditionNote') : ''].filter(Boolean).join('・')
+  return [`${r.priceItem} ×${r.price}`, limit, r.conditional ? t('barter.conditionNote') : ''].filter(Boolean).join(t('common.sep'))
 }
 const cycle = (x: ShopStock) => (x.shop.cycle === 'weekly' ? t('common.weekly') : t('common.daily'))
 const untrack = (key: number) => (tracked.value = tracked.value.filter((k) => k !== key))
