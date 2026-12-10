@@ -9,6 +9,7 @@ import type {
   ArbeitBoard,
   ArbeitRow,
   PlaceSpot,
+  Standing,
   QuestFilter as GameFilter,
   QuestKind,
   QuestPhase,
@@ -136,7 +137,7 @@ export function arbeitLog(
     job: true,
     title: shownText(j.title),
     description: '',
-    sub: [j.npc, j.place, metres(spot(j), at)].filter(Boolean).join(t('common.sep')),
+    sub: [j.npc, j.place, metres(far(j))].filter(Boolean).join(t('common.sep')),
     status: j.status === 'accepted' ? 'accepted' : j.status === 'done' ? 'done' : 'open',
     phase: j.status,
     icon: j.npcIcon,
@@ -148,28 +149,39 @@ export function arbeitLog(
     rewarded: j.rewarded,
     filter: null,
   })
-  // Those whose place is known in the zone the character is in come first, the nearest first; the rest keep the
-  // board's order (stable sort). No ranking by the place's text: the client gives a job's place as text only.
-  const rank = (j: ArbeitRow) => (distance(spot(j), at) != null ? 0 : 1)
+  // Those whose distance is known come first, the nearest first; the rest keep the board's order (stable sort). No
+  // ranking by the place's text: the client gives a job's place as text only.
+  const gates = Object.values(spots).filter((s) => s.gate)
+  const far = (j: ArbeitRow) => distance(spot(j), at, gates)
+  const rank = (j: ArbeitRow) => (far(j) != null ? 0 : 1)
   const rows = [...b.rows]
-    .sort((a, c) => rank(a) - rank(c) || (distance(spot(a), at) ?? 0) - (distance(spot(c), at) ?? 0))
+    .sort((a, c) => rank(a) - rank(c) || (far(a) ?? 0) - (far(c) ?? 0))
     .map(row)
   return ORDER.map((key) => ({ key, title: GROUP[key], rows: rows.filter((x) => x.status === key) })).filter(
     (g) => g.rows.length,
   )
 }
 
-/** Where our character stands (`Character`): the zone's key and the metres on its plane. */
-export type Standing = { zone: number; x: number; y: number }
-
-/** Metres from where the character stands to a job's place (`spot`), when both are in the same zone; else `null`. */
-export function distance(spot: PlaceSpot | null, at: Standing | null): number | null {
-  if (!at || !spot || spot.zone !== at.zone) return null
-  return Math.hypot(spot.x - at.x, spot.y - at.y)
+/**
+ * Metres from where the character stands to a job's place (`spot`), as the game's job board counts them (INFERRED
+ * from ten readings on 12-10, same zone and across zones; not checked on every zone): in the same zone, straight; in
+ * another, straight to the moon gate of our zone nearest us, nothing for the jump, then straight from the moon gate
+ * of the place's zone nearest the place. `null`: not known (no place, no standing, or a zone without a known gate).
+ */
+export function distance(spot: PlaceSpot | null, at: Standing | null, gates: PlaceSpot[] = []): number | null {
+  if (!at || !spot) return null
+  if (spot.zone === at.zone) return Math.hypot(spot.x - at.x, spot.y - at.y)
+  const nearest = (p: { zone: number; x: number; y: number }) =>
+    gates.filter((g) => g.zone === p.zone).reduce<number | null>((m, g) => {
+      const d = Math.hypot(g.x - p.x, g.y - p.y)
+      return m == null || d < m ? d : m
+    }, null)
+  const out = nearest(at)
+  const into = nearest(spot)
+  return out == null || into == null ? null : out + into
 }
 
-/** The distance as shown: down to 5 m, as the game's own board shows it (INFERRED from one job: 54.7 m shown as 50). */
-function metres(spot: PlaceSpot | null, at: Standing | null): string {
-  const d = distance(spot, at)
+/** The distance as shown: down to 5 m, as the game's own board shows it (INFERRED from ten readings: see `distance`). */
+function metres(d: number | null): string {
   return d == null ? '' : `${Math.floor(d / 5) * 5}m`
 }

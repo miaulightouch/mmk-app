@@ -15,6 +15,7 @@ use crate::game::{
     ArbeitKind, BarterCycle, BarterProduct, BarterScope, BarterShop, DimensionHoleLimits,
     GameNames, GearEffect, GearEffectKind, ItemLabel, MissionEntry, PartTimeLevel, PlaceBook,
     PlaceSpot, RaidGroupInfo, RaidInfo, RaidRotation, Rarity, Recipe, RecipeIngredient, Socketable,
+    Standing,
 };
 use crate::map::{MapView, Mate, Prop, PropKind, Spot};
 use crate::notify::{
@@ -146,6 +147,7 @@ fn generate() -> String {
         PartTimeLevel,
         PlaceSpot,
         PlaceBook,
+        Standing,
         BarterShop,
         BarterCycle,
         BarterScope,

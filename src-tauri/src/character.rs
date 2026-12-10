@@ -271,7 +271,15 @@ impl Book {
             Some(Kind::PlaceSeen(p)) => {
                 // Kept, not shown: the character page does not change with it.
                 if let Some(z) = c.zone {
-                    self.places.seen(z, &p.name, p.x, p.y);
+                    self.places.seen(
+                        &p.name,
+                        crate::game::PlaceSpot {
+                            zone: z,
+                            x: p.x,
+                            y: p.y,
+                            gate: p.gate,
+                        },
+                    );
                 }
                 return false;
             }

@@ -2,19 +2,27 @@
 //! test data (e2e/fixtures/). Built only with the `fixture-gen` feature; run it on the machine that has the records:
 //!
 //! ```text
-//! [MMK_CORE_DLL=<mmk_core.dll>] MMK_FIXTURE_IN=<folder of .mmkr files> [MMK_FIXTURE_OUT=<folder>] \
-//!   [MMK_FIXTURE_IDS=<id>:<written as>,…] cargo test -p mmk --lib --features fixture-gen -- --ignored --exact e2e_fixtures::write_e2e_fixtures
+//! MMK_FIXTURE_REGION=<tw|jp> MMK_FIXTURE_IN=<folder of .mmkr files> [MMK_CORE_DLL=<mmk_core.dll>] \
+//!   [MMK_FIXTURE_OUT=<folder>] [MMK_FIXTURE_IDS=<id>:<written as>,…] \
+//!   cargo test -p mmk --lib --features fixture-gen -- --ignored --exact e2e_fixtures::write_e2e_fixtures
 //! ```
 //!
 //! Each fight's file holds its summary, its view as played again every [FRAME_EVERY] seconds up to its end
 //! (what `replay_view` answers), its per-skill timeline and the hits of its leading players. What it writes is
-//! MMK_FIXTURE_IDS writes a fight under another id (its file name, `summary.id` and each frame's `view.id`): a fight's
-//! id is only its place in one history, so the same fight recorded again keeps the id the e2e tests know it by.
-//! Every record in MMK_FIXTURE_IN must be read, and each id named there must be among them, or nothing is written.
-//!
 //! the real thing (players' names, the game's keys and names): it goes to `.fixture-raw/` (ignored by git, and a
 //! test fails when anything there is committed) or a folder outside this repository, never anywhere else in it,
 //! and is made up before anything of it is committed.
+//!
+//! - MMK_FIXTURE_REGION: the service the records were made in; the history is opened, and the game data read, as
+//!   that service's.
+//! - MMK_CORE_DLL: the core that reads the game's tables (hits are worked out with them); with it named, game data
+//!   that does not load stops the run. Without it, hits are worked out without the tables and no names.json is
+//!   written.
+//! - MMK_FIXTURE_IDS writes a fight under another id (its file name, `summary.id` and each frame's `view.id`): a
+//!   fight's id is only its place in one history, so the same fight recorded again keeps the id the e2e tests know
+//!   it by.
+//!
+//! Every record in MMK_FIXTURE_IN must be read, and each id named there must be among them, or nothing is written.
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -63,6 +71,7 @@ fn raw_files_stay_out_of_the_repository() {
 #[test]
 #[ignore]
 fn write_e2e_fixtures() {
+    let region = region_of(std::env::var("MMK_FIXTURE_REGION").ok().as_deref());
     let input = PathBuf::from(std::env::var("MMK_FIXTURE_IN").expect("MMK_FIXTURE_IN"));
     let out = std::env::var_os("MMK_FIXTURE_OUT").map_or_else(|| repo().join(RAW), PathBuf::from);
     std::fs::create_dir_all(&out).unwrap();
@@ -85,7 +94,7 @@ fn write_e2e_fixtures() {
         }
     }
     let found = crate::fs::Found::default();
-    let h = History::open(dir.clone(), 100_000, "tw", &found);
+    let h = History::open(dir.clone(), 100_000, region, &found);
     // A record not read would be a fight missing from the fixtures, not one to leave out quietly: History::open only
     // logs a record it cannot read, so count them.
     let problems = found.told();
@@ -103,17 +112,13 @@ fn write_e2e_fixtures() {
             "MMK_FIXTURE_IDS names fight {id}, not in MMK_FIXTURE_IN"
         );
     }
-    // The game's tables, when the client is installed here: hits are worked out with them.
-    // MMK_CORE_DLL: the core to read them with (none: worked out without the tables).
+    // The game's tables, read by the core named (MMK_CORE_DLL): hits are worked out with them.
     // SAFETY: named by whoever runs this.
     let dec = std::env::var_os("MMK_CORE_DLL")
         .map(|p| unsafe { crate::mmk_core::Core::load(&PathBuf::from(p)) }.unwrap());
-    let game = dec.and_then(
-        |d| match d.call(crate::game::load_request(String::new(), "tw")) {
-            Ok(mmk_proto::v1::response::Kind::GameData(g)) => Some(g),
-            _ => None,
-        },
-    );
+    let game = dec
+        .as_ref()
+        .map(|d| game_data(d, &dir.join("game"), region));
     // The game's names as the UI gets them (`game_names`), for e2e-fixtures.mjs to cut down to those the
     // fights use.
     match &game {
@@ -196,6 +201,34 @@ fn write_e2e_fixtures() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// MMK_FIXTURE_REGION: one of the services (`region::REGIONS`); none or another is refused.
+fn region_of(spec: Option<&str>) -> &'static str {
+    let spec = spec.unwrap_or_else(|| {
+        panic!(
+            "MMK_FIXTURE_REGION: the service the records were made in, one of {:?}",
+            crate::region::REGIONS
+        )
+    });
+    crate::region::known(spec).unwrap_or_else(|| {
+        panic!(
+            "MMK_FIXTURE_REGION: {spec:?} is not one of {:?}",
+            crate::region::REGIONS
+        )
+    })
+}
+
+/// The game data of `region`, read by `dec` (its cache in `dir`): a core named to read it that does not, or reads
+/// another service's, stops the run, so no fixtures are written with hits worked out without the tables.
+fn game_data(
+    dec: &impl crate::mmk_core::Requests,
+    dir: &std::path::Path,
+    region: &str,
+) -> mmk_proto::v1::GameData {
+    std::fs::create_dir_all(dir).unwrap();
+    crate::game::load(dec, dir, region)
+        .unwrap_or_else(|e| panic!("MMK_CORE_DLL: the game data did not load: {e}"))
+}
+
 /// MMK_FIXTURE_IDS: `<id>:<written as>` pairs, comma-separated.
 fn written_as(spec: &str) -> std::collections::HashMap<u32, u32> {
     spec.split(',')
@@ -226,4 +259,69 @@ fn ids_are_read_as_pairs() {
 #[should_panic(expected = "is not <id>:<written as>")]
 fn ids_without_a_pair_are_refused() {
     written_as("21");
+}
+
+#[test]
+fn the_service_is_one_of_the_regions() {
+    assert_eq!(region_of(Some("jp")), "jp");
+    assert_eq!(region_of(Some("TW")), "tw");
+}
+
+#[test]
+#[should_panic(expected = "MMK_FIXTURE_REGION: the service")]
+fn no_service_is_refused() {
+    region_of(None);
+}
+
+#[test]
+#[should_panic(expected = "is not one of")]
+fn another_service_is_refused() {
+    region_of(Some("kr"));
+}
+
+/// A core that answers every request with an error, or with the game data of `Answers::1`.
+struct Answers(Result<mmk_proto::v1::GameData, String>);
+
+impl crate::mmk_core::Requests for Answers {
+    fn call(
+        &self,
+        k: mmk_proto::v1::request::Kind,
+    ) -> Result<mmk_proto::v1::response::Kind, String> {
+        use mmk_proto::v1::{request, response};
+        match k {
+            request::Kind::LoadGameData(_) => self.0.clone().map(response::Kind::GameData),
+            _ => Ok(response::Kind::Ack(Default::default())),
+        }
+    }
+}
+
+#[test]
+#[should_panic(expected = "the game data did not load")]
+fn game_data_that_does_not_load_stops_the_run() {
+    let dir = tempfile::tempdir().unwrap();
+    game_data(&Answers(Err("no client".into())), dir.path(), "tw");
+}
+
+#[test]
+#[should_panic(expected = "the game data did not load")]
+fn game_data_of_another_service_stops_the_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let jp = mmk_proto::v1::GameData {
+        service: crate::region::to_v1("jp") as i32,
+        ..Default::default()
+    };
+    game_data(&Answers(Ok(jp)), dir.path(), "tw");
+}
+
+#[test]
+fn game_data_of_the_service_is_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let tw = mmk_proto::v1::GameData {
+        service: crate::region::to_v1("tw") as i32,
+        ..Default::default()
+    };
+    assert_eq!(
+        game_data(&Answers(Ok(tw)), dir.path(), "tw").service,
+        crate::region::to_v1("tw") as i32
+    );
 }
