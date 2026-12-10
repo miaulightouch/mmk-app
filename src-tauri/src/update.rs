@@ -11,6 +11,7 @@
 //! The exe is signed with its version (`tauri signer sign --app-version`, in the signature's trusted
 //! comment): it is taken only as the version latest.json names, and only when that is newer, so an
 //! older signed exe cannot be offered in its place.
+use crate::msg::Msg;
 use base64::Engine;
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -30,20 +31,20 @@ const AFTER_UPDATE: &str = "--after-update";
 const MAX_BYTES: u64 = 256 << 20;
 
 /// URL of a file of the latest release.
-fn url(file: &str) -> Result<String, String> {
+fn url(file: &str) -> Result<String, Msg> {
     if let Ok(base) = std::env::var("MMK_UPDATE_BASE") {
         return Ok(format!("{}/{file}", base.trim_end_matches('/')));
     }
     let repo = option_env!("MMK_REPO")
         .filter(|r| !r.is_empty())
-        .ok_or("err.update.noSource")?;
+        .ok_or(Msg::key("err.update.noSource"))?;
     Ok(format!(
         "https://github.com/{repo}/releases/latest/download/{file}"
     ))
 }
 
 /// GET `url` into memory; `progress(received, total)` is called while reading (total 0 if unknown).
-pub(crate) fn get(url: &str, progress: &dyn Fn(u64, u64)) -> Result<Vec<u8>, String> {
+pub(crate) fn get(url: &str, progress: &dyn Fn(u64, u64)) -> Result<Vec<u8>, Msg> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_global(Some(Duration::from_secs(600)))
@@ -57,7 +58,7 @@ pub(crate) fn get(url: &str, progress: &dyn Fn(u64, u64)) -> Result<Vec<u8>, Str
         .build()
         .into();
     let fail = |e: &dyn std::fmt::Display| {
-        crate::msg::with("err.update.downloadFailed", &[("url", &url), ("e", e)])
+        Msg::with("err.update.downloadFailed", &[("url", &url), ("e", e)])
     };
     let mut resp = agent.get(url).call().map_err(|e| fail(&e))?;
     let total = resp.body().content_length().unwrap_or(0);
@@ -96,14 +97,14 @@ fn newer(latest: &str, current: &str) -> Option<String> {
 }
 
 /// Version of the latest release, if newer than this build.
-fn check() -> Result<Option<String>, String> {
+fn check() -> Result<Option<String>, Msg> {
     let body = get(&url("latest.json")?, &|_, _| {})?;
     let v: serde_json::Value =
-        serde_json::from_slice(&body).map_err(|_| "err.update.manifestInvalid")?;
+        serde_json::from_slice(&body).map_err(|_| Msg::key("err.update.manifestInvalid"))?;
     let latest = v
         .get("version")
         .and_then(|v| v.as_str())
-        .ok_or("err.update.manifestInvalid")?;
+        .ok_or(Msg::key("err.update.manifestInvalid"))?;
     Ok(newer(latest, env!("CARGO_PKG_VERSION")))
 }
 
@@ -117,59 +118,59 @@ fn signed_version(trusted_comment: &str) -> Option<&str> {
 
 /// Tauri signature: base64 of a minisign signature, checked with `key` (base64, as printed by
 /// `tauri signer`), and made for `version`.
-pub(crate) fn verify(data: &[u8], sig: &[u8], key: &str, version: &str) -> Result<(), String> {
-    let b64 = |s: &[u8]| -> Result<String, String> {
+pub(crate) fn verify(data: &[u8], sig: &[u8], key: &str, version: &str) -> Result<(), Msg> {
+    let b64 = |s: &[u8]| -> Result<String, Msg> {
         let raw = base64::engine::general_purpose::STANDARD
             .decode(s.trim_ascii())
-            .map_err(|e| e.to_string())?;
-        String::from_utf8(raw).map_err(|e| e.to_string())
+            .map_err(Msg::text)?;
+        String::from_utf8(raw).map_err(Msg::text)
     };
     let pk = b64(key.as_bytes())
-        .and_then(|k| minisign_verify::PublicKey::decode(&k).map_err(|e| e.to_string()))
-        .map_err(|e| crate::msg::with("err.update.badPublicKey", &[("e", &e)]))?;
+        .and_then(|k| minisign_verify::PublicKey::decode(&k).map_err(Msg::text))
+        .map_err(|e| Msg::with("err.update.badPublicKey", &[("e", &e)]))?;
     let sig = b64(sig)
-        .and_then(|s| minisign_verify::Signature::decode(&s).map_err(|e| e.to_string()))
-        .map_err(|e| crate::msg::with("err.update.badSignature", &[("e", &e)]))?;
+        .and_then(|s| minisign_verify::Signature::decode(&s).map_err(Msg::text))
+        .map_err(|e| Msg::with("err.update.badSignature", &[("e", &e)]))?;
     pk.verify(data, &sig, true)
-        .map_err(|e| crate::msg::with("err.update.signatureFailed", &[("e", &e)]))?;
+        .map_err(|e| Msg::with("err.update.signatureFailed", &[("e", &e)]))?;
     match signed_version(sig.trusted_comment()) {
         Some(v) if version_key(v) == version_key(version) => Ok(()),
-        Some(v) => Err(crate::msg::with(
+        Some(v) => Err(Msg::with(
             "err.update.signatureVersion",
             &[("a", &v), ("b", &version)],
         )),
-        None => Err("err.update.signatureNoVersion".into()),
+        None => Err(Msg::key("err.update.signatureNoVersion")),
     }
 }
 
 /// Put `new` in place of the exe at `exe`, keeping the old one as `<exe>.old` (a running exe can be
 /// renamed but not overwritten).
-fn swap(exe: &Path, new: &[u8]) -> Result<(), String> {
+fn swap(exe: &Path, new: &[u8]) -> Result<(), Msg> {
     let (tmp, old) = (exe.with_extension("exe.new"), exe.with_extension("exe.old"));
-    fs::write(&tmp, new).map_err(|e| crate::msg::with("err.update.writeFailed", &[("e", &e)]))?;
+    fs::write(&tmp, new).map_err(|e| Msg::with("err.update.writeFailed", &[("e", &e)]))?;
     let _ = fs::remove_file(&old);
     if let Err(e) = fs::rename(exe, &old) {
         let _ = fs::remove_file(&tmp);
-        return Err(crate::msg::with("err.update.replaceFailed", &[("e", &e)]));
+        return Err(Msg::with("err.update.replaceFailed", &[("e", &e)]));
     }
     if let Err(e) = fs::rename(&tmp, exe) {
         let _ = fs::rename(&old, exe);
         let _ = fs::remove_file(&tmp);
-        return Err(crate::msg::with("err.update.replaceFailed", &[("e", &e)]));
+        return Err(Msg::with("err.update.replaceFailed", &[("e", &e)]));
     }
     Ok(())
 }
 
 /// Download the latest exe, verify it and put it in place of the running one. Returns its path.
-fn download(progress: &dyn Fn(u64, u64)) -> Result<PathBuf, String> {
+fn download(progress: &dyn Fn(u64, u64)) -> Result<PathBuf, Msg> {
     let key = option_env!("MMK_UPDATER_PUBKEY")
         .filter(|k| !k.is_empty())
-        .ok_or("err.update.noPublicKey")?;
-    let version = check()?.ok_or("err.update.upToDate")?;
+        .ok_or(Msg::key("err.update.noPublicKey"))?;
+    let version = check()?.ok_or(Msg::key("err.update.upToDate"))?;
     let sig = get(&url(&format!("{EXE}.sig"))?, &|_, _| {})?;
     let new = get(&url(EXE)?, progress)?;
     verify(&new, &sig, key, &version)?;
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = std::env::current_exe().map_err(Msg::text)?;
     swap(&exe, &new)?;
     Ok(exe)
 }
@@ -235,7 +236,7 @@ pub struct UpdateState {
     pub checked: bool,
     pub checking: bool,
     /// Why the last look failed.
-    pub error: Option<String>,
+    pub error: Option<Msg>,
 }
 
 static STATE: Mutex<UpdateState> = Mutex::new(UpdateState {
@@ -294,10 +295,10 @@ pub fn update_state() -> UpdateState {
 
 /// Look for an update now (asked for in the settings).
 #[tauri::command]
-pub async fn check_update(app: AppHandle) -> Result<UpdateState, String> {
+pub async fn check_update(app: AppHandle) -> Result<UpdateState, Msg> {
     tauri::async_runtime::spawn_blocking(move || check_and_keep(&app))
         .await
-        .map_err(|e| e.to_string())
+        .map_err(Msg::text)
 }
 
 /// Download and put in place the latest release, then restart into it. Progress goes out as
@@ -305,10 +306,10 @@ pub async fn check_update(app: AppHandle) -> Result<UpdateState, String> {
 /// Ok(true): restarting. Ok(false): updated, but the new version could not be started (MMK has to be
 /// opened again by hand). Err: nothing changed.
 #[tauri::command]
-pub async fn install_update(app: AppHandle) -> Result<bool, String> {
+pub async fn install_update(app: AppHandle) -> Result<bool, Msg> {
     static BUSY: AtomicBool = AtomicBool::new(false);
     if BUSY.swap(true, Ordering::AcqRel) {
-        return Err("err.update.busy".into());
+        return Err(Msg::key("err.update.busy"));
     }
     let a = app.clone();
     let done = tauri::async_runtime::spawn_blocking(move || {
@@ -326,7 +327,7 @@ pub async fn install_update(app: AppHandle) -> Result<bool, String> {
         })
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(Msg::text)
     .and_then(|r| r);
     let exe = match done {
         Ok(exe) => exe,

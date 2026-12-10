@@ -1,9 +1,11 @@
 <script setup lang="ts">
 // The minimap's floating window (src-tauri/src/overlay.rs makes the window; this is its page): marks over the game's own
 // minimap, which it is placed on. Drawn from where we are (the centre) and where our party and the chests and orbs in view
-// are (src-tauri/src/map.rs): north up, a metre as far as the setting's radius says the circle reaches. Not pinned: a ring
-// to line it up with the game's, a handle, a pin button. Pinned: only the marks, and the mouse goes through them.
-import { computed, ref, useTemplateRef } from 'vue'
+// are (src-tauri/src/map.rs): north up, a metre as far as the setting's radius says the circle reaches; one beyond it sits
+// on its edge, the way it is from us. Not pinned: a ring to line it up with the game's, a handle under it, a pin button.
+// Pinned: only the marks, and the mouse goes through them.
+import { computed, ref, useTemplateRef, watch } from 'vue'
+import { turnMs, turnTo } from '@/lib/heading'
 import type { MapView } from '@/types'
 import OverlayHandle from './OverlayHandle.vue'
 import { useOverlay } from './useOverlay'
@@ -29,7 +31,7 @@ const { cfg, pinned, pin } = useOverlay({
 /** Metres the circle reaches (the settings'; nothing is drawn before they are read). */
 const radius = computed(() => cfg.value?.radius ?? 0)
 /** Pixels per metre. */
-const k = computed(() => (radius.value ? (HALF - 4) / radius.value : 0))
+const k = computed(() => (radius.value ? RING / radius.value : 0))
 
 /** Where a point of the map is in the drawing (north up), from us; null when we are not placed yet. */
 function at(x: number, y: number): { x: number; y: number; d: number } | null {
@@ -40,39 +42,63 @@ function at(x: number, y: number): { x: number; y: number; d: number } | null {
   return { x: dx * k.value, y: -dy * k.value, d: Math.hypot(dx, dy) }
 }
 
-/** Party members: one beyond the circle sits on its edge, hollow. */
+/** A point of the map in the drawing; one beyond the circle sits on its edge, the way it is from us (`far`). */
+function placed(x: number, y: number): { x: number; y: number; far: boolean } | null {
+  const p = at(x, y)
+  if (!p) return null
+  const far = p.d > radius.value
+  const f = far ? radius.value / p.d : 1
+  return { x: p.x * f, y: p.y * f, far }
+}
+
+/** Party members: one beyond the circle on its edge, hollow. */
 const mates = computed(() => {
   if (!cfg.value?.party) return []
   return (view.value?.party ?? []).flatMap((m) => {
-    const p = at(m.at.x, m.at.y)
-    if (!p) return []
-    const far = p.d > radius.value
-    const f = far ? radius.value / p.d : 1
-    return [{ name: m.name, x: p.x * f, y: p.y * f, far }]
+    const p = placed(m.at.x, m.at.y)
+    return p ? [{ name: m.name, ...p }] : []
   })
 })
 
-/** Props within the circle, of the kinds the settings ask for. */
+/** Props of the kinds the settings ask for: one beyond the circle on its edge, the way it is. */
 const props = computed(() =>
   (view.value?.props ?? []).flatMap((o) => {
     if (o.kind === 'chest' ? !cfg.value?.chests : !cfg.value?.orbs) return []
-    const p = at(o.x, o.y)
-    return p && p.d <= radius.value ? [{ kind: o.kind, x: p.x, y: p.y }] : []
+    const p = placed(o.x, o.y)
+    return p ? [{ kind: o.kind, ...p }] : []
   }),
 )
 
-/** The wedge of the way we face (none while the game has not told it). */
-const wedge = computed(() => {
-  const h = view.value?.me?.heading
-  if (h == null) return ''
+/** The wedge of the way we face, drawn facing north and turned by `turn` (none while the game has not told it). */
+const wedge = (() => {
   const pt = (a: number) => `${(Math.sin(a) * WEDGE.len).toFixed(1)},${(-Math.cos(a) * WEDGE.len).toFixed(1)}`
-  return `M0,0 L${pt(h - WEDGE.half)} A${WEDGE.len},${WEDGE.len} 0 0 1 ${pt(h + WEDGE.half)} Z`
-})
+  return `M0,0 L${pt(-WEDGE.half)} A${WEDGE.len},${WEDGE.len} 0 0 1 ${pt(WEDGE.half)} Z`
+})()
+
+/**
+ * The way we face as the wedge turns to it (radians, clockwise from north): the short way round from the last one
+ * (`turnTo`), over the time since the last one came (`turnMs`), so it moves steadily at the rate the game tells it.
+ */
+const turn = ref<{ angle: number; ms: number } | null>(null)
+let headingAt: number | null = null
+watch(
+  () => view.value?.me?.heading ?? null,
+  (h) => {
+    if (h == null) {
+      turn.value = null
+      headingAt = null
+      return
+    }
+    const now = performance.now()
+    turn.value = { angle: turnTo(turn.value?.angle ?? null, h), ms: turnMs(headingAt, now) }
+    headingAt = now
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
   <div ref="root" data-minimap w-50 flex flex-col>
-    <OverlayHandle v-if="!pinned" @pin="pin(true)" />
     <svg w-50 h-50 :viewBox="`${-HALF} ${-HALF} ${HALF * 2} ${HALF * 2}`" aria-hidden="true">
       <!-- To line it up with the game's minimap. -->
       <circle
@@ -85,28 +111,40 @@ const wedge = computed(() => {
         stroke-width="1.5"
       />
       <template v-if="view?.me">
-        <path v-if="wedge" data-minimap-wedge :d="wedge" class="fill-self/40 stroke-self" stroke-width="1" />
+        <path
+          v-if="turn"
+          data-minimap-wedge
+          :d="wedge"
+          class="fill-self/40 stroke-self motion-reduce:transition-none"
+          stroke-width="1"
+          :style="{ transform: `rotate(${turn.angle}rad)`, transition: `transform ${turn.ms}ms linear` }"
+        />
         <circle r="4" class="fill-self stroke-black" stroke-width="1" />
-        <rect
+        <!-- A chest: its lid, its body and the lock. -->
+        <g
           v-for="(p, i) in props.filter((x) => x.kind === 'chest')"
           :key="`c${i}`"
           data-minimap-chest
-          :x="p.x - 4"
-          :y="p.y - 4"
-          width="8"
-          height="8"
-          class="fill-warn stroke-black"
+          :data-far="p.far || undefined"
+          :transform="`translate(${p.x.toFixed(1)},${p.y.toFixed(1)})`"
+          class="fill-chest stroke-black"
           stroke-width="1"
-        />
+        >
+          <path d="M-5,-1.5 V-3 Q-5,-5.5 -2.5,-5.5 H2.5 Q5,-5.5 5,-3 V-1.5 Z" />
+          <rect x="-5" y="-1.5" width="10" height="6" />
+          <rect x="-1" y="-2.5" width="2" height="3" class="fill-black" stroke="none" />
+        </g>
+        <!-- An orb: a blue ring. -->
         <circle
           v-for="(p, i) in props.filter((x) => x.kind === 'questOrb')"
           :key="`o${i}`"
           data-minimap-orb
+          :data-far="p.far || undefined"
           :cx="p.x"
           :cy="p.y"
           r="4"
-          class="fill-series-3 stroke-black"
-          stroke-width="1"
+          class="fill-none stroke-orb"
+          stroke-width="2.5"
         />
         <g v-for="(m, i) in mates" :key="`m${i}`" data-minimap-mate>
           <circle
@@ -131,5 +169,7 @@ const wedge = computed(() => {
         </g>
       </template>
     </svg>
+    <!-- Below what it shows: pinning takes it away without moving what is shown (the window keeps its top). -->
+    <OverlayHandle v-if="!pinned" @pin="pin(true)" />
   </div>
 </template>

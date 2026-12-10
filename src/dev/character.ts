@@ -20,8 +20,15 @@ export const SAMPLE_EQUIPMENT_NAMES: Record<number, string> = Object.fromEntries
   SLOTS.map((s, i) => [900001 + i, `樣本裝備 ${String(i + 1).padStart(2, '0')}`]),
 )
 
-/** Icons of the sample's gear (GameNames.equipmentIcons): the weapon's and the dyeable head piece's. */
-export const SAMPLE_EQUIPMENT_ICONS: Record<number, string> = { 900001: 'sample_weapon', 900002: 'sample_helmet' }
+/** Icons of the sample's gear (GameNames.equipmentIcons): the weapon's, the dyeable head piece's (dyed) and the dyeable
+ * top's (its dye not told). */
+export const SAMPLE_EQUIPMENT_ICONS: Record<number, string> = {
+  900001: 'sample_weapon',
+  900002: 'sample_helmet',
+  900003: 'sample_top',
+}
+/** The sample's item icons drawn in grey for want of a dye (`dye_unknown_icons`). */
+export const SAMPLE_DYE_UNKNOWN = ['sample_top']
 
 export function sampleCharacter(): Character {
   const equipment = SLOTS.map((slot, i): Gear => ({
@@ -69,6 +76,8 @@ export function sampleCharacter(): Character {
                 gold: 386145,
                 // The first needs more of item 2 than is held (3), the second no more than is held of item 1 (2).
                 materials: [i === 0 ? { key: 2, amount: 5 } : { key: 1, amount: 2 }],
+                // The first step can use a catalyst (of which none is held); the second cannot.
+                catalyst: i === 0 ? { key: 11, amount: 5 } : null,
               },
             ],
           }

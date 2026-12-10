@@ -35,7 +35,7 @@ import type {
 } from '@/types'
 
 /** The floating windows over the game (src/overlay/). */
-export type OverlayWidget = 'notice' | 'minimap' | 'meter'
+export type OverlayWidget = 'notice' | 'minimap' | 'meter' | 'altering'
 
 export interface Backend {
   invoke<T>(cmd: Command, args?: Record<string, unknown>): Promise<T>
@@ -111,6 +111,8 @@ export const api = {
   gameNames: () => call<GameNames | null>('game_names'),
   placeSpots: () => call<PlaceBook>('place_spots'),
   iconsReady: () => call<boolean>('icons_ready'),
+  /** Item icons drawn in grey with no dye though dyeable: their colours are not known. */
+  dyeUnknownIcons: () => call<string[]>('dye_unknown_icons'),
   /** Our characters' daily and weekly missions as last heard (changes: `progress` events). */
   progress: () => call<Progress>('progress'),
   /** Our character now (changes: `character` events). */

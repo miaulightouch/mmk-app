@@ -82,6 +82,22 @@ pub fn icon_dir(dir: &Path) -> PathBuf {
     dir.join("icons")
 }
 
+/// The item icons kept drawn in a neutral grey (`Png.dye_unknown`), as a JSON list of icon names, in the icon cache.
+const DYE_UNKNOWN: &str = "dye-unknown.json";
+
+/// The item icons whose colours are not known: dyeable ones the cache holds drawn with no dye (empty: none, or the
+/// icons not copied yet).
+pub fn dye_unknown_icons(dir: &Path) -> Vec<String> {
+    let path = icon_dir(dir).join(DYE_UNKNOWN);
+    let Ok(b) = std::fs::read(&path) else {
+        return Vec::new();
+    };
+    serde_json::from_slice(&b).unwrap_or_else(|e| {
+        crate::log::warn(format_args!("icons: {}: {e}", path.display()));
+        Vec::new()
+    })
+}
+
 /// Copy the client's icons into the cache unless they are current (the core reads them all once: tens of
 /// seconds). Returns how many were written.
 pub fn extract_icons(dec: &Core, game: &v1::GameData, dir: &Path) -> Result<usize, String> {
@@ -169,12 +185,14 @@ pub fn extract_icons(dec: &Core, game: &v1::GameData, dir: &Path) -> Result<usiz
     );
     names.sort_unstable();
     names.dedup();
-    // Current when the client's icons are the same and so are those asked for (a newer app asks for more).
-    let want = format!("{}:{}", game.icons_version, names.len());
+    // Current when the client's icons are the same and so are those asked for (a newer app asks for more), and the
+    // dyeable ones drawn with no dye are listed (`dye`).
+    let want = format!("{}:{}:dye", game.icons_version, names.len());
     if std::fs::read_to_string(&stamp).is_ok_and(|s| s == want) {
         return Ok(0);
     }
     let mut n = 0;
+    let mut dye_unknown: Vec<String> = Vec::new();
     for (kind, name) in names {
         let sub = match kind {
             v1::IconKind::Skill => "skill",
@@ -205,9 +223,14 @@ pub fn extract_icons(dec: &Core, game: &v1::GameData, dir: &Path) -> Result<usiz
             std::fs::create_dir_all(dir.join(sub)).map_err(|e| e.to_string())?;
             std::fs::write(dir.join(sub).join(format!("{name}.png")), p.data)
                 .map_err(|e| e.to_string())?;
+            if p.dye_unknown {
+                dye_unknown.push(name.to_string());
+            }
             n += 1;
         }
     }
+    let list = serde_json::to_vec(&dye_unknown).map_err(|e| e.to_string())?;
+    crate::fs::write_atomic(&dir.join(DYE_UNKNOWN), &list).map_err(|e| e.to_string())?;
     std::fs::write(&stamp, &want).map_err(|e| e.to_string())?;
     Ok(n)
 }
@@ -232,6 +255,8 @@ pub struct GameNames {
     pub job_icons: HashMap<u32, String>,
     /// Names of all status effects, by Status effect key.
     pub buffs: HashMap<u32, String>,
+    /// Status effects the game does not show (`GameData.hidden_buffs`), by key.
+    pub hidden_buffs: Vec<u32>,
     /// Daily and weekly missions by mission key.
     pub missions: HashMap<u32, MissionInfo>,
     /// Abyss dungeon seasons' names by key.
@@ -745,6 +770,7 @@ impl From<&v1::GameData> for GameNames {
             skill_icons: m(&g.skill_icons),
             job_icons: m(&g.job_icons),
             buffs: m(&g.buffs),
+            hidden_buffs: g.hidden_buffs.clone(),
             missions: g
                 .missions
                 .iter()

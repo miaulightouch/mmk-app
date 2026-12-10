@@ -37,7 +37,8 @@ export function usePush() {
   const devices = ref(0)
   const busy = ref(false)
   /** What went wrong the last time (the host's words, or the browser's). */
-  const error = ref('')
+  /** What went wrong, as the backend said it (shown with `host()`). */
+  const error = ref<unknown>('')
   /** A test message was just sent. */
   const tested = ref(false)
   const mine = deviceId()
@@ -70,7 +71,7 @@ export function usePush() {
     try {
       await job()
     } catch (e) {
-      error.value = e instanceof Error ? e.message : String(e)
+      error.value = e
     } finally {
       busy.value = false
       await refresh()

@@ -1,6 +1,6 @@
 // Display names and icons of skills, monsters, jobs and so on, read by the app from the game client.
 import { defineStore } from 'pinia'
-import { ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { api, iconUrl, useIconsVersion } from '@/lib/backend'
 import { effectIcon as iconOfEffect } from '@/lib/effectIcon'
 import { setGameTerms } from '@/lib/gameTerms'
@@ -18,6 +18,7 @@ const EMPTY: GameNames = {
   skillIcons: {},
   jobIcons: {},
   buffs: {},
+  hiddenBuffs: [],
   missions: {},
   abyssSeasons: {},
   raidGroups: {},
@@ -58,6 +59,13 @@ export const useNamesStore = defineStore('names', () => {
   const names = shallowRef<GameNames>(EMPTY)
   /** The app has the icons ready to serve. */
   const iconsReady = ref(false)
+  /** Item icons drawn in grey with no dye though dyeable (their colours are not known), by icon name. */
+  const dyeUnknown = shallowRef(new Set<string>())
+
+  /** Which item icons have unknown colours: asked once the icons are ready. */
+  async function loadDyeUnknown() {
+    dyeUnknown.value = new Set(await api.dyeUnknownIcons())
+  }
 
   async function load() {
     const n = await api.gameNames()
@@ -89,6 +97,8 @@ export const useNamesStore = defineStore('names', () => {
   const jobName = (a: ActorView) =>
     a.job != null ? names.value.jobs[a.job] || undefined : a.companion != null ? t('common.npc') : a.pet ? t('common.pet') : undefined
   const buffName = (key: number) => names.value.buffs[key] || t('common.effectLabel', { key })
+  /** Status effects the game does not show, as a set (kept out of what was on a target). */
+  const hiddenBuffs = computed(() => new Set(names.value.hiddenBuffs))
   const skillSlot = (id: number) => names.value.slots[id]
   const skillIcon = (id: number) => {
     const n = iconsReady.value ? names.value.skillIcons[id] : undefined
@@ -107,6 +117,8 @@ export const useNamesStore = defineStore('names', () => {
   return {
     names,
     iconsReady,
+    dyeUnknown,
+    loadDyeUnknown,
     load,
     loadSpots,
     standing,
@@ -116,6 +128,7 @@ export const useNamesStore = defineStore('names', () => {
     skillName,
     jobName,
     buffName,
+    hiddenBuffs,
     skillSlot,
     skillIcon,
     effectIcon,

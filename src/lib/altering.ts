@@ -1,7 +1,7 @@
 // The altering (加工) facilities' queues at a moment: how far each work is and how long it has left, and how long each
 // facility has left in all. Works are made one after another, each starting when the one before it ends; one done stays
 // in the queue (to be taken) until the game is told otherwise.
-import { N, type Key } from '@/lib/i18n'
+import { N, t, type Key } from '@/lib/i18n'
 import type { AlteringFacility, AlteringState, GameNames } from '@/types'
 
 /** The facilities in the order the game lists them. */
@@ -17,6 +17,14 @@ export const FACILITY_NAME: Record<AlteringFacility, Key> = {
   medicine: N('altering.medicineProcessing'),
   food: N('altering.ingredientProcessing'),
 }
+
+/** A facility's name as the game shows it, else ours. */
+export const facilityName = (names: Pick<GameNames, 'alteringFacilities'>, f: AlteringFacility) =>
+  names.alteringFacilities?.[f] || t(FACILITY_NAME[f])
+
+/** The file name of a facility's icon where the game data names one ('': none). */
+export const facilityIconName = (names: Pick<GameNames, 'alteringFacilityIcons'>, f: AlteringFacility) =>
+  names.alteringFacilityIcons?.[f] ?? ''
 
 export type WorkRow = {
   item: number

@@ -2,7 +2,7 @@
 // An extension's page: its own module draws into the element below (lib/extensions.ts).
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { loadPage, makeHost, useExtensions } from '@/lib/extensions'
-import { t } from '@/lib/i18n'
+import { host as hostText, t } from '@/lib/i18n'
 import { report } from '@/lib/report'
 
 const props = defineProps<{ id: string; page: string }>()
@@ -38,7 +38,7 @@ watch(
         dispose()
       }
     } catch (e) {
-      error.value = t('extension.showFailed', { name: i.name, e: String(e) })
+      error.value = t('extension.showFailed', { name: i.name, e: hostText(e) })
     }
   },
   { immediate: true },

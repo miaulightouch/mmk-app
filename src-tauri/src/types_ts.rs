@@ -21,7 +21,9 @@ use crate::notify::{
     Channel, DevicePrefs, NoticeKind, Notification, NotifyConfig, NotifyList, NotifyRule,
     QuietHours,
 };
-use crate::overlay::{MeterConfig, MinimapConfig, OverlayConfig, OverlayFrame, RankRow, Ranking};
+use crate::overlay::{
+    AlteringConfig, MeterConfig, MinimapConfig, OverlayConfig, OverlayFrame, RankRow, Ranking,
+};
 use crate::profile::ProfileInfo;
 use crate::progress::{
     AbyssSeasonState, AbyssStageState, AlteringFacility, AlteringQueueState, AlteringState,
@@ -67,6 +69,7 @@ fn generate() -> String {
         )*};
     }
     decl!(
+        crate::msg::Msg,
         SkillView,
         Role,
         ActorView,
@@ -98,6 +101,7 @@ fn generate() -> String {
         OverlayFrame,
         OverlayConfig,
         MinimapConfig,
+        AlteringConfig,
         MeterConfig,
         Ranking,
         RankRow,

@@ -10,6 +10,7 @@ import en from '@/locales/en'
 import ja from '@/locales/ja'
 import zhTW, { type Key } from '@/locales/zh-TW'
 import { report } from '@/lib/report'
+import type { Msg } from '@/types'
 
 export type { Key }
 export type Lang = 'zh-TW' | 'ja' | 'en'
@@ -148,21 +149,31 @@ export function t<K extends Key>(key: K, ...params: Args<K>): string {
 /** Marks a key to be shown later, where it is kept (a constant) and shown with `t()` (a render). */
 export const N = <K extends Key>(key: K): K => key
 
-/** What the backend (src-tauri) sends for a text of its own (an error, a status): a key of `err.…` or `status.…`,
- * and when the text has a `{name}` to fill, a space and the values as JSON (`err.update.badSignature {"e":"…"}`).
- * Any other text (an error of the system, a device name) is shown as it is. */
-const WIRE = /^((?:err|status)(?:\.[A-Za-z0-9]+)+)(?: (\{.*\}))?$/s
-export function host(text: string): string {
-  const m = WIRE.exec(text)
-  if (!m || !(m[1]! in zhTW)) return text
-  try {
-    return fill(TABLES[lang.value][m[1] as Key], m[2] ? (JSON.parse(m[2]) as Params) : undefined)
-  } catch (e) {
-    // The host's parameters are not JSON: its text as it came.
-    report(`host text ${m[1]}`)(e)
-    return text
+/** What the backend (src-tauri/src/msg.rs) sends for a text, or what a call of it fails with: a text that is not
+ * ours (an error of the system, a device's name) is a string, shown as it is; a text of ours is `{ key, params }`, a
+ * key of the locale files (`err.…`, `status.…`) and the values of its `{name}`s, put in the UI's language. Whatever
+ * else (an `Error`) shows its message. */
+export function host(m: unknown): string {
+  if (typeof m === 'string') return m
+  if (m instanceof Error) return m.message
+  if (m && typeof m === 'object' && 'key' in m && typeof m.key === 'string') {
+    if (!(m.key in zhTW)) return m.key
+    const params = 'params' in m && m.params && typeof m.params === 'object' ? (m.params as Params) : undefined
+    return fill(TABLES[lang.value][m.key as Key], params)
   }
+  return m == null ? '' : String(m)
 }
+
+/** What a failed call threw, as a `Msg` to keep (to show with `host()`): the backend's own, or a text. */
+export function asMsg(e: unknown): Msg {
+  if (typeof e === 'string') return e
+  if (e instanceof Error) return e.message
+  if (e && typeof e === 'object' && 'key' in e && typeof e.key === 'string') return e as Msg
+  return String(e)
+}
+
+/** A text of the app's own as the backend would send it, for a message the UI keeps to show with `host()`. */
+export const own = (key: Key): Msg => ({ key, params: {} })
 
 /** For tests and tools: the table of one language. */
 export const table = (l: Lang): Record<Key, string> => TABLES[l]

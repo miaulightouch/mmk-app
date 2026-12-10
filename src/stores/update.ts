@@ -4,7 +4,8 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { api, listen } from '@/lib/backend'
-import type { BuildInfo, UpdateState } from '@/types'
+import { asMsg } from '@/lib/i18n'
+import type { BuildInfo, Msg, UpdateState } from '@/types'
 import { report } from '@/lib/report'
 
 export const useUpdateStore = defineStore('update', () => {
@@ -19,7 +20,7 @@ export const useUpdateStore = defineStore('update', () => {
   const reopen = ref(false)
   /** Share downloaded while installing, 0–1; null while the size is unknown. */
   const progress = ref<number | null>(null)
-  const error = ref('')
+  const error = ref<Msg | ''>('')
 
   function apply(s: UpdateState) {
     latest.value = s.latest
@@ -46,7 +47,7 @@ export const useUpdateStore = defineStore('update', () => {
     try {
       apply(await api.checkUpdate())
     } catch (e) {
-      error.value = String(e)
+      error.value = asMsg(e)
       checking.value = false
     }
   }
@@ -64,7 +65,7 @@ export const useUpdateStore = defineStore('update', () => {
         installing.value = false
       }
     } catch (e) {
-      error.value = String(e)
+      error.value = asMsg(e)
       installing.value = false
     } finally {
       stop()

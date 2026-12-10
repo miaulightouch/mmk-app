@@ -11,7 +11,7 @@ import ScanDialog from '@/components/ScanDialog.vue'
 import WebAccessDialog from '@/components/WebAccessDialog.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { askAwake, wake } from '@/lib/awake'
-import { t } from '@/lib/i18n'
+import { asMsg, t } from '@/lib/i18n'
 import { inTauri } from '@/lib/backend'
 import { connect } from '@/lib/events'
 import { adopt, KeyRejected } from '@/lib/scanLink'
@@ -41,7 +41,7 @@ onMounted(async () => {
   try {
     await connect()
   } catch (e) {
-    app.status = { state: 'error', error: e instanceof Error ? e.message : String(e) }
+    app.status = { state: 'error', error: asMsg(e) }
     if (e instanceof KeyRejected) scanning.value = true
   }
 })

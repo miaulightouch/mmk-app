@@ -184,10 +184,10 @@ async function detect() {
   msg.value = () => t('settings.capture.detecting')
   try {
     const found = await api.detectDevices()
-    const names = found.map((d) => d.description).join('、')
+    const names = found.map((d) => d.description).join(t('common.listSeparator'))
     msg.value = found.length ? () => t('settings.capture.traffic', { names }) : () => t('settings.capture.noTraffic')
   } catch (e) {
-    msg.value = () => host(String(e))
+    msg.value = () => host(e)
   }
 }
 
@@ -225,7 +225,7 @@ async function save() {
     })
     if (restep) await meter.refresh()
   } catch (e) {
-    error.value = t('settings.general.saveFailed', { e: host(String(e)) })
+    error.value = t('settings.general.saveFailed', { e: host(e) })
     return
   }
   // What was kept (numbers put back in range, the key made), and the page stays where it is.
@@ -267,7 +267,7 @@ async function openCaptures() {
   try {
     await api.openCapturesDir()
   } catch (e) {
-    error.value = t('settings.packets.openFailed', { e: host(String(e)) })
+    error.value = t('settings.packets.openFailed', { e: host(e) })
   }
 }
 
@@ -276,7 +276,7 @@ async function openExtensions() {
   try {
     await api.extOpenDir()
   } catch (e) {
-    error.value = t('settings.extensions.openFailed', { e: host(String(e)) })
+    error.value = t('settings.extensions.openFailed', { e: host(e) })
   }
 }
 
@@ -295,7 +295,7 @@ const STEPS = computed(() => [1, 0.5, 0.25, 0.2, 0.1].map((s) => ({ value: s, te
 const SMOOTH = computed(() => [...[0.25, 0.5, 1, 3, 5].map((n) => ({ value: n, text: t('common.secondsN', { n }) }))])
 const UNITS = computed<{ value: Units; text: string }[]>(() => [
   { value: 'cjk', text: t('common.cjkUnits') },
-  { value: 'en', text: 'K、M、B' },
+  { value: 'en', text: t('common.enUnits') },
 ])
 const CLOSE_ACTIONS = computed(() => [
   { value: 'tray' as const, text: t('settings.general.closeToTray') },
@@ -405,7 +405,7 @@ async function replay(path: string | null) {
     await api.devReplay(path, speed.value)
     replayMsg.value = path ? t('settings.packets.replayStarted') : t('settings.packets.backCapturing')
   } catch (e) {
-    replayMsg.value = host(String(e))
+    replayMsg.value = host(e)
     replayFailed.value = true
   }
 }
@@ -432,7 +432,7 @@ onMounted(async () => {
   })
   if (remote) return
   devices.value = await api.listDevices().catch((e) => {
-    msg.value = () => host(String(e))
+    msg.value = () => host(e)
     return []
   })
 })
@@ -719,6 +719,15 @@ onMounted(async () => {
                 </SettingRow>
                 <SettingRow :title="t('settings.overlay.meterOpacity')" :off="!form.overlay.meter.on">
                   <NumberField v-model="form.overlay.meter.opacity" unit="%" :min="30" :max="100" :label="t('settings.overlay.meterOpacity')" :disabled="!form.overlay.meter.on" />
+                </SettingRow>
+                <SettingRow :title="t('settings.overlay.altering')" :hint="t('settings.overlay.alteringHint')" toggle>
+                  <Toggle v-model="form.overlay.altering.on" :label="t('settings.overlay.altering')" />
+                </SettingRow>
+                <SettingRow :title="t('settings.overlay.alteringPosition')" :off="!form.overlay.altering.on">
+                  <button type="button" class="btn" :disabled="!form.overlay.altering.on" @click="api.overlayEdit('altering')">{{ t('settings.notify.overlayAdjust') }}</button>
+                </SettingRow>
+                <SettingRow :title="t('settings.overlay.alteringSize')" :off="!form.overlay.altering.on">
+                  <NumberField v-model="form.overlay.altering.frame.scale" unit="%" :min="50" :max="300" :label="t('settings.overlay.alteringSize')" :disabled="!form.overlay.altering.on" />
                 </SettingRow>
                 <SettingRow :title="t('settings.overlay.minimap')" :hint="t('settings.overlay.minimapHint')" toggle>
                   <Toggle v-model="form.overlay.minimap.on" :label="t('settings.overlay.minimap')" />

@@ -61,10 +61,10 @@ pub struct ActorView {
     pub total: u64,
     pub hits: u32,
     pub crits: u32,
-    /// Hits with the 強擊, the 連擊 and the 追擊 flag.
-    #[serde(default)]
+    /// Hits with the 強擊, the 連擊 and the 追擊 flag. 追擊 is the DoubleHit flag: a character's DoubleHit points go
+    /// with its rate of it (r ≈ 0.55 over about 630 characters, against ≈ 0.05 for AdditionalHit), and the
+    /// game's 追擊 text shows beside a hit that carries it (2026-12-10; method and output in the core's hit notes).
     pub powerful: u32,
-    #[serde(default)]
     pub rapid: u32,
     pub double: u32,
     pub max_hit: u64,

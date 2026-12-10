@@ -4,4 +4,4 @@
 # Skip on purpose with `git push --no-verify` (CI still scans).
 root=$(git rev-parse --show-toplevel) || exit 1
 command -v node >/dev/null 2>&1 || { echo "pre-push: node not found, cannot scan; install Node.js or push with --no-verify" >&2; exit 1; }
-exec node "$root/tools/public-scan.mjs" --pre-push
+exec node "$root/tools/public-scan.mjs" --pre-push "$2"

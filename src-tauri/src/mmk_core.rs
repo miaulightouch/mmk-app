@@ -298,7 +298,9 @@ pub fn set(d: Core) -> bool {
 }
 
 /// What the UI says while there is no core.
-pub const MISSING: &str = "err.core.missing";
+pub fn missing() -> crate::msg::Msg {
+    crate::msg::Msg::key("err.core.missing")
+}
 
 #[cfg(test)]
 mod tests {

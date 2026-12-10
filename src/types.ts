@@ -1,6 +1,8 @@
 // Shapes of what the backend sends, generated from the Rust types (src-tauri/src/types_ts.rs).
 // Do not edit: change the Rust types and run `npm run types`.
 
+export type Msg = string | { key: string; params: { [key in string]: string } }
+
 export type SkillView = {
   id: number
   total: number
@@ -47,7 +49,9 @@ export type ActorView = {
   hits: number
   crits: number
   /**
-   * Hits with the 強擊, the 連擊 and the 追擊 flag.
+   * Hits with the 強擊, the 連擊 and the 追擊 flag. 追擊 is the DoubleHit flag: a character's DoubleHit points go
+   * with its rate of it (r ≈ 0.55 over about 630 characters, against ≈ 0.05 for AdditionalHit), and the
+   * game's 追擊 text shows beside a hit that carries it (2026-12-10; method and output in the core's hit notes).
    */
   powerful: number
   rapid: number
@@ -431,8 +435,8 @@ export type EngineState = 'idle' | 'waiting' | 'live' | 'error'
 
 export type Status = {
   state: EngineState
-  source: string
-  error: string | null
+  source: Msg
+  error: Msg | null
   packets: number
   frames: number
   messages: number
@@ -739,6 +743,7 @@ export type OverlayConfig = {
   noticeSecs: number
   minimap: MinimapConfig
   meter: MeterConfig
+  altering: AlteringConfig
 }
 
 /**
@@ -764,6 +769,11 @@ export type MinimapConfig = {
    */
   orbs: boolean
 }
+
+/**
+ * What the altering (加工) facilities are making.
+ */
+export type AlteringConfig = { on: boolean; frame: OverlayFrame }
 
 /**
  * The damage ranking of the fight going on.
@@ -960,12 +970,12 @@ export type PushStatus = {
 
 export type WebAccess = {
   running: boolean
-  error: string | null
+  error: Msg | null
   urls: Array<AccessUrl>
   /**
    * Why there is no https link (on the tailnet), to show; None when there is one, or while looking.
    */
-  httpsOff: string | null
+  httpsOff: Msg | null
 }
 
 export type AccessUrl = {
@@ -1016,6 +1026,10 @@ export type GameNames = {
    * Names of all status effects, by Status effect key.
    */
   buffs: { [key in number]: string }
+  /**
+   * Status effects the game does not show (`GameData.hidden_buffs`), by key.
+   */
+  hiddenBuffs: Array<number>
   /**
    * Daily and weekly missions by mission key.
    */
@@ -2074,6 +2088,10 @@ export type RuneEnhanceStep = {
    */
   gold: number
   materials: Array<EnhanceMaterial>
+  /**
+   * What a try may also use (not part of its cost); missing: this step cannot use one.
+   */
+  catalyst: EnhanceMaterial | null
 }
 
 export type EnhanceMaterial = {
@@ -2130,7 +2148,7 @@ export type UpdateState = {
   /**
    * Why the last look failed.
    */
-  error: string | null
+  error: Msg | null
 }
 
 /**
@@ -2302,6 +2320,7 @@ export type Command =
   | 'game_names'
   | 'place_spots'
   | 'icons_ready'
+  | 'dye_unknown_icons'
   | 'progress'
   | 'character'
   | 'guild_chat'
@@ -2455,6 +2474,18 @@ export const DEFAULT_CONFIG: Config = {
       },
       rows: 6,
       opacity: 90,
+    },
+    altering: {
+      on: false,
+      frame: {
+        pinned: false,
+        x: null,
+        y: null,
+        scale: 100,
+        relX: null,
+        relY: null,
+        refH: null,
+      },
     },
   },
 }

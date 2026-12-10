@@ -7,7 +7,7 @@ import { computed, onMounted, ref } from 'vue'
 import AlteringSlot from '@/components/altering/AlteringSlot.vue'
 import PageMeta from '@/components/PageMeta.vue'
 import Icon from '@/components/Icon.vue'
-import { clock, FACILITY_NAME, facilities } from '@/lib/altering'
+import { clock, facilities, facilityIconName, facilityName as nameOf } from '@/lib/altering'
 import { iconUrl } from '@/lib/backend'
 import { t } from '@/lib/i18n'
 import { useNamesStore } from '@/stores/names'
@@ -26,11 +26,11 @@ const char = computed(() => chars.value.find((c) => c.name === pick.value) ?? ch
 const altering = computed(() => char.value?.records?.altering ?? null)
 const board = computed(() => altering.value && facilities(altering.value, names.names, now.value))
 
-const facilityName = (f: AlteringFacility) => names.names.alteringFacilities?.[f] || t(FACILITY_NAME[f])
+const facilityName = (f: AlteringFacility) => nameOf(names.names, f)
 // The facility's own icon, where the game data names one and it loads; none else (no stand-in).
 const failed = ref(new Set<AlteringFacility>())
 const facilityIcon = (f: AlteringFacility) => {
-  const n = names.names.alteringFacilityIcons?.[f]
+  const n = facilityIconName(names.names, f)
   return names.iconsReady && n && !failed.value.has(f) ? iconUrl('facility', n) : ''
 }
 const updated = computed(() => {

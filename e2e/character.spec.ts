@@ -19,6 +19,11 @@ test('character: gear, who and where, the places not made yet', async ({ page },
     'src',
     /item\/sample_helmet\.dyeff0000ff0{40}\.png/,
   )
+  // A dyeable piece whose dye is not told: drawn in grey, and marked so; a dyed one and one not dyeable are not.
+  await expect(page.locator('[data-slot][data-name=top] [data-dye-unknown]')).toHaveCount(1)
+  await expect(page.locator('[data-slot][data-name=top]')).toHaveAttribute('title', /染色未知/)
+  await expect(page.locator('[data-slot][data-name=head] [data-dye-unknown]')).toHaveCount(0)
+  await expect(page.locator('[data-slot][data-name=weapon] [data-dye-unknown]')).toHaveCount(0)
   // Enhanced to +0: no badge.
   await expect(page.locator('[data-slot][data-name=emblem] [data-enhance]')).toHaveCount(0)
   await expect(page.locator('[data-name]').filter({ hasText: '角色甲' })).toHaveCount(1)
@@ -38,6 +43,14 @@ test('character: gear, who and where, the places not made yet', async ({ page },
   await expect(page.locator('[data-enhance-row]').first().locator('[data-step]')).toContainText('3%')
   await expect(page.locator('[data-enhance-row]').first().locator('[data-lacking]')).toContainText('缺 2')
   await expect(page.locator('[data-enhance-row]').nth(1).locator('[data-lacking]')).toHaveCount(0)
+  // What is held shows in its parts (bag and storages), and the bar says it is an estimate.
+  await expect(page.locator('[data-enhance-row]').first().locator('[data-need]').first()).toContainText('背包 3')
+  await expect(page.locator('[data-enhance-row]').first().locator('[data-need]').first()).toContainText('保管箱 0')
+  await expect(page.locator('[data-enhance-row]').first().locator('[data-estimate]')).toContainText('估計')
+  // The catalyst is optional: the first piece lists it (none held), the second does not, and it is never a shortage.
+  await expect(page.locator('[data-enhance-row]').first().locator('[data-catalyst]')).toContainText('合金粉 ×5')
+  await expect(page.locator('[data-enhance-row]').first().locator('[data-catalyst]')).toContainText('選用')
+  await expect(page.locator('[data-enhance-row]').nth(1).locator('[data-catalyst]')).toHaveCount(0)
   // The runes: what is set in each worn piece (src/dev/character.ts), the total, and the gems held.
   await expect(page.locator('[data-runes] [data-worn-gear]')).not.toHaveCount(0)
   await expect(page.locator('[data-worn-gear]').first().locator('[data-socket]')).toHaveCount(2)

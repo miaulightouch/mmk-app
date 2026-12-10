@@ -2,7 +2,8 @@
 // asks the backend for the fight as it stood then, a few times a second. Nothing it does reaches the live
 // fight, the app's window or other viewers.
 import { ref } from 'vue'
-import type { MeterView, ReplayFrame } from '@/types'
+import { asMsg } from '@/lib/i18n'
+import type { MeterView, Msg, ReplayFrame } from '@/types'
 import { report } from '@/lib/report'
 
 /** How often the fight is asked for while it plays. */
@@ -21,7 +22,7 @@ export interface Replay {
   end: number | null
   playing: boolean
   /** Why it could not be played. */
-  error: string | null
+  error: Msg | null
 }
 
 /** `fetch` gives the fight at a time; `show` gets each view (null when a replay starts). */
@@ -76,7 +77,7 @@ export function useReplayClock(
       }
     } catch (e) {
       if (g === gen && replay.value === r) {
-        r.error = e instanceof Error ? e.message : String(e)
+        r.error = asMsg(e)
         r.playing = false
         stopClock()
       } else {

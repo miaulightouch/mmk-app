@@ -10,7 +10,7 @@
 // &oldui               the viewer's page is of an older build than its host
 // &captures            as if recordings were left in their folder
 // With no ?fixture (the dev server opened as it is): a few saved fights and a live one (DEFAULT).
-import { SAMPLE_EQUIPMENT_ICONS, SAMPLE_EQUIPMENT_NAMES, sampleCharacter } from '@/dev/character'
+import { SAMPLE_DYE_UNKNOWN, SAMPLE_EQUIPMENT_ICONS, SAMPLE_EQUIPMENT_NAMES, sampleCharacter } from '@/dev/character'
 import { queryChat, sampleChat, sampleGuilds } from '@/dev/chat'
 import { deviceLang, sampleNotices, TRY_WORDS } from '@/dev/notify'
 import { SAMPLE_BARTER_SHOPS, SAMPLE_MISSIONS, SAMPLE_RECORD_NAMES, sampleProgress } from '@/dev/progress'
@@ -82,24 +82,6 @@ export interface Fixture {
   hits: { who: number[]; log: HitLog }[]
 }
 
-/** Fixtures written before the hit-kind counts (powerful, rapid, double; per actor and per skill) existed have none:
- * they count as 0 until the fixtures are written again (src-tauri/src/e2e_fixtures.rs). The UI itself reads them as
- * always there. */
-function withCounts(f: Fixture): Fixture {
-  for (const fr of f.frames)
-    for (const a of fr.view.actors) {
-      a.powerful ??= 0
-      a.rapid ??= 0
-      a.double ??= 0
-      for (const s of a.skills) {
-        s.powerful ??= 0
-        s.rapid ??= 0
-        s.double ??= 0
-      }
-    }
-  return f
-}
-
 /** Where the page asks for a game icon: the tests answer with a PNG as the app does (e2e/lib.ts), a little later, as
  * an image off the network arrives after the page is laid out. Elsewhere none loads (the icon is hidden, as a
  * broken one is). */
@@ -123,12 +105,12 @@ export async function createFixture(): Promise<Backend> {
   const all = [...new Set([...ids, ...(liveId === null ? [] : [liveId])])]
   const [names, ...loaded] = await Promise.all([
     get<GameNames>('names.json'),
-    ...all.map((id) => get<Fixture>(`${id}.json`).then(withCounts)),
+    ...all.map((id) => get<Fixture>(`${id}.json`)),
   ])
   const fights = new Map(all.map((id, i) => [id, loaded[i]!]))
   const fight = (id: number) => {
     const f = fights.get(id)
-    if (!f) throw 'err.fight.notFound'
+    if (!f) throw { key: 'err.fight.notFound', params: {} }
     return f
   }
 
@@ -317,6 +299,7 @@ export async function createFixture(): Promise<Backend> {
     guild_chat_guilds: () => LOCAL_CHAT?.guilds ?? sampleGuilds(),
     character: () => LOCAL_CHARACTER ?? sampleCharacter(),
     icons_ready: () => true,
+    dye_unknown_icons: () => SAMPLE_DYE_UNKNOWN,
     region_info: () => ({ active: params.get('region') === 'jp' ? 'jp' : 'tw', setting: 'auto', running: [params.get('region') === 'jp' ? 'jp' : 'tw'] }),
     web_access: () => ({ running: false, error: null, urls: [] }),
     build_info: () => ({

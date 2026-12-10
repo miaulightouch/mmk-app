@@ -130,6 +130,8 @@ pub struct RuneEnhanceStep {
     #[cfg_attr(test, ts(type = "number"))]
     pub gold: u64,
     pub materials: Vec<EnhanceMaterial>,
+    /// What a try may also use (not part of its cost); missing: this step cannot use one.
+    pub catalyst: Option<EnhanceMaterial>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -185,6 +187,10 @@ impl From<&v1::EquippedItem> for Gear {
                                 amount: m.amount,
                             })
                             .collect(),
+                        catalyst: x.catalyst.as_ref().map(|m| EnhanceMaterial {
+                            key: m.key,
+                            amount: m.amount,
+                        }),
                     })
                     .collect(),
             }),
@@ -260,6 +266,7 @@ impl Book {
                 c.zone = Some(z.zone);
                 // The plane starts over with the zone.
                 self.at = None;
+                self.places.visit();
             }
             Some(Kind::PlaceSeen(p)) => {
                 // Kept, not shown: the character page does not change with it.

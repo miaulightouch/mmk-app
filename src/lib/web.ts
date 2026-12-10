@@ -68,6 +68,16 @@ export function createWeb(): Backend {
     if (source.readyState === EventSource.CLOSED) reopen(0)
   })
 
+  /** What a refused call says: the backend's `Msg` as JSON (the text of anything else, such as a proxy's page). */
+  async function refusal(r: Response): Promise<unknown> {
+    const text = await r.text()
+    try {
+      return JSON.parse(text)
+    } catch {
+      return text
+    }
+  }
+
   async function invoke<T>(cmd: Command, args?: Record<string, unknown>) {
     const r = await fetch(`/api/${cmd}`, {
       method: 'POST',
@@ -75,7 +85,7 @@ export function createWeb(): Backend {
       body: JSON.stringify(args ?? {}),
     })
     if (r.status === 401) throw new KeyRejected(t('viewer.wrongKey'))
-    if (!r.ok) throw new Error(await r.text())
+    if (!r.ok) throw await refusal(r)
     return (await r.json()) as T
   }
 
