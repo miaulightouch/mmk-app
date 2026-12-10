@@ -128,7 +128,7 @@ const itemTitle = (i: Item) =>
           >
             <span relative grid place-items-center>
               <Icon :name="i.icon" :size="20" />
-              <span v-if="i.dot" absolute -top-1 -right-1 size-2 rounded-full bg-accent aria-hidden="true"></span>
+              <span v-if="i.dot" class="-top-1 -right-1" absolute size-2 rounded-full bg-accent aria-hidden="true"></span>
             </span>
             <span v-if="names" truncate>{{ i.text }}</span>
           </RouterLink>
@@ -233,7 +233,7 @@ const itemTitle = (i: Item) =>
           >
             <span relative grid place-items-center>
               <Icon :name="i.icon" :size="20" />
-              <span v-if="i.dot" absolute -top-1 -right-1 size-2 rounded-full bg-accent aria-hidden="true"></span>
+              <span v-if="i.dot" class="-top-1 -right-1" absolute size-2 rounded-full bg-accent aria-hidden="true"></span>
             </span>
             <span truncate>{{ itemTitle(i) }}</span>
           </RouterLink>

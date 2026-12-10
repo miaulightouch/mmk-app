@@ -19,7 +19,6 @@ import type {
   GameNames,
   HitLog,
   Language,
-  MeterView,
   NotifyList,
   Channel,
   Prefs,

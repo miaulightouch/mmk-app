@@ -328,14 +328,16 @@ impl Fights {
                 if self.rec.is_some() && self.current.is_empty() {
                     let snapshot = self.snapshot(h.t);
                     let id = self.current.id;
-                    self.rec.as_mut().unwrap().open(id, h.t, &snapshot);
+                    if let Some(rec) = self.rec.as_mut() {
+                        rec.open(id, h.t, &snapshot);
+                    }
                 }
                 self.take_lead(h.t);
                 self.current.hit(h);
                 c.updated = true;
             }
             Some(Kind::Effect(x)) if self.rec.is_some() => {
-                self.effects.insert((x.entity, x.instance), x.clone());
+                self.effects.insert((x.entity, x.instance), *x);
             }
             Some(Kind::EffectEnd(x)) => {
                 self.effects.remove(&(x.entity, x.instance));

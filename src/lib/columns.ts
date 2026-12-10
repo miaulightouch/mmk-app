@@ -16,7 +16,10 @@ export function fit(xs: string[]) {
   for (const x of xs) {
     let c = 0,
       e = 0
-    for (const k of x) (k.codePointAt(0)! >= 0x2e80 ? e++ : c++)
+    for (const k of x) {
+      if (k.codePointAt(0)! >= 0x2e80) e++
+      else c++
+    }
     terms.add(e ? `${c}ch + ${e}em` : `${c}ch`)
   }
   return { width: `calc(max(${[...terms].map((t) => `(${t})`).join(', ')}) + ${PAD})` }
