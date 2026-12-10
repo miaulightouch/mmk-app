@@ -42,6 +42,9 @@ struct Spec {
     /// Where it is first, as a corner of the main screen: (at the right, at the bottom, further from the top by
     /// the margin again).
     corner: (bool, bool),
+    /// It shows what the game shows (the minimap, the lists), so it goes while the game is not in front. A notice is
+    /// for the user wherever they are: its window stays where it was.
+    needs_game: bool,
 }
 
 impl Widget {
@@ -65,24 +68,28 @@ impl Widget {
                 page: "index.html#/overlay/notice",
                 size: (340.0, 120.0),
                 corner: (true, true),
+                needs_game: false,
             },
             Widget::Minimap => Spec {
                 label: "ov-minimap",
                 page: "index.html#/overlay/minimap",
                 size: (200.0, 232.0),
                 corner: (true, false),
+                needs_game: true,
             },
             Widget::Meter => Spec {
                 label: "ov-meter",
                 page: "index.html#/overlay/meter",
                 size: (260.0, 200.0),
                 corner: (false, false),
+                needs_game: true,
             },
             Widget::Altering => Spec {
                 label: "ov-altering",
                 page: "index.html#/overlay/altering",
                 size: (280.0, 160.0),
                 corner: (false, true),
+                needs_game: true,
             },
         }
     }
@@ -431,13 +438,51 @@ fn zoom(app: &AppHandle, w: Widget, win: &tauri::WebviewWindow, z: f64) {
     }
 }
 
-/// Keep the pinned windows on the game window: where they were put in it, and as big as it has grown.
+/// Whether a window tied to the game is shown, as the game's window is: one that shows the game's view only while the
+/// game is in front (not covered by another program's window, nor minimized, nor closed).
+fn visible(needs_game: bool, look: &crate::gamewin::Look) -> bool {
+    !needs_game || look.shows_game()
+}
+
+/// How the follower's rounds are timed: the cost of watching the game window, logged once a minute while it runs.
+#[derive(Default)]
+struct Rounds {
+    n: u32,
+    total: Duration,
+    max: Duration,
+    since: Option<Instant>,
+}
+
+impl Rounds {
+    /// One round took `d`; the line to log once a minute has gone by.
+    fn add(&mut self, now: Instant, d: Duration) -> Option<String> {
+        let since = *self.since.get_or_insert(now);
+        self.n += 1;
+        self.total += d;
+        self.max = self.max.max(d);
+        if now.saturating_duration_since(since) < Duration::from_secs(60) {
+            return None;
+        }
+        let line = format!(
+            "overlay: {} rounds watching the game window, {:.2} ms each, {:.2} ms at most",
+            self.n,
+            self.total.as_secs_f64() * 1000.0 / f64::from(self.n),
+            self.max.as_secs_f64() * 1000.0
+        );
+        *self = Self::default();
+        Some(line)
+    }
+}
+
+/// Keep the pinned windows on the game window: where they were put in it, and as big as it has grown; the ones that show
+/// the game's view go while it is not to be seen.
 fn follow(app: AppHandle) {
     std::thread::spawn(move || {
+        let mut rounds = Rounds::default();
         loop {
-            std::thread::sleep(std::time::Duration::from_millis(400));
-            let mut game = None;
-            let mut looked = false;
+            std::thread::sleep(Duration::from_millis(400));
+            let began = Instant::now();
+            let mut look = None;
             for w in Widget::ALL {
                 let Some(win) = app.get_webview_window(w.label()) else {
                     continue;
@@ -446,28 +491,29 @@ fn follow(app: AppHandle) {
                 if !f.pinned || f.rel_x.is_none() {
                     continue;
                 }
-                if !looked {
-                    game = crate::gamewin::client();
-                    looked = true;
-                }
-                // The game is not there to be seen (not running, minimized): its windows go with it, and come back.
+                let look = look.get_or_insert_with(crate::gamewin::look);
                 let st = app.state::<Overlay>();
                 let hidden = &st.of(w).hidden;
-                if game.is_none() {
-                    if !hidden.swap(true, Ordering::SeqCst) {
-                        let _ = win.hide();
+                if visible(w.spec().needs_game, look) {
+                    if hidden.swap(false, Ordering::SeqCst) {
+                        let _ = win.show();
                     }
-                    continue;
+                } else if !hidden.swap(true, Ordering::SeqCst) {
+                    let _ = win.hide();
                 }
-                if hidden.swap(false, Ordering::SeqCst) {
-                    let _ = win.show();
-                }
-                zoom(&app, w, &win, zoom_for(&f, game));
-                if let Some(t) = target_for(&f, game)
+                // Nowhere to put it while the game's window is not there.
+                let Some(game) = look.rect else { continue };
+                zoom(&app, w, &win, zoom_for(&f, Some(game)));
+                if let Some(t) = target_for(&f, Some(game))
                     && win.outer_position().is_ok_and(|p| p != t)
                 {
                     let _ = win.set_position(t);
                 }
+            }
+            if look.is_some()
+                && let Some(line) = rounds.add(Instant::now(), began.elapsed())
+            {
+                crate::log::info(format_args!("{line}"));
             }
         }
     });
@@ -1023,6 +1069,50 @@ mod tests {
         let f = pinned((0.5, 0.5), 900, 150);
         assert_eq!(target_for(&f, None), None);
         assert_eq!(zoom_for(&f, None), 1.5);
+    }
+
+    #[test]
+    fn a_window_of_the_games_view_goes_while_the_game_is_not_in_front() {
+        use crate::gamewin::Look;
+        let rect = Some(game(0, 0, 1600, 900));
+        let front = Look { rect, front: true };
+        let covered = Look { rect, front: false };
+        let gone = Look {
+            rect: None,
+            front: false,
+        };
+        assert!(visible(true, &front));
+        assert!(!visible(true, &covered));
+        assert!(!visible(true, &gone));
+        // The notices' window is for the user wherever they are.
+        assert!(visible(false, &covered) && visible(false, &gone));
+        // Which of the windows it is is the spec's.
+        assert!(!Widget::Notice.spec().needs_game && Widget::Minimap.spec().needs_game);
+    }
+
+    #[test]
+    fn the_rounds_are_logged_once_a_minute_with_their_cost() {
+        let t0 = Instant::now();
+        let mut r = Rounds::default();
+        assert_eq!(r.add(t0, Duration::from_millis(2)), None);
+        assert_eq!(
+            r.add(t0 + Duration::from_secs(30), Duration::from_millis(4)),
+            None
+        );
+        let line = r
+            .add(t0 + Duration::from_secs(61), Duration::from_millis(6))
+            .unwrap();
+        assert!(
+            line.contains("3 rounds")
+                && line.contains("4.00 ms each")
+                && line.contains("6.00 ms at most"),
+            "{line}"
+        );
+        // And it starts over.
+        assert_eq!(
+            r.add(t0 + Duration::from_secs(62), Duration::from_millis(1)),
+            None
+        );
     }
 
     #[test]

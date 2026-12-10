@@ -29,7 +29,7 @@ const { cfg, pinned, pin } = useOverlay({
 /** Metres the circle reaches (the settings'; nothing is drawn before they are read). */
 const radius = computed(() => cfg.value?.radius ?? 0)
 /** Pixels per metre. */
-const k = computed(() => (radius.value ? (HALF - 4) / radius.value : 0))
+const k = computed(() => (radius.value ? RING / radius.value : 0))
 
 /** Where a point of the map is in the drawing (north up), from us; null when we are not placed yet. */
 function at(x: number, y: number): { x: number; y: number; d: number } | null {
