@@ -84,42 +84,50 @@ jobs:
   e2e:
     needs: changes
     runs-on: ubuntu-latest
-    # One job per engine: they run side by side, and each downloads only its own browser.
+    # In Playwright's image for the version package-lock.json installs (tools/playwright-image.mjs checks the two
+    # agree): its browsers and the system libraries they need are in the image, so nothing is installed from the
+    # runner's apt. `playwright install --with-deps` did that, and failed whenever the runner's apt could not give it
+    # what it asked for (2026-12-10: a runner without the Ubuntu archive in its apt sources, `Unable to locate package
+    # fonts-unifont`). --ipc=host: Chromium runs out of shared memory in Docker's default 64 MB.
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
+      options: --ipc=host
+    defaults:
+      run:
+        shell: bash
+    # One job per engine: they run side by side.
     strategy:
       fail-fast: false
       matrix:
         engine: [webkit, chromium]
     steps:
       - uses: actions/checkout@v7
+      - run: node tools/playwright-image.mjs
+      - run: node --test tools/playwright-image.test.mjs
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - run: npm ci
-      - id: pw
-        shell: bash
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ matrix.engine }}-${{ steps.pw.outputs.version }}
       # The CJK font, kept in the cache: its 61 MB package once took 12 minutes from the Ubuntu mirror, which was
       # all of that run's install time. (The monospace fonts the number columns are tried in are in e2e/fonts/.)
+      # The package of the image's release (noble), by its address and hash, so that no apt is needed for it either.
       - id: cjk
         uses: actions/cache@v4
         with:
           path: ~/.fonts/noto-cjk
-          key: fonts-noto-cjk-v1
+          key: fonts-noto-cjk-20230817+repack1-3
       - name: Fonts
         if: steps.cjk.outputs.cache-hit != 'true'
         run: |
           cd "$(mktemp -d)"
-          apt-get download fonts-noto-cjk
-          dpkg -x ./*.deb pkg
+          deb=fonts-noto-cjk_20230817+repack1-3_all.deb
+          curl -fsSL --retry 3 -o "$deb" "http://archive.ubuntu.com/ubuntu/pool/main/f/fonts-noto-cjk/$deb"
+          echo "7d64b985f6fe128c99eae5610d5c047338e572bdcfb2bb09736be01b824a7f6c  $deb" | sha256sum -c -
+          dpkg -x "$deb" pkg
           mkdir -p ~/.fonts/noto-cjk
           cp pkg/usr/share/fonts/opentype/noto/*.ttc ~/.fonts/noto-cjk/
       - run: fc-cache -f ~/.fonts && fc-list | grep -c 'Noto Sans CJK'
-      - run: npx playwright install --with-deps ${{ matrix.engine }}
       - name: Smoke
         run: npx playwright test --grep @smoke --project='${{ matrix.engine }}-*'
       # Also after a failed smoke test, so one run shows everything that fails.
