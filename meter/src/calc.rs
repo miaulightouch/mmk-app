@@ -1147,7 +1147,7 @@ mod tests {
         assert_eq!(c.enhance, 1.0);
         assert_eq!(c.missing, vec![CalcGap::GradeUnknown]);
         // A grade its table does not have; a skill with two coefficients.
-        let g5 = HashMap::from([(9, 5)]);
+        let g5 = BTreeMap::from([(9, 5)]);
         let c = work_out(&d, &HitIn { grades: &g5, ..h }, 1).unwrap();
         assert_eq!(
             (c.enhance, c.missing),
