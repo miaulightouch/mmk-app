@@ -1323,13 +1323,9 @@ pub fn run() {
             }
             let data_dir = data_dir(app.handle())?;
             log::init(&data_dir);
-            // Kept files found not to read or open, from the first read on: told to pages as they are found, and
-            // asked for by those that start later (`kept_problems`).
-            let found = Arc::new(fs::Found::default());
+            let found = open_data(&data_dir);
             found.listen(app.handle());
             app.manage(found.clone());
-            // For `--rebuild`: whether the app started again between two captures.
-            starts::record(&data_dir, &found);
             if let Some(line) = debugging::told(&debugging) {
                 log::warn(format_args!("{line}"));
             }
@@ -1511,9 +1507,33 @@ pub fn run() {
         });
 }
 
+/// What this run keeps in `data_dir` is begun: kept files found not to read or open, from the first read on, are kept
+/// in the `Found` returned (told to pages once it listens, and asked for by those that start later: `kept_problems`),
+/// and the start is noted for `--rebuild`, which tells by it whether the app started again between two captures.
+fn open_data(data_dir: &std::path::Path) -> Arc<fs::Found> {
+    let found = Arc::new(fs::Found::default());
+    starts::record(data_dir, &found);
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each start of the app is noted where `--rebuild` reads it.
+    #[test]
+    fn opening_the_data_folder_notes_the_start() {
+        let dir = tempfile::tempdir().unwrap();
+        open_data(dir.path());
+        open_data(dir.path());
+        assert_eq!(
+            starts::read(&dir.path().join(starts::FILE))
+                .unwrap()
+                .at
+                .len(),
+            2
+        );
+    }
 
     #[test]
     fn the_build_says_its_core_version() {
