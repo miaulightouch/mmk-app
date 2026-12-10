@@ -169,6 +169,7 @@ const zhTW = {
   'analysis.noteSeasonModuleRateUnread': '此技能的賽季模組倍率未讀到',
   'analysis.noteBasicAttackStagesShareId': '基本攻擊各段係數共用一個 id',
   'analysis.noteKillingHitCappedByHp': '擊殺的一擊可能被剩餘體力截斷',
+  'analysis.noteUnknown': '此版本無法顯示的備註（更新 MMK 後可見）',
   'analysis.unresolved': '未解：{m}',
   'analysis.water': '水',
   'analysis.whoDidHowMuch': '誰打多少',
