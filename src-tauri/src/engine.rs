@@ -740,49 +740,37 @@ impl Ctx {
             // A fight dropped once idle comes with no packet.
             dirty |= applied.change.closed;
             history_dirty |= applied.history_changed();
+            // Also in a batch with no facts: the profile may change once a fight ends, with no packet.
+            if let Some(p) = applied.progress.take() {
+                let path = self.store.lock().progress();
+                let (p, now) = crate::progress::keep(&path, p, applied.progress_writable, |k| {
+                    self.tracker.lock().progress.reread(k)
+                });
+                match now {
+                    crate::progress::Saved::Written => {}
+                    crate::progress::Saved::Reopened => {
+                        crate::web::emit(&self.app, "problem-gone", "err.progress.unreadable")
+                    }
+                    crate::progress::Saved::Unreadable => crate::web::emit(
+                        &self.app,
+                        "problem",
+                        crate::web::Problem {
+                            r#where: "err.progress.unreadable".into(),
+                            // The file's name only: the path holds the Windows user name, and web clients get it too.
+                            message: path
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_default(),
+                        },
+                    ),
+                }
+                crate::web::emit(&self.app, "progress", p);
+            }
             if let Some(ts) = applied.last_t {
                 let c = applied.change;
                 dirty |= c.updated;
                 if let Some(w) = (c.world || c.closed).then(|| dec.resume_state()).flatten() {
                     save_world(&self.store.lock().world(), &w);
-                }
-                if let Some(mut p) = applied.progress.take() {
-                    let path = self.store.lock().progress();
-                    if applied.progress_writable {
-                        crate::progress::save(&path, &p);
-                    } else {
-                        // The file could not be opened when read: try again now (outside the tracker's lock).
-                        crate::log::info(format_args!(
-                            "progress: reading {} again",
-                            path.display()
-                        ));
-                        let kept = crate::progress::load(&path);
-                        let joined = self.tracker.lock().progress.reread(kept);
-                        match joined {
-                            Some(joined) => {
-                                crate::progress::save(&path, &joined);
-                                crate::web::emit(
-                                    &self.app,
-                                    "problem-gone",
-                                    "err.progress.unreadable",
-                                );
-                                p = joined;
-                            }
-                            None => crate::web::emit(
-                                &self.app,
-                                "problem",
-                                crate::web::Problem {
-                                    r#where: "err.progress.unreadable".into(),
-                                    // The file's name only: the path holds the Windows user name, and web clients get it too.
-                                    message: path
-                                        .file_name()
-                                        .map(|n| n.to_string_lossy().into_owned())
-                                        .unwrap_or_default(),
-                                },
-                            ),
-                        }
-                    }
-                    crate::web::emit(&self.app, "progress", p);
                 }
                 if let Some(c) = applied.character.take() {
                     crate::web::emit(&self.app, "character", c);

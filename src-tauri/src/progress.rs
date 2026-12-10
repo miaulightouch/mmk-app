@@ -835,6 +835,38 @@ pub fn join(a: Progress, b: Progress) -> Progress {
     Progress { characters: all }
 }
 
+/// What became of what was kept when it was to be saved.
+#[derive(Debug, PartialEq)]
+pub enum Saved {
+    Written,
+    /// The file still does not open: not written.
+    Unreadable,
+    /// The file opens again: what it holds was joined with what is kept, and written.
+    Reopened,
+}
+
+/// Save `p` to `path`; when the file could not be opened (`writable` false), read it again first and hand what was
+/// found to `reread` (the book's [`Book::reread`]), which gives what is kept once it opens. Returns what is kept now.
+pub fn keep(
+    path: &Path,
+    p: Progress,
+    writable: bool,
+    reread: impl FnOnce(Kept) -> Option<Progress>,
+) -> (Progress, Saved) {
+    if writable {
+        save(path, &p);
+        return (p, Saved::Written);
+    }
+    crate::log::info(format_args!("progress: reading {} again", path.display()));
+    match reread(load(path)) {
+        Some(joined) => {
+            save(path, &joined);
+            (joined, Saved::Reopened)
+        }
+        None => (p, Saved::Unreadable),
+    }
+}
+
 /// Write what is kept (see [`Book::save`] for a book read from a file).
 pub fn save(path: &Path, p: &Progress) {
     let Ok(b) = serde_json::to_vec(p) else { return };
@@ -1064,6 +1096,30 @@ mod tests {
         b.event(&id(10));
         assert!(b.event(&missions(2.0, true, 1)));
         assert!(!b.writable());
+    }
+
+    #[test]
+    fn kept_is_not_written_while_the_file_does_not_open_then_joined_and_written() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("progress.json");
+        let mut on_disk = Book::default();
+        on_disk.event(&id(20));
+        on_disk.event(&missions(1.0, true, 3));
+        std::fs::create_dir(&p).unwrap();
+        let mut b = Book::new(load(&p));
+        b.event(&id(10));
+        assert!(b.event(&missions(2.0, true, 1)));
+        let (_, now) = keep(&p, b.progress.clone(), b.writable(), |k| b.reread(k));
+        assert_eq!(now, Saved::Unreadable);
+        assert!(p.is_dir());
+        std::fs::remove_dir(&p).unwrap();
+        save(&p, &on_disk.progress);
+        let (kept, now) = keep(&p, b.progress.clone(), b.writable(), |k| b.reread(k));
+        assert_eq!(now, Saved::Reopened);
+        assert_eq!(load(&p), Kept::Read(kept.clone()));
+        assert_eq!(kept.characters.len(), 2);
+        let (_, now) = keep(&p, kept, b.writable(), |k| b.reread(k));
+        assert_eq!(now, Saved::Written);
     }
 
     #[test]
