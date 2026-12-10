@@ -170,10 +170,10 @@ pub(crate) const WORLD_MAX_AGE: Duration = Duration::from_secs(12 * 3600);
 /// until the player changes zone, so the account is taken from an account profile's world that has it and has a
 /// connection in common (the same connection is the same player; the core applies it only once that connection is
 /// seen again, `try_resume`).
-fn resume_of(root: &Path, region: &str) -> Option<v1::Resume> {
+fn resume_of(root: &Path, region: &str, found: &crate::fs::Found) -> Option<v1::Resume> {
     let recent = |t: &SystemTime| t.elapsed().is_ok_and(|a| a < WORLD_MAX_AGE);
     // One that does not read is set aside (logged): this run's world takes its place.
-    let read = |p: &Path| crate::fs::load_with("world", p, |b| v1::Resume::decode(b)).read();
+    let read = |p: &Path| crate::fs::load_with("world", p, found, |b| v1::Resume::decode(b)).read();
     let worlds = crate::profile::worlds(root, region);
     let (first, rest) = worlds.split_first().filter(|(f, _)| recent(&f.0))?;
     let mut resume = read(&first.1)?;
@@ -235,13 +235,14 @@ impl Engine {
 
     pub fn new(idle: f64, store: Store) -> Self {
         let mut tracker = Tracker::new(idle);
-        tracker.progress = crate::progress::Book::new(crate::progress::load(&store.progress()));
-        tracker.chat = crate::chat::ChatBook::load(store.dir());
+        tracker.progress =
+            crate::progress::Book::new(crate::progress::load(&store.progress(), store.found()));
+        tracker.chat = crate::chat::ChatBook::load(store.dir(), store.found());
         tracker.fights.keep = KEEP_IN_MEMORY;
         tracker.fights.number_from(store.first_id());
         tracker.fights.set_recording(true);
         // Who is who as any profile of the service kept it last: the connection it names tells whose it is again.
-        let resume = resume_of(store.root(), store.region());
+        let resume = resume_of(store.root(), store.region(), store.found());
         Self {
             store: Arc::new(Mutex::new(store)),
             resume: Arc::new(Mutex::new(resume)),
@@ -835,10 +836,14 @@ impl Ctx {
             history_dirty |= applied.history_changed();
             // Also in a batch with no facts: the profile may change once a fight ends, with no packet.
             if let Some(p) = applied.progress.take() {
-                let path = self.store.lock().progress();
-                let (p, now) = crate::progress::keep(&path, p, applied.progress_writable, |k| {
-                    self.tracker.lock().progress.reread(k)
-                });
+                let (path, found) = {
+                    let s = self.store.lock();
+                    (s.progress(), s.found().clone())
+                };
+                let (p, now) =
+                    crate::progress::keep(&path, p, applied.progress_writable, &found, |k| {
+                        self.tracker.lock().progress.reread(k)
+                    });
                 let trouble = match now {
                     crate::progress::Saved::Written | crate::progress::Saved::Reopened => None,
                     crate::progress::Saved::Unreadable => {
@@ -1149,7 +1154,7 @@ mod tests {
             vec![flow(50001)],
             Some(0xabc_0001),
         );
-        let r = super::resume_of(t.path(), "tw").unwrap();
+        let r = super::resume_of(t.path(), "tw", &crate::fs::Found::default()).unwrap();
         assert_eq!(
             r.self_identity.map(|s| (s.character_id, s.realm)),
             Some((0xabc_0001, 3))
@@ -1170,7 +1175,9 @@ mod tests {
             Some(0xabc_0001),
         );
         assert_eq!(
-            super::resume_of(t.path(), "tw").unwrap().self_identity,
+            super::resume_of(t.path(), "tw", &crate::fs::Found::default())
+                .unwrap()
+                .self_identity,
             None
         );
         // Nor from a profile that is not an account's, nor from one too old to resume.
@@ -1189,7 +1196,9 @@ mod tests {
             Some(0x123_0000),
         );
         assert_eq!(
-            super::resume_of(t.path(), "tw").unwrap().self_identity,
+            super::resume_of(t.path(), "tw", &crate::fs::Found::default())
+                .unwrap()
+                .self_identity,
             None
         );
     }
@@ -1206,14 +1215,14 @@ mod tests {
             Some(0xdef_0000),
         );
         assert_eq!(
-            super::resume_of(t.path(), "tw")
+            super::resume_of(t.path(), "tw", &crate::fs::Found::default())
                 .unwrap()
                 .self_identity
                 .map(|s| s.character_id),
             Some(0xabc_0001)
         );
         // Another service's worlds are not looked at.
-        assert!(super::resume_of(t.path(), "jp").is_none());
+        assert!(super::resume_of(t.path(), "jp", &crate::fs::Found::default()).is_none());
         let t = tempfile::tempdir().unwrap();
         keep(
             t.path(),
@@ -1222,7 +1231,7 @@ mod tests {
             vec![flow(50001)],
             Some(0xabc_0001),
         );
-        assert!(super::resume_of(t.path(), "tw").is_none());
+        assert!(super::resume_of(t.path(), "tw", &crate::fs::Found::default()).is_none());
     }
 
     /// With the real core (MMK_CORE_DLL) and a recording (MMK_TEST_PCAP) in which the player is identified at
@@ -1296,7 +1305,7 @@ mod tests {
                     ..world.clone()
                 },
             );
-            let resume = super::resume_of(t.path(), "tw").unwrap();
+            let resume = super::resume_of(t.path(), "tw", &crate::fs::Found::default()).unwrap();
             assert_eq!(
                 resume.self_identity.is_some(),
                 true,

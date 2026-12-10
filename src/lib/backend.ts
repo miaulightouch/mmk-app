@@ -112,6 +112,8 @@ export const api = {
   gameNames: () => call<GameNames | null>('game_names'),
   placeSpots: () => call<PlaceBook>('place_spots'),
   iconsReady: () => call<boolean>('icons_ready'),
+  /** Kept files found not to read or open since MMK started (the status bar shows them; later ones come as `problem` events). */
+  keptProblems: () => call<{ where: string; message: unknown }[]>('kept_problems'),
   /** Item icons drawn in grey with no dye though dyeable: their colours are not known. */
   dyeUnknownIcons: () => call<string[]>('dye_unknown_icons'),
   /** Our characters' daily and weekly missions as last heard (changes: `progress` events). */
@@ -131,7 +133,8 @@ export const api = {
   notifyDevice: (id: string, lang: Language, browser: string, prefs: DevicePrefs) =>
     call<void>('notify_device', { id, lang, browser, prefs }),
   /** Show what a notice looks like where `channels` say (the settings' 試發): not kept. */
-  notifyTry: (channels: Channel[]) => call<void>('notify_try', { channels }),
+  /** Where it could not be delivered (none: it went everywhere asked). */
+  notifyTry: (channels: Channel[]) => call<Channel[]>('notify_try', { channels }),
   /** The floating notice window (the app's own): the notices that came before its page listened. */
   overlayTake: (widget: OverlayWidget) => call<string[]>('overlay_take', { widget }),
   /** Open it to be placed: not pinned, with its handle. */
