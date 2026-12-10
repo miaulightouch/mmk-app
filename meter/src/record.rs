@@ -621,7 +621,7 @@ mod version_tests {
         assert_ne!(now, swapped);
         // Every enum the recorded messages' comments name, with no recorded field of its type, is either recorded
         // by number (its values in the guard) or said not to be recorded: a new one is decided here.
-        let (_, named) = schema_and_named(&proto);
+        let (_, named) = schema_and_named(proto);
         let decided: std::collections::BTreeSet<String> = BY_NUMBER
             .iter()
             .map(|(_, e)| e.to_string())
