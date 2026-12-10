@@ -39,7 +39,7 @@ const itemName = (x: { key: number; name: string }) => shown(x.name) || t('items
 const load = computed(() => {
   const l = c.value?.[tab.value]
   const text = loadText(l)
-  return l && text ? { text, share: loadShare(l) } : null
+  return l && text ? { text, share: loadShare(l), weightKnown: l.weight != null } : null
 })
 const barTone = (s: number | null) =>
   s == null ? 'bg-muted' : s >= 0.9 ? 'bg-bad' : s >= 0.7 ? 'bg-warn' : 'bg-accent'
@@ -76,7 +76,7 @@ const barTone = (s: number | null) =>
         <!-- How full the place shown is: what it holds / what it can. -->
         <div v-if="load" max-sm:hidden flex items-center gap-2 px-3 pt-2 pb-1 text-sm data-load :data-load-place="tab">
           <span class="hint">{{ t('items.weight') }}</span>
-          <span tabular-nums data-load-text>{{ load.text }}</span>
+          <span tabular-nums data-load-text :data-load-weight="load.weightKnown ? 'known' : 'unknown'">{{ load.text }}</span>
           <div flex-1 h-1.5 rounded-full bg-bg overflow-hidden min-w-8>
             <div h-full rounded-full :class="barTone(load.share)" :style="{ width: `${(load.share ?? 0) * 100}%` }" />
           </div>

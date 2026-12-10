@@ -43,7 +43,7 @@ test('items: how full a place is, what is held', async ({ page }, info) => {
   await expect(page.locator('[data-item]')).toHaveCount(1)
   // Storage weight not told yet: capacity only.
   await page.locator('[data-place=characterStorage]').click()
-  await expect(page.locator('[data-load]')).toContainText('?')
+  await expect(page.locator('[data-load-text]')).toHaveAttribute('data-load-weight', 'unknown')
   await expect(page.locator('[data-items-empty]')).toBeVisible()
   // No title on the card, and no wallet here: it is on the character page.
   await expect(page.locator('[data-items] .card-title')).toHaveCount(0)
