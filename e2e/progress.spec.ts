@@ -42,3 +42,18 @@ test('daily and weekly missions', async ({ page }, info) => {
   await expect(page.getByRole('button', { name: '戰鬥紀錄' })).toHaveCount(1)
   await expect(page.locator('header [data-updated]')).toHaveCount(0)
 })
+
+test('two characters of one name are picked by their keys', async ({ page }) => {
+  await open(page, { sameName: true })
+  await page.evaluate(() => (location.hash = '#/progress'))
+  const daily = page.locator('[data-kind=daily]')
+  const buttons = page.locator('[data-character-picker] [data-character]')
+  await expect(buttons).toHaveCount(2)
+  await expect(buttons.nth(0)).toHaveAttribute('aria-pressed', 'true')
+  await expect(daily.getByText('已重置')).toHaveCount(0)
+  // The second, though of the same name, is its own: last played before the reset.
+  await buttons.nth(1).click()
+  await expect(buttons.nth(1)).toHaveAttribute('aria-pressed', 'true')
+  await expect(buttons.nth(0)).toHaveAttribute('aria-pressed', 'false')
+  await expect(daily.getByText('已重置')).toHaveCount(1)
+})

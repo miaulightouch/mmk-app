@@ -157,6 +157,9 @@ export async function createFixture(): Promise<Backend> {
     // `?unidentified`: the game's traffic is read and whose account it is is not known yet.
     profile: { known: !params.has('unidentified'), name: params.has('unidentified') ? '' : 'Tester' },
     unidentified: params.has('unidentified'),
+    // `?warn`: what the bar shows when recording fails.
+    warnings: params.has('warn') ? [{ kind: 'recording', detail: 'disk full' }] : [],
+    unreadable: 0,
     usage,
   })
 
@@ -266,6 +269,8 @@ export async function createFixture(): Promise<Backend> {
     }),
     progress: () => {
       let p = LOCAL_PROGRESS ?? sampleProgress()
+      // `?sameName`: the characters share the first one's name (they are told apart by their keys).
+      if (params.has('sameName')) p = { ...p, characters: p.characters.map((c) => ({ ...c, name: p.characters[0]!.name })) }
       const b = LOCAL_BARTER
       if (b) {
         p = {

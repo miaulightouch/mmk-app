@@ -308,7 +308,7 @@ const empty = computed(() => (!meter.view?.hits ? t('common.noFights') : detail.
                 <span flex-1></span>
                 <button v-if="compare.length" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="compareIds = []">{{ t('analysis.clearComparison') }}</button>
                 <button v-if="view || trendY" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="unzoom">{{ t('analysis.resetZoom') }}</button>
-                <button v-if="range" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="range = null">{{ rangeText }}　{{ t('analysis.clearRange') }}</button>
+                <button v-if="range" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="range = null">{{ rangeText }}{{ t('common.space') }}{{ t('analysis.clearRange') }}</button>
                 <span v-else-if="!compare.length && !view && !trendY" class="hint max-sm:hidden">{{ t('analysis.chartHint') }}</span>
               </div>
               <TrendChart

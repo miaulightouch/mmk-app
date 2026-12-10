@@ -1075,6 +1075,10 @@ message Status {
   double latency_max_ms = 8;
   // Messages of known kinds that could not be read: rising after a game update means the core needs one too.
   uint64 unreadable = 9;
+  // Kinds of message the core reads that look moved by a game update: one that every session has came not once in
+  // a long run, or every one that came read as nothing. Not 0: the core needs an update. Which kinds, the core's
+  // own tools tell. Since contract 1.21.
+  uint32 drifted_kinds = 10;
 }
 
 // We entered a zone: entity ids start over. Told each time one is entered, also the one we were in (the same

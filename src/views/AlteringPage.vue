@@ -13,6 +13,8 @@ import { t } from '@/lib/i18n'
 import { useNamesStore } from '@/stores/names'
 import { useProgressStore } from '@/stores/progress'
 import type { AlteringFacility } from '@/types'
+import CharacterPicker from '@/components/CharacterPicker.vue'
+import { usePickedCharacter } from '@/lib/pickedCharacter'
 
 const store = useProgressStore()
 const names = useNamesStore()
@@ -20,9 +22,8 @@ onMounted(() => void store.load())
 const now = ref(Date.now() / 1000)
 useIntervalFn(() => (now.value = Date.now() / 1000), 1000)
 
-const pick = ref<string | null>(null)
 const chars = computed(() => store.progress.characters)
-const char = computed(() => chars.value.find((c) => c.name === pick.value) ?? chars.value[0])
+const { pick, char } = usePickedCharacter(chars)
 const altering = computed(() => char.value?.records?.altering ?? null)
 const board = computed(() => altering.value && facilities(altering.value, names.names, now.value))
 
@@ -52,19 +53,9 @@ const updated = computed(() => {
       {{ t('common.noCharacterData') }}
     </p>
     <template v-else>
-      <div flex flex-wrap items-center gap-1.5>
-        <button
-          v-for="c in chars"
-          :key="c.name"
-          class="btn"
-          :class="c.name === char.name ? 'border-accent text-accent' : ''"
-          :aria-pressed="c.name === char.name"
-          @click="pick = c.name"
-        >
-          {{ c.name }}
-        </button>
+      <CharacterPicker :chars="chars" :picked="char.id" @pick="pick = $event">
         <PageMeta v-if="board && updated" data-updated>{{ t('altering.asOf', { time: updated }) }}</PageMeta>
-      </div>
+      </CharacterPicker>
 
       <div v-if="!board" flex-1 grid place-items-center data-empty>
         <div flex flex-col items-center gap-3 max-w-sm text-center px-4>
