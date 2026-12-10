@@ -58,7 +58,7 @@ const note = (
   key: NoticeKind | 'soon' = kind,
 ): Notification => {
   const [title, body] = WORDS[lang][key](who)
-  return { id, kind, at, character: who, title, body, quiet: false, channels: id ? ['app', 'remote'] : [] }
+  return { id, kind, at, character: who, title, body, quiet: false, channels: id ? ['app', 'remote'] : [], failed: [] }
 }
 
 /** A list as the app answers it at `now`: a few sent, newest first, and a few to come. */

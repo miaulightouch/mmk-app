@@ -786,8 +786,8 @@ pub type Kept = crate::fs::Kept<Progress>;
 
 /// Read what an earlier run kept ([`crate::fs::load_json`]: a file that does not read is set aside, one that cannot be
 /// opened is left as it is; both logged).
-pub fn load(path: &Path) -> Kept {
-    crate::fs::load_json("progress", path)
+pub fn load(path: &Path, found: &crate::fs::Found) -> Kept {
+    crate::fs::load_json("progress", path, found)
 }
 
 /// Each character's progress (found by its key) from whichever told it last.
@@ -822,6 +822,7 @@ pub fn keep(
     path: &Path,
     p: Progress,
     writable: bool,
+    found: &crate::fs::Found,
     reread: impl FnOnce(Kept) -> Option<Progress>,
 ) -> (Progress, Saved) {
     if writable {
@@ -831,7 +832,7 @@ pub fn keep(
         };
     }
     crate::log::info(format_args!("progress: reading {} again", path.display()));
-    match reread(load(path)) {
+    match reread(load(path, found)) {
         Some(joined) => match try_save(path, &joined) {
             Ok(()) => (joined, Saved::Reopened),
             Err(_) => (joined, Saved::Unwritable),
@@ -1009,8 +1010,14 @@ mod tests {
         b.event(&id(10));
         b.event(&missions(1.0, true, 3));
         save(&p, &b.progress);
-        assert_eq!(load(&p), Kept::Read(b.progress));
-        assert_eq!(load(&dir.join("none.json")), Kept::Missing);
+        assert_eq!(
+            load(&p, &crate::fs::Found::default()),
+            Kept::Read(b.progress)
+        );
+        assert_eq!(
+            load(&dir.join("none.json"), &crate::fs::Found::default()),
+            Kept::Missing
+        );
         assert!(!dir.join("none.json.bad").exists());
     }
 
@@ -1022,8 +1029,8 @@ mod tests {
         let old = br#"{"characters":[{"name":"x","updated":1,"daily":[],"weekly":[],"dailyMilestones":[],"weeklyMilestones":[],"dailyReset":0,"weeklyReset":0}]}"#;
         std::fs::write(&p, old).unwrap();
         assert_eq!(
-            load(&p),
-            Kept::SetAside(Some(tmp.path().join("progress.json.bad")))
+            load(&p, &crate::fs::Found::default()),
+            Kept::SetAside(tmp.path().join("progress.json.bad"))
         );
         assert_eq!(
             std::fs::read(tmp.path().join("progress.json.bad")).unwrap(),
@@ -1037,14 +1044,14 @@ mod tests {
         // A folder in its place: it is there, but does not open as a file.
         let p = tmp.path().join("progress.json");
         std::fs::create_dir(&p).unwrap();
-        let b = Book::new(load(&p));
+        let b = Book::new(load(&p, &crate::fs::Found::default()));
         assert!(!b.writable());
         b.save(&p);
         assert!(p.is_dir());
         assert!(!tmp.path().join("progress.json.bad").exists());
         // Once it reads (here: gone), it is written again.
         std::fs::remove_dir(&p).unwrap();
-        let b = Book::new(load(&p));
+        let b = Book::new(load(&p, &crate::fs::Found::default()));
         b.save(&p);
         assert!(p.is_file());
     }
@@ -1056,15 +1063,15 @@ mod tests {
         kept.event(&id(20));
         kept.event(&missions(1.0, true, 3));
         std::fs::create_dir(&p).unwrap();
-        let mut b = Book::new(load(&p));
+        let mut b = Book::new(load(&p, &crate::fs::Found::default()));
         assert!(!b.writable());
         b.event(&id(10));
         b.event(&missions(2.0, true, 1));
         // Still not open: nothing to write.
-        assert_eq!(b.reread(load(&p)), None);
+        assert_eq!(b.reread(load(&p, &crate::fs::Found::default())), None);
         std::fs::remove_dir(&p).unwrap();
         save(&p, &kept.progress);
-        let now = b.reread(load(&p)).unwrap();
+        let now = b.reread(load(&p, &crate::fs::Found::default())).unwrap();
         assert!(b.writable());
         let mut ids: Vec<_> = now.characters.iter().map(|c| c.id.as_str()).collect();
         ids.sort();
@@ -1087,24 +1094,43 @@ mod tests {
         on_disk.event(&id(20));
         on_disk.event(&missions(1.0, true, 3));
         std::fs::create_dir(&p).unwrap();
-        let mut b = Book::new(load(&p));
+        let mut b = Book::new(load(&p, &crate::fs::Found::default()));
         b.event(&id(10));
         assert!(b.event(&missions(2.0, true, 1)));
-        let (_, now) = keep(&p, b.progress.clone(), b.writable(), |k| b.reread(k));
+        let (_, now) = keep(
+            &p,
+            b.progress.clone(),
+            b.writable(),
+            &crate::fs::Found::default(),
+            |k| b.reread(k),
+        );
         assert_eq!(now, Saved::Unreadable);
         assert!(p.is_dir());
         std::fs::remove_dir(&p).unwrap();
         save(&p, &on_disk.progress);
-        let (kept, now) = keep(&p, b.progress.clone(), b.writable(), |k| b.reread(k));
+        let (kept, now) = keep(
+            &p,
+            b.progress.clone(),
+            b.writable(),
+            &crate::fs::Found::default(),
+            |k| b.reread(k),
+        );
         assert_eq!(now, Saved::Reopened);
-        assert_eq!(load(&p), Kept::Read(kept.clone()));
+        assert_eq!(
+            load(&p, &crate::fs::Found::default()),
+            Kept::Read(kept.clone())
+        );
         assert_eq!(kept.characters.len(), 2);
-        let (kept, now) = keep(&p, kept, b.writable(), |k| b.reread(k));
+        let (kept, now) = keep(&p, kept, b.writable(), &crate::fs::Found::default(), |k| {
+            b.reread(k)
+        });
         assert_eq!(now, Saved::Written);
         // A file where its folder should be: it cannot be written, and says so.
         std::fs::write(tmp.path().join("blocker"), b"").unwrap();
         let blocked = tmp.path().join("blocker").join("progress.json");
-        let (_, now) = keep(&blocked, kept, true, |k| b.reread(k));
+        let (_, now) = keep(&blocked, kept, true, &crate::fs::Found::default(), |k| {
+            b.reread(k)
+        });
         assert_eq!(now, Saved::Unwritable);
     }
 

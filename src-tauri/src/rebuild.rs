@@ -213,7 +213,9 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
         dec.path.display()
     ));
 
-    let mut store = Store::open(a.out.join(profile::DIR), region, 100_000);
+    // Kept files of the output found not to read or open (each logged as found), said again at the end.
+    let found = std::sync::Arc::new(crate::fs::Found::default());
+    let mut store = Store::open(a.out.join(profile::DIR), region, 100_000, found.clone());
     let mut tracker = Tracker::new(idle);
     if config.extensions {
         let work = a.out.join(".mmk-ext");
@@ -369,7 +371,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
         .flat_map(|r| profile::of_region(store.root(), r))
         .collect();
     for (i, d) in dirs.iter().enumerate() {
-        let h = crate::history::History::open(profile::fights(d), 100_000, region);
+        let h = crate::history::History::open(profile::fights(d), 100_000, region, &found);
         let saved = h.summaries(vec![]);
         say(&format!("profile {}: {} fights", i + 1, saved.len()));
         for s in &saved {
@@ -384,6 +386,9 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
             ));
         }
         n += saved.len();
+    }
+    for p in found.told() {
+        say(&format!("{}: {}", p.r#where, p.message));
     }
     Ok(n)
 }
@@ -417,13 +422,13 @@ fn lost(dec: &Core, say: &mut dyn FnMut(&str)) {
 }
 
 /// The settings captures are read with, as live: `path` (which has to be there when `named`), else the app's
-/// defaults. Read only (not through `load_config`, which sets an unreadable file aside).
+/// defaults. Read only (not through `config::KeptFile::load`, which sets an unreadable file aside).
 fn settings(path: PathBuf, named: bool, say: &mut dyn FnMut(&str)) -> Result<Config, String> {
     if !named && !path.is_file() {
         say("settings: the app's defaults");
         return Ok(Config::default());
     }
-    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let bytes = crate::fs::read_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let config: Config =
         serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     say(&format!("settings from {}", path.display()));

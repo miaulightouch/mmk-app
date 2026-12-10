@@ -42,8 +42,8 @@ impl Starts {
 }
 
 /// Note in `dir`'s record that the app started now. A failure is logged; a record that is there but cannot be opened
-/// is left as it is.
-pub fn record(dir: &Path) {
+/// is left as it is, and one that does not read is set aside (both told through `found`).
+pub fn record(dir: &Path, found: &crate::fs::Found) {
     let path = dir.join(FILE);
     let now = match SystemTime::now().duration_since(UNIX_EPOCH) {
         Ok(d) => d.as_millis() as u64,
@@ -54,7 +54,7 @@ pub fn record(dir: &Path) {
             return;
         }
     };
-    let kept = crate::fs::load_json::<Starts>("starts", &path);
+    let kept = crate::fs::load_json::<Starts>("starts", &path, found);
     if !kept.writable() {
         return;
     }
@@ -66,7 +66,7 @@ pub fn record(dir: &Path) {
 
 /// The record in `path`, only read: `--rebuild` leaves the app's data folder as it is.
 pub fn read(path: &Path) -> Result<Starts, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let bytes = crate::fs::read_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
     serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 

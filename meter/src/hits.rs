@@ -5,7 +5,7 @@ use crate::calc::{self, CalcData, HitCalc, HitIn};
 use crate::{Fights, record};
 use mmk_proto::v1::{self, event::Kind};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Hits kept at most (a long fight of a strong player has a few thousand).
 pub const MAX_HITS: usize = 20_000;
@@ -170,7 +170,7 @@ pub fn hit_log(
     let t0 = fight.start.unwrap_or(0.0);
     let log = fight.hits.as_deref().unwrap_or_default();
     let tables = game.and_then(|g| g.calc.as_ref()).map(CalcData::from);
-    let no_slots = HashMap::new();
+    let no_slots = BTreeMap::new();
     let slots = game.map_or(&no_slots, |g| &g.slots);
     let theirs = log.iter().filter(|h| who.contains(&h.src)).count();
     let hits_left_out = theirs.saturating_sub(MAX_HITS) as u32;
