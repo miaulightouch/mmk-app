@@ -967,6 +967,23 @@ pub struct Attempt {
     pub targets: Option<Vec<String>>,
 }
 
+/// Why a failed delivery is tried no more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GaveUp {
+    /// Its notice's `until` is past.
+    Late,
+    /// Its notice is no longer listed (gone from the list, which keeps the last `LOG_MAX`).
+    Unlisted,
+}
+
+/// What `Store::retries_due` found at a moment: the deliveries to try now, and those given up (no longer kept; the
+/// caller logs them, with the store unlocked).
+#[derive(Default)]
+pub struct Due {
+    pub attempts: Vec<Attempt>,
+    pub given_up: Vec<(Retry, GaveUp)>,
+}
+
 impl Store {
     /// The notices of `plan` due at `now` and not sent yet, now kept in the list (their keys marked, so they are made
     /// once), going where `rules` say; `quiet`: in quiet hours. Each is then to be delivered (`attempts`), and what was
@@ -1006,30 +1023,28 @@ impl Store {
         out
     }
 
-    /// The failed deliveries to try again at `now`; those past their notice's `until` (or whose notice is no longer
-    /// listed) are given up: logged, and the notice keeps its channel as failed.
-    pub fn retries_due(&mut self, now: f64) -> Vec<Attempt> {
-        let mut out = vec![];
+    /// The failed deliveries to try again at `now`; those past their notice's `until`, or whose notice is no longer
+    /// listed, are given up: no longer kept, and returned to be logged (a listed notice keeps its channel as failed).
+    pub fn retries_due(&mut self, now: f64) -> Due {
+        let mut out = Due::default();
         let log = &self.log;
         self.retries.retain(|r| {
-            let Some(n) = log.iter().find(|n| n.id == r.notice) else {
-                return false;
+            let gave_up = match log.iter().find(|n| n.id == r.notice) {
+                None => GaveUp::Unlisted,
+                Some(n) if now >= n.until => GaveUp::Late,
+                Some(n) => {
+                    if r.next <= now {
+                        out.attempts.push(Attempt {
+                            notice: n.clone(),
+                            channel: r.channel,
+                            targets: Some(r.targets.clone()),
+                        });
+                    }
+                    return true;
+                }
             };
-            if now >= n.until {
-                crate::log::warn(format_args!(
-                    "notify: notice {} not delivered to {:?} after {} tries, given up: {}",
-                    r.notice, r.channel, r.tries, r.why
-                ));
-                return false;
-            }
-            if r.next <= now {
-                out.push(Attempt {
-                    notice: n.clone(),
-                    channel: r.channel,
-                    targets: Some(r.targets.clone()),
-                });
-            }
-            true
+            out.given_up.push((r.clone(), gave_up));
+            false
         });
         out
     }
@@ -1185,16 +1200,22 @@ impl Notifier {
     /// Look at `plan` at `now`: send what is due to every sink, and try again what failed before. Returns how many
     /// notices were sent new. Sinks are called with the store unlocked; what they did is kept after.
     pub fn tick(&self, plan: &[Planned], rules: &NotifyConfig, now: f64, quiet: bool) -> usize {
-        let (fresh, again, devices) = {
+        let (fresh, again, given_up, devices) = {
             let mut s = self.store.lock();
             let had = s.since;
             let fresh = s.due(plan, rules, now, quiet);
-            let again = s.retries_due(now);
-            if !fresh.is_empty() || had != s.since {
+            let Due { attempts, given_up } = s.retries_due(now);
+            if !fresh.is_empty() || had != s.since || !given_up.is_empty() {
                 self.save(&s);
             }
-            (fresh, again, s.devices.clone())
+            (fresh, attempts, given_up, s.devices.clone())
         };
+        for (r, why) in &given_up {
+            crate::log::warn(format_args!(
+                "notify: notice {} not delivered to {:?} after {} tries, given up ({why:?}): {}",
+                r.notice, r.channel, r.tries, r.why
+            ));
+        }
         let mut done = vec![];
         for n in &fresh {
             for sink in &self.sinks {
@@ -2068,6 +2089,42 @@ mod tests {
         let s = n.store.lock();
         assert!(s.retries.is_empty(), "given up");
         assert_eq!(s.log[0].failed, [Channel::Native], "and shown so");
+    }
+
+    #[test]
+    fn a_retry_whose_notice_left_the_list_or_whose_time_is_past_is_given_up_and_said_so() {
+        let mut s = Store::default();
+        let rules = NotifyConfig::default();
+        let plan: Vec<_> = (0..=LOG_MAX)
+            .map(|i| planned(&format!("k{i}"), NOW + 1.0, NOW + 1000.0))
+            .collect();
+        assert!(s.due(&plan, &rules, NOW, false).is_empty());
+        assert_eq!(s.due(&plan, &rules, NOW + 2.0, false).len(), LOG_MAX + 1);
+        assert_eq!(s.log.len(), LOG_MAX);
+        assert!(
+            s.log.iter().all(|n| n.id != 1),
+            "the first one left the list"
+        );
+        let retry = |notice| Retry {
+            notice,
+            channel: Channel::Push,
+            targets: vec!["x".into()],
+            next: NOW + 3.0,
+            tries: 1,
+            why: "down".into(),
+        };
+        s.retries = vec![retry(1), retry(2)];
+        let due = s.retries_due(NOW + 3.0);
+        assert_eq!(due.given_up, [(retry(1), GaveUp::Unlisted)]);
+        assert_eq!(
+            due.attempts.iter().map(|a| a.notice.id).collect::<Vec<_>>(),
+            [2]
+        );
+        assert_eq!(s.retries, [retry(2)]);
+        let due = s.retries_due(NOW + 1000.0);
+        assert_eq!(due.given_up, [(retry(2), GaveUp::Late)]);
+        assert!(due.attempts.is_empty());
+        assert!(s.retries.is_empty());
     }
 
     #[test]
