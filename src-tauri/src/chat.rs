@@ -347,13 +347,25 @@ impl ChatBook {
             .map(|l| l.lines.iter().map(|x| x.id.as_str()).collect())
             .unwrap_or_default();
         let rows: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+        // A line that cannot be read is kept as it is: only lines known to be elsewhere leave.
+        let mut unread = 0;
         let kept: Vec<&str> = rows
             .iter()
             .copied()
-            .filter(|l| {
-                serde_json::from_str::<ChatLine>(l).is_ok_and(|x| keep.contains(x.id.as_str()))
+            .filter(|l| match serde_json::from_str::<ChatLine>(l) {
+                Ok(x) => keep.contains(x.id.as_str()),
+                Err(_) => {
+                    unread += 1;
+                    true
+                }
             })
             .collect();
+        if unread > 0 {
+            crate::log::warn(format_args!(
+                "chat: {}: {unread} line(s) cannot be read; kept as they are",
+                path.display()
+            ));
+        }
         if kept.len() == rows.len() {
             return;
         }
@@ -589,6 +601,30 @@ mod tests {
         assert!(
             !again.event(&said(1, 1_000, 7, "甲會", "甲", "hello")) && again.take_new().is_empty()
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn compacting_guild_0_keeps_a_line_it_cannot_read() {
+        let dir = std::env::temp_dir().join(format!("mmk-chat-compact-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let line = |id: &str, t: i64| ChatLine {
+            id: id.into(),
+            time_ms: t,
+            sender: "丙".into(),
+            text: "y".into(),
+        };
+        append(&dir, 0, None, &[line("3", 3_000)]).unwrap();
+        let bad = "{not a line";
+        let mut body = std::fs::read_to_string(file(&dir, 0)).unwrap();
+        body.push_str(bad);
+        body.push('\n');
+        std::fs::write(file(&dir, 0), body).unwrap();
+        // "3" moves to guild 7: guild 0's file is rewritten, and the unreadable line stays in it.
+        append(&dir, 7, Some("甲會"), &[line("3", 3_000)]).unwrap();
+        ChatBook::load(&dir);
+        let left = std::fs::read_to_string(file(&dir, 0)).unwrap();
+        assert_eq!(left.lines().collect::<Vec<_>>(), vec![bad]);
         let _ = std::fs::remove_dir_all(dir);
     }
 
