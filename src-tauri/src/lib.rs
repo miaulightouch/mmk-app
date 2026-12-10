@@ -33,6 +33,7 @@ mod rebuild;
 mod region;
 mod replay;
 mod rules;
+mod starts;
 mod sysstat;
 mod tailscale;
 mod texts;
@@ -1327,6 +1328,8 @@ pub fn run() {
             let found = Arc::new(fs::Found::default());
             found.listen(app.handle());
             app.manage(found.clone());
+            // For `--rebuild`: whether the app started again between two captures.
+            starts::record(&data_dir, &found);
             if let Some(line) = debugging::told(&debugging) {
                 log::warn(format_args!("{line}"));
             }
