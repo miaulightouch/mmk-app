@@ -5,9 +5,17 @@ import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 
 const git = (...a) => execFileSync('git', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+// `git config --get` exits 1 when the key is unset
+const current = () => {
+  try {
+    return git('config', '--get', 'core.hooksPath')
+  } catch {
+    return ''
+  }
+}
 try {
   const top = git('rev-parse', '--show-toplevel')
-  if (existsSync(`${top}/.githooks/pre-push`) && git('config', '--get', 'core.hooksPath') !== '.githooks') {
+  if (existsSync(`${top}/.githooks/pre-push`) && current() !== '.githooks') {
     git('config', 'core.hooksPath', '.githooks')
     console.log('git hooks enabled (core.hooksPath=.githooks)')
   }
