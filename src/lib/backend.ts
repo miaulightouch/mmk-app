@@ -30,7 +30,7 @@ import type {
   Status,
   Subscription,
   TimelineDetail,
-  UpdateState,
+  UpdaterState,
   WebAccess,
   PlaceBook,
 } from '@/types'
@@ -164,9 +164,9 @@ export const api = {
   /** What the host runs: the app's build and its core (a viewer gets the host's). */
   buildInfo: () => call<BuildInfo>('build_info'),
   /** What the app's last look for an update found (it looks at start and every few hours; changes come as `update-state` events). */
-  updateState: () => call<UpdateState>('update_state'),
+  updateState: () => call<UpdaterState>('update_state'),
   /** Look for an update now. */
-  checkUpdate: () => call<UpdateState>('check_update'),
+  checkUpdate: () => call<UpdaterState>('check_update'),
   /** Install the newer version and restart into it (progress: `update-progress` events). False: installed,
    * but it could not be started; MMK has to be opened again by hand. */
   installUpdate: () => call<boolean>('install_update'),

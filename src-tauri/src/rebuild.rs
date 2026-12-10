@@ -417,7 +417,7 @@ fn lost(dec: &Core, say: &mut dyn FnMut(&str)) {
 fn app_starts(logs: Vec<PathBuf>, say: &mut dyn FnMut(&str)) -> Vec<String> {
     let mut v = vec![];
     for p in logs {
-        match std::fs::read(&p) {
+        match crate::fs::read_file(&p) {
             Ok(text) => v.extend(
                 String::from_utf8_lossy(&text)
                     .lines()
@@ -449,7 +449,7 @@ fn settings(path: PathBuf, named: bool, say: &mut dyn FnMut(&str)) -> Result<Con
         say("settings: the app's defaults");
         return Ok(Config::default());
     }
-    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let bytes = crate::fs::read_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let config: Config =
         serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     say(&format!("settings from {}", path.display()));
