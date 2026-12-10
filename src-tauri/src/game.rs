@@ -728,6 +728,8 @@ pub struct PlaceSpot {
     pub zone: u32,
     pub x: f32,
     pub y: f32,
+    /// A moon gate, not a person: a job's place in another zone is counted through them (`quests.ts`).
+    pub gate: bool,
 }
 
 /// The places known and where we stand (`place_spots` command).
@@ -737,7 +739,17 @@ pub struct PlaceSpot {
 pub struct PlaceBook {
     pub spots: HashMap<String, PlaceSpot>,
     /// Our own place (none until the zone tells it).
-    pub at: Option<PlaceSpot>,
+    pub at: Option<Standing>,
+}
+
+/// Where our own character stands: the zone's key and the metres on its plane.
+#[derive(Default, Debug, Clone, Copy, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct Standing {
+    pub zone: u32,
+    pub x: f32,
+    pub y: f32,
 }
 
 /// A part-time job's kind (`dayOfWeek`: offered on given days of the week).
@@ -1010,6 +1022,7 @@ impl From<&v1::GameData> for GameNames {
                             zone: p.zone,
                             x: p.x,
                             y: p.y,
+                            gate: p.gate,
                         },
                     )
                 })
@@ -1268,6 +1281,7 @@ pub(crate) fn load_game(
                                 zone: p.zone,
                                 x: p.x,
                                 y: p.y,
+                                gate: p.gate,
                             },
                         )
                     })

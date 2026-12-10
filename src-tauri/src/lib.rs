@@ -960,7 +960,7 @@ fn place_spots(state: State<'_, App>) -> game::PlaceBook {
     let t = state.engine.tracker.lock();
     let b = &t.character;
     let at = match (b.now.zone, b.at) {
-        (Some(zone), Some((x, y))) => Some(game::PlaceSpot { zone, x, y }),
+        (Some(zone), Some((x, y))) => Some(game::Standing { zone, x, y }),
         _ => None,
     };
     game::PlaceBook {
