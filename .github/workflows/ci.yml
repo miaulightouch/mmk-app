@@ -186,7 +186,7 @@ jobs:
       # Release builds leave out the dev-only parts (the `dev` feature, on by default).
       - run: cargo check -p mmk --no-default-features --locked
       # The e2e data generator (an ignored test, built only with `fixture-gen`): it must still build, and its own checks pass, when it is not run.
-      - run: cargo test -p mmk --lib --features fixture-gen --locked e2e_fixtures::
+      - run: cargo test -p mmk --lib --features fixture-gen --locked e2e_fixtures
       # src/types.ts is made from the Rust types.
       - run: npm run types:check
       - run: npm run locales:check
