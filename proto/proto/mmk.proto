@@ -1365,7 +1365,8 @@ message HeldEquipment {
   // The "+N" of its enhancement.
   uint32 enhance = 3;
   ItemPlace place = 4;
-  // It is worn now. A worn piece is among those in the bag (so seen in every recording: CONFIRMED there, not a rule the game states).
+  // It is worn now. A worn piece is among those in the bag: CONFIRMED in the one recording that has the bag's equipment read
+  // (20261209-232318: the 10 worn among 25 pieces); not a rule the game states.
   bool equipped = 5;
 }
 
