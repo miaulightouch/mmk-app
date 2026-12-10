@@ -97,6 +97,10 @@ pub fn icon_dir(dir: &Path) -> PathBuf {
 /// The item icons kept drawn in a neutral grey (`Png.dye_unknown`), as a JSON list of icon names, in the icon cache.
 const DYE_UNKNOWN: &str = "dye-unknown.json";
 
+/// The icons the core did not give when last asked, as a JSON list of `[IconKind, name]`: asked for again at the next
+/// start (the others are current while the stamp is).
+const MISSED: &str = "missed.json";
+
 /// The item icons whose colours are not known: dyeable ones the cache holds drawn with no dye (empty: none, or the
 /// icons not copied yet).
 pub fn dye_unknown_icons(dir: &Path) -> Vec<String> {
@@ -116,6 +120,18 @@ fn read_dye_unknown(path: &Path) -> Result<Vec<String>, String> {
         Err(e) => return Err(e.to_string()),
     };
     serde_json::from_slice(&b).map_err(|e| e.to_string())
+}
+
+/// Of `names`, those listed in `missed` (`[IconKind, name]` as kept in [`MISSED`]).
+fn still_missing<'a>(
+    names: &[(v1::IconKind, &'a str)],
+    missed: &[(i32, String)],
+) -> Vec<(v1::IconKind, &'a str)> {
+    names
+        .iter()
+        .copied()
+        .filter(|(k, n)| missed.iter().any(|(mk, mn)| *mk == *k as i32 && mn == n))
+        .collect()
 }
 
 /// Copy the client's icons into the cache unless they are current (the core reads them all once: tens of
@@ -208,14 +224,34 @@ pub fn extract_icons(dec: &Core, game: &v1::GameData, dir: &Path) -> Result<usiz
     // Current when the client's icons are the same and so are those asked for (a newer app asks for more), and the
     // dyeable ones drawn with no dye are listed (`dye`).
     let want = format!("{}:{}:dye", game.icons_version, names.len());
-    if crate::fs::read("icon cache", &stamp).is_some_and(|s| s == want.as_bytes()) {
-        return Ok(0);
-    }
+    let missed_path = dir.join(MISSED);
+    let current = crate::fs::read("icon cache", &stamp).is_some_and(|s| s == want.as_bytes());
+    // Current: only those the core did not give last time are asked for again (the others are kept).
+    let (ask, mut dye_unknown): (Vec<(v1::IconKind, &str)>, Vec<String>) = if current {
+        let missed: Vec<(i32, String)> = match std::fs::read(&missed_path) {
+            Ok(b) => {
+                serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", missed_path.display()))?
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+            Err(e) => return Err(format!("{}: {e}", missed_path.display())),
+        };
+        (
+            still_missing(&names, &missed),
+            read_dye_unknown(&dir.join(DYE_UNKNOWN))?,
+        )
+    } else {
+        (names, Vec::new())
+    };
     let mut n = 0;
-    let mut dye_unknown: Vec<String> = Vec::new();
-    for (kind, name) in names {
+    // Names no file can have (logged, not asked for), and icons the core did not give (kept in `MISSED`, asked for
+    // again at the next start).
+    let mut unnamed = 0usize;
+    let mut missed: Vec<(i32, String)> = Vec::new();
+    let mut why: Vec<String> = Vec::new();
+    for (kind, name) in ask {
         let sub = match kind {
             v1::IconKind::Skill => "skill",
+            v1::IconKind::Job => "job",
             v1::IconKind::Abyss => "abyss",
             v1::IconKind::Raid => "raid",
             v1::IconKind::Field => "field",
@@ -224,7 +260,9 @@ pub fn extract_icons(dec: &Core, game: &v1::GameData, dir: &Path) -> Result<usiz
             v1::IconKind::Buff => "buff",
             v1::IconKind::Rune => "rune",
             v1::IconKind::Facility => "facility",
-            _ => "job",
+            v1::IconKind::Unspecified => {
+                unreachable!("every icon above is asked for with its kind")
+            }
         };
         // Only names a file can have (they come from the client).
         if name.is_empty()
@@ -233,24 +271,50 @@ pub fn extract_icons(dec: &Core, game: &v1::GameData, dir: &Path) -> Result<usiz
                 .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.')
             || name.contains("..")
         {
+            unnamed += 1;
             continue;
         }
-        if let Ok(response::Kind::Png(p)) = dec.call(request::Kind::GetIcon(v1::GetIcon {
+        match dec.call(request::Kind::GetIcon(v1::GetIcon {
             kind: kind as i32,
             name: name.into(),
             ..Default::default()
         })) {
-            std::fs::create_dir_all(dir.join(sub)).map_err(|e| e.to_string())?;
-            std::fs::write(dir.join(sub).join(format!("{name}.png")), p.data)
-                .map_err(|e| e.to_string())?;
-            if p.dye_unknown {
-                dye_unknown.push(name.to_string());
+            Ok(response::Kind::Png(p)) => {
+                std::fs::create_dir_all(dir.join(sub)).map_err(|e| e.to_string())?;
+                std::fs::write(dir.join(sub).join(format!("{name}.png")), p.data)
+                    .map_err(|e| e.to_string())?;
+                if p.dye_unknown && !dye_unknown.iter().any(|d| d == name) {
+                    dye_unknown.push(name.to_string());
+                }
+                n += 1;
             }
-            n += 1;
+            Ok(_) => {
+                missed.push((kind as i32, name.to_string()));
+                why.push(format!("{sub}/{name}: not an image"));
+            }
+            Err(e) => {
+                missed.push((kind as i32, name.to_string()));
+                why.push(format!("{sub}/{name}: {e}"));
+            }
         }
+    }
+    if unnamed > 0 {
+        crate::log::warn(format_args!(
+            "icons: {unnamed} names are not file names; not asked for"
+        ));
+    }
+    if !missed.is_empty() {
+        crate::log::warn(format_args!(
+            "icons: {} not given (asked for again at the next start); first: {}",
+            missed.len(),
+            why.iter().take(5).cloned().collect::<Vec<_>>().join("; ")
+        ));
     }
     let list = serde_json::to_vec(&dye_unknown).map_err(|e| e.to_string())?;
     crate::fs::write_atomic(&dir.join(DYE_UNKNOWN), &list).map_err(|e| e.to_string())?;
+    let list = serde_json::to_vec(&missed).map_err(|e| e.to_string())?;
+    crate::fs::write_atomic(&missed_path, &list).map_err(|e| e.to_string())?;
+    // Written last: a run cut short before here copies them all again.
     std::fs::write(&stamp, &want).map_err(|e| e.to_string())?;
     Ok(n)
 }
@@ -1208,6 +1272,18 @@ pub(crate) fn icon_response(path: &str) -> tauri::http::Response<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_icons_not_given_last_time_are_asked_for_again() {
+        use v1::IconKind::{Item, Skill};
+        let names = [(Skill, "a"), (Item, "a"), (Item, "b")];
+        let missed = vec![
+            (Item as i32, "a".to_string()),
+            (Skill as i32, "z".to_string()),
+        ];
+        assert_eq!(still_missing(&names, &missed), [(Item, "a")]);
+        assert!(still_missing(&names, &[]).is_empty());
+    }
 
     #[test]
     fn the_dye_unknown_list_is_empty_only_when_it_was_never_written() {
