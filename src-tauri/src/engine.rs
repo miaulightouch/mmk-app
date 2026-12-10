@@ -261,7 +261,9 @@ impl Engine {
     pub fn stop(&self) {
         if let Some((stop, h)) = self.running.lock().take() {
             stop.store(true, Ordering::Relaxed);
-            let _ = h.join();
+            if h.join().is_err() {
+                crate::log::error(format_args!("capture: the capture thread ended by a panic"));
+            }
             self.save_current();
         }
     }
@@ -276,7 +278,9 @@ impl Engine {
     pub fn shutdown(&self) {
         if let Some((stop, h)) = self.running.lock().take() {
             stop.store(true, Ordering::Relaxed);
-            let _ = h.join();
+            if h.join().is_err() {
+                crate::log::error(format_args!("capture: the capture thread ended by a panic"));
+            }
         }
         let history = self.history();
         history.finish_all(&self.tracker.lock().fights);
@@ -321,7 +325,9 @@ impl Engine {
         let mut running = self.running.lock();
         if let Some((stop, h)) = running.take() {
             stop.store(true, Ordering::Relaxed);
-            let _ = h.join();
+            if h.join().is_err() {
+                crate::log::error(format_args!("capture: the capture thread ended by a panic"));
+            }
             self.save_current();
         }
         let stop = Arc::new(AtomicBool::new(false));
@@ -506,7 +512,7 @@ fn prune(dir: &Path, keep: Keep, now: SystemTime) {
             .collect(),
     };
     for p in doomed {
-        let _ = std::fs::remove_file(p);
+        crate::fs::remove("recordings", p, false);
     }
 }
 
@@ -690,8 +696,11 @@ impl Ctx {
             }
         }
         Tracker::disconnect(dec);
-        if let Packets::Live(Some(w)) = &mut src {
-            let _ = w.flush();
+        if let Packets::Live(Some(w)) = &mut src
+            && let Err(e) = w.flush()
+        {
+            // The last second of the recording is lost; this run's recording stops here anyway.
+            self.recording_failed("flush", &e.to_string());
         }
     }
 
@@ -701,6 +710,8 @@ impl Ctx {
         let mut history_dirty = true;
         let mut last_emit = Instant::now() - EMIT_MIN;
         let mut last_status = Instant::now();
+        // The status log (`status_log`) could not be written last time: said once until it works again.
+        let mut status_log_failed = false;
         let (mut lat_sum, mut lat_n, mut lat_max) = (0.0f64, 0u32, 0.0f64);
         let mut core = v1::Status::default();
         #[cfg(feature = "dev")]
@@ -950,12 +961,21 @@ impl Ctx {
                 crate::web::emit(&self.app, "status", s.clone());
                 if let Some(p) = status_log() {
                     use std::io::Write;
-                    if let Ok(mut f) = std::fs::OpenOptions::new()
+                    let written = std::fs::OpenOptions::new()
                         .create(true)
                         .append(true)
                         .open(p)
-                    {
-                        let _ = writeln!(f, "{}", serde_json::to_string(&*s).unwrap_or_default());
+                        .and_then(|mut f| {
+                            writeln!(f, "{}", serde_json::to_string(&*s).unwrap_or_default())
+                        });
+                    // Said once a run, then again only after it worked: it is tried each second.
+                    match written {
+                        Err(e) if !status_log_failed => {
+                            status_log_failed = true;
+                            crate::log::warn(format_args!("status log: {}: {e}", p.display()));
+                        }
+                        Err(_) => {}
+                        Ok(()) => status_log_failed = false,
                     }
                 }
                 (lat_sum, lat_n, lat_max) = (0.0, 0, 0.0);
