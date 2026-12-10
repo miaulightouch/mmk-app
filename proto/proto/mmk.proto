@@ -390,6 +390,10 @@ message GameData {
   // whatever the app's record_fields setting; as in field_zones, the idle time counts from our own side's hits only.
   // Not in field_zones. Since contract 1.22.
   repeated uint32 field_boss_zones = 64;
+  // The elements a status effect is tagged with, by status effect key (buffs): a bit set in the core's own numbering
+  // of elements (the one it reads a hit's element in). The core uses it to tell which effect on the target a tick of
+  // damage over time came from when the tick names none. Absent: no element. Since contract 1.22.
+  map<uint32, uint32> buff_elements = 65;
 }
 
 // How many of one kind of GameData's names did not come out translated. Since contract 1.22.
