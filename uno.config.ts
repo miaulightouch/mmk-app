@@ -69,8 +69,11 @@ const palette = {
   // The minimap's marks: chests and quest orbs.
   chest: tw.amber[500],
   orb: tw.sky[400],
-  // The game's own character HUD (the round portrait at the top left of the screen), sampled from a TW screenshot
-  // (12/10): its level disc, and the dark frame around the portrait. Not palette colors: they are the game's.
+  // The game's own character HUD (the round portrait at the top left of the screen). The level disc: the client's
+  // MysticPointLevelBgColor (66, 211, 255) in its player profile slot prefab (TW client of 2026-11-25); the game uses
+  // it while Mystic Points fill the arc, and an orange (ExpLevelBg, 255, 186, 0) while experience does. Which one
+  // applies is decided in code we cannot read: the app shows the first (INFERRED from a level-85 character, the
+  // only one seen). The portrait frame: sampled from a TW screenshot (2026-12-10); it is a sprite, no color value.
   'hud-level': '#42d3ff',
   'hud-frame': '#1d2229',
   // Series: actors in this order (our own character is `self`), and a fight's skills; `series-other` for the rest.

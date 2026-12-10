@@ -1164,6 +1164,10 @@ export type GameNames = {
    */
   equipment: { [key in number]: string }
   /**
+   * Title names by key (`Character.title`).
+   */
+  titles: { [key in number]: string }
+  /**
    * Equipment icons (`IconKind::Item`) by item key; missing: none read.
    */
   equipmentIcons: { [key in number]: string }
@@ -2144,6 +2148,10 @@ export type Character = {
   job: number | null
   level: number | null
   combatScore: number | null
+  /**
+   * The title shown over the name in the game (`GameNames.titles`).
+   */
+  title: number | null
   /**
    * Zone key (`GameNames.zones`; 0: in a zone not known).
    */
