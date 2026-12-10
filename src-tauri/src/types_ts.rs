@@ -270,6 +270,19 @@ fn generate() -> String {
         serde_json::to_string_pretty(&AppConfig::default()).unwrap(),
     );
     value(
+        "The settings whose change starts capture again when saved (`config::Setting::restarts_capture`).",
+        "RESTARTS_CAPTURE",
+        ": readonly (keyof Config)[]",
+        serde_json::to_string(
+            &crate::config::SETTINGS
+                .iter()
+                .filter(|s| s.restarts_capture)
+                .map(|s| s.key)
+                .collect::<Vec<_>>(),
+        )
+        .unwrap(),
+    );
+    value(
         "Display preferences until the app has some (`units` aside: until chosen, the UI follows the language's).",
         "DEFAULT_PREFS",
         ": Prefs",

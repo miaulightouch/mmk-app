@@ -176,10 +176,8 @@ impl Tracker {
     ) -> Result<Receiver<v1::Events>, String> {
         let (tx, rx) = std::sync::mpsc::channel();
         dec.set_sink(Some(tx));
-        let (rewrite, raw) = {
-            let t = this.lock();
-            (t.ext.rewritten_kinds(), t.ext.raw_kinds())
-        };
+        let options = Self::options(this, tap);
+        let rewrite = options.rewrite.clone();
         if !rewrite.is_empty() {
             let tracker = this.clone();
             dec.set_rewriter(Some(Box::new(move |m: v1::GameMessage| {
@@ -204,12 +202,19 @@ impl Tracker {
         } else {
             dec.set_rewriter(None);
         }
-        dec.ask(request::Kind::SetOptions(v1::SetOptions {
-            tap,
-            rewrite,
-            raw,
-        }))?;
+        dec.ask(request::Kind::SetOptions(options))?;
         Ok(rx)
+    }
+
+    /// What the core is asked to hand over: the raw packets too when `tap` (a recording), and the messages the
+    /// extensions rewrite or read raw.
+    pub fn options(this: &Arc<Mutex<Tracker>>, tap: bool) -> v1::SetOptions {
+        let t = this.lock();
+        v1::SetOptions {
+            tap,
+            rewrite: t.ext.rewritten_kinds(),
+            raw: t.ext.raw_kinds(),
+        }
     }
 
     /// Undo [`Tracker::connect`].
