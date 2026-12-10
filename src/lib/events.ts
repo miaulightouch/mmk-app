@@ -11,7 +11,7 @@ import { useNotifyStore } from '@/stores/notify'
 import { usePrefsStore } from '@/stores/prefs'
 import { useProgressStore } from '@/stores/progress'
 import type { BarterTrack, Character, ChatHeard, FightSummary, MeterView, Notification, Prefs, Progress, Status } from '@/types'
-import { problemGone, report, showProblem } from '@/lib/report'
+import { problemGone, report, showProblem, showStanding } from '@/lib/report'
 
 export async function connect() {
   const app = useAppStore()
@@ -77,13 +77,16 @@ export async function connect() {
     listen<Notification>('notify', (n) => notify.hear(n)),
     listen<{ where: string; message: unknown }>('problem', showProblem),
     listen<string>('problem-gone', problemGone),
+    // Those standing when a viewer's connection comes back (lib/web.ts).
+    listen<{ where: string; message: unknown }[]>('problems', showStanding),
     listen('notices', () => notify.load()),
     // Changed outside the settings page (`MMK.exe --web on|off`).
     listen('config', async () => (app.config = await api.getConfig())),
   ])
 
-  // Kept files found not to read or open before this page listened (later ones come as `problem` events).
-  for (const p of (await api.keptProblems().catch(report('keptProblems'))) ?? []) showProblem(p)
+  // Problems told before this page listened (later ones come as `problem` and `problem-gone` events).
+  const standing = await api.problems().catch(report('problems'))
+  if (standing) showStanding(standing)
   app.config = await api.getConfig()
   app.admin = (await api.webRole().catch(report('webRole'))) ?? false
   // Saved by the app; on its first run, what this window starts with is saved.

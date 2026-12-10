@@ -65,6 +65,8 @@ pub struct Hub {
     web: Mutex<Feed>,
     /// HTTPS through Tailscale (src/tailscale.rs); None until first looked up.
     https: Mutex<Option<crate::tailscale::Https>>,
+    /// Problems told and not over yet.
+    standing: Standing,
 }
 
 struct Running {
@@ -90,12 +92,65 @@ impl Hub {
             window: Mutex::new(Feed::default()),
             web: Mutex::new(Feed::default()),
             https: Mutex::new(None),
+            standing: Standing::default(),
         }
     }
 }
 
+/// Problems told and not over yet, one of each kind (`where`), for a page that starts or comes back while they last
+/// (the `problems` command); a page that listens all along hears `problem` and `problem-gone` as they come.
+#[derive(Default)]
+struct Standing(Mutex<Vec<Problem>>);
+
+impl Standing {
+    fn tell(&self, p: &Problem) {
+        let mut s = self.0.lock();
+        s.retain(|x| x.r#where != p.r#where);
+        s.push(p.clone());
+    }
+
+    /// Whether one of `kind` was standing.
+    fn over(&self, kind: &str) -> bool {
+        let mut s = self.0.lock();
+        let n = s.len();
+        s.retain(|x| x.r#where != kind);
+        s.len() < n
+    }
+
+    fn all(&self) -> Vec<Problem> {
+        self.0.lock().clone()
+    }
+}
+
+/// Tell the pages of `p`, and keep it for those that start or come back until [`problem_over`] its kind.
+pub fn tell_problem(app: &AppHandle, p: Problem) {
+    if let Some(hub) = app.try_state::<Hub>() {
+        hub.standing.tell(&p);
+    }
+    emit(app, "problem", p);
+}
+
+/// The problem of kind `kind` (its `where`) is over: the pages drop it. Nothing is told when none was standing.
+pub fn problem_over(app: &AppHandle, kind: &str) {
+    if app
+        .try_state::<Hub>()
+        .is_some_and(|hub| hub.standing.over(kind))
+    {
+        emit(app, "problem-gone", kind);
+    }
+}
+
+/// The problems told and not over yet ([`tell_problem`]).
+pub fn standing_problems(app: &AppHandle) -> Vec<Problem> {
+    app.try_state::<Hub>()
+        .map(|hub| hub.standing.all())
+        .unwrap_or_default()
+}
+
 /// A failure the user is to see (the status bar): `where` names its kind (the page keeps one of each, and drops it on
 /// `problem-gone`), `message` is what is shown (the page puts it in its language). No paths: web clients get it too.
+/// Told with [`tell_problem`] (or by [`crate::fs::Found`], for kept files), so that a page that starts or comes back
+/// later gets those still standing.
 #[derive(Clone, Debug, Serialize)]
 pub struct Problem {
     pub r#where: String,
@@ -1268,6 +1323,36 @@ mod tests {
             "actors": [actor],
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_standing_problem_is_kept_once_of_each_kind_until_over() {
+        let s = Standing::default();
+        let p = |w: &str, m: &str| Problem {
+            r#where: w.into(),
+            message: Msg::text(m),
+        };
+        s.tell(&p("startLive", "no driver"));
+        s.tell(&p("diskFull", "full"));
+        // Told again: the newest, still one.
+        s.tell(&p("startLive", "no adapter"));
+        let kinds = |s: &Standing| {
+            s.all()
+                .into_iter()
+                .map(|p| (p.r#where, Problem::kind(&p.message)))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            kinds(&s),
+            [
+                ("diskFull".into(), "full".into()),
+                ("startLive".into(), "no adapter".into())
+            ]
+        );
+        assert!(s.over("startLive"));
+        // Not standing (any more): nothing to tell.
+        assert!(!s.over("startLive"));
+        assert_eq!(kinds(&s).len(), 1);
     }
 
     #[test]

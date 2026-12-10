@@ -124,8 +124,8 @@ export async function createWeb(): Promise<Backend> {
       fire('names', null)
       if (await invoke<boolean>('icons_ready')) fire('icons', null)
       fire('progress', await invoke('progress'))
-      // Kept files found not to read or open while away (MMK may have started again).
-      for (const p of await invoke<unknown[]>('kept_problems')) fire('problem', p)
+      // Problems standing now: those told while away, and not those over meanwhile (MMK may have started again).
+      fire('problems', await invoke('problems'))
       // Notices sent while away.
       fire('notices', null)
       const history = await invoke<{ id: number; current: boolean }[]>('fights')

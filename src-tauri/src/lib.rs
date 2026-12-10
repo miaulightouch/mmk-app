@@ -313,11 +313,10 @@ fn change_config(
         tauri::async_runtime::spawn(async move {
             if let Err(e) = start_live(a.clone()).await {
                 log::warn(format_args!("capture: {e}"));
-                web::emit(
+                web::tell_problem(
                     &a,
-                    "problem",
                     web::Problem {
-                        r#where: "startLive".into(),
+                        r#where: START_LIVE.into(),
                         message: e,
                     },
                 );
@@ -422,6 +421,9 @@ fn profile(state: State<'_, App>) -> profile::ProfileInfo {
     state.engine.store().lock().info()
 }
 
+/// The kind of problem a start of capturing that failed is told as (`change_config`); over once capturing starts.
+const START_LIVE: &str = "startLive";
+
 /// Start capturing again (after the settings changed: `change_config`).
 async fn start_live(app: AppHandle) -> Result<(), Msg> {
     let a = app.clone();
@@ -440,6 +442,7 @@ fn begin(app: &AppHandle) -> Result<bool, Msg> {
     if let Some((path, speed)) = replay() {
         st.engine
             .start(app.clone(), Source::Replay { path, speed }, port);
+        web::problem_over(app, START_LIVE);
         return Ok(true);
     }
     #[cfg(not(feature = "dev"))]
@@ -491,6 +494,7 @@ fn begin(app: &AppHandle) -> Result<bool, Msg> {
         },
         c.port,
     );
+    web::problem_over(app, START_LIVE);
     Ok(true)
 }
 
@@ -906,11 +910,14 @@ fn dye_unknown_icons() -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Kept files found not to read or open since MMK started ([`fs::Found::told`]), for the status bar of a page that
-/// starts after they were found.
+/// The problems standing, for the status bar of a page that starts or comes back after they were told: kept files
+/// found not to read or open since MMK started ([`fs::Found::told`]), and those told and not over yet
+/// ([`web::tell_problem`]).
 #[tauri::command]
-fn kept_problems(found: State<'_, Arc<fs::Found>>) -> Vec<web::Problem> {
-    found.told()
+fn problems(app: AppHandle, found: State<'_, Arc<fs::Found>>) -> Vec<web::Problem> {
+    let mut all = found.told();
+    all.extend(web::standing_problems(&app));
+    all
 }
 
 /// Whether skill and job icons can be loaded from icon://.
@@ -1007,7 +1014,7 @@ commands::commands! {
     place_spots => |app, args| commands::ok(place_spots(app.state())),
     icons_ready => |app, args| commands::ok(icons_ready(app.state())),
     // Kept files found not to read or open since start (fs.rs), for the status bar of a page that starts later.
-    kept_problems => |app, _args| commands::ok(kept_problems(app.state())),
+    problems => |app, _args| commands::ok(problems(app.clone(), app.state())),
     dye_unknown_icons,
     progress => |app, args| commands::ok(progress(app.state())),
     progress_now => |app, args| commands::ok(progress_now(app.state())),
@@ -1318,7 +1325,7 @@ pub fn run() {
             let data_dir = data_dir(app.handle())?;
             log::init(&data_dir);
             // Kept files found not to read or open, from the first read on: told to pages as they are found, and
-            // asked for by those that start later (`kept_problems`).
+            // asked for by those that start later (`problems`).
             let found = Arc::new(fs::Found::default());
             found.listen(app.handle());
             app.manage(found.clone());

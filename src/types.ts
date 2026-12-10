@@ -2667,7 +2667,7 @@ export type Command =
   | 'game_names'
   | 'place_spots'
   | 'icons_ready'
-  | 'kept_problems'
+  | 'problems'
   | 'dye_unknown_icons'
   | 'progress'
   | 'progress_now'
