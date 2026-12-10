@@ -22,6 +22,7 @@
     "e2e:affected": "node tools/affected-e2e.mjs origin/main",
     "types": "cd src-tauri && cargo test -q -p mmk --lib -- --ignored --exact types_ts::write_types_ts && prettier --write --log-level warn ../src/types.ts",
     "locales": "node tools/gen-rust-locales.mjs",
+    "fixture:rules": "node tools/gen-rules-fixture.mjs",
     "locales:check": "npm run locales && git diff --exit-code -- src-tauri/src/locales.json",
     "types:check": "npm run types && git diff --exit-code -- src/types.ts"
   },
@@ -35,15 +36,20 @@
     "vue-router": "^5.6.1"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.2",
     "@tauri-apps/cli": "^2",
     "@tsconfig/node24": "^24.0.6",
     "@types/node": "^24.19.4",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vue/tsconfig": "^0.9.1",
+    "eslint": "^10.16.0",
+    "eslint-plugin-vue": "^10.13.0",
+    "globals": "^17.15.0",
     "npm-run-all2": "^9.1.0",
     "prettier": "^3.10.2",
     "typescript": "~6.0.0",
+    "typescript-eslint": "^8.75.0",
     "unocss": "^66.13.1",
     "vite": "^8.4.1",
     "vitest": "^5.1.2",

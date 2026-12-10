@@ -1,6 +1,7 @@
 // The backend over HTTP, for the UI opened from another device: commands are POSTs to /api/<command>,
 // events arrive as server-sent events from /api/events. Read-only; the access key comes from the
-// opened link (?k=) and is remembered.
+// opened link (?k=) and is remembered. It is sent in a header, never in an address: what the page loads by address
+// (events, icons, an extension's page) goes in with a cookie the app sets for it (`/api/session`).
 import type { Backend } from '@/lib/backend'
 import { t } from '@/lib/i18n'
 import { deviceId } from '@/lib/notify'
@@ -11,17 +12,21 @@ import { report } from '@/lib/report'
 
 const KEY = 'mmk.webKey'
 
-export function createWeb(): Backend {
+export async function createWeb(): Promise<Backend> {
   const fromUrl = new URLSearchParams(location.search).get('k')
   if (fromUrl) {
     localStorage.setItem(KEY, fromUrl)
-    // Remembered now: off the address bar (and the history, and a link copied from it).
+    // Remembered now: off the address bar (and a link copied from it).
     const url = new URL(location.href)
     url.searchParams.delete('k')
     history.replaceState(history.state, '', url.pathname + url.search + url.hash)
   }
   const key = fromUrl || localStorage.getItem(KEY) || ''
-  const k = encodeURIComponent(key)
+  // Before anything is loaded by address. A key refused here is refused for every command too, which says so.
+  const session = await fetch('/api/session', { method: 'POST', headers: { 'x-mmk-key': key } }).catch(
+    report('web.session'),
+  )
+  if (session && !session.ok && session.status !== 401) report('web.session')(new Error(`HTTP ${session.status}`))
 
   const handlers = new Map<string, Set<(payload: unknown) => void>>()
   const fire = (name: string, payload: unknown) => handlers.get(name)?.forEach((h) => h(payload))
@@ -39,7 +44,7 @@ export function createWeb(): Backend {
     s.addEventListener(name, (e) => fire(name, JSON.parse((e as MessageEvent).data || 'null')))
   const events = () => {
     if (source) return source
-    const s = (source = new EventSource(`/api/events?k=${k}&d=${encodeURIComponent(deviceId())}`))
+    const s = (source = new EventSource(`/api/events?d=${encodeURIComponent(deviceId())}`))
     for (const name of names) listenTo(s, name)
     s.addEventListener('error', () => {
       lost = true
@@ -149,8 +154,8 @@ export function createWeb(): Backend {
       set.add(h)
       return () => set.delete(h)
     },
-    icon: (kind, name) => `/icon/${kind}/${name}.png?k=${k}`,
-    ext: (id, path) => `/ext/${id}/${path}?k=${k}`,
+    icon: (kind, name) => `/icon/${kind}/${name}.png`,
+    ext: (id, path) => `/ext/${id}/${path}`,
   }
 }
 

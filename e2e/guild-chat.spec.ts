@@ -1,6 +1,7 @@
 // The guild chat page on made-up lines (src/dev/chat.ts, 450 of them): the newest at the bottom, older ones on asking,
 // a word or a day narrows them, and a viewer sees them too.
 import { expect, open, test } from './lib'
+import { L } from './text'
 
 test('guild chat: newest at the bottom, older on asking, search and day', async ({ page }) => {
   await open(page)
@@ -23,7 +24,7 @@ test('guild chat: newest at the bottom, older on asking, search and day', async 
   await expect(page.locator('[data-line] [data-sender]').first()).toHaveText('Rin')
   await expect(lines.first()).toBeVisible()
   await page.locator('[data-search]').fill('沒有這個字')
-  await expect(page.locator('[data-empty]')).toContainText('沒有符合')
+  await expect(page.locator('[data-empty]')).toContainText(L('chat.noMatches'))
   await page.locator('[data-clear]').click()
   await expect(lines).toHaveCount(200)
 })
@@ -35,7 +36,7 @@ test('guild chat: each version and guild has its own lines, and the choice is ke
   // The guild heard last is shown first; the one with no name known is told apart.
   await expect(page.locator('[data-guild]')).toHaveValue('tw/1')
   // One choice: the game version and the guild together.
-  await expect(page.locator('[data-guild] option').first()).toContainText('台版・')
+  await expect(page.locator('[data-guild] option').first()).toContainText(L('common.regionTw') + L('common.sep'))
   await page.locator('[data-guild]').selectOption('tw/2')
   await expect(page.locator('[data-total]')).toContainText('40')
   await expect(page.locator('[data-line]')).toHaveCount(40)

@@ -40,12 +40,11 @@ pub(crate) fn base() -> String {
 /// "X.Y.Z" of a kept core's file name.
 fn kept_version(name: &str) -> Option<String> {
     let v = name.strip_prefix("mmk_core-")?.strip_suffix(".dll")?;
-    (v.split('.').count() == 3 && v.split('.').all(|p| p.parse::<u64>().is_ok()))
-        .then(|| v.to_string())
+    update::version(v).map(|_| v.to_string())
 }
 
-fn major(v: &str) -> Option<u32> {
-    v.trim_start_matches('v').split('.').next()?.parse().ok()
+fn major(v: &str) -> Option<u64> {
+    update::version(v).map(|v| v.major)
 }
 
 /// Cores kept in `dir` of this contract's major version, newest first.
@@ -56,9 +55,10 @@ fn kept(dir: &Path) -> Vec<(String, PathBuf)> {
     let mut v: Vec<(String, PathBuf)> = rd
         .flatten()
         .filter_map(|e| Some((kept_version(&e.file_name().to_string_lossy())?, e.path())))
-        .filter(|(v, _)| major(v) == Some(CONTRACT_MAJOR))
+        .filter(|(v, _)| major(v) == Some(CONTRACT_MAJOR.into()))
         .collect();
-    v.sort_by(|a, b| update::version_key(&b.0).cmp(&update::version_key(&a.0)));
+    // Every name was read as a version above.
+    v.sort_by_key(|(v, _)| std::cmp::Reverse(update::version(v)));
     v
 }
 
@@ -124,15 +124,21 @@ fn newer_offered(have: Option<&str>) -> Result<Option<String>, Msg> {
         .get("version")
         .and_then(|v| v.as_str())
         .ok_or(Msg::key("err.core.manifestInvalid"))?
-        .trim_start_matches('v')
         .to_string();
-    if major(&latest) != Some(CONTRACT_MAJOR) {
+    let l = update::version(&latest).ok_or(Msg::key("err.core.manifestInvalid"))?;
+    if l.major != u64::from(CONTRACT_MAJOR) {
         return Ok(None);
     }
-    Ok(match have {
-        Some(h) if update::version_key(&latest) <= update::version_key(h) => None,
-        _ => Some(latest),
-    })
+    let Some(h) = have else {
+        return Ok(Some(latest));
+    };
+    // The loaded core's own word, or a kept file's name (read as a version already).
+    let h = update::version(h).ok_or_else(|| {
+        Msg::text(format!(
+            "core: the core at hand says version {h:?}, not MAJOR.MINOR.PATCH"
+        ))
+    })?;
+    Ok((l > h).then_some(latest))
 }
 
 /// Download core `version`, check it, and keep it in `dir`. Returns its path.
@@ -216,6 +222,8 @@ mod tests {
         assert_eq!(kept_version("mmk_core-1.4.dll"), None);
         assert_eq!(kept_version("mmk_core-1.4.0.dll.sig"), None);
         assert_eq!(kept_version("mmk_core-1.4.0.dll.part"), None);
+        assert_eq!(kept_version("mmk_core-v1.4.0.dll"), None);
+        assert_eq!(kept_version("mmk_core-1.04.0.dll"), None);
         assert_eq!(major("1.4.0"), Some(1));
     }
 

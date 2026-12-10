@@ -14,9 +14,9 @@ use std::collections::HashSet;
 /// Version of the encoding of snapshots and events (1 was the core's own records).
 /// (Format counter, not a release version: CONTRIBUTING.md.)
 pub const CODEC_VERSION: u16 = 2;
-/// Version of how events turn into numbers: bumped when the same record would give other numbers, so what
-/// was worked out from records before (summaries) is worked out again.
-pub const RULES_VERSION: u32 = 4;
+/// Version of how events turn into numbers: the fingerprint of the code that does it (build.rs), so what was worked
+/// out from records by other code (summaries) is worked out again. Compared for equality only: it has no order.
+pub const RULES_VERSION: u64 = include!(concat!(env!("OUT_DIR"), "/rules_version.rs"));
 
 /// What recording gives, in order.
 #[derive(Debug, PartialEq)]
@@ -393,4 +393,61 @@ mod time_tests {
         );
         assert_eq!(time(&v1::Event { kind: None }), None);
     }
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+
+    include!("../fingerprint.rs");
+
+    #[test]
+    fn the_rules_version_is_the_fingerprint_of_the_code_that_makes_numbers() {
+        let files = rules_files(std::path::Path::new(env!("CARGO_MANIFEST_DIR")));
+        assert!(files.iter().any(|(n, _)| n == "src/calc.rs"));
+        assert!(files.iter().any(|(n, _)| n == "../proto/proto/mmk.proto"));
+        // What build.rs compiled in is what the files say now (it ran again when they changed).
+        assert_eq!(RULES_VERSION, fingerprint_of(&files));
+    }
+
+    #[test]
+    fn line_ends_do_not_count_and_any_other_byte_does() {
+        let one =
+            |name: &str, text: &str| fingerprint_of(&[(name.into(), text.as_bytes().to_vec())]);
+        assert_eq!(one("a", "x\r\ny\r\n"), one("a", "x\ny\n"));
+        assert_eq!(lf(b"\r\r\n\r"), b"\r\n\r");
+        assert_ne!(one("a", "x\ny"), one("a", "x\nz"));
+        assert_ne!(one("a", "x"), one("b", "x"));
+        // Text moved from one file to the next.
+        let two = |a: &str, b: &str| {
+            fingerprint_of(&[
+                ("a".into(), a.as_bytes().to_vec()),
+                ("b".into(), b.as_bytes().to_vec()),
+            ])
+        };
+        assert_ne!(two("xy", ""), two("x", "y"));
+    }
+
+    /// The bytes records are made of: a change of them (how events are framed, or how the contract encodes an event)
+    /// makes records of the old codec read wrongly, so it needs a new `CODEC_VERSION`.
+    #[test]
+    fn a_change_of_the_encoding_needs_a_new_codec_version() {
+        let e = v1::Event {
+            kind: Some(Kind::SkillGrades(v1::SkillGrades {
+                grades: [(7, 3)].into(),
+            })),
+        };
+        assert_eq!(
+            (
+                CODEC_VERSION,
+                mmk_proto::CONTRACT_MAJOR,
+                encode(&[e.clone(), e])
+            ),
+            (2, 1, ENCODED.to_vec()),
+            "the encoding or the contract's major version changed: raise CODEC_VERSION, then set this test's \
+             expected values to the new ones"
+        );
+    }
+    /// Two events, each its length then the event (`SkillGrades`: field 11, one map entry 7 → 3).
+    const ENCODED: &[u8] = &[8, 90, 6, 10, 4, 8, 7, 16, 3, 8, 90, 6, 10, 4, 8, 7, 16, 3];
 }

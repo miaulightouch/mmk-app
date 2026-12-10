@@ -15,14 +15,13 @@ use crate::BarterTrack;
 use crate::config::Language;
 use crate::game::GameNames;
 use crate::progress::{ArbeitStatus, CharacterProgress, Progress, QuestStatus};
+use crate::rules::{self, MissionKind, Text};
 use crate::texts::text;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-const DAY: f64 = 86_400.0;
-const WEEK: f64 = 7.0 * DAY;
 /// How long after its time a notice whose moment has passed may still go (MMK was not running, say): one about
 /// something done (a processing job, a shop's stock back) this long; one about something to do in time, only until
 /// that time.
@@ -218,6 +217,14 @@ impl NotifyConfig {
     }
 }
 
+/// What a barter product gives: the item as the game shows it (None: not known), and how many.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Got {
+    pub item: Option<String>,
+    pub amount: u32,
+}
+
 /// What a notice is about, with what its words need (game names stay as the game's client gives them).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(
@@ -227,13 +234,15 @@ impl NotifyConfig {
 )]
 pub enum Subject {
     Altering {
-        item: String,
+        /// As the game shows it (None: not known).
+        item: Option<String>,
         facility: String,
         end: f64,
     },
     /// A facility's queue is done: its last work item, of count in all.
     AlteringAll {
-        item: String,
+        /// As the game shows it (None: not known).
+        item: Option<String>,
         facility: String,
         count: u32,
         end: f64,
@@ -247,10 +256,11 @@ pub enum Subject {
         reset: f64,
     },
     Barter {
-        items: Vec<String>,
+        items: Vec<Got>,
     },
     Quest {
-        title: String,
+        /// As the game shows it (`rules::game_text`).
+        title: Text,
         deadline: f64,
         job: bool,
     },
@@ -298,80 +308,6 @@ pub struct Notice {
     pub channels: Vec<Channel>,
 }
 
-/// The reset after `now` that `told` (one of the character's, past or coming) leads to; 0 when not known.
-fn next_reset(told: f64, period: f64, now: f64) -> f64 {
-    if told <= 0.0 {
-        return 0.0;
-    }
-    if told > now {
-        told
-    } else {
-        told + ((now - told + 1.0) / period).ceil() * period
-    }
-}
-
-/// A text of the game as shown: its markers filled in (an NPC's name, a word the client names) or left as `…`, its
-/// tags taken out (as src/lib/quests.ts `questText`, without its rune tiers).
-pub fn game_text(s: &str, names: &GameNames) -> String {
-    let mut out = String::new();
-    let mut in_tag = false;
-    let mut marker: Option<String> = None;
-    for ch in s.chars() {
-        if let Some(m) = marker.as_mut() {
-            if ch == '%' || ch == '$' {
-                let m = marker.take().unwrap();
-                out.push_str(&fill_marker(&m, names));
-            } else {
-                m.push(ch);
-            }
-            continue;
-        }
-        match ch {
-            '<' => in_tag = true,
-            '>' if in_tag => in_tag = false,
-            _ if in_tag => {}
-            '%' | '$' => marker = Some(String::new()),
-            _ => out.push(ch),
-        }
-    }
-    out.replace("\\n", " ").trim().to_string()
-}
-
-fn fill_marker(m: &str, names: &GameNames) -> String {
-    if !m.contains(',') {
-        let w = m.trim();
-        return if w.is_empty() { "…".into() } else { w.into() };
-    }
-    let parts: Vec<&str> = m.split(',').map(str::trim).collect();
-    let kind = parts[0].to_lowercase();
-    let args = &parts[1..];
-    if kind == "npc" {
-        let Some(n) = args.first() else {
-            return "…".into();
-        };
-        let found = names.npcs.get(*n).cloned().or_else(|| {
-            let mut v: Vec<&String> = names
-                .npcs
-                .keys()
-                .filter(|k| k.starts_with(&format!("{n}_")))
-                .collect();
-            v.sort();
-            v.first().and_then(|k| names.npcs.get(*k).cloned())
-        });
-        return found.unwrap_or_else(|| "…".into());
-    }
-    let key = if kind == "fakeitem" {
-        format!("{kind},{}", args.last().copied().unwrap_or_default())
-    } else {
-        format!("{kind},{}", args.join(","))
-    };
-    names
-        .quest_words
-        .get(&key)
-        .map(|w| game_text(w, names))
-        .unwrap_or_else(|| "…".into())
-}
-
 /// Every notice to come of `p`, as the settings `rules` say and as things stand at `now`. Followed barter products
 /// are `barter.tracked`.
 pub fn plan(
@@ -389,9 +325,9 @@ pub fn plan(
     if one.is_some() || all.is_some() {
         altering(p, names, one, all, &mut out);
     }
-    for (kind, period) in [(NoticeKind::Daily, DAY), (NoticeKind::Weekly, WEEK)] {
+    for kind in [NoticeKind::Daily, NoticeKind::Weekly] {
         if let Some(lead) = rules.lead(kind) {
-            missions(p, names, kind, period, lead, now, &mut out);
+            missions(p, names, kind, lead, now, &mut out);
         }
     }
     if rules.lead(NoticeKind::Barter).is_some()
@@ -436,7 +372,6 @@ fn altering(
                     .get(&id)
                     .map(|i| i.name.clone())
                     .filter(|n| !n.is_empty())
-                    .unwrap_or_else(|| format!("#{id}"))
             };
             if let Some(lead) = all {
                 out.push(Planned {
@@ -475,63 +410,38 @@ fn altering(
         }
     }
 }
-/// The account's memberships as last told by any of its characters (they are the account's); None if none told them.
-fn memberships(p: &Progress) -> Option<&[crate::progress::MembershipState]> {
-    p.characters
-        .iter()
-        .filter_map(|c| c.records.as_ref())
-        .max_by(|a, b| a.updated.total_cmp(&b.updated))
-        .map(|r| r.memberships.as_slice())
-}
-
+/// The missions left unfinished before each character's next reset, told `lead` before it.
 fn missions(
     p: &Progress,
     names: &GameNames,
     kind: NoticeKind,
-    period: f64,
     lead: f64,
     now: f64,
     out: &mut Vec<Planned>,
 ) {
-    let held = memberships(p);
+    let (which, name) = if kind == NoticeKind::Daily {
+        (MissionKind::Daily, "daily")
+    } else {
+        (MissionKind::Weekly, "weekly")
+    };
+    let period = which.period();
+    let held = rules::memberships(p);
     for c in &p.characters {
-        let (told, list) = if kind == NoticeKind::Daily {
-            (c.daily_reset, &c.daily)
-        } else {
-            (c.weekly_reset, &c.weekly)
-        };
-        let reset = next_reset(told, period, now);
+        let (told, list) = which.of(c);
+        let reset = rules::next_reset(told, period, now);
         // Only a character told of in this period: what is known of the others is of an earlier one.
         if reset <= 0.0 || c.updated < reset - period {
             continue;
         }
         let at = reset - lead;
-        let left = list
+        // Those open then, open to the account, and not done.
+        let left = rules::mission_rows(list, names, held, at, false)
             .iter()
-            .filter(|m| {
-                let n = names.missions.get(&m.key);
-                // Open then (the game shows only those), and open to the account.
-                let open = n.is_none_or(|n| {
-                    (n.start <= 0.0 || n.start <= at) && (n.end <= 0.0 || at < n.end)
-                });
-                let locked = n.is_some_and(|n| {
-                    n.membership != 0
-                        && held.is_some_and(|h| {
-                            !h.iter().any(|x| x.key == n.membership && x.expire > at)
-                        })
-                });
-                let goal = n.map_or(1, |n| n.goal.max(1));
-                open && !locked && m.count < goal
-            })
+            .filter(|m| !m.locked && !m.done)
             .count() as u32;
         if left == 0 {
             continue;
         }
-        let name = if kind == NoticeKind::Daily {
-            "daily"
-        } else {
-            "weekly"
-        };
         let subject = if kind == NoticeKind::Daily {
             Subject::Daily { left, reset }
         } else {
@@ -551,108 +461,43 @@ fn missions(
 /// character is told for that character; one limited per account is told once for the account using MMK (every
 /// character kept here is of it), for no character in particular: `character` is empty.
 fn restock(p: &Progress, names: &GameNames, tracked: &[u32], now: f64, out: &mut Vec<Planned>) {
-    use crate::game::BarterScope;
     let tracked: HashSet<u32> = tracked.iter().copied().collect();
-    fn bought(c: &CharacterProgress) -> Option<&Vec<crate::progress::BarterPurchaseState>> {
-        c.records.as_ref().and_then(|r| r.barter.as_ref())
-    }
-    // Per account: the latest purchase among the characters (each is told them all, but only at its login).
-    let mut latest: HashMap<u32, (f64, u32)> = HashMap::new();
-    for b in p.characters.iter().filter_map(bought).flatten() {
-        let e = latest.entry(b.product).or_insert((b.last_buy, b.count));
-        if b.last_buy > e.0 || (b.last_buy == e.0 && b.count > e.1) {
-            *e = (b.last_buy, b.count);
-        }
-    }
-    for c in &p.characters {
-        let Some(own) = bought(c) else { continue };
-        let own: HashMap<u32, (f64, u32)> = own
-            .iter()
-            .map(|b| (b.product, (b.last_buy, b.count)))
-            .collect();
-        let by_reset = sold_out(names, &tracked, c, now, |pr| {
-            (pr.scope != BarterScope::Account).then(|| own.get(&pr.key).copied())
-        });
+    let told = |c: &CharacterProgress| c.records.as_ref().is_some_and(|r| r.barter.is_some());
+    let account = rules::latest_purchases(&p.characters);
+    for c in p.characters.iter().filter(|c| told(c)) {
+        let by_reset = rules::sold_out(names, &tracked, c, &account, false, now);
         push_restock(by_reset, &c.id, &c.name, out);
     }
     // The resets are the game's, the same for every character: those of the one told of last.
     if let Some(c) = p
         .characters
         .iter()
-        .filter(|c| bought(c).is_some())
+        .filter(|c| told(c))
         .max_by(|a, b| a.updated.total_cmp(&b.updated))
     {
-        let by_reset = sold_out(names, &tracked, c, now, |pr| {
-            (pr.scope == BarterScope::Account).then(|| latest.get(&pr.key).copied())
-        });
+        let by_reset = rules::sold_out(names, &tracked, c, &account, true, now);
         push_restock(by_reset, "", "", out);
     }
-}
-
-/// The followed products `used` answers for (None: not this pass's; Some(None): never bought) sold out in the cycle
-/// now running, by the reset (as `c` knows it) that brings them back.
-fn sold_out(
-    names: &GameNames,
-    tracked: &HashSet<u32>,
-    c: &CharacterProgress,
-    now: f64,
-    used: impl Fn(&crate::game::BarterProduct) -> Option<Option<(f64, u32)>>,
-) -> HashMap<i64, Vec<String>> {
-    use crate::game::BarterCycle;
-    let mut by_reset: HashMap<i64, Vec<String>> = HashMap::new();
-    for shop in &names.barter_shops {
-        let (told, period) = match shop.cycle {
-            BarterCycle::Daily => (c.daily_reset, DAY),
-            BarterCycle::Weekly => (c.weekly_reset, WEEK),
-            BarterCycle::Unknown => continue,
-        };
-        let reset = next_reset(told, period, now);
-        if reset <= 0.0 {
-            continue;
-        }
-        for pr in shop
-            .products
-            .iter()
-            .filter(|x| tracked.contains(&x.key) && x.limit > 0)
-        {
-            // On sale when the stock comes back.
-            if (pr.start > 0.0 && pr.start > reset) || (pr.end > 0.0 && pr.end <= reset) {
-                continue;
-            }
-            let Some(last) = used(pr) else { continue };
-            let n = last
-                .filter(|(at, _)| *at >= reset - period)
-                .map_or(0, |(_, n)| n);
-            if n >= pr.limit {
-                let item = if pr.item.is_empty() {
-                    format!("#{}", pr.key)
-                } else {
-                    pr.item.clone()
-                };
-                by_reset
-                    .entry(reset as i64)
-                    .or_default()
-                    .push(if pr.amount > 1 {
-                        format!("{item} ×{}", pr.amount)
-                    } else {
-                        item
-                    });
-            }
-        }
-    }
-    by_reset
 }
 
 /// One notice per reset; `who` is the character's key and `name` its name, both empty for the account (no character's
 /// key is empty: the account's notice key is its own).
 fn push_restock(
-    by_reset: HashMap<i64, Vec<String>>,
+    by_reset: HashMap<i64, Vec<&crate::game::BarterProduct>>,
     who: &str,
     name: &str,
     out: &mut Vec<Planned>,
 ) {
-    for (reset, mut items) in by_reset {
-        items.dedup();
+    for (reset, products) in by_reset {
+        let mut items: Vec<Got> = products
+            .iter()
+            .map(|pr| Got {
+                item: (!pr.item.is_empty()).then(|| pr.item.clone()),
+                amount: pr.amount,
+            })
+            .collect();
+        // The same item from two products is said once; two not known may be two items, so both are said.
+        items.dedup_by(|a, b| a.item.is_some() && a == b);
         let at = reset as f64;
         out.push(Planned {
             key: format!("barter:{who}:{reset}"),
@@ -675,7 +520,7 @@ fn quests(p: &Progress, names: &GameNames, lead: f64, out: &mut Vec<Planned>) {
             .flatten()
             .filter(|q| q.status == QuestStatus::Accepted && !q.rewarded && q.deadline > 0.0)
         {
-            let title = game_text(
+            let title = rules::game_text(
                 if q.title.is_empty() {
                     &q.name
                 } else {
@@ -709,7 +554,7 @@ fn quests(p: &Progress, names: &GameNames, lead: f64, out: &mut Vec<Planned>) {
                 out,
                 c,
                 format!("job:{}:{}:{}", c.id, j.quest, j.deadline as i64),
-                game_text(title, names),
+                rules::game_text(title, names),
                 j.deadline,
                 lead,
                 true,
@@ -722,7 +567,7 @@ fn push_quest(
     out: &mut Vec<Planned>,
     c: &CharacterProgress,
     key: String,
-    title: String,
+    title: Text,
     deadline: f64,
     lead: f64,
     job: bool,
@@ -866,8 +711,14 @@ fn some_of(items: &[String], lang: Language) -> String {
     }
 }
 
+/// A name the game gives, or the words for one not known.
+fn named(name: &Option<String>, lang: Language) -> String {
+    name.clone()
+        .unwrap_or_else(|| text(lang, "common.nameUnknown", &[]))
+}
+
 /// Title and body of `s`, sent for `character` at `at`, in `lang` (`Auto` and `Region` must be resolved first).
-/// The texts are `notice.…` in src/locales.
+/// The texts are `notice.…` in src/locales, and the few shared with the pages (tools/gen-rust-locales.mjs).
 pub fn words(s: &Subject, character: &str, at: f64, lang: Language) -> (String, String) {
     let who = character;
     match s {
@@ -886,6 +737,7 @@ pub fn words(s: &Subject, character: &str, at: f64, lang: Language) -> (String, 
                     &[("who", who), ("facility", facility)],
                 )
             };
+            let item = named(item, lang);
             let item = [("item", item.as_str())];
             if soon {
                 let left = duration(*end - at, lang);
@@ -908,12 +760,13 @@ pub fn words(s: &Subject, character: &str, at: f64, lang: Language) -> (String, 
             end,
         } => {
             let soon = *end - at >= 60.0;
+            let item = named(item, lang);
             // The facility's name leads (the queue); without it, the last item stands for it.
-            let what = if facility.is_empty() { item } else { facility };
+            let what = if facility.is_empty() { &item } else { facility };
             let detail = text(
                 lang,
                 "notice.alteringAll.detail",
-                &[("who", who), ("count", &count.to_string()), ("item", item)],
+                &[("who", who), ("count", &count.to_string()), ("item", &item)],
             );
             if soon {
                 let left = duration(*end - at, lang);
@@ -949,7 +802,22 @@ pub fn words(s: &Subject, character: &str, at: f64, lang: Language) -> (String, 
             )
         }
         Subject::Barter { items } => {
-            let list = some_of(items, lang);
+            let items: Vec<String> = items
+                .iter()
+                .map(|g| {
+                    let name = named(&g.item, lang);
+                    if g.amount > 1 {
+                        text(
+                            lang,
+                            "common.countOf",
+                            &[("name", &name), ("n", &g.amount.to_string())],
+                        )
+                    } else {
+                        name
+                    }
+                })
+                .collect();
+            let list = some_of(&items, lang);
             // Limited per account: for whichever character is played.
             let who = if who.is_empty() {
                 text(lang, "notice.barter.accountWide", &[])
@@ -979,7 +847,10 @@ pub fn words(s: &Subject, character: &str, at: f64, lang: Language) -> (String, 
                     } else {
                         "notice.quest.title"
                     },
-                    &[("title", title)],
+                    &[(
+                        "title",
+                        &rules::plain(title, &text(lang, "notice.unknownWord", &[])),
+                    )],
                 ),
                 text(lang, "notice.endsIn.body", &[("who", who), ("when", &when)]),
             )
@@ -1228,6 +1099,7 @@ mod tests {
         AlteringFacility, AlteringQueueState, AlteringState, AlteringWorkState, ArbeitBoardState,
         ArbeitJobState, BarterPurchaseState, MissionState, QuestState, Records,
     };
+    use crate::rules::DAY;
 
     const NOW: f64 = 1_800_000_000.0;
 
@@ -1327,6 +1199,93 @@ mod tests {
 
     fn keys(p: &[Planned]) -> Vec<&str> {
         p.iter().map(|x| x.key.as_str()).collect()
+    }
+
+    #[test]
+    fn the_same_item_is_said_once_and_items_not_known_each() {
+        let product = |key: u32, item: &str| BarterProduct {
+            key,
+            item: item.into(),
+            amount: 1,
+            ..Default::default()
+        };
+        let products = [
+            product(1, "藥水"),
+            product(2, "藥水"),
+            product(3, ""),
+            product(4, ""),
+        ];
+        let mut out = vec![];
+        push_restock(
+            HashMap::from([(1_800_000_000, products.iter().collect())]),
+            "101",
+            "甲",
+            &mut out,
+        );
+        let unknown = Got {
+            item: None,
+            amount: 1,
+        };
+        assert_eq!(
+            out[0].subject,
+            Subject::Barter {
+                items: vec![
+                    Got {
+                        item: Some("藥水".into()),
+                        amount: 1
+                    },
+                    unknown.clone(),
+                    unknown
+                ]
+            }
+        );
+    }
+
+    #[test]
+    fn a_name_the_game_does_not_give_is_said_as_unknown_not_as_its_key() {
+        let barter = Subject::Barter {
+            items: vec![
+                Got {
+                    item: None,
+                    amount: 3,
+                },
+                Got {
+                    item: Some("藥水".into()),
+                    amount: 1,
+                },
+            ],
+        };
+
+        assert_eq!(
+            words(&barter, "甲", NOW, Language::ZhTw).1,
+            "甲：（名稱未知） ×3、藥水"
+        );
+        assert_eq!(
+            words(&barter, "甲", NOW, Language::Ja).1,
+            "甲：（名称不明） ×3、藥水"
+        );
+        assert_eq!(
+            words(&barter, "甲", NOW, Language::En).1,
+            "甲: (name unknown) ×3, 藥水"
+        );
+        let one = Subject::Altering {
+            item: None,
+            facility: String::new(),
+            end: NOW,
+        };
+        assert_eq!(
+            words(&one, "甲", NOW, Language::ZhTw).0,
+            "加工完成：（名稱未知）"
+        );
+        let all = Subject::AlteringAll {
+            item: None,
+            facility: String::new(),
+            count: 2,
+            end: NOW,
+        };
+        let (title, body) = words(&all, "甲", NOW, Language::En);
+        assert_eq!(title, "All processing done: (name unknown)");
+        assert_eq!(body, "甲 · 2 in all, the last (name unknown)");
     }
 
     #[test]
@@ -1529,9 +1488,6 @@ mod tests {
             (title.as_str(), body.as_str()),
             ("デイリーミッション未完了", "甲：残り1件、1時間後にリセット")
         );
-        // A reset told in the past leads to the next one.
-        assert_eq!(next_reset(NOW - 10.0, DAY, NOW), NOW - 10.0 + DAY);
-        assert_eq!(next_reset(0.0, DAY, NOW), 0.0);
     }
 
     #[test]
@@ -1585,7 +1541,10 @@ mod tests {
         assert_eq!(
             barter[0].subject,
             Subject::Barter {
-                items: vec!["藥水".into()]
+                items: vec![Got {
+                    item: Some("藥水".into()),
+                    amount: 1
+                }]
             }
         );
         assert_eq!(
@@ -1598,7 +1557,10 @@ mod tests {
         assert_eq!(
             barter[1].subject,
             Subject::Barter {
-                items: vec!["礦石 ×5".into()]
+                items: vec![Got {
+                    item: Some("礦石".into()),
+                    amount: 5
+                }]
             }
         );
         assert_eq!(
@@ -1684,6 +1646,20 @@ mod tests {
         assert_eq!(
             words(&plan[1].subject, "甲", plan[1].at, Language::En).0,
             "Part-time job ending soon: 送信"
+        );
+        // A marker not known: the word for one, in the device's language.
+        let unknown = Subject::Quest {
+            title: rules::game_text("找%item,X%", &names()),
+            deadline: NOW,
+            job: false,
+        };
+        assert_eq!(
+            words(&unknown, "甲", NOW, Language::ZhTw).0,
+            "任務快結束：找（不明）"
+        );
+        assert_eq!(
+            words(&unknown, "甲", NOW, Language::En).0,
+            "Quest ending soon: 找(unknown)"
         );
     }
 

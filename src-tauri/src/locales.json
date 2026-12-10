@@ -1,5 +1,7 @@
 {
   "zh-TW": {
+    "common.countOf": "{name} ×{n}",
+    "common.nameUnknown": "（名稱未知）",
     "notice.altering.done": "加工完成：{item}",
     "notice.altering.place": "{who}・{facility}",
     "notice.altering.soon": "加工即將完成：{item}",
@@ -25,6 +27,7 @@
     "notice.quest.title": "任務快結束：{title}",
     "notice.test.body": "通知會像這樣顯示。",
     "notice.test.title": "MMK 通知",
+    "notice.unknownWord": "（不明）",
     "notice.weekly.title": "每週任務還沒完成",
     "tray.copy": "複製網址",
     "tray.off": "遠端檢視未開啟",
@@ -33,6 +36,8 @@
     "tray.show": "顯示視窗"
   },
   "ja": {
+    "common.countOf": "{name} ×{n}",
+    "common.nameUnknown": "（名称不明）",
     "notice.altering.done": "加工完了：{item}",
     "notice.altering.place": "{who}・{facility}",
     "notice.altering.soon": "まもなく加工完了：{item}",
@@ -58,6 +63,7 @@
     "notice.quest.title": "クエスト期限間近：{title}",
     "notice.test.body": "通知はこのように表示されます。",
     "notice.test.title": "MMK の通知",
+    "notice.unknownWord": "（不明）",
     "notice.weekly.title": "ウィークリーミッション未完了",
     "tray.copy": "URLをコピー",
     "tray.off": "リモート表示はオフです",
@@ -66,6 +72,8 @@
     "tray.show": "ウィンドウを表示"
   },
   "en": {
+    "common.countOf": "{name} ×{n}",
+    "common.nameUnknown": "(name unknown)",
     "notice.altering.done": "Processing done: {item}",
     "notice.altering.place": "{who} · {facility}",
     "notice.altering.soon": "Processing almost done: {item}",
@@ -91,6 +99,7 @@
     "notice.quest.title": "Quest ending soon: {title}",
     "notice.test.body": "Notifications look like this.",
     "notice.test.title": "MMK notification",
+    "notice.unknownWord": "(unknown)",
     "notice.weekly.title": "Weekly missions unfinished",
     "tray.copy": "Copy address",
     "tray.off": "Remote view is off",

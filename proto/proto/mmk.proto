@@ -312,8 +312,8 @@ message GameData {
   // Words the game puts in a quest's text as `%kind,args%` markers, as it shows them: keyed `world,<area>` (a town's
   // or field's name) and `fakeitem,<id>` (a quest item's name). Since contract 1.20.
   map<string, string> quest_words = 43;
-  // The side quests' categories (the client's QuestSideCategory: Epic, Character, Guide, Field, Encounter, Event,
-  // Repeat, Hidden, Normal), by the quest's UniqueName (QuestState.name). Since contract 1.20.
+  // The side quests' categories (Epic, Character, Guide, Field, Encounter, Event, Repeat, Hidden, Normal), by the
+  // quest's name (QuestState.name). Since contract 1.20.
   map<string, string> quest_categories = 44;
   // The NPCs' portraits (icon names, `IconKind::Npc`) by the key the client gives an NPC: the key an internal name
   // makes (the same as of items; see the core), so a quest's or job's giver finds its portrait. Since contract 1.20.
@@ -995,15 +995,15 @@ message GearEffect {
 enum GearEffectKind {
   // Not worked into damage: shown as words.
   GEAR_EFFECT_UNSPECIFIED = 0;
-  // Attack power ×(1 + value) (AttackPowerMultiplier).
+  // Attack power ×(1 + value).
   GEAR_EFFECT_ATTACK = 1;
-  // Attack power + value (AttackPower).
+  // Attack power + value.
   GEAR_EFFECT_ATTACK_FLAT = 2;
-  // Damage dealt + value (DamageMultiplier).
+  // Damage dealt + value.
   GEAR_EFFECT_DAMAGE = 3;
-  // Final damage ×(1 + value) (MultiplicativeDamageAmplification).
+  // Final damage ×(1 + value).
   GEAR_EFFECT_FINAL = 4;
-  // Critical rate + value, and the critical hit's extra (CriticalRate, CriticalDamageAmplification).
+  // Critical rate + value, and the critical hit's extra.
   GEAR_EFFECT_CRIT_RATE = 5;
   GEAR_EFFECT_CRIT_DAMAGE = 6;
   // Damage of Powerful and of Rapid hits + value.
@@ -1311,11 +1311,11 @@ message QuestBoard {
 }
 
 message QuestState {
-  // Its active quest (instance) and its quest (QuestStaticDataId).
+  // Its active quest (instance) and its quest.
   uint64 instance = 1;
   uint64 quest = 2;
   QuestKind kind = 3;
-  // The client's own name for it (UniqueName).
+  // The client's own name for it.
   string name = 4;
   // As the game told them (they may hold the game's own markers: %npc,...%, $world,...$, <color>).
   string title = 5;

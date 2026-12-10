@@ -5,12 +5,14 @@ import type { TimelineDetail } from '@/types'
 type P = [number, number, number, number]
 const detail = (skills: Record<number, P[]>, o: Partial<TimelineDetail> = {}): TimelineDetail => ({
   step: 1,
+  actorsLeftOut: 0,
   actors: [{ id: 1, skills: Object.entries(skills).map(([id, points]) => ({ id: +id, total: 0, points })) }],
   ...o,
 })
 /** As `cut_detail` sends it: points from `from` on, with the sums before it. */
 const cut = (from: number, skills: Record<number, [P[], [number, number]]>): TimelineDetail => ({
   step: 1,
+  actorsLeftOut: 0,
   from,
   actors: [{ id: 1, skills: Object.entries(skills).map(([id, [points, before]]) => ({ id: +id, total: 0, points, before })) }],
 })
