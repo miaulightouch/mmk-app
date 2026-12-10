@@ -446,7 +446,7 @@ impl History {
             if listed.contains(&name) {
                 continue;
             }
-            match std::fs::read(&path)
+            match crate::fs::read_file(&path)
                 .map_err(Msg::text)
                 .and_then(|b| parse(&b).map(|p| (p, b.len())))
             {
@@ -526,7 +526,7 @@ impl History {
     /// Finish the fights MMK was recording when it last ended without closing them.
     fn recover(&self) {
         for part in files_with(&self.dir, &format!(".{PART}")) {
-            let p = match std::fs::read(&part)
+            let p = match crate::fs::read_file(&part)
                 .map_err(Msg::text)
                 .and_then(|b| parse(&b))
             {
@@ -571,7 +571,7 @@ impl History {
             .collect();
         let mut done = 0;
         for (id, file) in old {
-            let read = std::fs::read(self.dir.join(&file))
+            let read = crate::fs::read_file(self.dir.join(&file))
                 .map_err(Msg::text)
                 .and_then(|b| parse(&b))
                 .and_then(|p| replay(&p));
@@ -910,7 +910,7 @@ impl History {
         else {
             return Ok(());
         };
-        let p = parse(&std::fs::read(self.dir.join(&file)).map_err(Msg::text)?)?;
+        let p = parse(&crate::fs::read_file(self.dir.join(&file)).map_err(Msg::text)?)?;
         if readable(&p).is_err() || p.meta.anonymized {
             return Ok(());
         }
@@ -1065,7 +1065,7 @@ pub struct Playable {
 
 /// Read the record file at `path` for playing it.
 pub fn playable(path: &Path) -> Result<Playable, Msg> {
-    let p = parse(&std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?)?;
+    let p = parse(&crate::fs::read_file(path).map_err(|e| format!("{}: {e}", path.display()))?)?;
     readable(&p)?;
     Ok(Playable {
         snapshot: p.snapshot,
