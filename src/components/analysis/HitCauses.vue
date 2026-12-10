@@ -255,7 +255,7 @@ function show(h: HitView) {
         </h3>
         <p flex flex-wrap gap-x-3 gap-y-0.5>
           <span v-for="[n, g] in usedBySkill(c)" :key="n" whitespace-nowrap>
-            {{ n }}<span text-muted font-mono> ×{{ g.hits }}・{{ t('analysis.stacksN', { n: g.stacks }) }}</span>
+            {{ n }}<span text-muted font-mono> ×{{ g.hits }}{{ t('common.sep') }}{{ t('analysis.stacksN', { n: g.stacks }) }}</span>
           </span>
         </p>
         <ol flex flex-col gap-0.5 max-h-40 overflow-auto>

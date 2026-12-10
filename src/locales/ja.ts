@@ -268,6 +268,7 @@ export default {
   'character.zone': 'エリア {key}',
 
   // chart
+  'chart.breakMark': '破',
   'chart.breakTime': 'ブレイク：{b}',
   'chart.moreItems': 'ほか {n} 件',
   'chart.moreSkills': 'ほか {n} スキル',
@@ -348,6 +349,7 @@ export default {
   'common.rosterHideNote': '一覧が 12 行を超えるとき、1% 未満の行を先に隠します。',
   'common.scanQrCodeAgain': 'QR コードを再スキャン',
   'common.secondsN': '{n} 秒',
+  'common.sep': '・',
   'common.share': '割合',
   'common.shopStock': 'ショップ在庫',
   'common.skill': 'スキル',

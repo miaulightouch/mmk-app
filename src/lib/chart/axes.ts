@@ -1,5 +1,6 @@
 // Parts drawn the same way by every time chart: the grid and its labels, targets broken, skill-use lanes.
 import { compact, dur } from '@/lib/format'
+import { t as text } from '@/lib/i18n'
 import { alpha, type Theme } from '@/lib/theme'
 
 /** Plot area, CSS px. */
@@ -50,7 +51,8 @@ export function drawBreaks(ctx: CanvasRenderingContext2D, breaks: [number, unkno
   ctx.textBaseline = 'top'
   ctx.font = t.uiFont
   // 破 once per cluster: not where it would overlap the last one.
-  const w = ctx.measureText('破').width + 4
+  const mark = text('chart.breakMark')
+  const w = ctx.measureText(mark).width + 4
   // Right of its line, or left of it where it would run past the plot's right edge.
   let last = -Infinity
   for (const [s] of breaks) {
@@ -63,7 +65,7 @@ export function drawBreaks(ctx: CanvasRenderingContext2D, breaks: [number, unkno
     if (x - last < w) continue
     const flip = x + w > p.right
     ctx.textAlign = flip ? 'right' : 'left'
-    ctx.fillText('破', flip ? x - 2 : x + 2, p.top)
+    ctx.fillText(mark, flip ? x - 2 : x + 2, p.top)
     last = x
   }
   ctx.setLineDash([])

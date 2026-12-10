@@ -269,6 +269,7 @@ export default {
   'character.zone': 'Zone {key}',
 
   // chart
+  'chart.breakMark': 'Brk',
   'chart.breakTime': 'Break: {b}',
   'chart.moreItems': '{n} more',
   'chart.moreSkills': '{n} more {n|skill|skills}',
@@ -349,6 +350,7 @@ export default {
   'common.rosterHideNote': 'When the roster has more than 12 rows, rows under 1% are hidden first.',
   'common.scanQrCodeAgain': 'Scan the QR code again',
   'common.secondsN': '{n} s',
+  'common.sep': ' · ',
   'common.share': 'Share',
   'common.shopStock': 'Shop stock',
   'common.skill': 'Skill',
