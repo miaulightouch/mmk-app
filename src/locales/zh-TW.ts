@@ -184,6 +184,7 @@ const zhTW = {
   'barter.holdingUnknown': '還不知道持有量：{names}',
   'barter.layout': '排列方式',
   'barter.layoutChoice': '排列方式：地區／自由',
+  'barter.leftUnknown': '?/{limit}',
   'barter.limitPerAccount': '每個帳號限購 {n} 次',
   'barter.limitPerCharacter': '每個角色限購 {n} 次',
   'barter.missingMaterials': '缺少的材料',

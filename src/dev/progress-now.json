@@ -1,0 +1,721 @@
+{
+  "at": 1800000000.0,
+  "characters": [
+    {
+      "id": "81604378624",
+      "daily": {
+        "rows": [
+          {
+            "key": 101,
+            "count": 1,
+            "goal": 1,
+            "done": true,
+            "rewarded": true,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 102,
+            "count": 3,
+            "goal": 3,
+            "done": true,
+            "rewarded": true,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 103,
+            "count": 5,
+            "goal": 5,
+            "done": true,
+            "rewarded": true,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 104,
+            "count": 7,
+            "goal": 7,
+            "done": true,
+            "rewarded": true,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 105,
+            "count": 1,
+            "goal": 1,
+            "done": true,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 106,
+            "count": 3,
+            "goal": 3,
+            "done": true,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 107,
+            "count": 0,
+            "goal": 5,
+            "done": false,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 108,
+            "count": 1,
+            "goal": 7,
+            "done": false,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 109,
+            "count": 0,
+            "goal": 1,
+            "done": false,
+            "rewarded": false,
+            "membership": 1,
+            "locked": true
+          },
+          {
+            "key": 110,
+            "count": 1,
+            "goal": 3,
+            "done": false,
+            "rewarded": false,
+            "membership": 1,
+            "locked": true
+          }
+        ],
+        "reset": 1800050400.0,
+        "stale": false
+      },
+      "weekly": {
+        "rows": [
+          {
+            "key": 201,
+            "count": 3,
+            "goal": 3,
+            "done": true,
+            "rewarded": true,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 202,
+            "count": 8,
+            "goal": 8,
+            "done": true,
+            "rewarded": true,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 203,
+            "count": 13,
+            "goal": 13,
+            "done": true,
+            "rewarded": true,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 204,
+            "count": 3,
+            "goal": 3,
+            "done": true,
+            "rewarded": true,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 205,
+            "count": 8,
+            "goal": 8,
+            "done": true,
+            "rewarded": true,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 206,
+            "count": 1,
+            "goal": 13,
+            "done": false,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 207,
+            "count": 2,
+            "goal": 3,
+            "done": false,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 208,
+            "count": 3,
+            "goal": 8,
+            "done": false,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 209,
+            "count": 4,
+            "goal": 13,
+            "done": false,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 210,
+            "count": 3,
+            "goal": 3,
+            "done": true,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 211,
+            "count": 6,
+            "goal": 8,
+            "done": false,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 212,
+            "count": 7,
+            "goal": 13,
+            "done": false,
+            "rewarded": false,
+            "membership": 1,
+            "locked": true
+          }
+        ],
+        "reset": 1800309600.0,
+        "stale": false
+      },
+      "quests": [
+        {
+          "quest": 1101,
+          "instance": 11,
+          "kind": "main",
+          "status": "accepted",
+          "phase": "accepted",
+          "title": [
+            {
+              "text": "主線任務甲"
+            }
+          ],
+          "description": [
+            {
+              "text": "向商人甲打聽消息。"
+            }
+          ],
+          "npc": "商人甲",
+          "stepTitle": [
+            {
+              "text": "第一步"
+            }
+          ],
+          "objectives": [
+            {
+              "text": [
+                {
+                  "text": "收集素材"
+                }
+              ],
+              "count": 3,
+              "goal": 5,
+              "done": false
+            },
+            {
+              "text": [
+                {
+                  "text": "與商人甲對話"
+                }
+              ],
+              "count": 0,
+              "goal": 1,
+              "done": false
+            }
+          ],
+          "icon": "npca",
+          "deadline": 0.0,
+          "expired": false,
+          "repeatable": false,
+          "rewarded": false,
+          "filter": null
+        },
+        {
+          "quest": 1102,
+          "instance": 12,
+          "kind": "side",
+          "status": "accepted",
+          "phase": "ready",
+          "title": [
+            {
+              "text": "支線任務乙"
+            }
+          ],
+          "description": [],
+          "npc": "商人甲",
+          "stepTitle": [],
+          "objectives": [
+            {
+              "text": [
+                {
+                  "text": "擊敗怪物"
+                }
+              ],
+              "count": 5,
+              "goal": 5,
+              "done": true
+            }
+          ],
+          "icon": "npca",
+          "deadline": 1800010800.0,
+          "expired": false,
+          "repeatable": true,
+          "rewarded": false,
+          "filter": "guide"
+        },
+        {
+          "quest": 1103,
+          "instance": 13,
+          "kind": "side",
+          "status": "open",
+          "phase": "open",
+          "title": [
+            {
+              "text": "支線任務丙"
+            }
+          ],
+          "description": [
+            {
+              "text": "聽商人甲的故事"
+            }
+          ],
+          "npc": "商人甲",
+          "stepTitle": [],
+          "objectives": [],
+          "icon": "npca",
+          "deadline": 0.0,
+          "expired": false,
+          "repeatable": false,
+          "rewarded": false,
+          "filter": "repeat"
+        },
+        {
+          "quest": 1104,
+          "instance": 14,
+          "kind": "lowMain",
+          "status": "done",
+          "phase": "done",
+          "title": [
+            {
+              "text": "每週目標丁"
+            }
+          ],
+          "description": [],
+          "npc": "",
+          "stepTitle": [],
+          "objectives": [],
+          "icon": "",
+          "deadline": 0.0,
+          "expired": false,
+          "repeatable": false,
+          "rewarded": true,
+          "filter": null
+        }
+      ],
+      "arbeit": {
+        "rows": [
+          {
+            "quest": 1,
+            "title": [
+              {
+                "text": "兼職甲"
+              }
+            ],
+            "npc": "商人甲",
+            "npcIcon": "npca",
+            "place": "村莊",
+            "spot": "NpcA",
+            "reward": "",
+            "kind": "basic",
+            "difficulty": "easy",
+            "status": "accepted",
+            "rewarded": false,
+            "deadline": 1800007200.0,
+            "expired": false
+          },
+          {
+            "quest": 2,
+            "title": [
+              {
+                "text": "兼職乙"
+              }
+            ],
+            "npc": "商人甲",
+            "npcIcon": "npca",
+            "place": "城市",
+            "spot": "NpcA",
+            "reward": "",
+            "kind": "basic",
+            "difficulty": "hard",
+            "status": "open",
+            "rewarded": false,
+            "deadline": 0.0,
+            "expired": false
+          },
+          {
+            "quest": 3,
+            "title": [
+              {
+                "text": "兼職丙"
+              }
+            ],
+            "npc": "商人甲",
+            "npcIcon": "npca",
+            "place": "村莊",
+            "spot": "NpcA",
+            "reward": "",
+            "kind": "special",
+            "difficulty": "normal",
+            "status": "done",
+            "rewarded": true,
+            "deadline": 0.0,
+            "expired": false
+          }
+        ],
+        "done": 1,
+        "next": 1800039600.0,
+        "stale": false
+      },
+      "shops": [
+        {
+          "shop": 900,
+          "rows": [
+            {
+              "key": 1001,
+              "left": 2
+            },
+            {
+              "key": 1002,
+              "left": 0
+            },
+            {
+              "key": 1003,
+              "left": 1
+            }
+          ],
+          "reset": 1800309600.0
+        },
+        {
+          "shop": 901,
+          "rows": [
+            {
+              "key": 1101,
+              "left": 5
+            }
+          ],
+          "reset": 1800309600.0
+        },
+        {
+          "shop": 902,
+          "rows": [
+            {
+              "key": 2001,
+              "left": 0
+            },
+            {
+              "key": 2002,
+              "left": 3
+            }
+          ],
+          "reset": 1800050400.0
+        }
+      ]
+    },
+    {
+      "id": "81604378625",
+      "daily": {
+        "rows": [
+          {
+            "key": 101,
+            "count": 0,
+            "goal": 1,
+            "done": false,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 102,
+            "count": 0,
+            "goal": 3,
+            "done": false,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 103,
+            "count": 0,
+            "goal": 5,
+            "done": false,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 104,
+            "count": 0,
+            "goal": 7,
+            "done": false,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 105,
+            "count": 0,
+            "goal": 1,
+            "done": false,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 106,
+            "count": 0,
+            "goal": 3,
+            "done": false,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 107,
+            "count": 0,
+            "goal": 5,
+            "done": false,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 108,
+            "count": 0,
+            "goal": 7,
+            "done": false,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 109,
+            "count": 0,
+            "goal": 1,
+            "done": false,
+            "rewarded": false,
+            "membership": 1,
+            "locked": true
+          },
+          {
+            "key": 110,
+            "count": 0,
+            "goal": 3,
+            "done": false,
+            "rewarded": false,
+            "membership": 1,
+            "locked": true
+          }
+        ],
+        "reset": 1800050400.0,
+        "stale": true
+      },
+      "weekly": {
+        "rows": [
+          {
+            "key": 201,
+            "count": 0,
+            "goal": 3,
+            "done": false,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 202,
+            "count": 1,
+            "goal": 8,
+            "done": false,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 203,
+            "count": 2,
+            "goal": 13,
+            "done": false,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 204,
+            "count": 3,
+            "goal": 3,
+            "done": true,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 205,
+            "count": 4,
+            "goal": 8,
+            "done": false,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 206,
+            "count": 5,
+            "goal": 13,
+            "done": false,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 207,
+            "count": 3,
+            "goal": 3,
+            "done": true,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 208,
+            "count": 7,
+            "goal": 8,
+            "done": false,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 209,
+            "count": 8,
+            "goal": 13,
+            "done": false,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 210,
+            "count": 3,
+            "goal": 3,
+            "done": true,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 211,
+            "count": 8,
+            "goal": 8,
+            "done": true,
+            "rewarded": false,
+            "membership": 0,
+            "locked": false
+          },
+          {
+            "key": 212,
+            "count": 11,
+            "goal": 13,
+            "done": false,
+            "rewarded": false,
+            "membership": 1,
+            "locked": true
+          }
+        ],
+        "reset": 1800309600.0,
+        "stale": false
+      },
+      "quests": null,
+      "arbeit": null,
+      "shops": [
+        {
+          "shop": 900,
+          "rows": [
+            {
+              "key": 1001,
+              "left": 2
+            },
+            {
+              "key": 1002,
+              "left": 2
+            },
+            {
+              "key": 1003,
+              "left": 1
+            }
+          ],
+          "reset": 1800309600.0
+        },
+        {
+          "shop": 901,
+          "rows": [
+            {
+              "key": 1101,
+              "left": 5
+            }
+          ],
+          "reset": 1800309600.0
+        },
+        {
+          "shop": 902,
+          "rows": [
+            {
+              "key": 2001,
+              "left": 1
+            },
+            {
+              "key": 2002,
+              "left": 3
+            }
+          ],
+          "reset": 1800050400.0
+        }
+      ]
+    }
+  ],
+  "memberships": [],
+  "unknownMarkers": {}
+}

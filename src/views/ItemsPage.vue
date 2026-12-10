@@ -7,7 +7,6 @@ import { iconUrl } from '@/lib/backend'
 import { type Place, heldItems, known, loadShare, loadText } from '@/lib/character'
 import { useCurrentCharacter } from '@/lib/currentCharacter'
 import { N, t, type Key } from '@/lib/i18n'
-import { questText } from '@/lib/quests'
 import { tileStyle } from '@/lib/rarity'
 import { useNamesStore } from '@/stores/names'
 
@@ -31,9 +30,8 @@ const TABS: { key: Place; text: Key }[] = [
   { key: 'characterStorage', text: N('items.characterStorage') },
 ]
 const items = computed(() => heldItems(records.value?.inventory, tab.value, names.names.items ?? {}))
-/** As the game shows it: a name can hold the game's markers (a rune's tier). */
-const shown = (x: string) => questText(x, names.names.npcs, names.names.questWords ?? {})
-const itemName = (x: { key: number; name: string }) => shown(x.name) || t('items.itemLabel', { key: x.key })
+/** As the game shows it (the app fills in the game's markers in it; empty: a marker it could not, or no name). */
+const itemName = (x: { key: number; name: string }) => x.name || t('items.itemLabel', { key: x.key })
 
 /** How full the place shown is (the character's bag and storages as last told; none told: not shown). */
 const load = computed(() => {

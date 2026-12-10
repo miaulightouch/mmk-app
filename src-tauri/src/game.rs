@@ -536,7 +536,7 @@ pub struct AlteringItem {
 
 /// One NPC's barter shop.
 #[derive(Default, Debug, Clone, serde::Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, derive(ts_rs::TS, serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub struct BarterShop {
     /// Tells the shop apart (the game's key); the page keeps which ones it follows by it.
@@ -554,7 +554,7 @@ pub struct BarterShop {
 
 /// How often a barter shop's stock comes back.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, derive(ts_rs::TS, serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub enum BarterCycle {
     #[default]
@@ -565,7 +565,7 @@ pub enum BarterCycle {
 
 /// Who a purchase limit counts for.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, derive(ts_rs::TS, serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub enum BarterScope {
     #[default]
@@ -575,7 +575,7 @@ pub enum BarterScope {
 }
 
 #[derive(Default, Debug, Clone, serde::Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, derive(ts_rs::TS, serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub struct BarterProduct {
     /// As in `BarterPurchaseState.product`.
@@ -605,7 +605,7 @@ pub struct BarterProduct {
 
 /// A part-time job as the client describes it.
 #[derive(Default, Debug, Clone, serde::Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, derive(ts_rs::TS, serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub struct ArbeitInfo {
     /// As the game shows it (it may hold the game's own `$...$` markers).
@@ -643,7 +643,7 @@ pub struct PlaceBook {
 
 /// A part-time job's kind (`dayOfWeek`: offered on given days of the week).
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, derive(ts_rs::TS, serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub enum ArbeitKind {
     #[default]
@@ -654,7 +654,7 @@ pub enum ArbeitKind {
 }
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, derive(ts_rs::TS, serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub enum ArbeitDifficulty {
     #[default]
@@ -750,7 +750,7 @@ pub struct RaidInfo {
 
 /// A daily or weekly mission as the client describes it.
 #[derive(Default, Debug, Clone, serde::Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, derive(ts_rs::TS, serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub struct MissionInfo {
     pub title: String,

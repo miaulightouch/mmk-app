@@ -184,6 +184,7 @@ export default {
   'barter.holdingUnknown': '所持数がまだ不明：{names}',
   'barter.layout': '並び方',
   'barter.layoutChoice': '並び方：エリア／自由',
+  'barter.leftUnknown': '?/{limit}',
   'barter.limitPerAccount': 'アカウントごとに {n} 回まで',
   'barter.limitPerCharacter': 'キャラクターごとに {n} 回まで',
   'barter.missingMaterials': '不足している素材',

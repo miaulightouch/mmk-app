@@ -3,24 +3,32 @@
 import { useIntervalFn } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { type Ref, computed, ref, watch } from 'vue'
-import { type Need, type ShopStock, heldIn, itemIndex, needs, shopStock, sortShops } from '@/lib/barter'
+import { type Need, type ShopStock, heldIn, itemIndex, needs, shopView, sortShops } from '@/lib/barter'
 import { defaultPicks, expand, keptPicks, recipeId, recipeIndex } from '@/lib/recipes'
 import { useBarterStore } from '@/stores/barter'
 import { useNamesStore } from '@/stores/names'
+import { useProgressNow } from '@/stores/progressNow'
 import type { CharacterProgress } from '@/types'
 
-export function useBarterNeeds(char: Ref<CharacterProgress | undefined>, chars: Ref<CharacterProgress[]>) {
+export function useBarterNeeds(char: Ref<CharacterProgress | undefined>) {
   const names = useNamesStore()
   const { tracked, order, needOrder, expand: expanding, recipePick } = storeToRefs(useBarterStore())
+  /** What is left in the shops for the character, as it stands now by the game's rules (worked out by the app). */
+  const standing = useProgressNow()
+  /** Now, for the recipes open (asked again every half minute). */
   const now = ref(Date.now() / 1000)
   useIntervalFn(() => (now.value = Date.now() / 1000), 30_000)
 
   const stocks = computed<ShopStock[]>(() => {
-    const c = char.value
+    const c = standing.of(char.value?.id)
     if (!c) return []
     const only = new Set(tracked.value)
-    const list = names.names.barterShops
-      .map((s) => shopStock(c, s, now.value, only, chars.value))
+    const shops = new Map(names.names.barterShops.map((s) => [s.key, s]))
+    const list = c.shops
+      .flatMap((x) => {
+        const shop = shops.get(x.shop)
+        return shop ? [shopView(x, shop, only)] : []
+      })
       .filter((x) => x.rows.length)
       .map((x) => ({ ...x, key: x.shop.key }))
     return sortShops(list, order.value)

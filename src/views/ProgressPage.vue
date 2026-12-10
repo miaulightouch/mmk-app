@@ -5,7 +5,8 @@
 // Missions that need a membership are marked, and can be left out. When it was last heard goes in the top bar.
 import { useIntervalFn } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { accountMemberships, missionList, until, type Kind } from '@/lib/missions'
+import { missionView, until, type Kind } from '@/lib/missions'
+import { useProgressNow } from '@/stores/progressNow'
 import { abyssWeek, blackHoles, raidRows, summonBarrier } from '@/lib/records'
 import { iconUrl } from '@/lib/backend'
 import PageMeta from '@/components/PageMeta.vue'
@@ -124,18 +125,14 @@ const noMembership = computed({
 const chars = computed(() => store.progress.characters)
 const { pick, char } = usePickedCharacter(chars)
 
-/** The account's, from whichever character told them last. */
-const memberships = computed(() => accountMemberships(chars.value))
+/** How the picked character's missions stand now, by the game's rules (worked out by the app). */
+const standing = useProgressNow()
+const charNow = computed(() => standing.of(char.value?.id))
 
 /** Some mission needs a membership the account does not have: only then can they be left out. */
 const lacking = computed(() => {
-  const c = char.value
-  if (!c) return false
-  return KINDS.some((k) =>
-    missionList(c, k.kind, names.names.missions, now.value, { memberships: memberships.value }).rows.some(
-      (m) => m.locked,
-    ),
-  )
+  const c = charNow.value
+  return !!c && KINDS.some((k) => c[k.kind].rows.some((m) => m.locked))
 })
 
 const KINDS: { kind: Kind; title: Key }[] = [
@@ -144,13 +141,11 @@ const KINDS: { kind: Kind; title: Key }[] = [
 ]
 const lists = computed(() => {
   const c = char.value
-  if (!c) return []
+  const cn = charNow.value
+  if (!c || !cn) return []
   return KINDS.map((k) => ({
     ...k,
-    list: missionList(c, k.kind, names.names.missions, now.value, {
-      noMembership: lacking.value && noMembership.value,
-      memberships: memberships.value,
-    }),
+    list: missionView(cn[k.kind], names.names.missions, lacking.value && noMembership.value),
     milestones: k.kind === 'daily' ? c.dailyMilestones : c.weeklyMilestones,
   })).map((l) => ({ ...l, breakAt: membershipBreak(l.list.rows) }))
 })
@@ -181,8 +176,10 @@ const records = computed(() => {
   if (!c || !r) return null
   const n = names.names
   // Past a reset the character has not been on since: what was done before it does not count.
-  const daily = c.dailyReset > 0 && now.value >= c.dailyReset
-  const weekly = c.weeklyReset > 0 && now.value >= c.weeklyReset
+  const cn = charNow.value
+  if (!cn) return null
+  const daily = cn.daily.stale
+  const weekly = cn.weekly.stale
   return {
     raids: raidRows(r, n, now.value),
     abyss: abyssWeek(r, n, now.value, weekly),

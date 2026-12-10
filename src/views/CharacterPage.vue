@@ -14,7 +14,6 @@ import { iconUrl } from '@/lib/backend'
 import { LEFT, type Place, RIGHT, SLOT_NAMES, column, known, others, wallet } from '@/lib/character'
 import { t } from '@/lib/i18n'
 import { useCurrentCharacter } from '@/lib/currentCharacter'
-import { questText } from '@/lib/quests'
 import { tileStyle } from '@/lib/rarity'
 import { useNamesStore } from '@/stores/names'
 import { usePrefsStore } from '@/stores/prefs'
@@ -56,8 +55,7 @@ const dyeUnknown = (g: Gear) => {
   return !g.dye && !!n && names.dyeUnknown.has(n)
 }
 /** The wallet: the moneys chosen to show (here, or on the settings page), as the game names them. */
-const shown = (x: string) => questText(x, names.names.npcs, names.names.questWords ?? {})
-const moneyName = (m: { money: number; name: string }) => shown(m.name) || t('common.currencyLabel', { key: m.money })
+const moneyName = (m: { money: number; name: string }) => m.name || t('common.currencyLabel', { key: m.money })
 const moneyIcon = (m: { icon: string; rune: boolean }) => {
   const url = names.iconsReady && m.icon ? iconUrl(m.rune ? 'rune' : 'item', m.icon) : undefined
   return url && !broken.value.has(url) ? url : undefined

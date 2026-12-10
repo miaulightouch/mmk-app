@@ -185,6 +185,7 @@ export default {
   'barter.holdingUnknown': 'Amount held not known yet: {names}',
   'barter.layout': 'Layout',
   'barter.layoutChoice': 'Layout: area / free',
+  'barter.leftUnknown': '?/{limit}',
   'barter.limitPerAccount': 'Limit {n} per account',
   'barter.limitPerCharacter': 'Limit {n} per character',
   'barter.missingMaterials': 'Materials short',

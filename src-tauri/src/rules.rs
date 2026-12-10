@@ -854,6 +854,76 @@ pub fn shown_names(mut names: GameNames) -> GameNames {
     names
 }
 
+/// The dev server's and the e2e tests' `progress_now` (src/dev/fixture.ts): what these rules make of the sample
+/// progress (src/dev/progress.ts) at a fixed moment, written to src/dev/progress-now.json from the sample as
+/// src/dev/rules-input.json holds it (`npm run fixture:rules`), so the fake backend shows what the app would and holds
+/// no copy of the rules. A test fails when either file is out of date.
+#[cfg(test)]
+mod fixture {
+    use super::*;
+    use crate::game::{ArbeitInfo, BarterShop, MissionInfo};
+    use std::path::PathBuf;
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Names {
+        missions: HashMap<u32, MissionInfo>,
+        barter_shops: Vec<BarterShop>,
+        npcs: HashMap<String, String>,
+        quest_words: HashMap<String, String>,
+        quest_categories: HashMap<String, String>,
+        arbeits: HashMap<u64, ArbeitInfo>,
+        arbeit_renew_minutes: u32,
+    }
+
+    #[derive(Deserialize)]
+    struct Input {
+        at: f64,
+        progress: Progress,
+        names: Names,
+    }
+
+    fn dev(file: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src/dev").join(file)
+    }
+
+    fn made() -> String {
+        let input: Input =
+            serde_json::from_slice(&std::fs::read(dev("rules-input.json")).expect("rules-input.json"))
+                .expect("rules-input.json");
+        let n = input.names;
+        let names = GameNames {
+            missions: n.missions,
+            barter_shops: n.barter_shops,
+            npcs: n.npcs,
+            quest_words: n.quest_words,
+            quest_categories: n.quest_categories,
+            arbeits: n.arbeits,
+            arbeit_renew_minutes: n.arbeit_renew_minutes,
+            ..Default::default()
+        };
+        let mut s = serde_json::to_string_pretty(&progress_now(&input.progress, &names, input.at))
+            .expect("progress_now");
+        s.push('\n');
+        s
+    }
+
+    #[test]
+    fn the_fake_backend_s_progress_now_is_what_the_rules_make_of_the_sample() {
+        let kept = std::fs::read_to_string(dev("progress-now.json")).expect("progress-now.json");
+        assert!(
+            kept.replace("\r\n", "\n") == made(),
+            "src/dev/progress-now.json is out of date: npm run fixture:rules"
+        );
+    }
+
+    #[test]
+    #[ignore = "writes src/dev/progress-now.json (npm run fixture:rules)"]
+    fn write_progress_now() {
+        std::fs::write(dev("progress-now.json"), made()).expect("progress-now.json");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1160,6 +1230,19 @@ mod tests {
             )
             .is_empty()
         );
+    }
+
+    #[test]
+    fn a_weekly_shop_follows_the_weekly_reset() {
+        let mut n = shop_names();
+        n.barter_shops[0].cycle = BarterCycle::Weekly;
+        let now = 100.0 * DAY;
+        let mut a = bought("a", 101.0 * DAY, &[(2, now - 3.0 * DAY, 1)]);
+        a.weekly_reset = 102.0 * DAY;
+        let s = shop_stocks(&a, &HashMap::new(), &n, now);
+        assert_eq!(s[0].reset, 102.0 * DAY);
+        // Bought five days before the reset: in this week's cycle, though before the day's.
+        assert_eq!(s[0].rows[1].left, Some(2));
     }
 
     #[test]

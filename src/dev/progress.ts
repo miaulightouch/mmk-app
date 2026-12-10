@@ -532,3 +532,27 @@ export const SAMPLE_BARTER_SHOPS: BarterShop[] = SAMPLE_RAW.map((x, i) => ({
     priceMoney: 0,
   })),
 }))
+
+/** The moment the fake backend's `progress_now` is made at (src/dev/progress-now.json): moved to now when served. */
+export const RULES_AT = 1_800_000_000
+
+/** What the game's rules (src-tauri/src/rules.rs) take of the samples: the progress at `RULES_AT` and the names the
+ * fake backend's `game_names` gives them. Kept as src/dev/rules-input.json (`npm run fixture:rules`). */
+export function rulesInput() {
+  return {
+    at: RULES_AT,
+    progress: sampleProgress(RULES_AT),
+    names: {
+      missions: SAMPLE_MISSIONS,
+      barterShops: SAMPLE_BARTER_SHOPS,
+      npcs: SAMPLE_RECORD_NAMES.npcs,
+      questWords: {},
+      questCategories: SAMPLE_RECORD_NAMES.questCategories,
+      arbeits: SAMPLE_RECORD_NAMES.arbeits as GameNames['arbeits'],
+      arbeitRenewMinutes: SAMPLE_RECORD_NAMES.arbeitRenewMinutes,
+    } satisfies Pick<
+      GameNames,
+      'missions' | 'barterShops' | 'npcs' | 'questWords' | 'questCategories' | 'arbeits' | 'arbeitRenewMinutes'
+    >,
+  }
+}
