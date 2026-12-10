@@ -69,6 +69,10 @@ const palette = {
   // The minimap's marks: chests and quest orbs.
   chest: tw.amber[500],
   orb: tw.sky[400],
+  // The game's own character HUD (the round portrait at the top left of the screen), sampled from a TW screenshot
+  // (12/10): its level disc, and the dark frame around the portrait. Not palette colors: they are the game's.
+  'hud-level': '#42d3ff',
+  'hud-frame': '#1d2229',
   // Series: actors in this order (our own character is `self`), and a fight's skills; `series-other` for the rest.
   series: {
     1: tw.amber[400],
