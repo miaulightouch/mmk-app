@@ -1,5 +1,5 @@
 // An icon that did not load is not asked for on every tile, but is asked for again after a while, longer each time it
-// fails again, and from the start once it loads (the names store, `IconImg`).
+// fails again, and from the start once it loads (the names store, `IconOrSlot`).
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 

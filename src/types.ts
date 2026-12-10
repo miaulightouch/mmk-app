@@ -2462,7 +2462,7 @@ export type Character = {
  * What the last look for an update found. Kept here, so a window made again (from the tray) shows it
  * without looking again.
  */
-export type UpdateState = {
+export type UpdaterState = {
   /**
    * A newer version on offer.
    */
