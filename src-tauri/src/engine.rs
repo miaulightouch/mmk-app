@@ -739,9 +739,28 @@ impl Ctx {
                 if let Some(w) = (c.world || c.closed).then(|| dec.resume_state()).flatten() {
                     save_world(&self.store.lock().world(), &w);
                 }
-                if let Some(p) = applied.progress.take() {
+                if let Some(mut p) = applied.progress.take() {
+                    let path = self.store.lock().progress();
                     if applied.progress_writable {
-                        crate::progress::save(&self.store.lock().progress(), &p);
+                        crate::progress::save(&path, &p);
+                    } else {
+                        // The file could not be opened when read: try again now (outside the tracker's lock).
+                        let kept = crate::progress::load(&path);
+                        let joined = self.tracker.lock().progress.reread(kept);
+                        match joined {
+                            Some(joined) => {
+                                crate::progress::save(&path, &joined);
+                                p = joined;
+                            }
+                            None => crate::web::emit(
+                                &self.app,
+                                "problem",
+                                crate::web::Problem {
+                                    r#where: "progressUnreadable".into(),
+                                    message: path.display().to_string(),
+                                },
+                            ),
+                        }
                     }
                     crate::web::emit(&self.app, "progress", p);
                 }

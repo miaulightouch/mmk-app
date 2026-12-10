@@ -627,6 +627,18 @@ impl Book {
         !self.unreadable
     }
 
+    /// The file that could not be opened, read again: once it opens, what it holds is joined with what was told since
+    /// (each character from whichever told it last) and it may be written again. Returns what is kept now, when it may
+    /// be written.
+    pub fn reread(&mut self, kept: Kept) -> Option<Progress> {
+        if !kept.writable() {
+            return None;
+        }
+        self.unreadable = false;
+        self.progress = join(kept.progress(), std::mem::take(&mut self.progress));
+        Some(self.progress.clone())
+    }
+
     /// Write what is kept, unless the file it was read from could not be opened.
     pub fn save(&self, path: &Path) {
         if self.writable() {
@@ -762,8 +774,6 @@ impl Book {
     }
 }
 
-/// Files that could not be opened (locked for a while, no rights …) this run: their content is not known, so they are
-/// not written over (a later load that reads one takes it off).
 /// What reading the kept file found.
 #[derive(Debug, PartialEq)]
 pub enum Kept {
@@ -809,6 +819,20 @@ pub fn load(path: &Path) -> Kept {
         Ok(p) => Kept::Read(p),
         Err(e) => Kept::SetAside(crate::fs::set_aside(path, "progress", &e)),
     }
+}
+
+/// Each character's progress (found by its key) from whichever told it last.
+pub fn join(a: Progress, b: Progress) -> Progress {
+    let mut all = a.characters;
+    for c in b.characters {
+        match all.iter().position(|x| x.id == c.id) {
+            Some(i) if all[i].updated >= c.updated => {}
+            Some(i) => all[i] = c,
+            None => all.push(c),
+        }
+    }
+    all.sort_by(|x, y| y.updated.total_cmp(&x.updated));
+    Progress { characters: all }
 }
 
 /// Write what is kept (see [`Book::save`] for a book read from a file).
@@ -1011,6 +1035,29 @@ mod tests {
         b.save(&p);
         assert!(p.is_file());
     }
+    #[test]
+    fn once_the_file_opens_again_what_it_holds_is_joined_with_what_came_since() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("progress.json");
+        let mut kept = Book::default();
+        kept.event(&id(20));
+        kept.event(&missions(1.0, true, 3));
+        std::fs::create_dir(&p).unwrap();
+        let mut b = Book::new(load(&p));
+        assert!(!b.writable());
+        b.event(&id(10));
+        b.event(&missions(2.0, true, 1));
+        // Still not open: nothing to write.
+        assert_eq!(b.reread(load(&p)), None);
+        std::fs::remove_dir(&p).unwrap();
+        save(&p, &kept.progress);
+        let now = b.reread(load(&p)).unwrap();
+        assert!(b.writable());
+        let mut ids: Vec<_> = now.characters.iter().map(|c| c.id.as_str()).collect();
+        ids.sort();
+        assert_eq!(ids, ["10", "20"]);
+    }
+
     #[test]
     fn equipment_held_is_kept_with_its_place() {
         let held = |id, place: v1::ItemPlace, equipped| v1::HeldEquipment {

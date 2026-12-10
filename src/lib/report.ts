@@ -23,6 +23,11 @@ export function report(where: string, opts: { show?: boolean } = {}): (e: unknow
   }
 }
 
+/** A failure the backend tells (`problem` event): kept for the status bar like a shown `report`. */
+export function showProblem(p: { where: string; message: string }) {
+  problems.value = [...problems.value, { ...p, at: Date.now() }].slice(-KEEP)
+}
+
 export function dismissProblems() {
   problems.value = []
 }

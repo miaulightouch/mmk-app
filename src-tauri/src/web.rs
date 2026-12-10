@@ -92,6 +92,13 @@ impl Hub {
 }
 
 /// Send an event to the app's window and to web clients.
+/// A failure the user is to see (the status bar): `where` names it (a locale key on the page), `message` its detail.
+#[derive(Clone, Debug, Serialize)]
+pub struct Problem {
+    pub r#where: String,
+    pub message: String,
+}
+
 pub fn emit<S: Serialize + Clone>(app: &AppHandle, name: &str, payload: S) {
     if let Some(hub) = app.try_state::<Hub>()
         && hub.tx.receiver_count() > 0

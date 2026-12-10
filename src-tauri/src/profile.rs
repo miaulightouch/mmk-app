@@ -181,7 +181,10 @@ pub fn merge_into(from: &Path, to: &Path) -> std::io::Result<()> {
                         }
                     }
                     (into, from) => {
-                        save(&dst, &join_progress(into.progress(), from.progress()));
+                        save(
+                            &dst,
+                            &crate::progress::join(into.progress(), from.progress()),
+                        );
                         std::fs::remove_file(&src)?;
                     }
                 }
@@ -217,12 +220,20 @@ pub fn merge_into(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Move `src` to `dst`, or, when something is there already, to `aside` (`aside.2`, `.3` … when that is taken too):
+/// nothing already kept is replaced.
 fn move_or_aside(src: &Path, dst: &Path, aside: &Path) -> std::io::Result<()> {
-    let to = if dst.exists() { aside } else { dst };
+    let to = if dst.exists() {
+        crate::fs::unused(aside).ok_or_else(|| {
+            std::io::Error::other(format!("{}: too many kept already", aside.display()))
+        })?
+    } else {
+        dst.to_path_buf()
+    };
     if let Some(p) = to.parent() {
         std::fs::create_dir_all(p)?;
     }
-    std::fs::rename(src, to)
+    std::fs::rename(src, &to)
 }
 
 /// Fights of two folders in one: the files moved, the indexes joined (a fight file is named by its start and id,
@@ -291,23 +302,6 @@ fn merge_chat(from: &Path, to: &Path) -> std::io::Result<()> {
     }
     let _ = std::fs::remove_dir(from);
     Ok(())
-}
-
-/// Each character's progress from whichever told it last.
-fn join_progress(
-    a: crate::progress::Progress,
-    b: crate::progress::Progress,
-) -> crate::progress::Progress {
-    let mut all = a.characters;
-    for c in b.characters {
-        match all.iter().position(|x| x.id == c.id) {
-            Some(i) if all[i].updated >= c.updated => {}
-            Some(i) => all[i] = c,
-            None => all.push(c),
-        }
-    }
-    all.sort_by(|x, y| y.updated.total_cmp(&x.updated));
-    crate::progress::Progress { characters: all }
 }
 
 /// Whether `dir` holds anything (a missing one does not).
@@ -661,12 +655,40 @@ mod tests {
     }
 
     #[test]
+    fn merging_again_keeps_every_copy_set_aside() {
+        let t = tempfile::tempdir().unwrap();
+        let (a, b) = (t.path().join("tw-pending"), t.path().join("tw-abc"));
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(barter(&b), b"kept").unwrap();
+        let old = br#"{"characters":[{"name":"x","updated":1}]}"#;
+        for n in [b"1", b"2", b"3"] {
+            std::fs::create_dir_all(&a).unwrap();
+            std::fs::write(barter(&a), n).unwrap();
+            std::fs::write(progress(&a), old).unwrap();
+            merge_into(&a, &b).unwrap();
+            assert!(!a.exists());
+        }
+        let left = b.join("leftover-tw-pending");
+        assert_eq!(std::fs::read(barter(&b)).unwrap(), b"kept");
+        assert_eq!(std::fs::read(left.join("barter.json")).unwrap(), b"1");
+        assert_eq!(std::fs::read(left.join("barter.json.2")).unwrap(), b"2");
+        assert_eq!(std::fs::read(left.join("barter.json.3")).unwrap(), b"3");
+        // The progress file set aside each time: the first in the profile, the others beside it.
+        assert_eq!(std::fs::read(b.join("progress.json.bad")).unwrap(), old);
+        assert_eq!(std::fs::read(left.join("progress.json.bad")).unwrap(), old);
+        assert_eq!(
+            std::fs::read(left.join("progress.json.bad.2")).unwrap(),
+            old
+        );
+    }
+
+    #[test]
     fn progress_of_two_profiles_is_joined_by_character_key_not_name() {
         let mut x = chars(&[("甲", 1.0)]);
         let mut y = chars(&[("甲", 2.0)]);
         x.characters[0].id = "1".into();
         y.characters[0].id = "2".into();
-        assert_eq!(join_progress(x, y).characters.len(), 2);
+        assert_eq!(crate::progress::join(x, y).characters.len(), 2);
     }
 
     #[test]

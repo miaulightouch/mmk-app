@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { dismissProblems, problems, report } from '../report'
+import { dismissProblems, problems, report, showProblem } from '../report'
 
 afterEach(() => {
   dismissProblems()
@@ -20,4 +20,9 @@ test('only the last few are kept, and a non-Error is shown as text', () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   for (const n of [1, 2, 3, 4]) report(`w${n}`, { show: true })(`e${n}`)
   expect(problems.value.map((p) => p.message)).toEqual(['e2', 'e3', 'e4'])
+})
+
+test('a failure the backend tells is kept for the status bar', () => {
+  showProblem({ where: 'progressUnreadable', message: 'progress.json' })
+  expect(problems.value.map((p) => [p.where, p.message])).toEqual([['progressUnreadable', 'progress.json']])
 })
