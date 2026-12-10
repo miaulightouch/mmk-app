@@ -1,0 +1,8 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "overlay_bench",
+  "identifier": "net.lightouch.mmk.bench",
+  "build": { "frontendDist": "dist" },
+  "app": { "withGlobalTauri": false, "windows": [], "security": { "csp": null } },
+  "bundle": { "active": false, "icon": ["../../icons/icon.ico"] }
+}

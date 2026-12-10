@@ -60,6 +60,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_Registry",
   "Win32_System_Threading",
   "Win32_System_Time",
+  "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
@@ -75,3 +76,8 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 rustls-pki-types = { version = "1.12", features = ["std"] }
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1.21", features = ["server", "http1", "tokio", "service"] }
+
+# Research tool (src-tauri/bench/main.rs): not part of the app, built with `cargo build --release --example overlay_bench`.
+[[example]]
+name = "overlay_bench"
+path = "bench/main.rs"

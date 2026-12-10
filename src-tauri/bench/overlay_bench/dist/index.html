@@ -1,0 +1,104 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; font: 12px system-ui, sans-serif; color: #e5e7eb; }
+  .panel { position: absolute; box-sizing: border-box; background: rgba(17, 24, 39, .72); border-radius: 8px; padding: 6px; }
+  .row { display: flex; align-items: center; gap: 4px; height: 20px; }
+  .bar { height: 12px; background: #f59e0b; border-radius: 2px; }
+  .name { width: 70px; overflow: hidden; white-space: nowrap; }
+</style>
+</head>
+<body>
+<script>
+// One page for both layouts. #small/<kind>: this window is one panel at (0,0). #big/<json>: this window covers the
+// game and holds every panel at its offset. The panels do the same work in both, at the rates the real ones update
+// (minimap: positions every 150 ms; meter: ranking every 200 ms; altering: once a second; notice: a line every 5 s).
+const SIZE = { notice: [340, 120], minimap: [200, 232], meter: [260, 200], altering: [280, 160] };
+const NS = 'http://www.w3.org/2000/svg';
+const rnd = (n) => Math.random() * n;
+const build = {
+  minimap(el) {
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('width', '188');
+    svg.setAttribute('height', '188');
+    const ring = document.createElementNS(NS, 'circle');
+    Object.entries({ cx: 94, cy: 94, r: 90, fill: 'none', stroke: '#9ca3af' }).forEach(([k, v]) => ring.setAttribute(k, v));
+    svg.appendChild(ring);
+    const dots = Array.from({ length: 40 }, (_, i) => {
+      const c = document.createElementNS(NS, 'circle');
+      c.setAttribute('r', i < 8 ? 4 : 3);
+      c.setAttribute('fill', i < 8 ? '#34d399' : '#38bdf8');
+      svg.appendChild(c);
+      return c;
+    });
+    el.appendChild(svg);
+    setInterval(() => {
+      for (const c of dots) {
+        const a = rnd(Math.PI * 2), r = rnd(86);
+        c.setAttribute('cx', 94 + r * Math.cos(a));
+        c.setAttribute('cy', 94 + r * Math.sin(a));
+      }
+    }, 150);
+  },
+  meter(el) {
+    const rows = Array.from({ length: 8 }, (_, i) => {
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.innerHTML = `<span class="name">P${i + 1}</span><div class="bar"></div><span class="n"></span>`;
+      el.appendChild(row);
+      return row;
+    });
+    setInterval(() => {
+      for (const r of rows) {
+        const v = rnd(1);
+        r.children[1].style.width = Math.round(v * 120) + 'px';
+        r.children[2].textContent = Math.round(v * 1e6).toLocaleString();
+      }
+    }, 200);
+  },
+  altering(el) {
+    const rows = Array.from({ length: 4 }, () => {
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.innerHTML = `<span class="name">F</span><div class="bar"></div><span class="n"></span>`;
+      el.appendChild(row);
+      return row;
+    });
+    let t = 0;
+    setInterval(() => {
+      t++;
+      rows.forEach((r, i) => {
+        const v = ((t + i * 13) % 60) / 60;
+        r.children[1].style.width = Math.round(v * 150) + 'px';
+        r.children[2].textContent = `${59 - ((t + i * 13) % 60)}s`;
+      });
+    }, 1000);
+  },
+  notice(el) {
+    let n = 0;
+    const add = () => {
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.textContent = `notice ${++n}`;
+      el.appendChild(row);
+      while (el.children.length > 5) el.firstChild.remove();
+    };
+    add();
+    setInterval(add, 5000);
+  },
+};
+const [layout, arg] = location.hash.slice(1).split('/');
+const panels = layout === 'small' ? [{ kind: arg, x: 0, y: 0 }] : JSON.parse(decodeURIComponent(arg));
+for (const p of panels) {
+  const el = document.createElement('div');
+  el.className = 'panel';
+  const [w, h] = SIZE[p.kind];
+  Object.assign(el.style, { left: p.x + 'px', top: p.y + 'px', width: w + 'px', height: h + 'px' });
+  document.body.appendChild(el);
+  build[p.kind](el);
+}
+</script>
+</body>
+</html>
