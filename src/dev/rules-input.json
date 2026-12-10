@@ -289,8 +289,8 @@
               {
                 "instance": 14,
                 "quest": 1104,
-                "kind": "lowMain",
-                "name": "LowMain_Done",
+                "kind": "subMain",
+                "name": "SubMain_Done",
                 "title": "每週目標丁",
                 "description": "",
                 "npc": "",
@@ -901,8 +901,8 @@
               {
                 "instance": 14,
                 "quest": 1104,
-                "kind": "lowMain",
-                "name": "LowMain_Done",
+                "kind": "subMain",
+                "name": "SubMain_Done",
                 "title": "每週目標丁",
                 "description": "",
                 "npc": "",
@@ -1383,8 +1383,8 @@
               {
                 "instance": 14,
                 "quest": 1104,
-                "kind": "lowMain",
-                "name": "LowMain_Done",
+                "kind": "subMain",
+                "name": "SubMain_Done",
                 "title": "每週目標丁",
                 "description": "",
                 "npc": "",
@@ -1929,7 +1929,6 @@
     "npcs": {
       "NpcA": "商人甲"
     },
-    "questWords": {},
     "questCategories": {
       "Side_Test": "Guide",
       "Side_Open": "Repeat"

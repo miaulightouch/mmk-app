@@ -322,8 +322,9 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
                 // As the app restarts: the fight going on is saved and closed, and a new core takes over who is
                 // who as the last one left it (world.pb) when that is recent enough. It tells the zone again once
                 // the game's connection shows it is the same one; until then, as live, the zone is not known.
-                // Capturing stops first, as when the app quits: the core hands over what it held back.
-                dec.ask(request::Kind::StopCapture(v1::StopCapture {}))?;
+                // The packets fed end first, as capturing stops when the app quits: the core hands over what it
+                // held back.
+                dec.end_feed()?;
                 let got = tracker.lock().apply(rx.try_iter(), &mut news);
                 keep(&mut store, &tracker, got);
                 let world = dec
@@ -351,7 +352,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
         }
     }
     // The last recording ends as capturing does: the core hands over what it held back.
-    dec.ask(request::Kind::StopCapture(v1::StopCapture {}))?;
+    dec.end_feed()?;
     let got = tracker.lock().apply(rx.try_iter(), &mut news);
     keep(&mut store, &tracker, got);
     let got = tracker.lock().finish();
