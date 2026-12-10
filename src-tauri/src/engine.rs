@@ -617,7 +617,9 @@ impl Ctx {
             Err(e) => self.set_error(Msg::text(e)),
         }
         if device.is_some() {
-            let _ = dec.ask(request::Kind::StopCapture(v1::StopCapture {}));
+            if let Err(e) = dec.ask(request::Kind::StopCapture(v1::StopCapture {})) {
+                crate::log::warn(format_args!("core: stop: {e}"));
+            }
         }
         Tracker::disconnect(dec);
         if let Packets::Live(Some(w)) = &mut src {
@@ -645,10 +647,11 @@ impl Ctx {
                 crate::log::warn(format_args!("core callback: {l}"));
             }
             if self.stop.load(Ordering::Relaxed) && !stopping {
-                // What the core still has comes in after it stops capturing.
+                // What the core still has comes in after it stops capturing; fed packets (a replay) end the same
+                // way, so what the core held back for packets to come is handed over.
                 stopping = true;
-                if matches!(src, Packets::Live(_)) {
-                    let _ = dec.ask(request::Kind::StopCapture(v1::StopCapture {}));
+                if let Err(e) = dec.ask(request::Kind::StopCapture(v1::StopCapture {})) {
+                    crate::log::warn(format_args!("core: stop: {e}"));
                 }
             }
             #[cfg(feature = "dev")]
