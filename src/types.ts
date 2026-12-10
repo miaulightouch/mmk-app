@@ -1,7 +1,19 @@
 // Shapes of what the backend sends, generated from the Rust types (src-tauri/src/types_ts.rs).
 // Do not edit: change the Rust types and run `npm run types`.
 
-export type SkillView = { id: number; total: number; hits: number; crits: number; max: number }
+export type SkillView = {
+  id: number
+  total: number
+  hits: number
+  crits: number
+  /**
+   * Hits with the 強擊, 連擊 and 追擊 flag.
+   */
+  powerful: number
+  rapid: number
+  double: number
+  max: number
+}
 
 /**
  * Who an actor on our side is (not the contract's `ActorKind`, which says what an actor is to the game).
@@ -35,10 +47,11 @@ export type ActorView = {
   hits: number
   crits: number
   /**
-   * Hits with the 強擊 flag and with the 連擊 flag.
+   * Hits with the 強擊, the 連擊 and the 追擊 flag.
    */
   powerful: number
   rapid: number
+  double: number
   maxHit: number
   dps: number
   share: number
