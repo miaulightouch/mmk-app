@@ -1113,7 +1113,8 @@ mod tests {
             "breaks": [],
             "actors": [{
                 "id": 7, "name": null, "kind": "player", "job": null, "npc": null, "companion": null, "pet": null,
-                "total": 0, "hits": 0, "crits": 0, "maxHit": 0, "dps": 0.0, "share": 1.0, "active": 0.0,
+                "total": 0, "hits": 0, "crits": 0, "powerful": 0, "rapid": 0, "double": 0, "maxHit": 0,
+                "dps": 0.0, "share": 1.0, "active": 0.0,
                 "skills": [], "targets": [], "timeline": tl, "hitTimeline": hits,
                 "casts": [[0.5, 1], [1.9, 2], [2.0, 3], [4.5, 4]],
             }],
