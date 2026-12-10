@@ -303,6 +303,9 @@ pub struct GameNames {
     pub recipes: HashMap<u32, Vec<Recipe>>,
     /// Gems and runes (`Gear.socketKeys`, `Gear.runeKey`, `SocketableStock.key`) by key.
     pub socketables: HashMap<u32, Socketable>,
+    /// The client's tables whose rows' start times (when they open) were not all read, by table name: how many rows
+    /// (`GameData.unread_start_rows`). An official build left those rows out, a local build kept them.
+    pub unread_start_rows: HashMap<String, u32>,
 }
 
 /// One way to make an item: what it takes, and how many it gives.
@@ -973,6 +976,7 @@ impl From<&v1::GameData> for GameNames {
                     (*k, list)
                 })
                 .collect(),
+            unread_start_rows: g.unread_start_rows.clone(),
         }
     }
 }

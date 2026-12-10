@@ -1151,6 +1151,11 @@ export type GameNames = {
    * Gems and runes (`Gear.socketKeys`, `Gear.runeKey`, `SocketableStock.key`) by key.
    */
   socketables: { [key in number]: Socketable }
+  /**
+   * The client's tables whose rows' start times (when they open) were not all read, by table name: how many rows
+   * (`GameData.unread_start_rows`). An official build left those rows out, a local build kept them.
+   */
+  unreadStartRows: { [key in string]: number }
 }
 
 /**
