@@ -423,6 +423,7 @@ mod tests {
     fn what_was_set_aside_or_left_is_kept_for_the_page() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.json");
+        use crate::msg::Msg;
         let found = super::Found::default();
         let told = |found: &super::Found| {
             found
@@ -431,36 +432,31 @@ mod tests {
                 .map(|x| (x.r#where, x.message))
                 .collect::<Vec<_>>()
         };
-        fn one(
-            key: &str,
-            args: &[(&str, &dyn std::fmt::Display)],
-        ) -> Vec<(String, crate::msg::Msg)> {
-            vec![("kept:a.json".to_owned(), crate::msg::Msg::with(key, args))]
-        }
+        let one = |m: Msg| vec![("kept:a.json".to_owned(), m)];
         super::load_json::<Vec<u32>>("test", &path, &found);
         assert_eq!(told(&found), [], "a missing file is nothing to tell");
         std::fs::write(&path, b"{damaged").unwrap();
         super::load_json::<Vec<u32>>("test", &path, &found);
         assert_eq!(
             told(&found),
-            one(
+            one(Msg::with(
                 "err.kept.setAside",
                 &[("file", &"a.json"), ("aside", &"a.json.bad")]
-            )
+            ))
         );
         std::fs::write(&path, b"{damaged").unwrap();
         super::take_every_aside_name(&path);
         super::load_json::<Vec<u32>>("test", &path, &found);
         assert_eq!(
             told(&found),
-            one("err.kept.notSetAside", &[("file", &"a.json")])
+            one(Msg::with("err.kept.notSetAside", &[("file", &"a.json")]))
         );
         std::fs::remove_file(&path).unwrap();
         std::fs::create_dir(&path).unwrap();
         super::load_json::<Vec<u32>>("test", &path, &found);
         assert_eq!(
             told(&found),
-            one("err.kept.unreadable", &[("file", &"a.json")])
+            one(Msg::with("err.kept.unreadable", &[("file", &"a.json")]))
         );
         // Only what it was handed to keeps it.
         assert_eq!(told(&super::Found::default()), []);
