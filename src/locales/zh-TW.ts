@@ -408,6 +408,7 @@ const zhTW = {
   'err.update.upToDate': '已是最新版本',
   'err.update.writeFailed': '無法寫入新版程式（資料夾不可寫入？）：{e}',
   'err.web.adminKeyNeeded': '需要管理模式的密鑰',
+  'err.web.badArgs': '呼叫的參數不正確：{e}',
   'err.web.keyNeeded': '需要存取密鑰',
   'err.web.portUnavailable': '無法使用連接埠 {port}：{err}',
   'err.web.readOnly': '唯讀',

@@ -4,7 +4,7 @@ import { useClipboard } from '@vueuse/core'
 import { computed, ref, shallowRef } from 'vue'
 import Modal from '@/components/ui/Modal.vue'
 import { api } from '@/lib/backend'
-import { host as hostText, t } from '@/lib/i18n'
+import { asMsg, host as hostText, t } from '@/lib/i18n'
 import type { WebAccess } from '@/types'
 
 const open = ref(false)
@@ -15,7 +15,7 @@ const mode = ref<'view' | 'admin'>('view')
 const { copy, copied } = useClipboard({ legacy: false })
 
 async function show() {
-  access.value = await api.webAccess().catch((e) => ({ running: false, error: String(e), urls: [], httpsOff: null }))
+  access.value = await api.webAccess().catch((e) => ({ running: false, error: asMsg(e), urls: [], httpsOff: null }))
   shown.value = 0
   mode.value = 'view'
   open.value = true

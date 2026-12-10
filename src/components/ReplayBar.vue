@@ -6,7 +6,7 @@ import { computed } from 'vue'
 import Icon from '@/components/Icon.vue'
 import Select from '@/components/ui/Select.vue'
 import { dur } from '@/lib/format'
-import { t } from '@/lib/i18n'
+import { host, t } from '@/lib/i18n'
 import { useMeterStore } from '@/stores/meter'
 
 const meter = useMeterStore()
@@ -45,6 +45,6 @@ const STOP = 'h-8 min-w-8 shrink-0 max-sm:px-0'
     <button type="button" class="btn" border-line-strong :class="[STOP, HIT]" :title="t('replay.backLive')" :aria-label="t('replay.backLive')" @click="meter.follow()">
       <Icon name="stop" :size="16" /><span max-sm:hidden>{{ t('replay.backLive') }}</span>
     </button>
-    <span v-if="r.error" min-w-0 truncate class="max-w-1/3" text-bad :title="r.error">{{ r.error }}</span>
+    <span v-if="r.error" min-w-0 truncate class="max-w-1/3" text-bad :title="host(r.error)">{{ host(r.error) }}</span>
   </div>
 </template>

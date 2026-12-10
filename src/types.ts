@@ -1,6 +1,8 @@
 // Shapes of what the backend sends, generated from the Rust types (src-tauri/src/types_ts.rs).
 // Do not edit: change the Rust types and run `npm run types`.
 
+export type Msg = string | { key: string; params: { [key in string]: string } }
+
 export type SkillView = {
   id: number
   total: number
@@ -433,8 +435,8 @@ export type EngineState = 'idle' | 'waiting' | 'live' | 'error'
 
 export type Status = {
   state: EngineState
-  source: string
-  error: string | null
+  source: Msg
+  error: Msg | null
   packets: number
   frames: number
   messages: number
@@ -962,12 +964,12 @@ export type PushStatus = {
 
 export type WebAccess = {
   running: boolean
-  error: string | null
+  error: Msg | null
   urls: Array<AccessUrl>
   /**
    * Why there is no https link (on the tailnet), to show; None when there is one, or while looking.
    */
-  httpsOff: string | null
+  httpsOff: Msg | null
 }
 
 export type AccessUrl = {
@@ -2136,7 +2138,7 @@ export type UpdateState = {
   /**
    * Why the last look failed.
    */
-  error: string | null
+  error: Msg | null
 }
 
 /**
