@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { recipeStats } from '../../../tools/recipe-stats'
+import { recipeStats, type DumpedRecipe } from '../../../tools/recipe-stats'
 import type { Recipe } from '@/types'
 
 const r = (amount: number, ...ing: [number, number][]): Recipe => ({
@@ -27,6 +27,9 @@ const recipes: Record<number, Recipe[]> = {
 }
 
 const want = [
+  'recipes.same_id_groups 0',
+  'recipes.same_id_pairs_differing_in_start 0',
+  'recipes.same_id_pairs_differing_in_source 0',
   'recipes.items_with_several 4',
   'recipes.several 10 default 1: 0/1/11x1 = inf; 0/1/20x11 = 1210',
   'recipes.several 12 default 0: 0/1/11x1 = 1210; 0/1/21x2000 = 2000',
@@ -45,6 +48,27 @@ describe('tools/recipe-stats', () => {
     expect(recipeStats(recipes)).toEqual(want)
   })
 
+  it('finds the recipes recipeId cannot tell apart, and how the pairs among them differ', () => {
+    // 10: a, a opening later, a from another source; 11: a, and a with its ingredients the other way round and no
+    // source in the file. All alike to recipeId.
+    const a: DumpedRecipe = { ...r(1, [20, 2], [21, 1]), source: 1 }
+    const alike: Record<number, DumpedRecipe[]> = {
+      10: [a, { ...a, start: 100 }, { ...a, source: 2 }],
+      11: [a, { ...r(1, [21, 1], [20, 2]) }],
+    }
+    expect(recipeStats(alike)).toEqual([
+      'recipes.same_id_groups 2',
+      'recipes.same_id_pairs_differing_in_start 2',
+      'recipes.same_id_pairs_differing_in_source 2',
+      'recipes.same_id_pairs_source_not_known 1',
+      'recipes.items_with_several 2',
+      'recipes.several 10 default 0: 0/1/20x2,21x1 = 3; 0/1/20x2,21x1 = 3; 0/1/20x2,21x1 = 3',
+      'recipes.several 11 default 0: 0/1/20x2,21x1 = 3; 0/1/20x2,21x1 = 3',
+      'recipes.items_only_through_loops 0',
+      'recipes.items_costing_over_1000 0',
+      'recipes.costliest 10 3',
+    ])
+  })
   it('prints them, run on a recipes file', () => {
     const file = join(dir, 'recipes.json')
     writeFileSync(file, JSON.stringify(recipes))
