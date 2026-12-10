@@ -80,7 +80,6 @@ pub struct ActorView {
     /// (seconds since start, skill id) of each skill use; empty unless the timeline is sent.
     pub casts: Vec<(f64, u32)>,
     /// (hits, critical hits) per `MeterView::step`; our own character only.
-    #[serde(default)]
     pub hit_timeline: Vec<(u32, u32)>,
 }
 
@@ -110,7 +109,6 @@ pub struct MeterView {
     pub breaks: Vec<(f64, Option<u32>)>,
     /// The game hid the hit points of a target in this fight, so only our own numbers are known: `actors`
     /// holds only our character and its pets.
-    #[serde(default)]
     pub personal_only: bool,
 }
 
@@ -129,11 +127,9 @@ pub struct FightSummary {
     pub top_actor: Option<u64>,
     pub top_name: Option<String>,
     /// Name of our own character in the fight.
-    #[serde(default)]
     pub player: Option<String>,
     pub current: bool,
     /// See [`MeterView::personal_only`].
-    #[serde(default)]
     pub personal_only: bool,
 }
 
@@ -478,7 +474,7 @@ pub struct SkillSeries {
     /// (point index, damage, hits, critical hits), for points with hits only.
     pub points: Vec<(u32, u64, u32, u32)>,
     /// In a detail cut at a point ([`cut_detail`]): damage and hits of the points left out before it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub before: Option<(u64, u32)>,
 }
@@ -490,7 +486,7 @@ pub struct ActorSeries {
     pub id: u64,
     pub skills: Vec<SkillSeries>,
     /// Who it is, with its numbers (no timelines): also for those past the view's [`MAX_ACTORS`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub actor: Option<ActorView>,
 }
@@ -508,7 +504,7 @@ pub struct TimelineDetail {
     pub step: f64,
     pub actors: Vec<ActorSeries>,
     /// Set when cut ([`cut_detail`]): the first point sent.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub from: Option<u32>,
 }

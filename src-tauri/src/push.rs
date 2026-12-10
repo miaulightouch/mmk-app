@@ -93,7 +93,6 @@ fn host_ok(host: &str) -> bool {
 }
 
 #[derive(Default, Serialize, Deserialize)]
-#[serde(default)]
 struct File {
     /// The host's signing key (PKCS#8, base64url).
     vapid: String,
@@ -119,6 +118,9 @@ pub struct Push {
     /// The public key (uncompressed): what a browser subscribes against (`applicationServerKey`).
     public: Vec<u8>,
     file: Mutex<File>,
+    /// `path` was there but could not be opened: it is not written over this run (its key and subscriptions would be
+    /// lost). Pushes go with a key of this run only.
+    unreadable: bool,
 }
 
 fn new_pkcs8(rng: &SystemRandom) -> Vec<u8> {
@@ -132,10 +134,14 @@ fn pair_of(pkcs8: &[u8], rng: &SystemRandom) -> Option<ecdsa::EcdsaKeyPair> {
 }
 
 impl Push {
-    /// Read `path`; with no usable key there, make one (the subscriptions made against another key are of no use).
+    /// Read `path` ([`crate::fs::load_json`]: one that does not read is set aside, one that cannot be opened is left as
+    /// it is and not written over); with no usable key there, make one (the subscriptions made against another key are
+    /// of no use).
     pub fn load(path: PathBuf) -> Self {
         let rng = SystemRandom::new();
-        let mut file: File = crate::fs::read_json("push", &path).unwrap_or_default();
+        let kept = crate::fs::load_json::<File>("push", &path);
+        let unreadable = !kept.writable();
+        let mut file = kept.or_default();
         let mut made = false;
         let pair = B64
             .decode(&file.vapid)
@@ -154,6 +160,7 @@ impl Push {
             pair,
             public,
             file: Mutex::new(file),
+            unreadable,
         };
         if made {
             push.save(&push.file.lock());
@@ -162,9 +169,18 @@ impl Push {
     }
 
     fn save(&self, f: &File) {
-        let Ok(b) = serde_json::to_vec(f) else { return };
-        if let Err(e) = crate::fs::write_atomic(&self.path, &b) {
-            crate::log::warn(format_args!("push: {e}"));
+        if self.unreadable {
+            crate::log::warn(format_args!(
+                "push: {} could not be opened at start; not written over",
+                self.path.display()
+            ));
+            return;
+        }
+        if let Err(e) = serde_json::to_vec(f)
+            .map_err(std::io::Error::other)
+            .and_then(|b| crate::fs::write_atomic(&self.path, &b))
+        {
+            crate::log::warn(format_args!("push: {}: {e}", self.path.display()));
         }
     }
 
@@ -742,6 +758,28 @@ mod tests {
         let c = Push::load(path.clone());
         assert_ne!(c.key(), a.key());
         assert_eq!(c.status("phone-1").devices, 0);
+        std::fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_file_that_does_not_read_is_set_aside_and_one_that_cannot_be_opened_is_not_written_over() {
+        let path = temp("unread");
+        // Of another shape: set aside whole (its key and phones kept there), a new key made and kept.
+        std::fs::write(&path, br#"{"vapid":"k"}"#).unwrap();
+        let a = Push::load(path.clone());
+        let bad = path.with_file_name("push.json.bad");
+        assert_eq!(std::fs::read(&bad).unwrap(), br#"{"vapid":"k"}"#);
+        assert_eq!(Push::load(path.clone()).key(), a.key());
+        // Cannot be opened (a folder in its place): left as it is, though a key is made for this run.
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let b = Push::load(path.clone());
+        assert!(b.subscribe(
+            "phone-1",
+            Phone::new().subscription("https://web.push.apple.com/abc"),
+            5.0
+        ));
+        assert!(path.is_dir());
         std::fs::remove_dir_all(path.parent().unwrap()).ok();
     }
 

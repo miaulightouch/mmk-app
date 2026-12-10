@@ -381,6 +381,8 @@ const zhTW = {
   // err
   'err.capture.noNic': '尚未選擇網路卡',
   'err.config.accountUnknown': '還不知道是哪個遊戲帳號，等辨識出帳號後再設定',
+  'err.config.unreadable': 'MMK 啟動時打不開設定檔，所以不會覆寫它。請關閉占用該檔的程式後重新啟動 MMK',
+  'err.barter.unreadable': '打不開這個帳號的以物易物清單，所以不會覆寫它。請關閉占用該檔的程式後再試一次',
   'err.core.manifestInvalid': 'core manifest 格式錯誤',
   'err.core.missing': '需要連線取得核心',
   'err.dev.replayNeedsDir': '重播只能在以 MMK_DATA_DIR 指定獨立資料夾啟動時使用，以免寫進真正的戰鬥紀錄',

@@ -63,7 +63,6 @@ pub struct Meta {
     pub idle: f64,
     pub record_fields: bool,
     /// Names of other players were taken out (an exported copy).
-    #[serde(default)]
     pub anonymized: bool,
     /// The game's service it was recorded on ("tw", "jp"; `region`).
     pub region: String,
@@ -424,9 +423,10 @@ pub struct History {
 
 impl History {
     pub fn open(dir: PathBuf, keep_days: u32, region: &str) -> Arc<Self> {
-        let index: Option<Vec<Saved>> = crate::fs::read_json("history", &dir.join(INDEX));
+        // One that does not read is set aside and logged; the fights it listed are found again from their files below.
+        let index = crate::fs::load_json::<Vec<Saved>>("history index", &dir.join(INDEX));
         let mut saved: Vec<Saved> = index
-            .unwrap_or_default()
+            .or_default()
             .into_iter()
             .filter(|s| s.file.ends_with(&format!(".{EXT}")) && dir.join(&s.file).is_file())
             .collect();
@@ -571,8 +571,13 @@ impl History {
             .collect();
         let mut done = 0;
         for (id, file) in old {
-            let Some(p) = crate::fs::read_with("history", &self.dir.join(&file), |b| parse(b))
-            else {
+            // Read only: a fight that does not read stays as it is (logged), and keeps its summary.
+            let path = self.dir.join(&file);
+            let Some(p) = crate::fs::read("history", &path).and_then(|b| {
+                parse(&b)
+                    .map_err(|e| crate::log::warn(format_args!("history: {}: {e}", path.display())))
+                    .ok()
+            }) else {
                 continue;
             };
             let Ok(e) = replay(&p) else { continue };

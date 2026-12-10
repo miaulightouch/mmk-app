@@ -31,17 +31,17 @@ pub struct Manifest {
     pub id: String,
     pub name: String,
     pub version: String,
+    // shortcut-ok(F24): an extension's author writes the manifest; leaving the description out is allowed, not an old file.
     #[serde(default)]
     pub description: String,
     /// The ABI version its backend was built for ([`abi::VERSION`]). Not needed without a backend.
+    // shortcut-ok(F24): an extension's author writes the manifest; one without a backend leaves `abi` out.
     #[serde(default)]
     pub abi: u32,
     /// The core contract's major version it was written for (mmk-proto `CONTRACT_MAJOR`).
     pub contract: u32,
     /// The backend library's name; none for an extension with a page only.
-    #[serde(default)]
     pub backend: Option<String>,
-    #[serde(default)]
     pub ui: Option<Ui>,
 }
 
@@ -227,7 +227,7 @@ pub struct HookInfo {
 /// passed over.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "HookOrder"))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct Order {
     pub preprocessor: Vec<String>,
     pub middleware: Vec<String>,
