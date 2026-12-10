@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import { shallowRef } from 'vue'
 import { api } from '@/lib/backend'
 import type { Progress } from '@/types'
+import { report } from '@/lib/report'
 
 export const useProgressStore = defineStore('progress', () => {
   const progress = shallowRef<Progress>({ characters: [] })
@@ -14,7 +15,8 @@ export const useProgressStore = defineStore('progress', () => {
     loaded = true
     try {
       progress.value = await api.progress()
-    } catch {
+    } catch (e) {
+      report('progress')(e)
       loaded = false
     }
   }

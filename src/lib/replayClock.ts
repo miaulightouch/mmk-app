@@ -3,6 +3,7 @@
 // fight, the app's window or other viewers.
 import { ref } from 'vue'
 import type { MeterView, ReplayFrame } from '@/types'
+import { report } from '@/lib/report'
 
 /** How often the fight is asked for while it plays. */
 export const REPLAY_EVERY_MS = 250
@@ -78,6 +79,9 @@ export function useReplayClock(
         r.error = e instanceof Error ? e.message : String(e)
         r.playing = false
         stopClock()
+      } else {
+        // An earlier replay's frame: not shown, still said.
+        report('replay frame')(e)
       }
     } finally {
       fetching = false

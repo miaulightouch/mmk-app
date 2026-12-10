@@ -13,6 +13,7 @@ export function parseLink(text: string): ScannedLink | null {
   try {
     url = new URL(text.trim())
   } catch {
+    // Not an address: the answer is "not a link", nothing failed.
     return null
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return null

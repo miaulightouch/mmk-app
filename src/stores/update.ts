@@ -5,6 +5,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { api, listen } from '@/lib/backend'
 import type { BuildInfo, UpdateState } from '@/types'
+import { report } from '@/lib/report'
 
 export const useUpdateStore = defineStore('update', () => {
   /** What the host runs. */
@@ -34,7 +35,7 @@ export const useUpdateStore = defineStore('update', () => {
   }
 
   async function loadBuild() {
-    if (!build.value) build.value = await api.buildInfo().catch(() => null)
+    if (!build.value) build.value = (await api.buildInfo().catch(report('buildInfo'))) ?? null
   }
 
   /** Look again now. */

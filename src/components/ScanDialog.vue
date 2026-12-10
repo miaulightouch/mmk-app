@@ -49,7 +49,8 @@ async function start() {
     })
     if (mine !== seq) return s.getTracks().forEach((tr) => tr.stop())
     stream = s
-  } catch {
+  } catch (e) {
+    report('getUserMedia')(e)
     if (mine === seq) error.value = t('scan.cameraDenied')
     return
   }

@@ -31,8 +31,9 @@ export const useNotifyStore = defineStore('notify', () => {
       // The host's list started over (another game service, or its file was removed): what was seen is of the old one.
       const top = l.items[0]?.id ?? 0
       if (top < seen.value) seen.value = top
-    } catch {
+    } catch (e) {
       // Asked again on the next reconnect.
+      report('notifications')(e)
     }
   }
 

@@ -7,6 +7,7 @@ import { deviceId } from '@/lib/notify'
 import { KeyRejected } from '@/lib/scanLink'
 import type { Tail } from '@/lib/tail'
 import type { Command } from '@/types'
+import { report } from '@/lib/report'
 
 const KEY = 'mmk.webKey'
 
@@ -88,8 +89,9 @@ export function createWeb(): Backend {
       const html = await (await fetch('./', { cache: 'no-store' })).text()
       const theirs = script(new DOMParser().parseFromString(html, 'text/html'))
       if (theirs && theirs !== mine) location.reload()
-    } catch {
+    } catch (e) {
       // Checked again on the next reconnect.
+      report('web.reloadCheck')(e)
     }
   }
 
@@ -115,8 +117,9 @@ export function createWeb(): Backend {
         const v = await invoke<Tail | null>('fight', { id: cur.id })
         if (v) fire('meter', v)
       }
-    } catch {
+    } catch (e) {
       // The next reconnect tries again.
+      report('web.meter')(e)
     }
   }
 
@@ -145,12 +148,13 @@ export function createWeb(): Backend {
  * screen on. The server names the place (this PC's Tailscale name); the page checks it answers before going. */
 async function upgrade(key: string, invoke: <T>(cmd: Command) => Promise<T>) {
   if (location.protocol !== 'http:' || window.isSecureContext) return
-  const origin = await invoke<string | null>('web_https').catch(() => null)
+  const origin = (await invoke<string | null>('web_https').catch(report('web_https'))) ?? null
   if (!origin || !/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net:\d+$/.test(origin)) return
   try {
     await fetch(`${origin}/`, { mode: 'no-cors', cache: 'no-store' })
-  } catch {
-    return
+  } catch (e) {
+    // Not reachable from this device: stay on http.
+    return report('web.httpsReach')(e)
   }
   const to = new URL(location.pathname + location.search + location.hash, origin)
   if (key) to.searchParams.set('k', key)

@@ -11,6 +11,7 @@
 //           fingers are along it); moving them up or down moves the values
 import { useEventListener } from '@vueuse/core'
 import { onBeforeUnmount, type ShallowRef } from 'vue'
+import { report } from '@/lib/report'
 
 export interface Point {
   x: number
@@ -85,8 +86,9 @@ export function useTimeGestures(el: Readonly<ShallowRef<HTMLElement | null>>, h:
     // (Throws for a pointer the browser does not know, as a made-up one in a test.)
     try {
       el.value!.setPointerCapture(e.pointerId)
-    } catch {
-      /* moves still come while over the element */
+    } catch (e) {
+      // A pointer the browser does not know (NotFoundError): moves still come while over the element.
+      if (!(e instanceof DOMException && e.name === 'NotFoundError')) report('setPointerCapture')(e)
     }
     if (touch) {
       touches.set(e.pointerId, p)

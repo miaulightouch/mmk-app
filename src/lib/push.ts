@@ -6,6 +6,7 @@ import { api, readOnly } from '@/lib/backend'
 import { deviceId } from '@/lib/notify'
 import { type PushFacts, type PushState, keyBytes, pushStateOf } from '@/lib/pushState'
 import type { Subscription } from '@/types'
+import { report } from '@/lib/report'
 
 const sameKey = (a: ArrayBuffer | null, b: Uint8Array) =>
   !!a && new Uint8Array(a).length === b.length && new Uint8Array(a).every((x, i) => x === b[i])
@@ -55,8 +56,9 @@ export function usePush() {
         here,
         there: there.subscribed,
       })
-    } catch {
+    } catch (e) {
       // Asked again when the page opens again.
+      report('push.status')(e)
     }
   }
 
@@ -117,7 +119,8 @@ export async function resyncPush() {
     const sub = await (await registration())?.pushManager.getSubscription()
     const p = sub && plain(sub)
     if (p) await api.pushSubscribe(deviceId(), p)
-  } catch {
+  } catch (e) {
     // Tried again the next time the page opens.
+    report('push.resubscribe')(e)
   }
 }

@@ -762,6 +762,7 @@ const zhTW = {
 
   // status
   'status.account': '帳號',
+  'status.actionFailed': '失敗：{message}',
   'status.barTitle': '狀態列，點一下看說明',
   'status.captureLatency': '擷取延遲',
   'status.capturing': '擷取中',

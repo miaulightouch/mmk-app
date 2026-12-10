@@ -13,6 +13,7 @@ use parking_lot::Mutex;
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 /// Turns one game message into those to decode in its place (`None`: leave it as it is).
@@ -23,16 +24,41 @@ pub type Rewriter = Box<dyn Fn(v1::GameMessage) -> Option<Vec<v1::GameMessage>> 
 struct Ctx {
     sink: Mutex<Option<Sender<v1::Events>>>,
     rewriter: Mutex<Option<Rewriter>>,
+    lost: Lost,
+}
+
+/// What a callback could not pass on, counted, and said on stderr at the 1st, 2nd, 4th, 8th… time (with the count),
+/// so a steady loss is seen without a line per packet.
+#[derive(Default)]
+pub struct Lost {
+    /// Events from the core that did not decode as the contract's (a core of another contract).
+    pub events_undecodable: AtomicU64,
+    /// Events decoded, and the receiver of the sink gone (it is set again by the next start).
+    pub events_undelivered: AtomicU64,
+    /// A message to rewrite that did not decode: read by the core as it was.
+    pub rewrite_undecodable: AtomicU64,
+    /// A rewriter that panicked: the message is read by the core as it was.
+    pub rewriter_panicked: AtomicU64,
+}
+
+fn lost(n: &AtomicU64, what: &str) {
+    let k = n.fetch_add(1, Ordering::Relaxed) + 1;
+    if k.is_power_of_two() {
+        eprintln!("core callback: {what} ({k} so far)");
+    }
 }
 
 unsafe extern "C" fn on_events(ctx: *mut c_void, ptr: *const u8, len: usize) {
     // SAFETY: `ctx` is the Ctx boxed in Core, alive until the core is closed; the bytes are the call's.
     let ctx = unsafe { &*(ctx as *const Ctx) };
     let Ok(e) = v1::Events::decode(unsafe { abi::slice(ptr, len) }) else {
-        return;
+        return lost(&ctx.lost.events_undecodable, "events that do not decode, dropped");
     };
-    if let Some(tx) = ctx.sink.lock().as_ref() {
-        let _ = tx.send(e);
+    // No sink: nobody asked for facts (dropped by design, `set_sink`).
+    if let Some(tx) = ctx.sink.lock().as_ref()
+        && tx.send(e).is_err()
+    {
+        lost(&ctx.lost.events_undelivered, "events with nobody receiving, dropped");
     }
 }
 
@@ -46,6 +72,7 @@ unsafe extern "C" fn on_rewrite(
     // SAFETY: as in `on_events`; `put` and `out` are the core's, for this call.
     let ctx = unsafe { &*(ctx as *const Ctx) };
     let Ok(m) = v1::GameMessage::decode(unsafe { abi::slice(ptr, len) }) else {
+        lost(&ctx.lost.rewrite_undecodable, "a message to rewrite that does not decode, read as it was");
         return 1;
     };
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -57,7 +84,11 @@ unsafe extern "C" fn on_rewrite(
             unsafe { put(out, b.as_ptr(), b.len()) };
             0
         }
-        _ => 1,
+        Ok(None) => 1,
+        Err(_) => {
+            lost(&ctx.lost.rewriter_panicked, "a rewriter panicked, the message read as it was");
+            1
+        }
     }
 }
 
@@ -222,3 +253,57 @@ pub fn set(d: Core) -> bool {
 
 /// What the UI says while there is no core.
 pub const MISSING: &str = "err.core.missing";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn events(ctx: &Ctx, bytes: &[u8]) {
+        // SAFETY: `ctx` lives for the call; the bytes are this call's.
+        unsafe { on_events(ctx as *const Ctx as *mut c_void, bytes.as_ptr(), bytes.len()) }
+    }
+
+    unsafe extern "C" fn put(_: *mut c_void, _: *const u8, _: usize) {}
+
+    fn rewrite(ctx: &Ctx, bytes: &[u8]) -> i32 {
+        // SAFETY: as in `events`; `put` ignores what it is given.
+        unsafe { on_rewrite(ctx as *const Ctx as *mut c_void, bytes.as_ptr(), bytes.len(), put, std::ptr::null_mut()) }
+    }
+
+    #[test]
+    fn what_a_callback_cannot_pass_on_is_counted() {
+        let ctx = Ctx::default();
+        // 0xFF…: not a protobuf message.
+        events(&ctx, &[0xff; 8]);
+        assert_eq!(ctx.lost.events_undecodable.load(Ordering::Relaxed), 1);
+        // No sink: nobody asked, nothing lost.
+        let ok = v1::Events::default().encode_to_vec();
+        events(&ctx, &ok);
+        assert_eq!(ctx.lost.events_undelivered.load(Ordering::Relaxed), 0);
+        // A sink whose receiver is gone.
+        let (tx, rx) = std::sync::mpsc::channel();
+        drop(rx);
+        *ctx.sink.lock() = Some(tx);
+        events(&ctx, &ok);
+        events(&ctx, &ok);
+        assert_eq!(ctx.lost.events_undelivered.load(Ordering::Relaxed), 2);
+        // A receiver: delivered, nothing counted.
+        let (tx, rx) = std::sync::mpsc::channel();
+        *ctx.sink.lock() = Some(tx);
+        events(&ctx, &ok);
+        assert!(rx.try_recv().is_ok());
+        assert_eq!(ctx.lost.events_undelivered.load(Ordering::Relaxed), 2);
+
+        assert_eq!(rewrite(&ctx, &[0xff; 8]), 1);
+        assert_eq!(ctx.lost.rewrite_undecodable.load(Ordering::Relaxed), 1);
+        let m = v1::GameMessage::default().encode_to_vec();
+        // No rewriter, or one that leaves it: read as it was, nothing lost.
+        assert_eq!(rewrite(&ctx, &m), 1);
+        *ctx.rewriter.lock() = Some(Box::new(|_| panic!("a broken preprocessor")));
+        assert_eq!(rewrite(&ctx, &m), 1);
+        assert_eq!(ctx.lost.rewriter_panicked.load(Ordering::Relaxed), 1);
+        *ctx.rewriter.lock() = Some(Box::new(|m| Some(vec![m])));
+        assert_eq!(rewrite(&ctx, &m), 0);
+        assert_eq!(ctx.lost.rewriter_panicked.load(Ordering::Relaxed), 1);
+    }
+}

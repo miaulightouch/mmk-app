@@ -4,6 +4,7 @@
 import { type Ref, type ShallowRef, computed, onMounted, onUnmounted, ref } from 'vue'
 import { type OverlayWidget, api, listen } from '@/lib/backend'
 import type { OverlayConfig, OverlayFrame } from '@/types'
+import { report } from '@/lib/report'
 
 type Options<C extends { frame: OverlayFrame }, E> = {
   widget: OverlayWidget
@@ -52,8 +53,8 @@ export function useOverlay<C extends { frame: OverlayFrame }, E>(o: Options<C, E
     for (const j of await api.overlayTake(o.widget)) {
       try {
         o.take(j)
-      } catch {
-        // Not what this window shows.
+      } catch (e) {
+        report(`overlay ${o.widget}: what came while loading`)(e)
       }
     }
     size = new ResizeObserver(fit)

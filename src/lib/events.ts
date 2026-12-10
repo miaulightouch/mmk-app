@@ -75,7 +75,7 @@ export async function connect() {
   ])
 
   app.config = await api.getConfig()
-  app.admin = await api.webRole().catch(() => false)
+  app.admin = (await api.webRole().catch(report('webRole'))) ?? false
   // Saved by the app; on its first run, what this window starts with is saved.
   if (readOnly()) {
     // A viewer keeps its own display preferences; only the host's own characters carry over.
@@ -87,7 +87,7 @@ export async function connect() {
   void names.load()
   names.iconsReady = await api.iconsReady()
   app.status = await api.status()
-  character.now = await api.character().catch(() => null)
+  character.now = (await api.character().catch(report('character'))) ?? null
   meter.history = await api.fights()
   const cur = meter.current
   if (cur) {

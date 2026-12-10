@@ -378,6 +378,9 @@ export async function createFixture(): Promise<Backend> {
     invoke: async <T>(cmd: Command, args?: Record<string, unknown>) => {
       const c = commands[cmd]
       if (!c) throw `fixture: no command ${cmd}`
+      // For the UI's tests: a command made to fail, as the app's fails (an error string).
+      if ((window as unknown as { __fixtureFail?: string[] }).__fixtureFail?.includes(cmd))
+        throw `fixture: ${cmd} failed`
       return c(args || {}) as T
     },
     listen: async <T>(name: string, cb: (p: T) => void) => {

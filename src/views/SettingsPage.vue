@@ -365,7 +365,12 @@ watch(
 )
 const tried = ref(false)
 async function tryNotice() {
-  await api.notifyTry(chosenChannels.value).catch(report('notifyTry', { show: true }))
+  try {
+    await api.notifyTry(chosenChannels.value)
+  } catch (e) {
+    // Not sent: said in the status bar, and "sent" is not shown.
+    return report('notifyTry', { show: true })(e)
+  }
   tried.value = true
   setTimeout(() => (tried.value = false), 3000)
 }
@@ -420,7 +425,11 @@ onMounted(async () => {
       dev.value = d
       recording.value = d.recordings[0]?.path ?? ''
     })
-    .catch(() => (dev.value = null))
+    .catch((e) => {
+      // Not a dev build (the command is in dev builds only): no replay section.
+      report('devRecordings')(e)
+      dev.value = null
+    })
   if (remote) return
   devices.value = await api.listDevices().catch((e) => {
     msg.value = () => host(String(e))

@@ -10,6 +10,7 @@ import { lang, t } from '@/lib/i18n'
 import { usePersisted } from '@/lib/persisted'
 import { chatKey, useChatStore } from '@/stores/chat'
 import type { ChatGuilds, ChatLine } from '@/types'
+import { report } from '@/lib/report'
 
 const PAGE = 200
 const chat = useChatStore()
@@ -78,7 +79,8 @@ async function reload() {
     stick.value = true
     loaded.value = true
     await toBottom()
-  } catch {
+  } catch (e) {
+    report('guildChat')(e)
     failed.value = true
     loaded.value = true
   }
@@ -96,7 +98,8 @@ async function older() {
     more.value = p.more
     await nextTick()
     el.scrollTop = el.scrollHeight - from
-  } catch {
+  } catch (e) {
+    report('guildChat.older')(e)
     failed.value = true
   }
 }
@@ -131,8 +134,9 @@ watch(
       const was = key.value
       try {
         guilds.value = await api.guildChatGuilds()
-      } catch {
-        /* the next batch asks again */
+      } catch (e) {
+        // The next batch asks again.
+        report('guildChatGuilds')(e)
       }
       if (!region.value) {
         await listGuilds()
