@@ -144,7 +144,9 @@ impl crate::notify::Sink for InApp {
             let _ = hub.tx.send(Arc::new((NOTICE.to_string(), json.clone())));
         }
         let shown: serde_json::Value =
-            serde_json::from_str(&crate::notice_for(&self.0, None, &json)).unwrap_or_default();
+            serde_json::from_str(&crate::notice_for(&self.0, None, &json))
+                .map_err(|e| crate::log::warn(format_args!("notice: {e}")))
+                .unwrap_or_default();
         let _ = self.0.emit_to(MAIN_WINDOW, NOTICE, shown);
     }
 }

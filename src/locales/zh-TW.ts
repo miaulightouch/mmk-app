@@ -471,6 +471,8 @@ const zhTW = {
   'items.characterStorage': '角色倉庫',
   'items.empty': '這裡沒有道具。',
   'items.itemLabel': '道具 {key}',
+  'items.load': '{weight} / {capacity}',
+  'items.loadUnknown': '?',
   'items.noWallet': '還沒看到錢包：角色上線後就會列出。',
   'items.weight': '重量',
 

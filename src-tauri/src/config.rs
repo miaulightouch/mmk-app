@@ -348,7 +348,7 @@ impl Config {
 /// to its default alone, keeping the others; a file that cannot be read at all is set aside as
 /// `config.json.bad` rather than written over.
 pub(crate) fn load_config(path: &Path) -> Config {
-    let Ok(bytes) = std::fs::read(path) else {
+    let Some(bytes) = crate::fs::read("config", path) else {
         return Config::default();
     };
     let file = match serde_json::from_slice::<serde_json::Value>(&bytes) {

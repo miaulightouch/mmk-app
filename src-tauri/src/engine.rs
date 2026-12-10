@@ -172,11 +172,7 @@ pub(crate) const WORLD_MAX_AGE: Duration = Duration::from_secs(12 * 3600);
 /// seen again, `try_resume`).
 fn resume_of(root: &Path, region: &str) -> Option<v1::Resume> {
     let recent = |t: &SystemTime| t.elapsed().is_ok_and(|a| a < WORLD_MAX_AGE);
-    let read = |p: &Path| {
-        std::fs::read(p)
-            .ok()
-            .and_then(|b| v1::Resume::decode(&b[..]).ok())
-    };
+    let read = |p: &Path| crate::fs::read_with("world", p, |b| v1::Resume::decode(b));
     let worlds = crate::profile::worlds(root, region);
     let (first, rest) = worlds.split_first().filter(|(f, _)| recent(&f.0))?;
     let mut resume = read(&first.1)?;
@@ -263,7 +259,9 @@ impl Engine {
     pub fn stop(&self) {
         if let Some((stop, h)) = self.running.lock().take() {
             stop.store(true, Ordering::Relaxed);
-            let _ = h.join();
+            if h.join().is_err() {
+                crate::log::error(format_args!("capture: the capture thread ended by a panic"));
+            }
             self.save_current();
         }
     }
@@ -278,7 +276,9 @@ impl Engine {
     pub fn shutdown(&self) {
         if let Some((stop, h)) = self.running.lock().take() {
             stop.store(true, Ordering::Relaxed);
-            let _ = h.join();
+            if h.join().is_err() {
+                crate::log::error(format_args!("capture: the capture thread ended by a panic"));
+            }
         }
         let history = self.history();
         history.finish_all(&self.tracker.lock().fights);
@@ -323,7 +323,9 @@ impl Engine {
         let mut running = self.running.lock();
         if let Some((stop, h)) = running.take() {
             stop.store(true, Ordering::Relaxed);
-            let _ = h.join();
+            if h.join().is_err() {
+                crate::log::error(format_args!("capture: the capture thread ended by a panic"));
+            }
             self.save_current();
         }
         let stop = Arc::new(AtomicBool::new(false));
@@ -477,7 +479,7 @@ impl Replay {
 
 /// Delete recordings beyond `keep`, leaving room for one more when keeping by count.
 fn prune(dir: &Path, keep: Keep, now: SystemTime) {
-    let Ok(rd) = std::fs::read_dir(dir) else {
+    let Some(rd) = crate::fs::read_dir("recordings", &dir) else {
         return;
     };
     let mut old: Vec<(SystemTime, PathBuf)> = rd
@@ -508,7 +510,7 @@ fn prune(dir: &Path, keep: Keep, now: SystemTime) {
             .collect(),
     };
     for p in doomed {
-        let _ = std::fs::remove_file(p);
+        crate::fs::remove("recordings", p, false);
     }
 }
 
@@ -692,8 +694,11 @@ impl Ctx {
             }
         }
         Tracker::disconnect(dec);
-        if let Packets::Live(Some(w)) = &mut src {
-            let _ = w.flush();
+        if let Packets::Live(Some(w)) = &mut src
+            && let Err(e) = w.flush()
+        {
+            // The last second of the recording is lost; this run's recording stops here anyway.
+            self.recording_failed("flush", &e.to_string());
         }
     }
 
@@ -705,6 +710,8 @@ impl Ctx {
         let mut last_status = Instant::now();
         // The kinds the core last said look moved (`Status.drifted_kinds`).
         let mut drifted: Vec<v1::DriftedKind> = vec![];
+        // The status log (`status_log`) could not be written last time: said once until it works again.
+        let mut status_log_failed = false;
         let (mut lat_sum, mut lat_n, mut lat_max) = (0.0f64, 0u32, 0.0f64);
         let mut core = v1::Status::default();
         #[cfg(feature = "dev")]
@@ -964,12 +971,22 @@ impl Ctx {
                 crate::web::emit(&self.app, "status", s.clone());
                 if let Some(p) = status_log() {
                     use std::io::Write;
-                    if let Ok(mut f) = std::fs::OpenOptions::new()
+                    let written = std::fs::OpenOptions::new()
                         .create(true)
                         .append(true)
                         .open(p)
-                    {
-                        let _ = writeln!(f, "{}", serde_json::to_string(&*s).unwrap_or_default());
+                        .and_then(|mut f| {
+                            let line = serde_json::to_string(&*s).map_err(std::io::Error::other)?;
+                            writeln!(f, "{line}")
+                        });
+                    // Said once a run, then again only after it worked: it is tried each second.
+                    match written {
+                        Err(e) if !status_log_failed => {
+                            status_log_failed = true;
+                            crate::log::warn(format_args!("status log: {}: {e}", p.display()));
+                        }
+                        Err(_) => {}
+                        Ok(()) => status_log_failed = false,
                     }
                 }
                 (lat_sum, lat_n, lat_max) = (0.0, 0, 0.0);

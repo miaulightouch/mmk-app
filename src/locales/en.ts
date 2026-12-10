@@ -475,6 +475,8 @@ export default {
   'items.characterStorage': 'Character storage',
   'items.empty': 'Nothing here.',
   'items.itemLabel': 'Item {key}',
+  'items.load': '{weight} / {capacity}',
+  'items.loadUnknown': '?',
   'items.noWallet': 'No wallet seen yet: it is listed once the character is online.',
   'items.weight': 'Weight',
 

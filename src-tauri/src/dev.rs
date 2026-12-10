@@ -118,7 +118,7 @@ pub(crate) fn dev_recordings(app: AppHandle, state: State<'_, App>) -> DevReplay
     dirs.retain(|d| seen.insert(d.clone()));
     let mut recordings: Vec<DevRecording> = dirs
         .iter()
-        .filter_map(|d| std::fs::read_dir(d).ok())
+        .filter_map(|d| crate::fs::read_dir("dev recordings", d))
         .flat_map(|dir| dir.flatten())
         .filter(|e| {
             e.path()
