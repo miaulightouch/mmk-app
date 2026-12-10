@@ -5,6 +5,7 @@
   "type": "module",
   "repository": "github:miaulightouch/mmk-app",
   "scripts": {
+    "prepare": "node tools/enable-hooks.mjs",
     "dev": "tauri dev",
     "build": "tauri build --debug --no-bundle",
     "build:release": "tauri build --no-bundle -- --no-default-features",
