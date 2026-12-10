@@ -2503,6 +2503,11 @@ export type ExtensionInfo = {
    * Why it is not in use.
    */
   error: string | null
+  /**
+   * Its texts ([`Manifest::locales`]): `name`, `description`, the pages' titles and the hooks' names and
+   * descriptions are keys of these. Empty for one that could not be read, whose `name` is its file's name.
+   */
+  locales: Record<string, Record<string, string>>
 }
 
 /**

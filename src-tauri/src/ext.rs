@@ -37,6 +37,7 @@ pub fn load(
             data: &data_dir.join("extension-data"),
         },
         app_version,
+        &crate::texts::languages(),
         &config.extensions_off,
         &config.extension_order,
     );
