@@ -651,8 +651,15 @@ impl Book {
         self.name.as_deref()
     }
 
-    /// Take in an event; true if what is kept changed.
+    /// Take in an event; true if what is kept changed, or (while the file could not be opened) missions or records
+    /// were told at all: each is a chance to read the file again, since a snapshot told unchanged changes nothing.
     pub fn event(&mut self, e: &v1::Event) -> bool {
+        let told =
+            matches!(e.kind, Some(Kind::Missions(_) | Kind::Records(_))) && self.me.is_some();
+        self.take(e) || (self.unreadable && told)
+    }
+
+    fn take(&mut self, e: &v1::Event) -> bool {
         match e.kind.as_ref() {
             Some(Kind::SelfIdentity(i)) => self.identified(i.character_id),
             Some(Kind::Missions(m)) => match self.me {
@@ -1137,6 +1144,18 @@ mod tests {
         let blocked = tmp.path().join("blocker").join("progress.json");
         let (_, now) = keep(&blocked, kept, true, |k| b.reread(k));
         assert_eq!(now, Saved::Unwritable);
+    }
+
+    #[test]
+    fn while_the_file_does_not_open_a_snapshot_told_again_unchanged_is_a_chance_to_read_it() {
+        let mut b = Book::new(Kept::Unreadable);
+        b.event(&id(10));
+        assert!(b.event(&missions(2.0, true, 1)));
+        // The same again: nothing changed, but the file is to be tried again.
+        assert!(b.event(&missions(2.0, true, 1)));
+        // Once it may be written, unchanged is unchanged.
+        b.reread(Kept::Missing);
+        assert!(!b.event(&missions(2.0, true, 1)));
     }
 
     #[test]
