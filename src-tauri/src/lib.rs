@@ -27,6 +27,7 @@ mod rebuild;
 mod region;
 mod replay;
 mod rules;
+mod starts;
 mod sysstat;
 mod tailscale;
 mod texts;
@@ -1253,6 +1254,8 @@ pub fn run() {
             }
             let data_dir = data_dir(app.handle())?;
             log::init(&data_dir);
+            // For `--rebuild`: whether the app started again between two captures.
+            starts::record(&data_dir);
             let config_path = data_dir.join("config.json");
             let kept = load_config(&config_path);
             let config_unreadable = !kept.writable();
