@@ -823,7 +823,6 @@ export default {
   'status.unreadKind.dailyMission': 'デイリーミッション',
   'status.unreadKind.enchantScroll': 'エンチャントスクロール',
   'status.unreadKind.equipment': '装備',
-  'status.unreadKind.money': '財貨',
   'status.unreadKind.other': 'その他',
   'status.unreadKind.partTimeJob': 'アルバイト',
   'status.unreadKind.pet': 'ペット',

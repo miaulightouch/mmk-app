@@ -824,7 +824,6 @@ export default {
   'status.unreadKind.dailyMission': 'Daily missions',
   'status.unreadKind.enchantScroll': 'Enchant scrolls',
   'status.unreadKind.equipment': 'Equipment',
-  'status.unreadKind.money': 'Currencies',
   'status.unreadKind.other': 'Other',
   'status.unreadKind.partTimeJob': 'Part-time jobs',
   'status.unreadKind.pet': 'Pets',

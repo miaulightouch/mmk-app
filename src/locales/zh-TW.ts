@@ -815,7 +815,6 @@ const zhTW = {
   'status.unreadKind.dailyMission': '每日任務',
   'status.unreadKind.enchantScroll': '附魔卷軸',
   'status.unreadKind.equipment': '裝備',
-  'status.unreadKind.money': '貨幣',
   'status.unreadKind.other': '其他',
   'status.unreadKind.partTimeJob': '兼職',
   'status.unreadKind.pet': '寵物',

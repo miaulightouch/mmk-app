@@ -40,7 +40,6 @@ const UNREAD_KIND: Record<string, Key> = {
   daily_mission: N('status.unreadKind.dailyMission'),
   enchant_scroll: N('status.unreadKind.enchantScroll'),
   equipment: N('status.unreadKind.equipment'),
-  money: N('status.unreadKind.money'),
   part_time_job: N('status.unreadKind.partTimeJob'),
   pet: N('status.unreadKind.pet'),
   raid_schedule: N('status.unreadKind.raidSchedule'),
