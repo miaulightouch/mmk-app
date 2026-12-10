@@ -117,7 +117,8 @@ mod tests {
         let mut bad = Vec::new();
         for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
             let path = entry.unwrap().path();
-            if path.extension().is_none_or(|e| e != "rs") {
+            // (This file's own tests write keys as examples.)
+            if path.extension().is_none_or(|e| e != "rs") || path.ends_with("msg.rs") {
                 continue;
             }
             let src = std::fs::read_to_string(&path).unwrap();
