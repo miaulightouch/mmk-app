@@ -1,29 +1,33 @@
-//! Floating windows over the game. Each is a window of its own (transparent, no frame, above other windows, not in the
-//! taskbar) showing a page of the UI (`#/overlay/<name>`, src/overlay/).
+//! The floating panels over the game: one window (`STAGE`, transparent, no frame, above other windows, not in the
+//! taskbar, never taking the keyboard) over the game's drawing area, showing one page of the UI
+//! (`#/overlay/stage`, src/overlay/StageApp.vue) with every panel on it.
 //!
-//! A window is either being placed (`OverlayFrame::pinned` false: a handle to drag it by, a button to pin it, it takes the
-//! mouse) or pinned (no handle, the mouse goes through it to the game). A pinned notice window is open only while it
-//! has something to show; the others are open while the settings ask for them. A pinned window tied to the game's window
-//! (`OverlayFrame::rel_x`) follows it, and is hidden while the game is not to be seen. The ranking keeps showing the last
-//! fight until the next one starts.
+//! The window lets the mouse through to the game, except where the page says a panel takes it (`overlay_hits`): a panel
+//! being placed (`OverlayFrame::pinned` false: a handle to drag it by, a button to pin it), and what a pinned panel
+//! marks as clickable. Whether the mouse goes through is the whole window's (`set_ignore_cursor_events`), so a watcher
+//! (`watch_cursor`) looks where the cursor is every `CURSOR_EVERY` and sets it. A panel's place is kept against the
+//! game's drawing area (`OverlayFrame::rel_x`), so it can only be inside it; the window follows the game's every
+//! `FOLLOW_EVERY`. With no game window the window covers the main screen, for the notices.
 //!
-//! Three windows so far: the notices' (`Channel::Overlay`: the `Sink` here hands each notice to it), the minimap's
-//! (drawn over the game's own, from where we and our party are: map.rs) and the damage ranking's.
+//! The window is there while the settings ask for a panel, or while a notice has something to show.
 use crate::notify::{Channel, Device, Notice, Sink};
 use crate::{App, save_config};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder, WindowEvent,
-};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
-/// Where a window is first: this far (logical pixels) from the corner of the screen.
-const MARGIN: f64 = 24.0;
+/// The one window of the panels.
+const STAGE: &str = "ov-stage";
+const PAGE: &str = "index.html#/overlay/stage";
+/// How often the window is put on the game's drawing area again.
+const FOLLOW_EVERY: Duration = Duration::from_millis(400);
+/// How often the cursor is looked at, to let the mouse through or not.
+const CURSOR_EVERY: Duration = Duration::from_millis(16);
 
-/// The floating windows.
+/// The panels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Widget {
@@ -33,23 +37,9 @@ pub enum Widget {
     Altering,
 }
 
-/// What sets a window apart from the others: everything about a widget that is not in its page.
-struct Spec {
-    label: &'static str,
-    page: &'static str,
-    /// Its size before the page says what it needs (logical pixels, at the scale of 100).
-    size: (f64, f64),
-    /// Where it is first, as a corner of the main screen: (at the right, at the bottom, further from the top by
-    /// the margin again).
-    corner: (bool, bool),
-    /// It shows what the game shows (the minimap, the lists), so it goes while the game is not in front. A notice is
-    /// for the user wherever they are: its window stays where it was.
-    needs_game: bool,
-}
-
 impl Widget {
-    /// Every widget, in the order of `index` (a test holds them to it: a new one is listed here, in `spec`, and in
-    /// the config's `frame`/`frame_mut`/`on`, which the compiler checks).
+    /// Every panel, in the order of `index` (a test holds them to it: a new one is listed here and in the config's
+    /// `frame`/`frame_mut`/`on`, which the compiler checks).
     const ALL: [Widget; 4] = [
         Widget::Notice,
         Widget::Minimap,
@@ -60,61 +50,22 @@ impl Widget {
     fn index(self) -> usize {
         self as usize
     }
-
-    const fn spec(self) -> Spec {
-        match self {
-            Widget::Notice => Spec {
-                label: "ov-notice",
-                page: "index.html#/overlay/notice",
-                size: (340.0, 120.0),
-                corner: (true, true),
-                needs_game: false,
-            },
-            Widget::Minimap => Spec {
-                label: "ov-minimap",
-                page: "index.html#/overlay/minimap",
-                size: (200.0, 232.0),
-                corner: (true, false),
-                needs_game: true,
-            },
-            Widget::Meter => Spec {
-                label: "ov-meter",
-                page: "index.html#/overlay/meter",
-                size: (260.0, 200.0),
-                corner: (false, false),
-                needs_game: true,
-            },
-            Widget::Altering => Spec {
-                label: "ov-altering",
-                page: "index.html#/overlay/altering",
-                size: (280.0, 160.0),
-                corner: (false, true),
-                needs_game: true,
-            },
-        }
-    }
-
-    fn label(self) -> &'static str {
-        self.spec().label
-    }
 }
 
-/// Where a floating window is and how it is held.
+/// Where a panel is and how it is held.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", default)]
 pub struct OverlayFrame {
-    /// The handle is hidden and the mouse goes through the window.
+    /// No handle; the mouse goes through it but for what it marks as clickable.
     pub pinned: bool,
-    /// Its top left corner on the desktop (pixels); none: not placed yet.
-    pub x: Option<i32>,
-    pub y: Option<i32>,
-    /// Size, percent.
+    /// Size, percent (at the game's height of `ref_h`).
     pub scale: u32,
-    /// Pinned: where the window is in the game's window (fractions of its width and height), and the game window's
-    /// height then; the window follows the game and grows or shrinks with it. None: not tied to the game.
+    /// Its top left corner in the game's drawing area, as fractions of its width and height; none: not placed yet
+    /// (the page puts it in its corner).
     pub rel_x: Option<f64>,
     pub rel_y: Option<f64>,
+    /// The drawing area's height (pixels) when it was placed: the panel grows and shrinks with it.
     pub ref_h: Option<u32>,
 }
 
@@ -122,8 +73,6 @@ impl Default for OverlayFrame {
     fn default() -> Self {
         Self {
             pinned: false,
-            x: None,
-            y: None,
             scale: 100,
             rel_x: None,
             rel_y: None,
@@ -135,6 +84,8 @@ impl Default for OverlayFrame {
 impl OverlayFrame {
     pub fn clamped(mut self) -> Self {
         self.scale = self.scale.clamp(50, 300);
+        self.rel_x = self.rel_x.map(|v| v.clamp(0.0, 1.0));
+        self.rel_y = self.rel_y.map(|v| v.clamp(0.0, 1.0));
         self
     }
 }
@@ -177,18 +128,17 @@ impl OverlayConfig {
         self
     }
 
-    /// What the windows themselves set (where they are, whether they are pinned and tied to the game) is `now`'s,
-    /// whatever a settings form that was loaded earlier holds; the rest (the scale…) is this one's. Every window
-    /// there is, by `Widget::ALL`.
+    /// What the panels themselves set (where they are, whether they are pinned) is `now`'s, whatever a settings form
+    /// that was loaded earlier holds; the rest (the scale…) is this one's. Every panel there is, by `Widget::ALL`.
     pub fn keep_placement_of(&mut self, now: &OverlayConfig) {
         for w in Widget::ALL {
             let (f, n) = (self.frame_mut(w), now.frame(w));
-            (f.x, f.y, f.pinned) = (n.x, n.y, n.pinned);
+            f.pinned = n.pinned;
             (f.rel_x, f.rel_y, f.ref_h) = (n.rel_x, n.rel_y, n.ref_h);
         }
     }
 
-    /// The window is asked for by the settings (the notices' is made as a notice comes, so it always is).
+    /// The panel is asked for by the settings (the notices' shows as a notice comes, so it always is).
     fn on(&self, w: Widget) -> bool {
         match w {
             Widget::Notice => true,
@@ -280,23 +230,13 @@ impl Default for MinimapConfig {
     }
 }
 
-/// What one window holds in the running app.
+/// What one panel holds in the running app.
 #[derive(Default)]
 struct Slot {
-    /// Its page is listening (it asked for what came before: `overlay_take`).
+    /// Its part of the page is listening (it asked for what came before: `overlay_take`).
     ready: AtomicBool,
-    /// What came while it was not: notices (each), or the latest of the minimap (one).
+    /// What came while it was not: notices (each), or the latest of the others (one).
     pending: Mutex<Vec<String>>,
-    /// The latest move of the window; only its own save goes through.
-    moved: AtomicU64,
-    /// Opening, in another thread now.
-    opening: AtomicBool,
-    /// Hidden because the game's window is not to be seen.
-    hidden: AtomicBool,
-    /// The zoom it has now (f64 bits; 0: none yet), with the game's size in it.
-    zoom: AtomicU64,
-    /// What its page asked for (css pixels), to size it again when the zoom changes.
-    fit: Mutex<(f64, f64)>,
 }
 
 /// Lets one item through now and then, and keeps the latest of those it holds back, so that the last of a run is not
@@ -369,14 +309,54 @@ pub fn meter_wanted(app: &AppHandle) -> bool {
 /// The ranking goes out at most this often.
 const RANK_EVERY: Duration = Duration::from_millis(200);
 
-/// What the windows hold in the running app.
+/// Where the window is and what of it takes the mouse, as the cursor watcher needs it.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Hits {
+    /// The window's top left corner on the desktop (pixels) and its pixels per css pixel.
+    origin: (i32, i32),
+    scale: f64,
+    /// What takes the mouse: x, y, width, height in the page (css pixels).
+    rects: Vec<[f64; 4]>,
+    /// A panel is being dragged: the window takes the mouse wherever the cursor is, so that the drag is not lost to the
+    /// game when the cursor runs ahead of the panel.
+    hold: bool,
+}
+
+impl Hits {
+    /// The window takes the mouse with the cursor at `p` (desktop pixels).
+    fn takes(&self, p: (i32, i32)) -> bool {
+        if self.hold {
+            return true;
+        }
+        if self.scale <= 0.0 {
+            return false;
+        }
+        let x = f64::from(p.0 - self.origin.0) / self.scale;
+        let y = f64::from(p.1 - self.origin.1) / self.scale;
+        self.rects
+            .iter()
+            .any(|r| x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3])
+    }
+}
+
+/// What the panels hold in the running app.
 #[derive(Default)]
 pub struct Overlay {
     slots: [Slot; Widget::ALL.len()],
-    /// The settings ask for the ranking window (read by the engine for every packet, so not behind the config lock).
+    /// The settings ask for the ranking (read by the engine for every packet, so not behind the config lock).
     meter_on: AtomicBool,
-    /// The follower of the game window is running.
-    following: AtomicBool,
+    /// A notice is shown (or the notices' panel is being placed): the window must be there for it.
+    notice_on: AtomicBool,
+    /// The window is being made, in another thread now.
+    opening: AtomicBool,
+    /// The follower of the game window and the cursor watcher are running.
+    watching: AtomicBool,
+    /// Where the window is and what of it takes the mouse.
+    hits: Mutex<Hits>,
+    /// The window takes the mouse now (what the cursor watcher last set).
+    taking: AtomicBool,
+    /// The game is in front (what the page was last told: `stage` event).
+    front: AtomicBool,
     /// The ranking waiting to go out (see `Gate`).
     rank: Mutex<Gate<Ranking>>,
 }
@@ -387,61 +367,43 @@ impl Overlay {
     }
 }
 
-fn frame(app: &AppHandle, w: Widget) -> OverlayFrame {
-    app.state::<App>().config.lock().overlay.frame(w).clone()
+/// What the page is told of the game (`stage` event, and `overlay_stage`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct StageView {
+    /// The game is in front: the panels that show the game's view are shown (a notice is for the user wherever they are,
+    /// and a panel being placed is shown so it can be).
+    pub front: bool,
 }
 
-/// The zoom a window should have: its own scale, and the game window's size against what it was when pinned.
-fn zoom_for(f: &OverlayFrame, game: Option<crate::gamewin::Rect>) -> f64 {
-    let own = f64::from(f.scale) / 100.0;
-    match (f.pinned, f.ref_h, game) {
-        (true, Some(r), Some(g)) if r > 0 => (own * f64::from(g.h) / f64::from(r)).clamp(0.3, 4.0),
-        _ => own,
-    }
+/// Where the window goes: on the game's drawing area, or with no game window the main screen (for the notices).
+fn stage_rect(
+    look: &crate::gamewin::Look,
+    screen: Option<crate::gamewin::Rect>,
+) -> Option<crate::gamewin::Rect> {
+    look.rect.or(screen)
 }
 
-/// Where a pinned window should be on the desktop, when it is tied to the game.
-fn target_for(
-    f: &OverlayFrame,
-    game: Option<crate::gamewin::Rect>,
-) -> Option<PhysicalPosition<i32>> {
-    match (f.pinned, f.rel_x, f.rel_y, game) {
-        (true, Some(rx), Some(ry), Some(g)) => Some(PhysicalPosition::new(
-            g.x + (rx * f64::from(g.w)).round() as i32,
-            g.y + (ry * f64::from(g.h)).round() as i32,
-        )),
-        _ => None,
-    }
+/// The main screen (pixels).
+fn screen(app: &AppHandle) -> Option<crate::gamewin::Rect> {
+    let m = app.primary_monitor().ok()??;
+    Some(crate::gamewin::Rect {
+        x: m.position().x,
+        y: m.position().y,
+        w: m.size().width as i32,
+        h: m.size().height as i32,
+    })
 }
 
-/// Where a window at `p` is in the game's window, as `OverlayFrame` holds it: fractions of its width and height, and
-/// its height.
-fn rel_of(p: PhysicalPosition<i32>, g: crate::gamewin::Rect) -> (f64, f64, u32) {
-    (
-        f64::from(p.x - g.x) / f64::from(g.w.max(1)),
-        f64::from(p.y - g.y) / f64::from(g.h.max(1)),
-        g.h.max(1) as u32,
-    )
-}
-
-/// Set the zoom and the size that goes with it.
-fn zoom(app: &AppHandle, w: Widget, win: &tauri::WebviewWindow, z: f64) {
-    let slot = app.state::<Overlay>();
-    let slot = slot.of(w);
-    if slot.zoom.swap(z.to_bits(), Ordering::SeqCst) == z.to_bits() {
-        return;
-    }
-    let _ = win.set_zoom(z);
-    let (cw, ch) = *slot.fit.lock();
-    if cw > 0.0 {
-        let _ = win.set_size(tauri::LogicalSize::new(cw * z, ch * z));
-    }
-}
-
-/// Whether a window tied to the game is shown, as the game's window is: one that shows the game's view only while the
-/// game is in front (not covered by another program's window, nor minimized, nor closed).
-fn visible(needs_game: bool, look: &crate::gamewin::Look) -> bool {
-    !needs_game || look.shows_game()
+/// The window is asked for: a panel is on, or a notice is shown.
+fn wanted(app: &AppHandle) -> bool {
+    let st = app.state::<App>();
+    let on = {
+        let o = &st.config.lock().overlay;
+        o.minimap.on || o.meter.on || o.altering.on
+    };
+    on || app.state::<Overlay>().notice_on.load(Ordering::SeqCst)
 }
 
 /// How the follower's rounds are timed: the cost of watching the game window, logged once a minute while it runs.
@@ -474,46 +436,59 @@ impl Rounds {
     }
 }
 
-/// Keep the pinned windows on the game window: where they were put in it, and as big as it has grown; the ones that show
-/// the game's view go while it is not to be seen.
-fn follow(app: AppHandle) {
+/// Put the window on the game's drawing area, and tell the page whether the game is in front.
+fn place(app: &AppHandle, win: &tauri::WebviewWindow, look: &crate::gamewin::Look) {
+    if let Some(r) = stage_rect(look, screen(app)) {
+        let at = tauri::PhysicalPosition::new(r.x, r.y);
+        let size = tauri::PhysicalSize::new(r.w.max(1) as u32, r.h.max(1) as u32);
+        if win.outer_position().is_ok_and(|p| p != at) {
+            let _ = win.set_position(at);
+        }
+        if win.inner_size().is_ok_and(|s| s != size) {
+            let _ = win.set_size(size);
+        }
+        let scale = win.scale_factor().unwrap_or(1.0);
+        let st = app.state::<Overlay>();
+        let mut h = st.hits.lock();
+        (h.origin, h.scale) = ((r.x, r.y), scale);
+    }
+    let front = look.shows_game();
+    if app.state::<Overlay>().front.swap(front, Ordering::SeqCst) != front {
+        let _ = app.emit_to(STAGE, "stage", StageView { front });
+    }
+}
+
+/// Keep the window on the game window, and let the mouse through where no panel takes it; while the app runs.
+fn watch(app: AppHandle) {
+    let follower = app.clone();
     std::thread::spawn(move || {
+        let app = follower;
         let mut rounds = Rounds::default();
         loop {
-            std::thread::sleep(Duration::from_millis(400));
+            std::thread::sleep(FOLLOW_EVERY);
+            let Some(win) = app.get_webview_window(STAGE) else {
+                continue;
+            };
             let began = Instant::now();
-            let mut look = None;
-            for w in Widget::ALL {
-                let Some(win) = app.get_webview_window(w.label()) else {
-                    continue;
-                };
-                let f = frame(&app, w);
-                if !f.pinned || f.rel_x.is_none() {
-                    continue;
-                }
-                let look = look.get_or_insert_with(crate::gamewin::look);
-                let st = app.state::<Overlay>();
-                let hidden = &st.of(w).hidden;
-                if visible(w.spec().needs_game, look) {
-                    if hidden.swap(false, Ordering::SeqCst) {
-                        let _ = win.show();
-                    }
-                } else if !hidden.swap(true, Ordering::SeqCst) {
-                    let _ = win.hide();
-                }
-                // Nowhere to put it while the game's window is not there.
-                let Some(game) = look.rect else { continue };
-                zoom(&app, w, &win, zoom_for(&f, Some(game)));
-                if let Some(t) = target_for(&f, Some(game))
-                    && win.outer_position().is_ok_and(|p| p != t)
-                {
-                    let _ = win.set_position(t);
-                }
-            }
-            if look.is_some()
-                && let Some(line) = rounds.add(Instant::now(), began.elapsed())
-            {
+            place(&app, &win, &crate::gamewin::look());
+            if let Some(line) = rounds.add(Instant::now(), began.elapsed()) {
                 crate::log::info(format_args!("{line}"));
+            }
+        }
+    });
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(CURSOR_EVERY);
+            let Some(win) = app.get_webview_window(STAGE) else {
+                continue;
+            };
+            let Some(p) = crate::gamewin::cursor() else {
+                continue;
+            };
+            let st = app.state::<Overlay>();
+            let takes = st.hits.lock().takes(p);
+            if st.taking.swap(takes, Ordering::SeqCst) != takes {
+                let _ = win.set_ignore_cursor_events(!takes);
             }
         }
     });
@@ -526,64 +501,32 @@ fn save(app: &AppHandle) {
     }
 }
 
-/// Where a window goes when it has no place yet: the bottom right of the main screen (the minimap, a little higher up
-/// the right edge).
-fn start_position(app: &AppHandle, w: Widget, scale: f64) -> Option<PhysicalPosition<i32>> {
-    let spec = w.spec();
-    let size = spec.size;
-    let m = app.primary_monitor().ok()??;
-    let f = m.scale_factor();
-    let (pw, ph) = ((size.0 * scale * f) as i32, (size.1 * scale * f) as i32);
-    let (mw, mh) = (m.size().width as i32, m.size().height as i32);
-    let margin = (MARGIN * f) as i32;
-    let (right, bottom) = spec.corner;
-    let x = if right {
-        m.position().x + mw - pw - margin
-    } else {
-        m.position().x + margin
-    };
-    let y = if bottom {
-        m.position().y + mh - ph - margin * 2
-    } else {
-        m.position().y + margin * 2
-    };
-    Some(PhysicalPosition::new(x, y))
-}
-
 /// Make the window, in another thread (a window made inside a command of the window's own can hang).
-fn open(app: &AppHandle, w: Widget) {
+fn open(app: &AppHandle) {
     let st = app.state::<Overlay>();
-    if st.of(w).opening.swap(true, Ordering::SeqCst) {
+    if st.opening.swap(true, Ordering::SeqCst) {
         return;
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        if let Err(e) = build(&app, w) {
+        if let Err(e) = build(&app) {
             crate::log::warn(format_args!("overlay: window: {e}"));
         }
         app.state::<Overlay>()
-            .of(w)
             .opening
             .store(false, Ordering::SeqCst);
     });
 }
 
-fn build(app: &AppHandle, w: Widget) -> tauri::Result<()> {
-    if app.get_webview_window(w.label()).is_some() {
+fn build(app: &AppHandle) -> tauri::Result<()> {
+    if app.get_webview_window(STAGE).is_some() {
         return Ok(());
     }
-    app.state::<Overlay>()
-        .of(w)
-        .ready
-        .store(false, Ordering::SeqCst);
-    let f = frame(app, w);
-    let game = if f.pinned && f.rel_x.is_some() {
-        crate::gamewin::client()
-    } else {
-        None
-    };
-    let scale = zoom_for(&f, game);
-    let size = w.spec().size;
+    let st = app.state::<Overlay>();
+    for s in &st.slots {
+        s.ready.store(false, Ordering::SeqCst);
+    }
+    *st.hits.lock() = Hits::default();
     let gpu = app.state::<App>().gpu;
     // The same arguments as the main window's: windows of one app must be made alike.
     let base = app
@@ -594,7 +537,7 @@ fn build(app: &AppHandle, w: Widget) -> tauri::Result<()> {
         .find(|x| x.label == crate::web::MAIN_WINDOW)
         .and_then(|x| x.additional_browser_args.clone())
         .unwrap_or_default();
-    let win = WebviewWindowBuilder::new(app, w.label(), WebviewUrl::App(w.spec().page.into()))
+    let win = WebviewWindowBuilder::new(app, STAGE, WebviewUrl::App(PAGE.into()))
         .title("MMK")
         .decorations(false)
         .transparent(true)
@@ -603,94 +546,61 @@ fn build(app: &AppHandle, w: Widget) -> tauri::Result<()> {
         .skip_taskbar(true)
         .resizable(false)
         .focused(false)
-        .inner_size(size.0 * scale, size.1 * scale)
+        // Clicking a panel must not take the keyboard from the game.
+        .focusable(false)
+        .visible(false)
         .additional_browser_args(&crate::browser_args(&base, gpu))
         .build()?;
-    let _ = win.set_zoom(scale);
-    app.state::<Overlay>()
-        .of(w)
-        .zoom
-        .store(scale.to_bits(), Ordering::SeqCst);
-    let at = match (f.x, f.y) {
-        _ if target_for(&f, game).is_some() => target_for(&f, game),
-        (Some(x), Some(y)) => Some(PhysicalPosition::new(x, y)),
-        _ => start_position(app, w, scale),
-    };
-    if let Some(p) = at {
-        let _ = win.set_position(p);
-    }
-    let _ = win.set_ignore_cursor_events(f.pinned);
+    // Nothing takes the mouse until the page says what does.
+    let _ = win.set_ignore_cursor_events(true);
+    st.taking.store(false, Ordering::SeqCst);
+    let look = crate::gamewin::look();
+    st.front.store(look.shows_game(), Ordering::SeqCst);
+    place(app, &win, &look);
+    let _ = win.show();
     let handle = app.clone();
-    win.on_window_event(move |e| match e {
-        WindowEvent::Moved(p) => moved(&handle, w, p.x, p.y),
-        WindowEvent::Destroyed => {
-            let slot = handle.state::<Overlay>();
-            let slot = slot.of(w);
-            slot.ready.store(false, Ordering::SeqCst);
+    win.on_window_event(move |e| {
+        if let WindowEvent::Destroyed = e {
+            let st = handle.state::<Overlay>();
+            for s in &st.slots {
+                s.ready.store(false, Ordering::SeqCst);
+            }
             // A notice came as the window went: it needs a new one.
-            if w == Widget::Notice && !slot.pending.lock().is_empty() {
-                open(&handle, w);
+            if !st.of(Widget::Notice).pending.lock().is_empty() {
+                open(&handle);
             }
         }
-        _ => {}
     });
     Ok(())
 }
 
-/// The window was moved (by hand, while it is not pinned): remember where, once it stops.
-fn moved(app: &AppHandle, w: Widget, x: i32, y: i32) {
-    {
-        let st = app.state::<App>();
-        let mut c = st.config.lock();
-        let f = c.overlay.frame_mut(w);
-        if f.pinned {
-            return;
-        }
-        f.x = Some(x);
-        f.y = Some(y);
-    }
-    let n = app
-        .state::<Overlay>()
-        .of(w)
-        .moved
-        .fetch_add(1, Ordering::SeqCst)
-        + 1;
-    let app = app.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_secs(1));
-        if app.state::<Overlay>().of(w).moved.load(Ordering::SeqCst) == n {
-            save(&app);
-        }
-    });
-}
-
-/// A notice (`shown`: as the page takes it) goes to the window, making it first if it is not there.
+/// A notice (`shown`: as the page takes it) goes to its panel, making the window first if it is not there.
 pub fn show(app: &AppHandle, shown: String) {
-    let w = Widget::Notice;
-    let slot = app.state::<Overlay>();
-    let slot = slot.of(w);
-    if app.get_webview_window(w.label()).is_some() && slot.ready.load(Ordering::SeqCst) {
+    let st = app.state::<Overlay>();
+    st.notice_on.store(true, Ordering::SeqCst);
+    let slot = st.of(Widget::Notice);
+    if app.get_webview_window(STAGE).is_some() && slot.ready.load(Ordering::SeqCst) {
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&shown) {
-            let _ = app.emit_to(w.label(), "notify", v);
+            let _ = app.emit_to(STAGE, "notify", v);
         }
         return;
     }
     slot.pending.lock().push(shown);
-    open(app, w);
+    open(app);
 }
 
-/// The latest of what a window shows (not a series of them), to the window if its page listens, else kept for it.
+/// The latest of what a panel shows (not a series of them), to the page if the panel listens, else kept for it.
 fn feed(app: &AppHandle, w: Widget, event: &str, data: &impl Serialize) {
     let slot = app.state::<Overlay>();
     let slot = slot.of(w);
     if slot.ready.load(Ordering::SeqCst) {
-        let _ = app.emit_to(w.label(), event, data);
+        let _ = app.emit_to(STAGE, event, data);
     } else if let Ok(j) = serde_json::to_string(data) {
         *slot.pending.lock() = vec![j];
     }
 }
 
-/// What the altering window shows: the progress as told (every character; the page picks), to its window if it is on.
+/// What the altering window shows: the progress as told (every character; the page picks), to its panel if it is on.
 pub fn progress(app: &AppHandle, p: &crate::progress::Progress) {
     if app
         .state::<App>()
@@ -703,7 +613,7 @@ pub fn progress(app: &AppHandle, p: &crate::progress::Progress) {
     }
 }
 
-/// What the minimap shows now (map.rs), to its window if there is one.
+/// What the minimap shows now (map.rs), to its panel if it is on.
 pub fn minimap(app: &AppHandle, view: &crate::map::MapView) {
     if app.state::<App>().config.lock().overlay.minimap.on {
         feed(app, Widget::Minimap, "minimap", view);
@@ -725,7 +635,7 @@ pub struct RankRow {
     pub pet: bool,
 }
 
-/// The ranking window's view (`ranking` event).
+/// The ranking panel's view (`ranking` event).
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -767,7 +677,7 @@ pub fn ranking(v: &mmk_meter::view::MeterView, rows: usize, pets: bool, own: &[S
     }
 }
 
-/// The fight going on, to the ranking window if it is on: at most a few times a second, and the last of a run goes out
+/// The fight going on, to the ranking panel if it is on: at most a few times a second, and the last of a run goes out
 /// as soon as the wait is over.
 pub fn meter(app: &AppHandle, v: &mmk_meter::view::MeterView) {
     let (on, rows, pets, own) = {
@@ -806,7 +716,7 @@ pub fn meter(app: &AppHandle, v: &mmk_meter::view::MeterView) {
     }
 }
 
-/// Notices for the window, by `Channel::Overlay`; none in quiet hours.
+/// Notices for their panel, by `Channel::Overlay`; none in quiet hours.
 pub struct Notices(pub AppHandle);
 
 impl Sink for Notices {
@@ -823,40 +733,28 @@ impl Sink for Notices {
 
 /// The windows the settings ask for are there, the others are not; the scale is taken. At start, and as the settings
 /// change.
+/// The window is there while it is asked for, and the page reads the settings again. At start, and as the settings
+/// change.
 pub fn apply(app: &AppHandle) {
     let st = app.state::<Overlay>();
-    if !st.following.swap(true, Ordering::SeqCst) {
-        follow(app.clone());
+    if !st.watching.swap(true, Ordering::SeqCst) {
+        watch(app.clone());
     }
     let on = app.state::<App>().config.lock().overlay.meter.on;
     st.meter_on.store(on, Ordering::Relaxed);
-    for w in Widget::ALL {
-        let open_now = app.get_webview_window(w.label());
-        let wanted = match w {
-            Widget::Notice => open_now.is_some(),
-            _ => app.state::<App>().config.lock().overlay.on(w),
-        };
-        match (open_now, wanted) {
-            (Some(win), true) => {
-                let f = frame(app, w);
-                let game = if f.pinned && f.rel_x.is_some() {
-                    crate::gamewin::client()
-                } else {
-                    None
-                };
-                zoom(app, w, &win, zoom_for(&f, game));
-                let _ = app.emit_to(w.label(), "overlay", ());
-            }
-            (Some(win), false) => {
-                let _ = win.destroy();
-            }
-            (None, true) => open(app, w),
-            (None, false) => {}
+    match (app.get_webview_window(STAGE), wanted(app)) {
+        (Some(_), true) => {
+            let _ = app.emit_to(STAGE, "overlay", ());
         }
+        (Some(win), false) => {
+            let _ = win.destroy();
+        }
+        (None, true) => open(app),
+        (None, false) => {}
     }
 }
 
-/// The page is up and listening: what came before it was, and later ones come as events.
+/// The panel's part of the page is up and listening: what came before it was, and later ones come as events.
 #[tauri::command]
 pub fn overlay_take(app: AppHandle, widget: Widget) -> Vec<String> {
     let st = app.state::<Overlay>();
@@ -866,7 +764,15 @@ pub fn overlay_take(app: AppHandle, widget: Widget) -> Vec<String> {
     std::mem::take(&mut *p)
 }
 
-/// Open the window to place it: not pinned, with its handle.
+/// What the page is told of the game when it starts (later: `stage` events).
+#[tauri::command]
+pub fn overlay_stage(app: AppHandle) -> StageView {
+    StageView {
+        front: app.state::<Overlay>().front.load(Ordering::SeqCst),
+    }
+}
+
+/// Show the panel to place it: not pinned, with its handle.
 #[tauri::command]
 pub fn overlay_edit(app: AppHandle, widget: Widget) {
     {
@@ -875,99 +781,70 @@ pub fn overlay_edit(app: AppHandle, widget: Widget) {
         if !c.overlay.on(widget) {
             return;
         }
-        let f = c.overlay.frame_mut(widget);
-        f.pinned = false;
-        (f.rel_x, f.rel_y, f.ref_h) = (None, None, None);
+        c.overlay.frame_mut(widget).pinned = false;
+    }
+    if widget == Widget::Notice {
+        app.state::<Overlay>()
+            .notice_on
+            .store(true, Ordering::SeqCst);
     }
     save(&app);
-    if let Some(win) = app.get_webview_window(widget.label()) {
-        zoom(&app, widget, &win, zoom_for(&frame(&app, widget), None));
-        let _ = win.set_ignore_cursor_events(false);
-        let _ = win.show();
-        let _ = app.emit_to(widget.label(), "overlay", ());
-    } else {
-        open(&app, widget);
-    }
+    apply(&app);
 }
 
-/// Pin the window where it is (`pinned`), or let it be moved again.
+/// The panel was put here (dragged, or pinned where it is): `rel_x`/`rel_y` in the game's drawing area, which was
+/// `ref_h` pixels high.
 #[tauri::command]
-pub fn overlay_pin(app: AppHandle, widget: Widget, pinned: bool) {
-    let win = app.get_webview_window(widget.label());
-    // Pinned while the game is there: remember the place against its window.
-    let at = win.as_ref().and_then(|w| w.outer_position().ok());
-    let game = if pinned {
-        crate::gamewin::client()
-    } else {
-        None
-    };
+pub fn overlay_place(
+    app: AppHandle,
+    widget: Widget,
+    pinned: bool,
+    rel_x: f64,
+    rel_y: f64,
+    ref_h: u32,
+) {
     {
         let st = app.state::<App>();
         let mut c = st.config.lock();
         let f = c.overlay.frame_mut(widget);
-        f.pinned = pinned;
-        match (at, game) {
-            (Some(p), Some(g)) => {
-                f.x = Some(p.x);
-                f.y = Some(p.y);
-                let (rx, ry, rh) = rel_of(p, g);
-                (f.rel_x, f.rel_y, f.ref_h) = (Some(rx), Some(ry), Some(rh));
-            }
-            _ => {
-                f.rel_x = None;
-                f.rel_y = None;
-                f.ref_h = None;
-            }
+        *f = OverlayFrame {
+            pinned,
+            rel_x: Some(rel_x),
+            rel_y: Some(rel_y),
+            ref_h: Some(ref_h.max(1)),
+            ..f.clone()
         }
+        .clamped();
     }
     save(&app);
-    if !pinned {
-        // Free again: its own scale.
-        if let Some(win) = &win {
-            let f = frame(&app, widget);
-            zoom(&app, widget, win, zoom_for(&f, None));
-        }
-    }
-    if let Some(win) = win {
-        let _ = win.set_ignore_cursor_events(pinned);
-        let _ = app.emit_to(widget.label(), "overlay", ());
-    }
+    let _ = app.emit_to(STAGE, "overlay", ());
 }
 
-/// The window's page needs this much room (css pixels, before the scale).
+/// What of the page takes the mouse now (css pixels: x, y, width, height), and whether a panel is being dragged.
 #[tauri::command]
-pub fn overlay_fit(app: AppHandle, widget: Widget, width: f64, height: f64) {
-    if let Some(win) = app.get_webview_window(widget.label()) {
-        let (width, height) = (width.clamp(40.0, 1200.0), height.clamp(20.0, 1600.0));
-        *app.state::<Overlay>().of(widget).fit.lock() = (width, height);
-        let z = f64::from_bits(
-            app.state::<Overlay>()
-                .of(widget)
-                .zoom
-                .load(Ordering::SeqCst),
-        );
-        let s = if z > 0.0 {
-            z
-        } else {
-            f64::from(frame(&app, widget).scale) / 100.0
-        };
-        let _ = win.set_size(tauri::LogicalSize::new(width * s, height * s));
-    }
+pub fn overlay_hits(app: AppHandle, rects: Vec<[f64; 4]>, hold: bool) {
+    let st = app.state::<Overlay>();
+    let mut h = st.hits.lock();
+    (h.rects, h.hold) = (rects, hold);
 }
 
-/// A pinned notice window with nothing to show goes (it comes back with the next notice).
+/// A pinned notices' panel has nothing to show: the window goes if no other panel needs it.
 #[tauri::command]
 pub fn overlay_idle(app: AppHandle) {
-    let w = Widget::Notice;
-    if frame(&app, w).pinned
-        && let Some(win) = app.get_webview_window(w.label())
+    if !app
+        .state::<App>()
+        .config
+        .lock()
+        .overlay
+        .frame(Widget::Notice)
+        .pinned
     {
-        app.state::<Overlay>()
-            .of(w)
-            .ready
-            .store(false, Ordering::SeqCst);
-        let _ = win.destroy();
+        return;
     }
+    app.state::<Overlay>()
+        .notice_on
+        .store(false, Ordering::SeqCst);
+    apply(&app);
 }
 
 #[cfg(test)]
@@ -978,36 +855,27 @@ mod tests {
     fn what_is_out_of_range_is_brought_in() {
         let mut c = OverlayConfig::default();
         c.notice.scale = 10;
+        c.notice.rel_x = Some(1.5);
         c.notice_secs = 9999;
         let c = c.clamped();
         assert_eq!((c.notice.scale, c.notice_secs), (50, 300));
+        assert_eq!(c.notice.rel_x, Some(1.0));
     }
 
-    use crate::gamewin::Rect;
+    use crate::gamewin::{Look, Rect};
     use mmk_meter::view::{ActorView, MeterView, Role};
 
     fn game(x: i32, y: i32, w: i32, h: i32) -> Rect {
         Rect { x, y, w, h }
     }
 
-    fn pinned(rel: (f64, f64), ref_h: u32, scale: u32) -> OverlayFrame {
-        OverlayFrame {
-            pinned: true,
-            scale,
-            rel_x: Some(rel.0),
-            rel_y: Some(rel.1),
-            ref_h: Some(ref_h),
-            ..OverlayFrame::default()
-        }
-    }
-
     #[test]
-    fn saving_the_settings_keeps_where_every_window_is() {
+    fn saving_the_settings_keeps_where_every_panel_is() {
         let mut now = OverlayConfig::default();
         for (i, w) in Widget::ALL.into_iter().enumerate() {
             let f = now.frame_mut(w);
-            *f = pinned((0.25, 0.5), 900, 100);
-            (f.x, f.y) = (Some(10 + i as i32), Some(20));
+            (f.pinned, f.rel_x, f.rel_y, f.ref_h) =
+                (true, Some(0.1 * i as f64), Some(0.5), Some(900));
         }
         // A form loaded before: nothing placed, another scale, a setting changed.
         let mut form = OverlayConfig::default();
@@ -1017,77 +885,64 @@ mod tests {
         form.meter.rows = 3;
         form.keep_placement_of(&now);
         for w in Widget::ALL {
-            let f = form.frame(w);
-            let n = now.frame(w);
+            let (f, n) = (form.frame(w), now.frame(w));
             assert_eq!(f.scale, 150);
             assert_eq!(
-                (f.x, f.y, f.pinned, f.rel_x, f.rel_y, f.ref_h),
-                (n.x, n.y, n.pinned, n.rel_x, n.rel_y, n.ref_h)
+                (f.pinned, f.rel_x, f.rel_y, f.ref_h),
+                (n.pinned, n.rel_x, n.rel_y, n.ref_h)
             );
         }
         assert_eq!(form.meter.rows, 3);
     }
 
     #[test]
-    fn every_widget_is_listed_in_its_place() {
+    fn every_panel_is_listed_in_its_place() {
         for (i, w) in Widget::ALL.into_iter().enumerate() {
             assert_eq!(w.index(), i);
-            assert!(w.label().starts_with("ov-"));
         }
         assert_eq!(Overlay::default().slots.len(), Widget::ALL.len());
     }
 
     #[test]
-    fn the_place_in_the_game_window_is_kept_and_found_again() {
+    fn the_window_covers_the_game_or_else_the_screen() {
         let g = game(100, 50, 1600, 900);
-        let (rx, ry, rh) = rel_of(PhysicalPosition::new(1300, 140), g);
-        assert_eq!((rx, ry, rh), (0.75, 0.1, 900));
-        let f = pinned((rx, ry), rh, 100);
-        assert_eq!(
-            target_for(&f, Some(g)),
-            Some(PhysicalPosition::new(1300, 140))
-        );
-        // The game window moved and grew: the window goes with it.
-        let g2 = game(0, 0, 800, 450);
-        assert_eq!(
-            target_for(&f, Some(g2)),
-            Some(PhysicalPosition::new(600, 45))
-        );
-    }
-
-    #[test]
-    fn a_window_not_pinned_or_not_tied_keeps_to_itself() {
-        let g = game(0, 0, 1600, 900);
-        let mut f = pinned((0.5, 0.5), 900, 100);
-        f.pinned = false;
-        assert_eq!(target_for(&f, Some(g)), None);
-        assert_eq!(zoom_for(&f, Some(g)), 1.0);
-        let mut f = pinned((0.5, 0.5), 900, 100);
-        f.rel_x = None;
-        assert_eq!(target_for(&f, Some(g)), None);
-        // No game window: nowhere to put it, and its own size.
-        let f = pinned((0.5, 0.5), 900, 150);
-        assert_eq!(target_for(&f, None), None);
-        assert_eq!(zoom_for(&f, None), 1.5);
-    }
-
-    #[test]
-    fn a_window_of_the_games_view_goes_while_the_game_is_not_in_front() {
-        use crate::gamewin::Look;
-        let rect = Some(game(0, 0, 1600, 900));
-        let front = Look { rect, front: true };
-        let covered = Look { rect, front: false };
+        let s = game(0, 0, 2560, 1440);
+        let on = Look {
+            rect: Some(g),
+            front: false,
+        };
+        assert_eq!(stage_rect(&on, Some(s)), Some(g));
         let gone = Look {
             rect: None,
             front: false,
         };
-        assert!(visible(true, &front));
-        assert!(!visible(true, &covered));
-        assert!(!visible(true, &gone));
-        // The notices' window is for the user wherever they are.
-        assert!(visible(false, &covered) && visible(false, &gone));
-        // Which of the windows it is is the spec's.
-        assert!(!Widget::Notice.spec().needs_game && Widget::Minimap.spec().needs_game);
+        assert_eq!(stage_rect(&gone, Some(s)), Some(s));
+        assert_eq!(stage_rect(&gone, None), None);
+    }
+
+    #[test]
+    fn the_mouse_is_taken_only_over_what_says_so() {
+        // The window at (100, 50) on a screen of 1.5 pixels per css pixel; a panel at css (10, 20), 200 x 100.
+        let mut h = Hits {
+            origin: (100, 50),
+            scale: 1.5,
+            rects: vec![[10.0, 20.0, 200.0, 100.0]],
+            hold: false,
+        };
+        // Its corners, in desktop pixels: (115, 80) to (415, 230), the far edges out.
+        assert!(h.takes((115, 80)));
+        assert!(h.takes((414, 229)));
+        assert!(!h.takes((114, 80)));
+        assert!(!h.takes((415, 100)));
+        assert!(!h.takes((200, 230)));
+        // Nothing to take: the mouse goes through everywhere.
+        h.rects.clear();
+        assert!(!h.takes((200, 100)));
+        // A drag holds it wherever the cursor is.
+        h.hold = true;
+        assert!(h.takes((5000, 5000)));
+        // Not placed yet: nothing taken.
+        assert!(!Hits::default().takes((0, 0)));
     }
 
     #[test]
@@ -1113,17 +968,6 @@ mod tests {
             r.add(t0 + Duration::from_secs(62), Duration::from_millis(1)),
             None
         );
-    }
-
-    #[test]
-    fn the_zoom_follows_the_game_windows_height() {
-        let f = pinned((0.1, 0.1), 900, 120);
-        assert_eq!(zoom_for(&f, Some(game(0, 0, 1600, 900))), 1.2);
-        assert_eq!(zoom_for(&f, Some(game(0, 0, 800, 450))), 0.6);
-        assert_eq!(zoom_for(&f, Some(game(0, 0, 3200, 1800))), 2.4);
-        // A tiny or huge window does not make it unreadable or wild.
-        assert_eq!(zoom_for(&f, Some(game(0, 0, 10, 10))), 0.3);
-        assert_eq!(zoom_for(&f, Some(game(0, 0, 9000, 9000))), 4.0);
     }
 
     #[test]

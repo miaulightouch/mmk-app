@@ -1,4 +1,4 @@
-// The damage ranking window over the game (src/overlay/MeterApp.vue; its window: src-tauri/src/overlay.rs): the best first, ours
+// The damage ranking panel over the game (src/overlay/MeterApp.vue; on the page of src/overlay/StageApp.vue): the best first, ours
 // marked, a bar for each as long as its damage against the best one's; placed with a handle, pinned without.
 import type { Page } from '@playwright/test'
 import { expect, test } from './lib'
@@ -25,8 +25,8 @@ const send = async (page: Page, v: Ranking) => {
 }
 
 test('the ranking lists the best first with bars by damage, then pins', async ({ page }) => {
-  await page.goto('/?fixture=102&minimapAll#/overlay/meter')
-  await expect(page.locator('[data-overlay-handle]')).toBeVisible()
+  await page.goto('/?fixture=102&overlayOn=meter#/overlay/stage')
+  await expect(page.locator('[data-panel="meter"] [data-overlay-handle]')).toBeVisible()
   await send(page, view)
   const rows = page.locator('[data-meter-row]')
   await expect(rows).toHaveCount(3)
@@ -37,10 +37,10 @@ test('the ranking lists the best first with bars by damage, then pins', async ({
   expect(b / a).toBeGreaterThan(0.45)
   expect(b / a).toBeLessThan(0.55)
 
-  // Pinning does not move the ranking (the handle is under it; the window keeps its top).
+  // Pinning does not move the ranking (the handle is under it; the panel keeps its top).
   const top = (await rows.first().boundingBox())!.y
-  await page.locator('[data-overlay-pin]').click()
-  await expect(page.locator('[data-overlay-handle]')).toHaveCount(0)
+  await page.locator('[data-panel="meter"] [data-overlay-pin]').click()
+  await expect(page.locator('[data-panel="meter"] [data-overlay-handle]')).toHaveCount(0)
   expect((await rows.first().boundingBox())!.y).toBe(top)
   await expect(rows).toHaveCount(3)
 })

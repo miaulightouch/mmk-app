@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// The damage ranking's floating window (src-tauri/src/overlay.rs makes the window; this is its page): the fight going
+// The damage ranking's panel over the game (on StageApp.vue's page): the fight going
 // on, best first, a bar for each as long as its share of the best one's. Ours (our own character, and those marked by
-// hand) are in blue. Not pinned: a handle and a pin button; pinned: only the ranking, and the mouse goes through it.
-import { computed, ref, useTemplateRef } from 'vue'
+// hand) are in blue. Not pinned: a handle and a pin button; pinned: only the ranking, and the mouse goes
+// through it.
+import { computed, ref } from 'vue'
 import { compact, dur, rate } from '@/lib/format'
 import type { Ranking } from '@/types'
 import OverlayHandle from './OverlayHandle.vue'
@@ -23,10 +24,7 @@ const BARS = [
 ]
 
 const view = ref<Ranking | null>(null)
-const root = useTemplateRef('root')
 const { cfg, pinned, pin } = useOverlay({
-  root,
-  widget: 'meter',
   pick: (o) => o.meter,
   event: 'ranking',
   on: (v: Ranking) => (view.value = v),
@@ -36,7 +34,7 @@ const top = computed(() => Math.max(1, ...(view.value?.rows ?? []).map((r) => r.
 </script>
 
 <template>
-  <div ref="root" data-meter w-65 flex flex-col gap-1 p-1 :style="cfg ? { opacity: cfg.opacity / 100 } : undefined">
+  <div data-meter w-65 flex flex-col gap-1 p-1 :style="cfg ? { opacity: cfg.opacity / 100 } : undefined">
     <div v-if="view" class="bg-bg/90" rounded-lg border border-line px-2 py-1.5 grid gap-1 shadow-xl>
       <div flex items-baseline justify-between text-xs text-muted font-mono>
         <span>{{ dur(view.duration) }}</span>
@@ -57,7 +55,7 @@ const top = computed(() => Math.max(1, ...(view.value?.rows ?? []).map((r) => r.
         </div>
       </div>
     </div>
-    <!-- Below what it shows: pinning takes it away without moving what is shown (the window keeps its top). -->
-    <OverlayHandle v-if="!pinned" @pin="pin(true)" />
+    <!-- Below what it shows: pinning takes it away without moving what is shown (the panel keeps its top). -->
+    <OverlayHandle v-if="!pinned" @pin="pin()" />
   </div>
 </template>

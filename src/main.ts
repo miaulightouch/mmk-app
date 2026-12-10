@@ -10,7 +10,7 @@ import { applyStoredZoom } from './lib/zoom'
 import router from './router'
 import { inTauri, useBackend } from './lib/backend'
 
-// A floating window over the game (src/overlay/): its own page, its size set by the window (src-tauri/src/overlay.rs).
+// The window over the game (src/overlay/StageApp.vue; src-tauri/src/overlay.rs): its own page, with every panel on it.
 const overlay = location.hash.startsWith('#/overlay/')
 // The page's size, before the first paint (the backend below may take a moment).
 if (!overlay) applyStoredZoom()
@@ -37,16 +37,7 @@ if (!inTauri && (matchMedia('(display-mode: standalone), (display-mode: fullscre
 
 if (overlay) {
   document.documentElement.classList.add('overlay')
-  const which = location.hash.slice('#/overlay/'.length)
-  const page =
-    which === 'minimap'
-      ? (await import('./overlay/MinimapApp.vue')).default
-      : which === 'meter'
-        ? (await import('./overlay/MeterApp.vue')).default
-        : which === 'altering'
-          ? (await import('./overlay/AlteringApp.vue')).default
-          : (await import('./overlay/OverlayApp.vue')).default
-  createApp(page).use(createPinia()).mount('#app')
+  createApp((await import('./overlay/StageApp.vue')).default).use(createPinia()).mount('#app')
 } else {
   const app = createApp(App)
 

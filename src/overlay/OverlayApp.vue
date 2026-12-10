@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// The notices' floating window (src-tauri/src/overlay.rs makes the window; this is its page). Not pinned: a handle to
-// drag it by, a button to pin it, and a sample where the notices will show. Pinned: only the notices, and the mouse
-// goes through them to the game. Each goes after the seconds the settings say, then a pinned window with none closes.
-import { onUnmounted, ref, useTemplateRef, watch } from 'vue'
+// The notices' panel over the game (on StageApp.vue's page). Not pinned: a handle to drag it by, a button to pin it,
+// and a sample where the notices will show. Pinned: only the notices, and the mouse goes through them to the game but
+// for each one's close button. Each goes after the seconds the settings say; a pinned panel with none tells the app,
+// which closes the window if no other panel needs it.
+import { onUnmounted, ref, watch } from 'vue'
 import Icon from '@/components/Icon.vue'
 import { api } from '@/lib/backend'
 import { t } from '@/lib/i18n'
@@ -12,18 +13,15 @@ import { useOverlay } from './useOverlay'
 
 /** How many show at once. */
 const MAX = 5
-/** What a pinned window waits with nothing to show before it closes (ms): a notice may come right after another. */
+/** What a pinned panel waits with nothing to show before it tells the app (ms): a notice may come right after another. */
 const IDLE_MS = 800
 
 type Shown = Notification & { key: number }
 const toasts = ref<Shown[]>([])
-const root = useTemplateRef('root')
 let seq = 0
 let idle = 0
 
 const { cfg, pinned, pin, loaded } = useOverlay({
-  root,
-  widget: 'notice',
   pick: (o) => ({ frame: o.notice, secs: o.noticeSecs }),
   event: 'notify',
   on: (n: Notification | null) => n && pop(n),
@@ -55,7 +53,7 @@ onUnmounted(() => clearTimeout(idle))
 </script>
 
 <template>
-  <div ref="root" data-overlay w-85 flex flex-col gap-2 p-1>
+  <div data-overlay w-85 flex flex-col gap-2 p-1>
     <div
       v-for="n in toasts"
       :key="n.key"
@@ -79,9 +77,9 @@ onUnmounted(() => clearTimeout(idle))
         <span text-xs text-muted wrap-anywhere>{{ n.body }}</span>
       </div>
       <button
-        v-if="!pinned"
         type="button"
         class="btn-ghost"
+        data-overlay-hit
         size-7
         shrink-0
         :aria-label="t('common.close')"
@@ -105,7 +103,7 @@ onUnmounted(() => clearTimeout(idle))
     >
       {{ t('common.noticesShowHere') }}
     </p>
-    <!-- Below what it shows: pinning takes it away without moving what is shown (the window keeps its top). -->
-    <OverlayHandle v-if="!pinned" @pin="pin(true)" />
+    <!-- Below what it shows: pinning takes it away without moving what is shown (the panel keeps its top). -->
+    <OverlayHandle v-if="!pinned" @pin="pin()" />
   </div>
 </template>

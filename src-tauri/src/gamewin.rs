@@ -1,4 +1,4 @@
-//! Where the game's window is: floating windows keep their place and size against it.
+//! Where the game's window is (the panels over the game keep their place and size against it), and the cursor.
 
 use std::mem::zeroed;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
@@ -101,7 +101,10 @@ pub fn look() -> Look {
     }
 }
 
-/// The game's client area now; none when it is not running, hidden or minimized.
-pub fn client() -> Option<Rect> {
-    look().rect
+/// Where the cursor is on the desktop (pixels); none if it cannot be told (a secure desktop is in front).
+pub fn cursor() -> Option<(i32, i32)> {
+    let mut p = POINT { x: 0, y: 0 };
+    // SAFETY: writes only `p`.
+    (unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut p) } != 0)
+        .then_some((p.x, p.y))
 }

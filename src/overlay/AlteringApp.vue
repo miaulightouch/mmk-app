@@ -1,10 +1,10 @@
 <script setup lang="ts">
-// The altering (加工) window over the game (src-tauri/src/overlay.rs makes the window; this is its page): each facility
+// The altering (加工) panel over the game (on StageApp.vue's page): each facility
 // that is making something, with how long it has left in all and how far the work being made is. As the progress page
 // shows it (lib/altering.ts); the progress comes as `progress` events, counted each second on this device's clock. Not
 // pinned: a handle and a pin button; pinned: only the facilities, and the mouse goes through them.
 import { useIntervalFn } from '@vueuse/core'
-import { computed, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { clock, facilities, facilityIconName, facilityName, percent } from '@/lib/altering'
 import { iconUrl } from '@/lib/backend'
 import { t } from '@/lib/i18n'
@@ -14,15 +14,12 @@ import type { Progress } from '@/types'
 import OverlayHandle from './OverlayHandle.vue'
 import { useOverlay } from './useOverlay'
 
-const root = useTemplateRef('root')
 const store = useProgressStore()
 const names = useNamesStore()
 const now = ref(Date.now() / 1000)
 useIntervalFn(() => (now.value = Date.now() / 1000), 1000)
 
 const { pinned, pin } = useOverlay({
-  root,
-  widget: 'altering',
   pick: (o) => o.altering,
   event: 'progress',
   on: (p: Progress) => (store.progress = p),
@@ -43,7 +40,7 @@ const icon = (f: (typeof busy.value)[number]['facility']) => {
 </script>
 
 <template>
-  <div ref="root" data-altering w-70 flex flex-col gap-1 p-1>
+  <div data-altering w-70 flex flex-col gap-1 p-1>
     <p
       v-if="!pinned && !busy.length"
       data-altering-empty
@@ -90,7 +87,7 @@ const icon = (f: (typeof busy.value)[number]['facility']) => {
         </div>
       </template>
     </div>
-    <!-- Below what it shows: pinning takes it away without moving what is shown (the window keeps its top). -->
-    <OverlayHandle v-if="!pinned" @pin="pin(true)" />
+    <!-- Below what it shows: pinning takes it away without moving what is shown (the panel keeps its top). -->
+    <OverlayHandle v-if="!pinned" @pin="pin()" />
   </div>
 </template>

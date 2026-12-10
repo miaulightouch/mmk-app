@@ -1,4 +1,4 @@
-// The minimap window over the game (src/overlay/MinimapApp.vue; its window: src-tauri/src/overlay.rs): nothing is drawn until
+// The minimap panel over the game (src/overlay/MinimapApp.vue; on the page of src/overlay/StageApp.vue): nothing is drawn until
 // the game has told where we are; then our wedge, our party (one beyond the circle sits on its edge, hollow), and the
 // chests and orbs in view when the settings ask. North is up. Placed: a ring and a handle; pinned: only the marks.
 import type { Page } from '@playwright/test'
@@ -29,8 +29,8 @@ const send = async (page: Page, v: MapView) => {
 }
 
 test('the minimap draws once we are placed: wedge, party, chests and orbs in range', async ({ page }) => {
-  await page.goto('/?fixture=102&minimapAll#/overlay/minimap')
-  await expect(page.locator('[data-overlay-handle]')).toBeVisible()
+  await page.goto('/?fixture=102&overlayOn=minimap#/overlay/stage')
+  await expect(page.locator('[data-panel="minimap"] [data-overlay-handle]')).toBeVisible()
   await expect(page.locator('[data-minimap-ring]')).toBeVisible()
   // Not placed: nothing drawn.
   await send(page, { me: null, party: [], props: [] })
@@ -59,18 +59,18 @@ test('the minimap draws once we are placed: wedge, party, chests and orbs in ran
   expect(Math.hypot(Number(await far.getAttribute('cx')), Number(await far.getAttribute('cy')))).toBeLessThanOrEqual(96)
   await expect(far).toHaveClass(/fill-none/)
 
-  // Pinning takes the handle away without moving the map: the window keeps its top, so the drawing must too.
+  // Pinning takes the handle away without moving the map: the panel keeps its top, so the drawing must too.
   const top = async () => (await page.locator('[data-minimap] > svg').boundingBox())!.y
   const before = await top()
-  await page.locator('[data-overlay-pin]').click()
-  await expect(page.locator('[data-overlay-handle]')).toHaveCount(0)
+  await page.locator('[data-panel="minimap"] [data-overlay-pin]').click()
+  await expect(page.locator('[data-panel="minimap"] [data-overlay-handle]')).toHaveCount(0)
   expect(await top()).toBe(before)
   await expect(page.locator('[data-minimap-ring]')).toHaveCount(0)
   await expect(page.locator('[data-minimap-wedge]')).toHaveCount(1)
 })
 
 test('chests and orbs stay off unless the settings ask', async ({ page }) => {
-  await page.goto('/?fixture=102#/overlay/minimap')
+  await page.goto('/?fixture=102&minimapOn#/overlay/stage')
   await send(page, view)
   // The party is marked by default.
   await expect(page.locator('[data-minimap-mate]')).toHaveCount(2)
@@ -79,7 +79,7 @@ test('chests and orbs stay off unless the settings ask', async ({ page }) => {
 })
 
 test('the wedge turns the short way round, over the time between headings', async ({ page }) => {
-  await page.goto('/?fixture=102#/overlay/minimap')
+  await page.goto('/?fixture=102&minimapOn#/overlay/stage')
   const wedge = page.locator('[data-minimap-wedge]')
   const deg = (d: number) => (d * Math.PI) / 180
   const at = (d: number): MapView => ({ ...view, me: { x: 100, y: 200, heading: deg(d) } })

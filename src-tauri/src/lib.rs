@@ -914,8 +914,9 @@ commands::commands! {
     // The floating windows are the host's own.
     overlay::overlay_take,
     overlay::overlay_edit,
-    overlay::overlay_pin,
-    overlay::overlay_fit,
+    overlay::overlay_place,
+    overlay::overlay_stage,
+    overlay::overlay_hits,
     overlay::overlay_idle,
     notify_try => |app, args| {
         admin_only(&args)?;
