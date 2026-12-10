@@ -95,7 +95,7 @@ fn e2e_fixtures_have_the_shape_the_app_sends() {
     }
     assert!(
         problems.is_empty(),
-        "{} of {} fixture files differ from the app's types:\n{}",
+        "{} differences from the app's types in {} fixture files:\n{}",
         problems.len(),
         files.len(),
         problems.join("\n")

@@ -78,7 +78,11 @@ fn write_e2e_fixtures() {
             std::fs::copy(&p, dir.join(p.file_name().unwrap())).unwrap();
         }
     }
-    let h = History::open(dir.clone(), 100_000, "tw");
+    let found = crate::fs::Found::default();
+    let h = History::open(dir.clone(), 100_000, "tw", &found);
+    // A record set aside or not opened would be a fight missing from the fixtures, not one to leave out quietly.
+    let problems = found.told();
+    assert!(problems.is_empty(), "records not read: {problems:?}");
     // The game's tables, when the client is installed here: hits are worked out with them.
     // MMK_CORE_DLL: the core to read them with (none: worked out without the tables).
     // SAFETY: named by whoever runs this.
