@@ -248,6 +248,7 @@ export default {
   'character.noEnhanceData': 'さらに強化できるルーンはありません。',
   'character.noRuneData': 'ルーン・宝石のデータはまだありません。',
   'character.noSavedFights': '再計算できる保存済みの戦闘がありません。',
+  'character.optionalHeld': '任意・所持 {n}',
   'character.perTry': '1回あたりの費用。失敗時の影響は含みません。',
   'character.powerfulHitDamage': '強撃ダメージ',
   'character.rapidHitDamage': '連撃ダメージ',

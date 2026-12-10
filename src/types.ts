@@ -2017,6 +2017,10 @@ export type RuneEnhanceStep = {
    */
   gold: number
   materials: Array<EnhanceMaterial>
+  /**
+   * What a try may also use (not part of its cost); missing: this step cannot use one.
+   */
+  catalyst: EnhanceMaterial | null
 }
 
 export type EnhanceMaterial = {

@@ -50,6 +50,21 @@ const pct = (v: number) => `${(Math.round(v * 1000) / 10).toString()}%`
                 </b>
               </span>
             </li>
+            <li v-if="p.catalyst" flex items-start gap-2 text-sm data-catalyst>
+              <img
+                v-if="itemIcon(p.catalyst.key)"
+                :src="itemIcon(p.catalyst.key)"
+                alt=""
+                w-6
+                h-6
+                shrink-0
+                object-contain
+              />
+              <span min-w-0 break-words>
+                {{ itemName(p.catalyst.key) }} ×{{ p.catalyst.amount.toLocaleString() }}
+                <span class="hint">{{ t('character.optionalHeld', { n: p.catalyst.held.toLocaleString() }) }}</span>
+              </span>
+            </li>
             <li v-if="p.gold" text-sm data-gold>{{ t('character.gold') }} {{ p.gold.toLocaleString() }}</li>
           </ul>
         </li>

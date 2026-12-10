@@ -247,6 +247,7 @@ const zhTW = {
   'character.noEnhanceData': '沒有可再強化的符文資料。',
   'character.noRuneData': '還沒有符文或寶石的資料。',
   'character.noSavedFights': '沒有已存的戰鬥可以重算。',
+  'character.optionalHeld': '選用・持有 {n}',
   'character.perTry': '一次嘗試的花費；失敗的後果未計。',
   'character.powerfulHitDamage': '強擊傷害',
   'character.rapidHitDamage': '連擊傷害',

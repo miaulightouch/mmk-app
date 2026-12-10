@@ -249,6 +249,7 @@ export default {
   'character.noEnhanceData': 'No rune that can be enhanced further.',
   'character.noRuneData': 'No rune or gem data yet.',
   'character.noSavedFights': 'No saved fights to work it out on.',
+  'character.optionalHeld': 'optional; held {n}',
   'character.perTry': 'The cost of one try; what a failure costs is not counted.',
   'character.powerfulHitDamage': 'Powerful hit damage',
   'character.rapidHitDamage': 'Rapid hit damage',
