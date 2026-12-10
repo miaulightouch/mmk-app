@@ -24,7 +24,7 @@ const regionName = (x: string) => (x === 'tw' ? t('common.regionTw') : x === 'jp
 /** Every guild kept, one list: a game version and a guild id make one choice, shown as "台版・name". */
 const choices = computed(() =>
   guilds.value.regions.flatMap((r) =>
-    r.guilds.map((g) => ({ key: chatKey(r.region, g.id), region: r.region, guild: g.id, text: `${regionName(r.region)}・${guildLabel(g, t('chat.unknownGuild'))}` })),
+    r.guilds.map((g) => ({ key: chatKey(r.region, g.id), region: r.region, guild: g.id, text: `${regionName(r.region)}${t('common.sep')}${guildLabel(g, t('chat.unknownGuild'))}` })),
   ),
 )
 const key = computed(() => chatKey(region.value, guild.value))

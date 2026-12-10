@@ -11,6 +11,7 @@ import { useNotifyStore } from '@/stores/notify'
 import { usePrefsStore } from '@/stores/prefs'
 import { useProgressStore } from '@/stores/progress'
 import type { BarterTrack, Character, ChatHeard, FightSummary, MeterView, Notification, Prefs, Progress, Status } from '@/types'
+import { report } from '@/lib/report'
 
 export async function connect() {
   const app = useAppStore()
@@ -45,7 +46,7 @@ export async function connect() {
         const j = v && meter.join(v)
         if (j) show(j)
       })
-      .catch(() => {})
+      .catch(report('fightFetch'))
       .finally(() => (fetching = false))
   }
 

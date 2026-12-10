@@ -86,6 +86,24 @@ fn a_skill_named_later_moves_the_hit() {
 }
 
 #[test]
+fn hit_kinds_follow_a_hit_named_later() {
+    use mmk_proto::v1::HitFlag as F;
+    let (p, d) = (1u64 << F::Powerful as u64, 1u64 << F::DoubleHit as u64);
+    let mut f = Fights::new(20.0);
+    run(
+        &mut f,
+        &[
+            hit(1, 0.0, 1, 9, 0, 50, p | d),
+            ev(Kind::HitCorrected(v1::HitCorrected { seq: 1, skill: 77 })),
+        ],
+    );
+    let a = &f.current.actors[&1];
+    assert!(!a.skills.contains_key(&0));
+    let s = &a.skills[&77];
+    assert_eq!((s.hits, s.powerful, s.rapid, s.double), (1, 1, 0, 1));
+}
+
+#[test]
 fn skill_uses_just_before_belong_to_the_fight_they_open() {
     let cast = |t, skill| ev(Kind::Cast(v1::Cast { t, src: 1, skill }));
     let mut f = Fights::new(20.0);
@@ -365,6 +383,31 @@ fn powerful_and_rapid_hits_are_counted() {
     );
     let a = &f.current.actors[&1];
     assert_eq!((a.hits, a.powerful, a.rapid), (3, 2, 1));
+}
+
+#[test]
+fn hit_kinds_are_counted_per_skill() {
+    use mmk_proto::v1::HitFlag as F;
+    let (p, r, d) = (
+        1u64 << F::Powerful as u64,
+        1u64 << F::Rapid as u64,
+        1u64 << F::DoubleHit as u64,
+    );
+    let mut f = Fights::new(20.0);
+    run(
+        &mut f,
+        &[
+            hit(1, 5.0, 1, 9, 5, 10, p),
+            hit(2, 5.5, 1, 9, 5, 20, p | r | d),
+            hit(3, 6.0, 1, 9, 6, 1, d),
+        ],
+    );
+    let a = &f.current.actors[&1];
+    assert_eq!((a.hits, a.powerful, a.rapid, a.double), (3, 2, 1, 2));
+    let s5 = &a.skills[&5];
+    assert_eq!((s5.hits, s5.powerful, s5.rapid, s5.double), (2, 2, 1, 1));
+    let s6 = &a.skills[&6];
+    assert_eq!((s6.hits, s6.powerful, s6.rapid, s6.double), (1, 0, 0, 1));
 }
 
 mod records {

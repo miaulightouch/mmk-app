@@ -3,25 +3,33 @@
 // minimap, which it is placed on. Drawn from where we are (the centre) and where our party and the chests and orbs in view
 // are (src-tauri/src/map.rs): north up, a metre as far as the setting's radius says the circle reaches. Not pinned: a ring
 // to line it up with the game's, a handle, a pin button. Pinned: only the marks, and the mouse goes through them.
-import { computed, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
-import Icon from '@/components/Icon.vue'
-import { api, listen } from '@/lib/backend'
-import { t } from '@/lib/i18n'
-import type { MapView, MinimapConfig } from '@/types'
+import { computed, ref, useTemplateRef } from 'vue'
+import type { MapView } from '@/types'
+import OverlayHandle from './OverlayHandle.vue'
+import { useOverlay } from './useOverlay'
 
 /** The drawing's half size (px): the circle reaches its edge. */
 const HALF = 100
 /** The camera's view, shown as a wedge in front of us: half its width (radians) and its length (px). */
 const WEDGE = { half: Math.PI / 6, len: 34 }
+/** The alignment ring's radius (px): just inside the drawing's edge. */
+const RING = HALF - 4
 
 const view = ref<MapView | null>(null)
-const cfg = ref<MinimapConfig | null>(null)
 const root = useTemplateRef('root')
+const { cfg, pinned, pin } = useOverlay({
+  root,
+  widget: 'minimap',
+  pick: (o) => o.minimap,
+  event: 'minimap',
+  on: (v: MapView) => (view.value = v),
+  take: (j) => (view.value = JSON.parse(j) as MapView),
+})
 
-const radius = computed(() => cfg.value?.radius ?? 28)
-const pinned = computed(() => cfg.value?.frame.pinned ?? false)
+/** Metres the circle reaches (the settings'; nothing is drawn before they are read). */
+const radius = computed(() => cfg.value?.radius ?? 0)
 /** Pixels per metre. */
-const k = computed(() => (HALF - 4) / radius.value)
+const k = computed(() => (radius.value ? (HALF - 4) / radius.value : 0))
 
 /** Where a point of the map is in the drawing (north up), from us; null when we are not placed yet. */
 function at(x: number, y: number): { x: number; y: number; d: number } | null {
@@ -60,75 +68,17 @@ const wedge = computed(() => {
   const pt = (a: number) => `${(Math.sin(a) * WEDGE.len).toFixed(1)},${(-Math.cos(a) * WEDGE.len).toFixed(1)}`
   return `M0,0 L${pt(h - WEDGE.half)} A${WEDGE.len},${WEDGE.len} 0 0 1 ${pt(h + WEDGE.half)} Z`
 })
-
-async function frame() {
-  cfg.value = (await api.getConfig()).overlay.minimap
-  fit()
-}
-function fit() {
-  const el = root.value
-  if (el) void api.overlayFit('minimap', el.offsetWidth, el.offsetHeight)
-}
-function pin(v: boolean) {
-  if (cfg.value) cfg.value.frame.pinned = v
-  void api.overlayPin('minimap', v)
-}
-
-const stops: Array<() => void> = []
-let size: ResizeObserver | undefined
-onMounted(async () => {
-  stops.push(await listen<MapView>('minimap', (v) => (view.value = v)))
-  stops.push(await listen('overlay', () => void frame()))
-  await frame()
-  // The latest, if it came while this page was loading.
-  for (const j of await api.overlayTake('minimap')) {
-    try {
-      view.value = JSON.parse(j) as MapView
-    } catch {
-      // Not a view.
-    }
-  }
-  size = new ResizeObserver(fit)
-  if (root.value) size.observe(root.value)
-})
-onUnmounted(() => {
-  stops.forEach((s) => s())
-  size?.disconnect()
-})
 </script>
 
 <template>
   <div ref="root" data-minimap w-50 flex flex-col>
-    <div
-      v-if="!pinned"
-      data-tauri-drag-region
-      data-overlay-handle
-      flex
-      items-center
-      gap-2
-      pl-2
-      pr-1
-      h-8
-      rounded-lg
-      bg-raised
-      border
-      border-line-strong
-      cursor-move
-      shadow-xl
-    >
-      <Icon name="grip" :size="14" text-muted pointer-events-none />
-      <span flex-1 text-xs text-muted pointer-events-none>{{ t('common.dragMove') }}</span>
-      <button type="button" class="btn" h-6 px-2 text-xs data-overlay-pin @click="pin(true)">
-        <Icon name="pin" :size="12" />
-        {{ t('common.pin') }}
-      </button>
-    </div>
+    <OverlayHandle v-if="!pinned" @pin="pin(true)" />
     <svg w-50 h-50 :viewBox="`${-HALF} ${-HALF} ${HALF * 2} ${HALF * 2}`" aria-hidden="true">
       <!-- To line it up with the game's minimap. -->
       <circle
         v-if="!pinned"
         data-minimap-ring
-        r="96"
+        :r="RING"
         fill="none"
         stroke-dasharray="4 4"
         class="stroke-white/50"

@@ -233,16 +233,9 @@ fn set_config(app: AppHandle, state: State<'_, App>, config: Config) -> Result<(
     config.prefs = state.config.lock().prefs.clone();
     // Likewise through set_barter.
     config.barter = state.config.lock().barter.clone();
-    // Where the floating window is and whether it is pinned are changed by the window itself (src/overlay.rs).
-    {
-        let now = state.config.lock().overlay.clone();
-        for (f, n) in [
-            (&mut config.overlay.notice, &now.notice),
-            (&mut config.overlay.minimap.frame, &now.minimap.frame),
-        ] {
-            (f.x, f.y, f.pinned) = (n.x, n.y, n.pinned);
-        }
-    }
+    // Where the floating windows are and whether they are pinned are changed by the windows themselves (overlay.rs).
+    let now = state.config.lock().overlay.clone();
+    config.overlay.keep_placement_of(&now);
     if config.web_key.is_empty() {
         config.web_key = state.config.lock().web_key.clone();
     }

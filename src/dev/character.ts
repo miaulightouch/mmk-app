@@ -78,6 +78,7 @@ export function sampleCharacter(): Character {
   }))
   return {
     // The first sample character's (src/dev/progress.ts), so that its quests and items show.
+    id: '81604378624',
     name: '角色甲',
     job: 100005,
     level: 85,

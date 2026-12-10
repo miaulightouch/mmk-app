@@ -187,7 +187,7 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
         <p class="hint">
           {{ t('character.suggestions') }}
           <template v-if="hits && hits.length"
-            >・{{
+            >{{ t('common.sep') }}{{
               t('character.workedOutOver', { n: Math.min(fights, RECENT_FIGHTS), m: hits.length.toLocaleString() })
             }}</template
           >

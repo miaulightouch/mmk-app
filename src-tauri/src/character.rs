@@ -233,6 +233,8 @@ const GRID: f32 = 2.0;
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct Character {
+    /// Its key (`SelfIdentity.character_id`, in decimal; `CharacterProgress.id`), once told.
+    pub id: Option<String>,
     pub name: Option<String>,
     /// Job key (`GameNames.jobs`).
     pub job: Option<u32>,
@@ -292,6 +294,14 @@ impl Book {
                 if a.job.is_some() {
                     self.now.job = a.job;
                 }
+            }
+            Some(Kind::SelfIdentity(i)) => {
+                let id = i.character_id.to_string();
+                if c.id.as_ref().is_some_and(|x| *x != id) {
+                    // Another character: who it is is told anew.
+                    (c.name, c.job, c.level, c.combat_score) = (None, None, None, None);
+                }
+                c.id = Some(id);
             }
             Some(Kind::SelfNamed(n)) => {
                 self.rename(&n.name);
@@ -387,6 +397,31 @@ mod tests {
             combat_score: level.map(|_| 42367),
             ..Default::default()
         }))
+    }
+
+    fn identity(character_id: u64) -> v1::Event {
+        ev(Kind::SelfIdentity(v1::SelfIdentity {
+            t: 0.0,
+            character_id,
+            realm: 0,
+        }))
+    }
+
+    #[test]
+    fn its_key_is_told_and_another_key_is_another_character() {
+        let mut b = Book::default();
+        assert!(b.event(&identity(10)));
+        assert!(b.event(&me("甲", 3)));
+        assert!(!b.event(&identity(10)));
+        assert_eq!(
+            (b.now.id.as_deref(), b.now.name.as_deref()),
+            (Some("10"), Some("甲"))
+        );
+        assert!(b.event(&identity(11)));
+        assert_eq!(
+            (b.now.id.as_deref(), b.now.name.as_deref(), b.now.job),
+            (Some("11"), None, None)
+        );
     }
 
     #[test]

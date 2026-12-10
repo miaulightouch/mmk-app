@@ -108,6 +108,10 @@ impl Book {
                 };
                 let changed = self.members != now;
                 self.members = now;
+                // Whoever left the party takes the place with them (the core tells a place only when it changes,
+                // so one that rejoins is not told again until it moves: the old one is not kept for it).
+                let members = &self.members;
+                self.spots.retain(|id, _| members.contains(id));
                 changed
             }
             Some(Kind::MapObject(o)) => {
@@ -205,6 +209,19 @@ mod tests {
             t: 1.1,
             positions: vec![at(7, false, 5.0, -3.0)],
         }))));
+        // Leaving the party takes the place away, and coming back does not bring the old one.
+        assert!(b.event(&ev(Kind::PartyMembers(v1::PartyMembers {
+            t: 1.5,
+            in_party: false,
+            members: vec![],
+        }))));
+        assert!(b.view().party.is_empty());
+        b.event(&ev(Kind::PartyMembers(v1::PartyMembers {
+            t: 1.6,
+            in_party: true,
+            members: vec![7],
+        })));
+        assert!(b.view().party.is_empty());
         assert!(b.event(&ev(Kind::Zone(v1::Zone { t: 2.0, zone: 3 }))));
         assert_eq!(b.view(), MapView::default());
     }
