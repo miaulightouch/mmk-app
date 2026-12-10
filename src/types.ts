@@ -729,11 +729,6 @@ export type OverlayFrame = {
 }
 
 /**
- * What the altering (加工) facilities are making.
- */
-export type AlteringConfig = { on: boolean; frame: OverlayFrame }
-
-/**
  * The floating windows' settings.
  */
 export type OverlayConfig = {
@@ -770,6 +765,11 @@ export type MinimapConfig = {
    */
   orbs: boolean
 }
+
+/**
+ * What the altering (加工) facilities are making.
+ */
+export type AlteringConfig = { on: boolean; frame: OverlayFrame }
 
 /**
  * The damage ranking of the fight going on.
