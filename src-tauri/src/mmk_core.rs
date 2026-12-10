@@ -26,7 +26,7 @@ struct Ctx {
     rewriter: Mutex<Option<Rewriter>>,
     lost: Lost,
     /// The counts of `lost` as last told ([`Core::lost_news`]): kept with the core, which outlives a capture.
-    lost_told: Mutex<[u64; 4]>,
+    lost_told: Mutex<[u64; Lost::N]>,
 }
 
 /// What a callback could not pass on, counted. The callback only counts (it may run while the core holds a lock, so
@@ -48,24 +48,32 @@ fn lost(n: &AtomicU64) {
 }
 
 impl Lost {
+    /// How many counts there are (checked where they are listed, in [`Lost::news`]).
+    pub const N: usize = 4;
+
     /// Each count that grew since `seen` (which is brought up to date), as a line: what, how many more, how many in
     /// all.
-    pub fn news(&self, seen: &mut [u64; 4]) -> Vec<String> {
-        let counts = [
+    pub fn news(&self, seen: &mut [u64; Lost::N]) -> Vec<String> {
+        // Every field, by name: a count added to Lost fails to compile here until it is listed, and the list must
+        // hold N of them.
+        let Lost {
+            events_undecodable,
+            events_undelivered,
+            rewrite_undecodable,
+            rewriter_panicked,
+        } = self;
+        let counts: [(&AtomicU64, &str); Lost::N] = [
+            (events_undecodable, "events that do not decode, dropped"),
             (
-                &self.events_undecodable,
-                "events that do not decode, dropped",
-            ),
-            (
-                &self.events_undelivered,
+                events_undelivered,
                 "events with nobody to take them, dropped",
             ),
             (
-                &self.rewrite_undecodable,
+                rewrite_undecodable,
                 "messages to rewrite that do not decode, read as they were",
             ),
             (
-                &self.rewriter_panicked,
+                rewriter_panicked,
                 "rewriter panicked, messages read as they were",
             ),
         ];
@@ -359,7 +367,7 @@ mod tests {
         assert_eq!(ctx.lost.rewriter_panicked.load(Ordering::Relaxed), 1);
 
         // What the engine reads and logs: every count that grew, once.
-        let mut seen = [0; 4];
+        let mut seen = [0; Lost::N];
         let news = ctx.lost.news(&mut seen);
         assert_eq!(news.len(), 4, "{news:?}");
         assert!(news[1].ends_with(": 2 more (2 in all)"), "{news:?}");
