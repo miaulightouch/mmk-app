@@ -8,11 +8,11 @@ import DyeUnknownMark from '@/components/character/DyeUnknownMark.vue'
 import EnhancePanel from '@/components/character/EnhancePanel.vue'
 import RunePanel from '@/components/character/RunePanel.vue'
 import Icon from '@/components/Icon.vue'
-import IconImg from '@/components/IconImg.vue'
+import IconOrSlot from '@/components/IconOrSlot.vue'
 import MoneyChoices from '@/components/MoneyChoices.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { iconUrl } from '@/lib/backend'
-import { LEFT, type Place, RIGHT, SLOT_NAMES, column, known, others, wallet } from '@/lib/character'
+import { LEFT, RIGHT, SLOT_NAMES, column, known, others, wallet } from '@/lib/character'
 import { t } from '@/lib/i18n'
 import { useCurrentCharacter } from '@/lib/currentCharacter'
 import { tileStyle } from '@/lib/rarity'
@@ -39,7 +39,7 @@ const zoneName = computed(() => {
   return names.zoneName(z) ?? (z ? t('character.zone', { key: z }) : t('character.unknownZone'))
 })
 
-/** Its icon (where the app has none, or it does not load, the slot's letter stands in: `IconImg`). */
+/** Its icon (where the app has none, or it does not load, the slot's letter stands in: `IconOrSlot`). */
 const gearIcon = (g: Gear) => {
   const n = names.iconsReady ? names.names.equipmentIcons?.[g.key] : undefined
   // A dyed piece's as dyed (made by the app when first asked for).
@@ -114,7 +114,7 @@ const gearTip = (g: Gear) =>
               :data-empty="!s.gear || undefined"
             >
               <span v-if="s.gear && names.iconShown(gearIcon(s.gear))" relative shrink-0 w-10 h-10>
-                <IconImg
+                <IconOrSlot
                   :src="gearIcon(s.gear)"
                   w-10
                   h-10
@@ -270,9 +270,9 @@ const gearTip = (g: Gear) =>
           data-money
           :data-key="m.money"
         >
-          <IconImg :src="moneyIcon(m)" w-5 h-5 object-contain>
+          <IconOrSlot :src="moneyIcon(m)" w-5 h-5 object-contain>
             <span class="hint">{{ moneyName(m) }}</span>
-          </IconImg>
+          </IconOrSlot>
           <span tabular-nums>{{ m.amount.toLocaleString() }}</span>
         </span>
         <span v-if="!money.length" class="hint">—</span>

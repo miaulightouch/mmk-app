@@ -20,8 +20,12 @@
 //
 // Positions (Positions, PlaceSpot, PlaceSeen, MapObject): what is known and what is not, as the core's research
 // found it. Confirmed: a zone's coordinates are a flat plane (x, y) in the zone's own frame, and a heading is in
-// radians clockwise from +y. Inferred, not proven: the unit is the metre (from running speed), +y is north, and
-// MapObject.z is a height (one value read was π/2, so it may be a rotation).
+// radians clockwise from +y, as is a map object's rotation (MapObject.rotation, read 0 to 2π). Inferred, not proven:
+// the unit is the metre (from running speed), and +y is north.
+//
+// Names: a field that holds when something starts or opens has `start` or `begin` in its name (a release's check
+// finds such fields by name to count entries that open in the future; one named otherwise would be missed). Since
+// contract 1.22.
 
 syntax = "proto3";
 
@@ -71,6 +75,8 @@ message StartCapture {
   uint32 port = 2;
 }
 
+// Stops the capture StartCapture began. Fed packets end with FeedPackets.end: while fed packets have not been ended,
+// this is answered with an error (since contract 1.22).
 message StopCapture {}
 
 // Raw link-layer packets to decode as if captured (development: playing a recording). The core reads no
@@ -82,6 +88,9 @@ message FeedPackets {
   bool start = 2;
   // Game server port of a capture they begin; 0: the default. Since contract 1.4.
   uint32 port = 3;
+  // These packets end the recording (they may be none): the core hands over what it held back, as StopCapture does
+  // at the end of a capture. Since contract 1.22.
+  bool end = 4;
 }
 
 message SetOptions {
@@ -116,10 +125,18 @@ message LoadGameData {
   // GameData with only version, icons_version and unchanged set (and the app hands its copy over with
   // UseGameData). Since contract 1.4.
   string known_version = 2;
-  reserved 3;
-  // The service whose client to read ("tw", "jp"; Client.region) when client_root is empty; empty: the client
-  // running, else one installed. Since contract 1.8.
-  string region = 4;
+  reserved 3, 4;
+  reserved "region";
+  // The service whose client to read when client_root is empty; UNSPECIFIED: the client running, else one installed.
+  // Since contract 1.22.
+  Region service = 5;
+}
+
+// One of the game's services, each with a client of its own. Since contract 1.22.
+enum Region {
+  REGION_UNSPECIFIED = 0;
+  REGION_TW = 1;
+  REGION_JP = 2;
 }
 
 // The game's clients on this PC (ListClients → Clients). Since contract 1.8.
@@ -131,8 +148,10 @@ message Clients {
 
 // A client of one of the game's services. Since contract 1.8.
 message Client {
-  // The service: a stable short id, "tw" or "jp".
-  string region = 1;
+  reserved 1;
+  reserved "region";
+  // The service (never UNSPECIFIED). Since contract 1.22.
+  Region service = 4;
   // Its game data folder (LoadGameData.client_root), where its launcher installed it.
   string root = 2;
   // It runs now.
@@ -153,7 +172,7 @@ message GetResume {}
 message GetIcon {
   IconKind kind = 1;
   string name = 2;
-  // An item's dye (EquippedItem.dye): its icon as dyed so, for a dyeable item (another is as it is). Since contract
+  // An item's dye (WornGear.dye): its icon as dyed so, for a dyeable item (another is as it is). Since contract
   // 1.20.
   repeated uint32 dye = 3;
 }
@@ -241,7 +260,7 @@ message GameData {
   // Status effect names by status effect key.
   map<uint32, string> buffs = 8;
   // Status effect keys of damage-over-time effects and of effects named on the hit itself; their damage comes as
-  // skill ids with the high bit set (see Hit.skill).
+  // HitSource.effect.
   repeated uint32 named_effects = 9;
   // Skill button ("1".."6") by skill key.
   map<uint32, string> slots = 10;
@@ -250,7 +269,7 @@ message GameData {
   map<uint32, string> job_icons = 12;
   CalcTables calc = 13;
   // Daily and weekly missions by mission key.
-  map<uint32, MissionInfo> missions = 14;
+  map<uint32, MissionEntry> missions = 14;
   // Abyss dungeon seasons' names by abyss season key.
   map<uint32, string> abyss_seasons = 15;
   // Raid groups (one boss, all its difficulties) by raid group key.
@@ -280,8 +299,8 @@ message GameData {
   // contract 1.7.
   string dimension_hole_icon = 27;
   string summon_circle_icon = 28;
-  // The service of the client read ("tw", "jp"; Client.region); empty: not known. Since contract 1.8.
-  string region = 29;
+  reserved 29;
+  reserved "region";
   // Part-time jobs by quest (ArbeitJob.quest). Since contract 1.11.
   map<uint64, ArbeitInfo> arbeits = 30;
   // How often the job board is renewed (minutes; 0: not known). Since contract 1.11.
@@ -303,38 +322,36 @@ message GameData {
   map<uint32, string> rune_icons = 37;
   // What the altering facilities make, by AlteringWork.item: its name and icon. Since contract 1.18.
   map<uint32, AlteringItem> altering_items = 40;
-  // The altering facilities' names as the game shows them, by AlteringFacility (absent: not known); since contract
+  // The altering facilities' names as the game shows them, by AlterStation (absent: not known); since contract
   // 1.20 their titles (金屬加工, not 金屬加工設備). Since contract 1.18.
   map<uint32, string> altering_facilities = 41;
   // When each raid rotation runs, a week at a time, earliest first, and the raid groups open in it. Since contract
   // 1.20.
-  repeated RaidSchedule raid_schedules = 42;
-  // Words the game puts in a quest's text as `%kind,args%` markers, as it shows them: keyed `world,<area>` (a town's
-  // or field's name) and `fakeitem,<id>` (a quest item's name). Since contract 1.20.
-  map<string, string> quest_words = 43;
+  repeated RaidRotation raid_schedules = 42;
+  reserved 43;
   // The side quests' categories (Epic, Character, Guide, Field, Encounter, Event, Repeat, Hidden, Normal), by the
   // quest's name (QuestState.name). Since contract 1.20.
   map<string, string> quest_categories = 44;
   // The NPCs' portraits (icon names, `IconKind::Npc`) by the key the client gives an NPC: the key an internal name
   // makes (the same as of items; see the core), so a quest's or job's giver finds its portrait. Since contract 1.20.
   map<uint32, string> npc_icons = 45;
-  // Equipment names by table key (EquippedItem.key). Since contract 1.20.
+  // Equipment names by table key (WornGear.key). Since contract 1.20.
   map<uint32, string> equipment = 46;
   // Equipment icons (`IconKind::Item` names; a dyeable piece's is its undyed picture) by table key; absent: none
   // read. Since contract 1.20.
   map<uint32, string> equipment_icons = 47;
   // Every consumable (what ItemStock.key names), by its key: its name and icon. Since contract 1.20.
-  map<uint32, ItemInfo> items = 48;
+  map<uint32, ItemLabel> items = 48;
   // The moneys (what MoneyStock.money names), by that number: name and icon. Since contract 1.20.
-  map<uint32, ItemInfo> moneys = 49;
-  // The altering facilities' icons (IconKind::Facility names), by AlteringFacility (absent: none read). Since
+  map<uint32, ItemLabel> moneys = 49;
+  // The altering facilities' icons (IconKind::Facility names), by AlterStation (absent: none read). Since
   // contract 1.20.
   map<uint32, string> altering_facility_icons = 50;
   // The client's own words for the app's labels (buttons, stats, item and equipment categories), in the client's
   // language, by the app's term id (`crit`, `cancel`, `cat_weapon`, …; the ids are the core's `UI_TERMS`). A term
   // the client does not give is absent. Since contract 1.21.
   map<string, string> ui_terms = 51;
-  // Every socketable (a gem or a rune: what EquippedItem.socket_keys, EquippedItem.rune_key and SocketableStock.key
+  // Every socketable (a gem or a rune: what WornGear.socket_keys, WornGear.rune_key and SocketableStock.key
   // name), by its key. Since contract 1.21.
   map<uint32, Socketable> socketables = 52;
   // How each item is made, by the item's key (the key an ItemStock has): every recipe that makes it. Each ingredient
@@ -346,14 +363,119 @@ message GameData {
   // Where the NPCs who give part-time jobs and the moon gates they send you to stand, by the internal name a job
   // names them with (ArbeitJob.npc, or `$moongate, <name>$` in its title). Since contract 1.21.
   map<string, PlaceSpot> place_spots = 55;
-  // The kinds of game data whose entries say when they open, where an entry's start time could not be read: by kind,
-  // how many. The kinds: abyss_schedule, abyss_season, altering, cash_shop, crafting_recipe, daily_mission,
-  // enchant_scroll, equipment, part_time_job, pet, raid_schedule, rune, rune_season, shop_product, shop_tab,
-  // skill_slot, socketable. An official build leaves those entries out (one it cannot date is not shown); a local
-  // build keeps them. Empty: every one read. Since contract 1.21.
-  map<string, uint32> unread_start_rows = 56;
+  reserved 56;
+  reserved "unread_start_rows";
   // Status effects whose icon the game hides, by key: shown without an icon. Since contract 1.21.
   repeated uint32 hidden_buffs = 57;
+  // Words the game puts in a quest's text as `%kind,args%` markers, as it shows them, each by its kind and the
+  // argument that names it. Since contract 1.22.
+  repeated QuestWord quest_words = 58;
+  // The kinds of game data whose entries say when they open, where an entry's start time could not be read, each
+  // with how many. An official build leaves those entries out (one it cannot date is not shown); a local build keeps
+  // them. Empty: every one read. Since contract 1.22.
+  repeated UnreadStart unread_starts = 59;
+  // Titles (the line the game shows above a character's name) by key (CharacterState.title). Since contract 1.22.
+  map<uint32, string> titles = 60;
+  // The service of the client read; UNSPECIFIED: not known. Since contract 1.22.
+  Region service = 61;
+  // Names that did not come out translated, by which names of GameData they are: the game's own text where it has no
+  // Han or kana (shown as the game has it), and rows whose name field the core could not read (no name). For a note in
+  // the UI. Since contract 1.22.
+  repeated NameGaps name_gaps = 62;
+  // The town a zone is part of (its numbered addresses, its inn, its events), as the game names it, by zone key: what
+  // the UI shows such a zone as, with its own name (zones) for more detail. Only zones of a town have one; any other
+  // zone is shown by its own name. Since contract 1.22.
+  map<uint32, string> zone_areas = 63;
+  // Zones (channel keys) of the fields' boss maps, as the client's data marks them. Their fights are always kept,
+  // whatever the app's record_fields setting; as in field_zones, the idle time counts from our own side's hits only.
+  // Not in field_zones. Since contract 1.22.
+  repeated uint32 field_boss_zones = 64;
+  // The elements a status effect is tagged with, by status effect key (buffs): a bit set in the core's own numbering
+  // of elements (the one it reads a hit's element in). The core uses it to tell which effect on the target a tick of
+  // damage over time came from when the tick names none. Absent: no element. Since contract 1.22.
+  map<uint32, uint32> buff_elements = 65;
+  // The status effects each skill puts on, by skill key (as Hit.source's skill): status effect keys (buffs). The core
+  // uses it to tell which effect a tick of damage over time came from when the tick names the skill instead of the
+  // effect. Absent: none known. Since contract 1.22.
+  map<uint32, EffectKeys> skill_buffs = 66;
+}
+
+// Status effect keys (GameData.buffs). Since contract 1.22.
+message EffectKeys {
+  repeated uint32 keys = 1;
+}
+
+// How many of one kind of GameData's names did not come out translated. Since contract 1.22.
+message NameGaps {
+  GameDataNames names = 1;
+  // Names with no Han or kana: shown as the game has them.
+  uint32 untranslated = 2;
+  // Rows whose name field did not read (a field of a type the core does not know): left without a name.
+  uint32 unread = 3;
+}
+
+// Which names of GameData a NameGaps counts. Since contract 1.22.
+enum GameDataNames {
+  GAME_DATA_NAMES_UNSPECIFIED = 0;
+  GAME_DATA_NAMES_SKILLS = 1;
+  GAME_DATA_NAMES_MONSTERS = 2;
+  GAME_DATA_NAMES_JOBS = 3;
+  GAME_DATA_NAMES_COMPANIONS = 4;
+  GAME_DATA_NAMES_PETS = 5;
+  GAME_DATA_NAMES_ZONES = 6;
+  GAME_DATA_NAMES_BUFFS = 7;
+  GAME_DATA_NAMES_ABYSS_SEASONS = 8;
+  GAME_DATA_NAMES_EQUIPMENT = 9;
+}
+
+// The kinds of quest text marker whose words the game data gives. Since contract 1.22.
+enum QuestWordKind {
+  QUEST_WORD_KIND_UNSPECIFIED = 0;
+  // A town's or field's name, by the area's name (`%world,<area>%`).
+  QUEST_WORD_KIND_WORLD = 1;
+  // A quest item's name, by its id (`%fakeitem,<quest>,<id>%`: the last argument).
+  QUEST_WORD_KIND_FAKE_ITEM = 2;
+  // An item's name, by its key (`%item,<key>%`).
+  QUEST_WORD_KIND_ITEM = 3;
+}
+
+// One quest text marker's word. Since contract 1.22.
+message QuestWord {
+  QuestWordKind kind = 1;
+  // The marker's argument that names it (see QuestWordKind).
+  string id = 2;
+  // As the game shows it; it can hold a marker of its own (a rune's tier).
+  string word = 3;
+}
+
+// Entries of one kind whose start time could not be read. Since contract 1.22.
+message UnreadStart {
+  UnreadKind kind = 1;
+  uint32 rows = 2;
+}
+
+// A kind of game data whose entries say when they open. Since contract 1.22.
+enum UnreadKind {
+  // Never sent: the core gives every kind it reads one of the values below.
+  UNREAD_KIND_UNSPECIFIED = 0;
+  UNREAD_KIND_RAID_SCHEDULE = 1;
+  UNREAD_KIND_ABYSS_SCHEDULE = 2;
+  UNREAD_KIND_ABYSS_SEASON = 3;
+  UNREAD_KIND_RUNE_SEASON = 4;
+  UNREAD_KIND_CRAFTING_RECIPE = 5;
+  UNREAD_KIND_DAILY_MISSION = 6;
+  UNREAD_KIND_PART_TIME_JOB = 7;
+  UNREAD_KIND_ALTERING = 8;
+  UNREAD_KIND_CASH_SHOP = 9;
+  UNREAD_KIND_SHOP_TAB = 10;
+  UNREAD_KIND_SHOP_PRODUCT = 11;
+  UNREAD_KIND_SKILL_SLOT = 12;
+  UNREAD_KIND_ENCHANT_SCROLL = 13;
+  UNREAD_KIND_RUNE = 14;
+  // Gear, pets, and gems and runes, by the day they are shown.
+  UNREAD_KIND_EQUIPMENT = 15;
+  UNREAD_KIND_PET = 16;
+  UNREAD_KIND_SOCKETABLE = 17;
 }
 
 // A fixed place in a field zone. Since contract 1.21.
@@ -363,6 +485,9 @@ message PlaceSpot {
   // On the zone's plane, in the units Positions tells ours in (metres: inferred, see the top of this file).
   float x = 2;
   float y = 3;
+  // A moon gate (true), not a person: where one goes to any other moon gate. The job board counts a place in another
+  // zone through them. Since contract 1.22.
+  bool gate = 4;
 }
 
 // What a map object's key stands for. Since contract 1.21.
@@ -385,7 +510,7 @@ message Recipe {
   // How many of the item one run makes.
   uint32 yield = 2;
   RecipeSource source = 3;
-  // For RECIPE_SOURCE_ALTERING: the facility, numbered as AlteringFacility (from 1); 0 otherwise.
+  // For RECIPE_SOURCE_ALTERING: the facility, numbered as AlterStation (from 1); 0 otherwise.
   uint32 facility = 4;
   // When the recipe opens (Unix seconds; 0: always).
   double start = 5;
@@ -406,7 +531,7 @@ enum RecipeSource {
 }
 
 // An item's or a money's name and icon. Since contract 1.20.
-message ItemInfo {
+message ItemLabel {
   // As the game shows it (empty: not known).
   string name = 1;
   // Its icon (empty: none), for GetIcon with `icon_kind` (unspecified: ICON_KIND_ITEM).
@@ -414,22 +539,22 @@ message ItemInfo {
   IconKind icon_kind = 3;
   // Its rarity, as the client's item table gives it (a consumable's; UNSPECIFIED: not known, which is every equipment,
   // socketable, ridable and companion item: no field of their tables is confirmed to hold it). Since contract 1.21.
-  ItemRarity rarity = 4;
+  Rarity rarity = 4;
 }
 
 // An item's rarity, in rank order, lowest first: COMMON, UNCOMMON, RARE, ELITE, EPIC, LEGENDARY, MYTHIC, UNIQUE (the
 // order of the game's own filter buttons, CONFIRMED on its screens; the client's words: 一般, 高級, 稀有, 菁英, 史詩, 傳說,
 // 神話, 獨特). Since contract 1.21.
-enum ItemRarity {
-  ITEM_RARITY_UNSPECIFIED = 0;
-  ITEM_RARITY_COMMON = 1;
-  ITEM_RARITY_UNCOMMON = 2;
-  ITEM_RARITY_RARE = 3;
-  ITEM_RARITY_ELITE = 4;
-  ITEM_RARITY_EPIC = 5;
-  ITEM_RARITY_LEGENDARY = 6;
-  ITEM_RARITY_MYTHIC = 7;
-  ITEM_RARITY_UNIQUE = 8;
+enum Rarity {
+  RARITY_UNSPECIFIED = 0;
+  RARITY_COMMON = 1;
+  RARITY_UNCOMMON = 2;
+  RARITY_RARE = 3;
+  RARITY_ELITE = 4;
+  RARITY_EPIC = 5;
+  RARITY_LEGENDARY = 6;
+  RARITY_MYTHIC = 7;
+  RARITY_UNIQUE = 8;
 }
 
 // What an altering facility makes. Since contract 1.18.
@@ -506,7 +631,7 @@ message ArbeitInfo {
   // Where, as the game shows it.
   string place = 3;
   ArbeitKind kind = 4;
-  ArbeitDifficulty difficulty = 5;
+  PartTimeLevel difficulty = 5;
   // What it is about, as the game shows it (empty for some).
   string reward = 6;
 }
@@ -519,11 +644,11 @@ enum ArbeitKind {
   ARBEIT_KIND_SPECIAL = 3;
 }
 
-enum ArbeitDifficulty {
-  ARBEIT_DIFFICULTY_UNSPECIFIED = 0;
-  ARBEIT_DIFFICULTY_EASY = 1;
-  ARBEIT_DIFFICULTY_NORMAL = 2;
-  ARBEIT_DIFFICULTY_HARD = 3;
+enum PartTimeLevel {
+  PART_TIME_LEVEL_UNSPECIFIED = 0;
+  PART_TIME_LEVEL_EASY = 1;
+  PART_TIME_LEVEL_NORMAL = 2;
+  PART_TIME_LEVEL_HARD = 3;
 }
 
 message AbyssDifficulty {
@@ -561,7 +686,7 @@ message AbyssSchedule {
   uint32 max_weekly_rewards = 5;
 }
 
-message RaidSchedule {
+message RaidRotation {
   // When it runs (Unix seconds).
   double start = 1;
   double end = 2;
@@ -590,7 +715,7 @@ message RaidInfo {
 }
 
 // One daily or weekly mission as the client describes it.
-message MissionInfo {
+message MissionEntry {
   string title = 1;
   // What to do, e.g. how many dungeons to clear.
   string description = 2;
@@ -629,22 +754,20 @@ message CalcTables {
 
 // What the core tells the app about hits, for its damage receipts. Since contract 1.10.
 message CalcRules {
-  // Multipliers of hit kinds (0: not known: no step).
-  double crit = 1;
-  double multi_hit = 2;
-  double counter = 3;
-  double rapid = 4;
-  double on_broken = 5;
+  reserved 1, 2, 3, 4, 5, 9, 10;
+  reserved "crit", "multi_hit", "counter", "rapid", "on_broken", "skill_notes", "flag_notes";
+  // Multipliers of hit kinds; unset: not known: no step. Since contract 1.22.
+  Fitted crit = 13;
+  Fitted multi_hit = 14;
+  Fitted counter = 15;
+  Fitted rapid = 16;
+  Fitted on_broken = 17;
   // Skills enhanced as another skill: skill key → the skill key whose enhancement and grade it takes.
   map<uint32, uint32> enhance_as = 6;
   // A skill's own extra multiplier by skill key.
   map<uint32, SkillBonus> skill_bonus = 7;
   // Skills whose killing hit ignores the target's defence.
   repeated uint32 ignores_defence_on_kill = 8;
-  // Notes the app shows with a hit's receipt: by skill key, and by HitFlag number (shown for hits with that flag;
-  // the one of HIT_FLAG_KILLED not on a killing hit that ignores defence).
-  map<uint32, string> skill_notes = 9;
-  map<uint32, string> flag_notes = 10;
   // Skills whose coefficient depends on the kind of hit, by skill key: the first case whose flags the hit all has
   // is its coefficient; with none, the one in CalcTables.coefs.
   map<uint32, FlagCoefs> coef_by_flags = 11;
@@ -652,6 +775,36 @@ message CalcRules {
   // hits learn a target factor of their own (per kind and case): the kind's, learned from other hits, does not
   // fit them. Since contract 1.13.
   map<uint32, MeasuredBonuses> measured = 12;
+  // Notes the app words and shows with a hit's receipt: on a skill's rule, by skill key; on a hit flag's rule, by
+  // HitMark number (shown for hits with that flag). Since contract 1.22.
+  map<uint32, CalcNote> skill_note = 18;
+  map<uint32, CalcNote> flag_note = 19;
+}
+
+// A multiplier fitted to captured fights, not read from the client's tables. Since contract 1.22.
+message Fitted {
+  double value = 1;
+  // Combat job keys whose hits it was fitted on: the app applies it only to hits whose dealer has one of these jobs.
+  repeated uint32 jobs = 2;
+  // How many hits it was fitted on; unset: not known.
+  optional uint64 hits = 3;
+}
+
+// Why a calculation rule is only partly known; the app words it from its locale. Since contract 1.22.
+enum CalcNote {
+  CALC_NOTE_UNSPECIFIED = 0;
+  // A measured factor whose source in the game data is not known.
+  CALC_NOTE_FACTOR_SOURCE_UNKNOWN = 1;
+  // The skill's coefficient is taken from its explosion effect (inferred).
+  CALC_NOTE_COEF_FROM_EXPLOSION = 2;
+  // The skill takes the enhancement of the skill it belongs to (inferred).
+  CALC_NOTE_ENHANCE_FROM_BASE_SKILL = 3;
+  // A seasonal module's rate for this skill was not read.
+  CALC_NOTE_SEASON_MODULE_RATE_UNREAD = 4;
+  // The stages of the basic attack share one coefficient id.
+  CALC_NOTE_BASIC_ATTACK_STAGES_SHARE_ID = 5;
+  // A killing hit may be cut to the target's remaining HP.
+  CALC_NOTE_KILLING_HIT_CAPPED_BY_HP = 6;
 }
 
 message MeasuredBonuses {
@@ -659,14 +812,16 @@ message MeasuredBonuses {
 }
 
 message MeasuredBonus {
-  // The extra, as measured.
-  double factor = 1;
+  reserved 1, 4;
+  reserved "factor", "note";
+  // The extra, as measured. Since contract 1.22.
+  Fitted fitted = 7;
+  // Why this case is measured, not read from the game data. Since contract 1.22.
+  CalcNote note = 8;
   // Only while the target carries this status effect (0: always).
   uint32 on_target = 2;
-  // Not on a hit with all these flags (bit n for HitFlag n; 0: none).
+  // Not on a hit with all these flags (bit n for HitMark n; 0: none).
   uint64 without_flags = 3;
-  // Shown with the hit's receipt.
-  string note = 4;
   // With on_target: only when the hit's dealer put that effect on the target just before the hit, in the same
   // moment (every such hit of that moment). Since contract 1.14.
   bool fresh = 5;
@@ -679,14 +834,14 @@ message FlagCoefs {
 }
 
 message FlagCoef {
-  // Bit n set for HitFlag n, as in Hit.flags.
+  // Bit n set for HitMark n, as in Hit.flags.
   uint64 flags = 1;
   double coef = 2;
 }
 
 message SkillBonus {
   double factor = 1;
-  // The factor on a hit whose break was made to last longer (HIT_FLAG_BREAK_EXTENDED), applied on top of `factor`; 0: none.
+  // The factor on a hit whose break was made to last longer (HIT_MARK_BREAK_LENGTHENED), applied on top of `factor`; 0: none.
   double extended = 2;
 }
 
@@ -763,7 +918,7 @@ message Event {
     // Since contract 1.21.
     Positions positions = 21;
     // Since contract 1.21.
-    PartyMembers party_members = 22;
+    PartyRoster party_roster = 22;
     // Since contract 1.21.
     MapObject map_object = 23;
     // Since contract 1.21.
@@ -772,6 +927,8 @@ message Event {
     PlaceSeen place_seen = 25;
     // Since contract 1.21.
     PositionGone position_gone = 26;
+    // Since contract 1.22.
+    CoreReset core_reset = 27;
   }
 }
 
@@ -783,6 +940,8 @@ message PlaceSeen {
   // On the zone's plane, in the units Positions tells ours in (metres: inferred, see the top of this file).
   float x = 3;
   float y = 4;
+  // A moon gate (true), not a person (see PlaceSpot.gate). Since contract 1.22.
+  bool gate = 5;
 }
 
 // Who our own character is, for sure: told as a connection opens, as we move to another server, when a player
@@ -820,7 +979,7 @@ message EntityPosition {
 }
 
 // An entity whose position was told left view (or the zone): where it is is not known any more, and its last
-// position must not be taken for where it is. It stays in the party (PartyMembers is what tells who is in it).
+// position must not be taken for where it is. It stays in the party (PartyRoster is what tells who is in it).
 // Since contract 1.21.
 message PositionGone {
   // Packet time.
@@ -830,7 +989,7 @@ message PositionGone {
 
 // Who is in our party, of the players seen in this zone (told whole, when it changes); one who left view stays in
 // it (PositionGone tells that their place is not known). Since contract 1.21.
-message PartyMembers {
+message PartyRoster {
   // Packet time.
   double t = 1;
   bool in_party = 2;
@@ -849,9 +1008,9 @@ message MapObject {
   uint32 key = 4;
   float x = 5;
   float y = 6;
-  // The prop's third value: a height (inferred; one value read was π/2, so it may be a rotation). Absent when not
-  // read.
-  optional float z = 7;
+  // Which way the prop faces: radians, 0 to 2π (see the top of this file). Absent when not read. Since contract 1.22
+  // (was `z`, taken for a height).
+  optional float rotation = 7;
 }
 
 // A map object left view (or the zone). Since contract 1.21.
@@ -881,12 +1040,14 @@ message CharacterState {
   optional Load account_storage = 4;
   optional Load character_storage = 5;
   // What the character wears, one per slot; told whole at each zone change, then each change.
-  repeated EquippedItem equipment = 6;
+  repeated WornGear equipment = 6;
   // The equipment was told (an empty list then means nothing is worn).
   bool equipment_known = 7;
   // Level and combat score as the character came into view on its connection (name and job: its Actor).
   optional uint32 level = 8;
   optional uint32 combat_score = 9;
+  // The title it shows above its name (GameData.titles key); absent: not told. Since contract 1.22.
+  optional uint32 title = 10;
 }
 
 // Weight held and how much can be held; either may not be told yet (a storage's weight is told only when it
@@ -913,7 +1074,7 @@ enum EquipSlot {
   EQUIP_SLOT_OTHER = 11;
 }
 
-message EquippedItem {
+message WornGear {
   EquipSlot slot = 1;
   // As in GameData.equipment.
   uint32 key = 2;
@@ -950,6 +1111,13 @@ message EquippedItem {
   repeated GearEffects socket_effects = 18;
   // What raising the carved rune further takes (absent: no rune, or no table for it). Since contract 1.21.
   optional RuneEnhance rune_enhance = 19;
+  // Added to the main attribute besides the slot's enhancement and the rune (0: none). What in the game gives it is
+  // not known. Since contract 1.22.
+  int64 extra_bonus = 20;
+  // The item is cursed: the game takes a share off its main attribute. `curse_penalty` is how much (0: not cursed).
+  // When an item is cursed is not known. Since contract 1.22.
+  bool cursed = 21;
+  int64 curse_penalty = 22;
 }
 
 // Where a carved rune's enhancement stands and what the steps after it take. Since contract 1.21.
@@ -1018,10 +1186,15 @@ message Socketable {
   // Its icon, for GetIcon with `icon_kind` (empty: none).
   string icon = 2;
   IconKind icon_kind = 3;
-  // What it gives (for a rune carved into an item: EquippedItem.rune_effects, which has its enhancement counted).
+  // What it gives (for a rune carved into an item: WornGear.rune_effects, which has its enhancement counted).
   repeated GearEffect effects = 4;
-  // Its rarity as the game numbers it (absent: not read).
-  optional uint32 rarity = 5;
+  // Its rarity (UNSPECIFIED: not read, or a rarity Rarity has no value for). Since contract 1.22.
+  Rarity rarity = 5;
+  // A rune's tier, the game's ★N (absent: not a rune). Since contract 1.22.
+  optional uint32 tier = 6;
+  // The rune season it belongs to: its place in the client's season schedule, 0 the first (absent: not a rune).
+  // Since contract 1.22.
+  optional uint32 season = 7;
 }
 
 // A line said in the guild channel, as the server told it. Lines already said when the app started listening are not
@@ -1067,9 +1240,20 @@ message GameMessages {
   repeated GameMessage messages = 1;
 }
 
-// Capturing stopped by itself (StopCapture was not asked for). Since contract 1.4.
+// Capturing stopped by itself: StopCapture was not asked for, or the core faulted again right after a CoreReset.
+// Since contract 1.4.
 message CaptureEnded {
   string error = 1;
+}
+
+// The core caught a fault of its own and started over: what it knew of the world (entities, zone, connections
+// followed) is forgotten, as at the start of a capture; the game data it was given is kept. Capturing, if on, goes
+// on: connections still open are taken up as at the start of a capture. A second fault within 10 seconds of a
+// reset ends capturing instead (CaptureEnded). Since contract 1.22.
+message CoreReset {
+  double t = 1;
+  // What failed: for the log and a report, not for the user.
+  string error = 2;
 }
 
 // About once a second while capturing.
@@ -1166,58 +1350,77 @@ message Hit {
   double t = 2;
   uint64 src = 3;
   uint64 dst = 4;
-  // Skill key; 0: not known (yet). With the high bit set: damage of the status effect whose status effect key is the
-  // rest. 1: extra damage of no skill or effect. (EFFECT_SKILL and EXTRA_SKILL in mmk-proto's lib.rs.)
-  uint32 skill = 5;
+  reserved 5;
+  reserved "skill";
+  // Where its damage comes from; unset: not known (yet). Since contract 1.22.
+  HitSource source = 10;
   uint64 amount = 6;
   // Taken by a shield instead (not in amount).
   uint64 absorbed = 7;
-  // What kind of hit it was: bit n set for HitFlag n (the contract's own numbering, not the game's).
+  // What kind of hit it was: bit n set for HitMark n (the contract's own numbering, not the game's).
   uint64 flags = 8;
   // Not told by the game: worked out from the target's loss of hit points (other players' hits).
   bool estimated = 9;
 }
 
 // Bits of Hit.flags: bit n is the flag numbered n.
-enum HitFlag {
-  HIT_FLAG_CRITICAL = 0;
+enum HitMark {
+  HIT_MARK_CRITICAL = 0;
   // The target was broken when hit.
-  HIT_FLAG_ON_BROKEN = 1;
+  HIT_MARK_ON_BROKEN = 1;
   // This hit broke the target.
-  HIT_FLAG_BREAK = 2;
+  HIT_MARK_BREAK = 2;
   // This skill hit broke the target.
-  HIT_FLAG_SKILL_BREAK = 3;
+  HIT_MARK_BROKE_BY_SKILL = 3;
   // The break was made to last longer.
-  HIT_FLAG_BREAK_EXTENDED = 4;
-  HIT_FLAG_KILLED = 5;
+  HIT_MARK_BREAK_LENGTHENED = 4;
+  HIT_MARK_KILLED = 5;
   // A basic attack.
-  HIT_FLAG_DEFAULT_ATTACK = 6;
-  HIT_FLAG_MULTI_HIT = 7;
-  HIT_FLAG_DOUBLE_HIT = 8;
-  HIT_FLAG_POWERFUL = 9;
-  HIT_FLAG_RAPID = 10;
-  HIT_FLAG_COUNTER = 11;
+  HIT_MARK_DEFAULT_ATTACK = 6;
+  HIT_MARK_MULTI_STRIKE = 7;
+  HIT_MARK_DOUBLE_HIT = 8;
+  HIT_MARK_POWERFUL = 9;
+  HIT_MARK_RAPID = 10;
+  HIT_MARK_COUNTER = 11;
   // An extra hit that comes with another.
-  HIT_FLAG_ADDITIONAL = 12;
+  HIT_MARK_ADDITIONAL = 12;
   // A hit that does not set off effects that hits do.
-  HIT_FLAG_NOT_TRIGGERING = 13;
+  HIT_MARK_NOT_TRIGGERING = 13;
   // Damage over time.
-  HIT_FLAG_DOT = 14;
-  HIT_FLAG_BLEED = 15;
-  HIT_FLAG_DARK = 16;
-  HIT_FLAG_FIRE = 17;
-  HIT_FLAG_HOLY = 18;
-  HIT_FLAG_ICE = 19;
-  HIT_FLAG_LIGHTNING = 20;
-  HIT_FLAG_POISON = 21;
-  HIT_FLAG_SOUL = 22;
+  HIT_MARK_DOT = 14;
+  HIT_MARK_BLEED = 15;
+  HIT_MARK_DARK = 16;
+  HIT_MARK_FIRE = 17;
+  HIT_MARK_HOLY = 18;
+  HIT_MARK_ICE = 19;
+  HIT_MARK_LIGHTNING = 20;
+  HIT_MARK_POISON = 21;
+  HIT_MARK_SOUL = 22;
 }
 
 // What was learned about a hit after it was sent.
 message HitCorrected {
   uint64 seq = 1;
-  uint32 skill = 2;
+  reserved 2;
+  reserved "skill";
+  // Since contract 1.22.
+  HitSource source = 3;
 }
+
+// Where a hit's damage comes from. None set: not known (yet). Since contract 1.22.
+message HitSource {
+  oneof of {
+    // Skill key.
+    uint32 skill = 1;
+    // Damage of a status effect (over time, or named on the hit itself): its status effect key.
+    uint32 effect = 2;
+    // Extra damage of no skill or effect.
+    ExtraDamage extra = 3;
+  }
+}
+
+// Extra damage of no skill or effect (HitSource.extra). Since contract 1.22.
+message ExtraDamage {}
 
 // An entity used a skill (also one that hits nothing).
 message Cast {
@@ -1285,7 +1488,7 @@ message Records {
   repeated AbyssSeasonRecord abyss_seasons = 3;
   repeated AbyssStageRecord abyss_dungeons = 4;
   repeated RaidGroupRecord raid_groups = 5;
-  repeated RaidRecord raids = 6;
+  repeated RaidClears raids = 6;
   // Not told yet when absent.
   DimensionCounts dimension = 7;
   // The memberships the account has (one that includes others is listed with them). Since contract 1.4.
@@ -1332,14 +1535,14 @@ message QuestState {
   int32 step = 12;
   string step_title = 13;
   // What the step asks, with the progress.
-  repeated QuestObjective objectives = 14;
+  repeated QuestGoal objectives = 14;
   // The quest can be done again.
   bool repeatable = 15;
   // Its giver's portrait (`IconKind::Npc`; empty: the client has none for it).
   string npc_icon = 16;
 }
 
-message QuestObjective {
+message QuestGoal {
   string text = 1;
   int64 count = 2;
   // What it takes; 0: not known.
@@ -1348,10 +1551,10 @@ message QuestObjective {
 
 enum QuestKind {
   QUEST_KIND_UNSPECIFIED = 0;
-  // The client's QuestType: Main, Side, LowMain, Event.
+  // Main story, side, the lesser main line, event.
   QUEST_KIND_MAIN = 1;
   QUEST_KIND_SIDE = 2;
-  QUEST_KIND_LOW_MAIN = 3;
+  QUEST_KIND_SUB_MAIN = 3;
   QUEST_KIND_EVENT = 4;
 }
 
@@ -1369,7 +1572,7 @@ message AlteringBoard {
 }
 
 message AlteringQueue {
-  AlteringFacility facility = 1;
+  AlterStation facility = 1;
   // In the order they are made: each starts when the one before it ends. One done stays until its result is
   // taken.
   repeated AlteringWork works = 2;
@@ -1383,14 +1586,14 @@ message AlteringWork {
   double end = 3;
 }
 
-enum AlteringFacility {
-  ALTERING_FACILITY_UNSPECIFIED = 0;
-  ALTERING_FACILITY_METAL = 1;
-  ALTERING_FACILITY_WOOD = 2;
-  ALTERING_FACILITY_CLOTH = 3;
-  ALTERING_FACILITY_LEATHER = 4;
-  ALTERING_FACILITY_MEDICINE = 5;
-  ALTERING_FACILITY_FOOD = 6;
+enum AlterStation {
+  ALTER_STATION_UNSPECIFIED = 0;
+  ALTER_STATION_METAL = 1;
+  ALTER_STATION_WOOD = 2;
+  ALTER_STATION_CLOTH = 3;
+  ALTER_STATION_LEATHER = 4;
+  ALTER_STATION_MEDICINE = 5;
+  ALTER_STATION_FOOD = 6;
 }
 
 // The last purchase of each product ever bought (the game keeps them past a reset: it is for the app to tell
@@ -1429,15 +1632,15 @@ message HeldEquipment {
 enum ItemPlace {
   ITEM_PLACE_UNSPECIFIED = 0;
   ITEM_PLACE_BAG = 1;
-  ITEM_PLACE_ACCOUNT_STORAGE = 2;
-  ITEM_PLACE_CHARACTER_STORAGE = 3;
+  ITEM_PLACE_ACCOUNT_CHEST = 2;
+  ITEM_PLACE_CHARACTER_CHEST = 3;
 }
 
 message SocketableStock {
   // GameData.socketables key.
   uint32 key = 1;
   uint32 count = 2;
-  // What this one gives: the gem's own effects and the ones it rolled itself (as EquippedItem.socket_effects). Gems of
+  // What this one gives: the gem's own effects and the ones it rolled itself (as WornGear.socket_effects). Gems of
   // one key with other rolls are other stocks. Since contract 1.21.
   repeated GearEffect effects = 3;
 }
@@ -1532,7 +1735,7 @@ message RaidGroupRecord {
   uint32 extra_reward_increments = 3;
 }
 
-message RaidRecord {
+message RaidClears {
   // As in GameData.raids.
   uint32 key = 1;
   uint32 clears = 2;
@@ -1560,8 +1763,13 @@ message RawPacket {
 }
 
 message Endpoint {
-  // IPv4, big-endian as on the wire.
-  fixed32 ip = 1;
+  // The address. One of them is always set. Since contract 1.22 (IPv4 was `ip`, the same field 1).
+  oneof addr {
+    // IPv4, big-endian as on the wire.
+    fixed32 v4 = 1;
+    // IPv6, the 16 bytes in wire order.
+    bytes v6 = 3;
+  }
   uint32 port = 2;
 }
 

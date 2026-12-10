@@ -5,7 +5,7 @@ use crate::calc::{self, CalcData, HitCalc, HitIn};
 use crate::{Fights, record};
 use mmk_proto::v1::{self, event::Kind};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Hits kept at most (a long fight of a strong player has a few thousand).
 pub const MAX_HITS: usize = 20_000;
@@ -170,7 +170,7 @@ pub fn hit_log(
     let t0 = fight.start.unwrap_or(0.0);
     let log = fight.hits.as_deref().unwrap_or_default();
     let tables = game.and_then(|g| g.calc.as_ref()).map(CalcData::from);
-    let no_slots = HashMap::new();
+    let no_slots = BTreeMap::new();
     let slots = game.map_or(&no_slots, |g| &g.slots);
     let theirs = log.iter().filter(|h| who.contains(&h.src)).count();
     let hits_left_out = theirs.saturating_sub(MAX_HITS) as u32;
@@ -193,7 +193,9 @@ pub fn hit_log(
                 absorbed: h.absorbed,
                 calc: None,
             };
-            if let Some(d) = &tables {
+            // A hit of 0 damage (on an immune target) has nothing to work out, and would pull the target factor
+            // (actual / predicted) to 0.
+            if let Some(d) = tables.as_ref().filter(|_| h.amount + h.absorbed > 0) {
                 let on = |e: u64| effects_at(&spans_of(&spans, e, d), seq);
                 let (on_self, on_target) = (on(h.src), on(h.dst));
                 // Effects this skill's measured cases want just put on by the dealer.
@@ -361,7 +363,7 @@ mod tests {
             t,
             src,
             dst: 9,
-            skill,
+            source: crate::source_of(skill),
             amount,
             absorbed,
             flags,
@@ -393,7 +395,10 @@ mod tests {
             effect(10.5, 9, 2),
             // Its skill told after.
             hit(2, 11.0, 1, 0, 70, 0, flag::POWERFUL | flag::CRITICAL),
-            ev(Kind::HitCorrected(v1::HitCorrected { seq: 2, skill: 6 })),
+            ev(Kind::HitCorrected(v1::HitCorrected {
+                seq: 2,
+                source: crate::source_of(6),
+            })),
             hit(3, 11.0, 2, 5, 30, 0, 0),
             ev(Kind::EffectEnd(v1::EffectEnd {
                 t: 12.0,
@@ -506,6 +511,7 @@ mod tests {
             effect(10.5, 9, 2),
             hit(2, 11.0, 1, 5, 2400, 0, ice),
             hit(3, 11.5, 1, 6, 10, 0, ice),
+            hit(4, 12.0, 1, 5, 0, 0, ice),
         ];
         let log = hit_log(
             &snapshot,
@@ -529,12 +535,13 @@ mod tests {
                 })
             })
             .collect();
-        // The last: a skill with no coefficient known.
+        // The third: a skill with no coefficient known. The last: 0 damage (an immune target), nothing to work out.
         assert_eq!(
             calcs,
             vec![
                 Some((2000.0, 1.1, 1, 2200.0)),
                 Some((2000.0, 1.2, 2, 2400.0)),
+                None,
                 None
             ]
         );
@@ -570,7 +577,10 @@ mod tests {
         };
         let crit = |g: Option<&v1::GameData>| hit_log(&[], &evs, 20.0, &who, g).unwrap().crit;
         let rules = v1::CalcRules {
-            crit: 2.33,
+            crit: Some(v1::Fitted {
+                value: 2.33,
+                ..Default::default()
+            }),
             ..Default::default()
         };
         assert_eq!(crit(Some(&with(Some(rules)))), Some(2.33));

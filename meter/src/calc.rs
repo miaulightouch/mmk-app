@@ -7,7 +7,7 @@
 
 use mmk_proto::v1;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// What a status effect changes about a hit ([v1::BuffParam]).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -56,9 +56,9 @@ pub struct Rules {
     pub skill_bonus: HashMap<u32, (f64, f64)>,
     /// Skills whose killing hit ignores the target's defence.
     pub ignores_defence_on_kill: HashSet<u32>,
-    /// Notes shown with a skill's hits, and with hits that have a flag (by `HitFlag` number, in that order).
-    pub skill_notes: HashMap<u32, String>,
-    pub flag_notes: Vec<(u32, String)>,
+    /// Notes shown with a skill's hits, and with hits that have a flag (by `HitMark` number, in that order).
+    pub skill_notes: HashMap<u32, CalcNote>,
+    pub flag_notes: Vec<(u32, CalcNote)>,
     /// Skills whose coefficient depends on the kind of hit: (flags, coefficient), the first whose flags a hit all has.
     pub coef_by_flags: HashMap<u32, Vec<(u64, f64)>>,
     /// Measured extras by skill: the first case a hit fits.
@@ -73,7 +73,7 @@ pub struct Measured {
     pub on_target: u32,
     /// Not on a hit with all these flags (0: none).
     pub without_flags: u64,
-    pub note: String,
+    pub note: Option<CalcNote>,
     /// `on_target` only counts when the dealer just put it on ([`HitIn::fresh`]).
     pub fresh: bool,
     pub ignores_defence: bool,
@@ -119,17 +119,55 @@ impl From<&v1::CalcTables> for CalcData {
     }
 }
 
+/// Why a calculation rule is only partly known ([v1::CalcNote]): the UI words it (`analysis.note*`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum CalcNote {
+    FactorSourceUnknown,
+    CoefFromExplosion,
+    EnhanceFromBaseSkill,
+    SeasonModuleRateUnread,
+    BasicAttackStagesShareId,
+    KillingHitCappedByHp,
+}
+
+impl CalcNote {
+    /// The contract's value (an `i32` as prost keeps it); None for UNSPECIFIED or one this build does not know.
+    pub fn from_v1(n: i32) -> Option<Self> {
+        use v1::CalcNote as N;
+        Some(match N::try_from(n).ok()? {
+            N::Unspecified => return None,
+            N::FactorSourceUnknown => Self::FactorSourceUnknown,
+            N::CoefFromExplosion => Self::CoefFromExplosion,
+            N::EnhanceFromBaseSkill => Self::EnhanceFromBaseSkill,
+            N::SeasonModuleRateUnread => Self::SeasonModuleRateUnread,
+            N::BasicAttackStagesShareId => Self::BasicAttackStagesShareId,
+            N::KillingHitCappedByHp => Self::KillingHitCappedByHp,
+        })
+    }
+}
+
+/// A fitted multiplier's value (0: none given, no step). Which jobs it was fitted on is not looked at yet: until it is,
+/// it applies to every dealer, as before contract 1.22.
+fn fitted(f: &Option<v1::Fitted>) -> f64 {
+    f.as_ref().map_or(0.0, |f| f.value)
+}
+
 impl From<&v1::CalcRules> for Rules {
     fn from(r: &v1::CalcRules) -> Self {
-        let mut flag_notes: Vec<(u32, String)> =
-            r.flag_notes.iter().map(|(k, v)| (*k, v.clone())).collect();
+        let mut flag_notes: Vec<(u32, CalcNote)> = r
+            .flag_note
+            .iter()
+            .filter_map(|(k, v)| Some((*k, CalcNote::from_v1(*v)?)))
+            .collect();
         flag_notes.sort();
         Self {
-            crit: r.crit,
-            multi_hit: r.multi_hit,
-            counter: r.counter,
-            rapid: r.rapid,
-            on_broken: r.on_broken,
+            crit: fitted(&r.crit),
+            multi_hit: fitted(&r.multi_hit),
+            counter: fitted(&r.counter),
+            rapid: fitted(&r.rapid),
+            on_broken: fitted(&r.on_broken),
             enhance_as: r.enhance_as.iter().map(|(k, v)| (*k, *v)).collect(),
             skill_bonus: r
                 .skill_bonus
@@ -137,7 +175,11 @@ impl From<&v1::CalcRules> for Rules {
                 .map(|(k, v)| (*k, (v.factor, v.extended)))
                 .collect(),
             ignores_defence_on_kill: r.ignores_defence_on_kill.iter().copied().collect(),
-            skill_notes: r.skill_notes.iter().map(|(k, v)| (*k, v.clone())).collect(),
+            skill_notes: r
+                .skill_note
+                .iter()
+                .filter_map(|(k, v)| Some((*k, CalcNote::from_v1(*v)?)))
+                .collect(),
             flag_notes,
             coef_by_flags: r
                 .coef_by_flags
@@ -153,10 +195,10 @@ impl From<&v1::CalcRules> for Rules {
                         v.cases
                             .iter()
                             .map(|c| Measured {
-                                factor: c.factor,
+                                factor: fitted(&c.fitted),
                                 on_target: c.on_target,
                                 without_flags: c.without_flags,
-                                note: c.note.clone(),
+                                note: CalcNote::from_v1(c.note),
                                 fresh: c.fresh,
                                 ignores_defence: c.ignores_defence,
                             })
@@ -168,9 +210,9 @@ impl From<&v1::CalcRules> for Rules {
     }
 }
 
-/// Hit flags ([mmk_proto::v1::HitFlag]) as bits of `Hit.flags`.
+/// Hit flags ([mmk_proto::v1::HitMark]) as bits of `Hit.flags`.
 pub(crate) mod flag {
-    use mmk_proto::v1::HitFlag as F;
+    use mmk_proto::v1::HitMark as F;
 
     const fn bit(f: F) -> u64 {
         1 << f as u64
@@ -178,15 +220,15 @@ pub(crate) mod flag {
     pub const CRITICAL: u64 = bit(F::Critical);
     pub const ON_BROKEN: u64 = bit(F::OnBroken);
     pub const BREAK: u64 = bit(F::Break);
-    pub const SKILL_BREAK: u64 = bit(F::SkillBreak);
+    pub const SKILL_BREAK: u64 = bit(F::BrokeBySkill);
     pub const KILLED: u64 = bit(F::Killed);
-    pub const MULTI_HIT: u64 = bit(F::MultiHit);
+    pub const MULTI_HIT: u64 = bit(F::MultiStrike);
     pub const POWERFUL: u64 = bit(F::Powerful);
     pub const RAPID: u64 = bit(F::Rapid);
     pub const COUNTER: u64 = bit(F::Counter);
     pub const DOUBLE: u64 = bit(F::DoubleHit);
     pub const DOT: u64 = bit(F::Dot);
-    pub const BREAK_EXTENDED: u64 = bit(F::BreakExtended);
+    pub const BREAK_EXTENDED: u64 = bit(F::BreakLengthened);
     pub const ELEMENTS: [(u64, &str); 8] = [
         (bit(F::Bleed), "bleed"),
         (bit(F::Dark), "dark"),
@@ -227,7 +269,7 @@ pub enum StepKind {
     /// An extra measured on the skill's hits that no table gives (source: the effect on the target it needs).
     Measured,
     Crit,
-    MultiHit,
+    MultiStrike,
     Counter,
     Rapid,
     Break,
@@ -265,6 +307,21 @@ pub struct CalcStep {
     pub sources: Vec<CalcSource>,
 }
 
+/// A known gap in a hit's working out. The UI says it in its language (`analysis.gap*`, `analysis.note*`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum CalcGap {
+    /// The skill has more than one coefficient; the first is taken.
+    ManyCoefs,
+    /// The skill's enhancement grade is not in its table: ×1 taken.
+    GradeNotInTable { grade: u32 },
+    /// The skill's enhancement grade is not known: ×1 taken.
+    GradeUnknown,
+    /// A note of the core's rules (a skill's, a hit flag's or a measured case's).
+    Note { note: CalcNote },
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -288,8 +345,11 @@ pub struct HitCalc {
     pub target: Option<f64>,
     /// actual / (predicted × target): what is left, the game's ±variance included.
     pub rest: f64,
-    /// Known gaps, in words.
-    pub missing: Vec<String>,
+    /// The game's own roll on every hit, ± this fraction of it (the tables' `variance`): a `rest` within it is the
+    /// roll, beyond it something not worked out.
+    pub variance: f64,
+    /// Known gaps.
+    pub missing: Vec<CalcGap>,
     /// The measured case the hit fits, (skill, case, scale): it learns a target factor of its own. Its kind's
     /// factor counts it as actual / (predicted / scale), what it would come to without the case (its factor, and
     /// the defence step it skips).
@@ -334,8 +394,8 @@ pub(crate) struct HitIn<'a> {
     /// Defence power of the target.
     pub defence: Option<u64>,
     /// Enhancement grades of our skills, and the skill buttons (by skill key) to find a grade by.
-    pub grades: &'a HashMap<u32, u32>,
-    pub slots: &'a HashMap<u32, String>,
+    pub grades: &'a BTreeMap<u32, u32>,
+    pub slots: &'a BTreeMap<u32, String>,
     /// Effects on the attacker and on the target: (status effect key, stacks), each key once.
     pub on_self: &'a [(u32, u32)],
     pub on_target: &'a [(u32, u32)],
@@ -347,7 +407,7 @@ pub(crate) struct HitIn<'a> {
 /// something it needs is not known (attack power, skill coefficient).
 pub(crate) fn work_out(d: &CalcData, h: &HitIn, actual: u64) -> Option<HitCalc> {
     let attack = h.attack? as f64;
-    let mut missing: Vec<String> = vec![];
+    let mut missing: Vec<CalcGap> = vec![];
     let execute = h.flags & flag::KILLED != 0 && d.rules.ignores_defence_on_kill.contains(&h.skill);
     // The coefficient as the core resolved it (it may combine rows of the tables).
     let by_flags = d
@@ -360,7 +420,7 @@ pub(crate) fn work_out(d: &CalcData, h: &HitIn, actual: u64) -> Option<HitCalc> 
         None => {
             let coefs = d.coefs.get(&h.skill)?;
             if coefs.len() > 1 {
-                missing.push("技能有多個係數，取第一個".into());
+                missing.push(CalcGap::ManyCoefs);
             }
             *coefs.first()?
         }
@@ -368,7 +428,8 @@ pub(crate) fn work_out(d: &CalcData, h: &HitIn, actual: u64) -> Option<HitCalc> 
     if coef <= 0.0 {
         return None;
     }
-    missing.extend(d.rules.skill_notes.get(&h.skill).cloned());
+    let note = |note: &CalcNote| CalcGap::Note { note: *note };
+    missing.extend(d.rules.skill_notes.get(&h.skill).map(note));
     missing.extend(
         d.rules
             .flag_notes
@@ -376,7 +437,7 @@ pub(crate) fn work_out(d: &CalcData, h: &HitIn, actual: u64) -> Option<HitCalc> 
             .filter(|(bit, _)| {
                 *bit < 64 && h.flags >> bit & 1 != 0 && !(execute && 1 << bit == flag::KILLED)
             })
-            .map(|(_, note)| note.clone()),
+            .map(|(_, n)| note(n)),
     );
     let root = d.rules.enhance_as.get(&h.skill).copied().unwrap_or(h.skill);
     let enhance = match d.enhance.get(&root) {
@@ -387,12 +448,12 @@ pub(crate) fn work_out(d: &CalcData, h: &HitIn, actual: u64) -> Option<HitCalc> 
             Some(g) => match by.get(&g) {
                 Some(&m) => m,
                 None => {
-                    missing.push(format!("強化等級 {g} 不在表中，以 ×1 計"));
+                    missing.push(CalcGap::GradeNotInTable { grade: g });
                     1.0
                 }
             },
             None => {
-                missing.push("強化等級未知，以 ×1 計".into());
+                missing.push(CalcGap::GradeUnknown);
                 1.0
             }
         },
@@ -531,8 +592,8 @@ pub(crate) fn work_out(d: &CalcData, h: &HitIn, actual: u64) -> Option<HitCalc> 
             inferred: true,
             sources,
         });
-        if !m.note.is_empty() {
-            missing.push(m.note.clone());
+        if let Some(n) = &m.note {
+            missing.push(note(n));
         }
         own = Some((h.skill, i, m.factor));
     }
@@ -549,7 +610,7 @@ pub(crate) fn work_out(d: &CalcData, h: &HitIn, actual: u64) -> Option<HitCalc> 
     flagged(h.flags & flag::CRITICAL != 0, StepKind::Crit, d.rules.crit);
     flagged(
         h.flags & flag::MULTI_HIT != 0,
-        StepKind::MultiHit,
+        StepKind::MultiStrike,
         d.rules.multi_hit,
     );
     flagged(
@@ -613,6 +674,7 @@ pub(crate) fn work_out(d: &CalcData, h: &HitIn, actual: u64) -> Option<HitCalc> 
         defence: def.and(h.defence),
         target: None,
         rest: round(rest, 4),
+        variance: d.variance,
         missing,
         own,
     })
@@ -775,7 +837,8 @@ mod tests {
     fn data() -> CalcData {
         let mut d = CalcData {
             defence: 0.5,
-            variance: 0.05,
+            // Not a value any game table is known to have, so a fixed number in its place would show.
+            variance: 0.07,
             ..Default::default()
         };
         d.coefs.insert(7, vec![2.0]);
@@ -827,8 +890,8 @@ mod tests {
     #[test]
     fn a_hit_as_a_receipt() {
         let d = data();
-        let grades = HashMap::from([(9, 20)]);
-        let slots = HashMap::from([(7, "4".to_string()), (9, "4".to_string())]);
+        let grades = BTreeMap::from([(9, 20)]);
+        let slots = BTreeMap::from([(7, "4".to_string()), (9, "4".to_string())]);
         let h = HitIn {
             skill: 7,
             flags: flag::CRITICAL,
@@ -841,6 +904,8 @@ mod tests {
             fresh: &[],
         };
         let c = work_out(&d, &h, 20_000).unwrap();
+        // The roll is the tables' own, carried for the receipt.
+        assert_eq!(c.variance, d.variance);
         assert_eq!((c.coef, c.enhance, c.base), (2.0, 1.5, 3000.0));
         let kinds: Vec<(StepKind, f64, bool)> = c
             .steps
@@ -880,9 +945,14 @@ mod tests {
         d.coefs.insert(KILLER, vec![0.75]);
         d.coefs.insert(8, vec![1.0]);
         d.rules.ignores_defence_on_kill.insert(KILLER);
-        d.rules.skill_notes.insert(KILLER, "note A".into());
-        d.rules.flag_notes = vec![(flag::KILLED.trailing_zeros(), "note K".into())];
-        let (none, no_slots) = (HashMap::new(), HashMap::new());
+        d.rules
+            .skill_notes
+            .insert(KILLER, CalcNote::FactorSourceUnknown);
+        d.rules.flag_notes = vec![(
+            flag::KILLED.trailing_zeros(),
+            CalcNote::KillingHitCappedByHp,
+        )];
+        let (none, no_slots) = (BTreeMap::new(), BTreeMap::new());
         let hit = |skill, flags| HitIn {
             skill,
             flags,
@@ -898,7 +968,12 @@ mod tests {
         let plain = work_out(&d, &hit(KILLER, 0), 9000).unwrap();
         assert_eq!(
             (plain.coef, plain.missing.as_slice()),
-            (0.75, &["note A".to_string()][..])
+            (
+                0.75,
+                &[CalcGap::Note {
+                    note: CalcNote::FactorSourceUnknown
+                }][..]
+            )
         );
         // A killing hit of a listed skill: the standard defence factor is taken back out; the killing flag's note
         // is not for it.
@@ -907,7 +982,12 @@ mod tests {
             kill.steps.last().map(|s| (s.kind, s.factor)),
             Some((StepKind::Execute, 2.0))
         );
-        assert_eq!(kill.missing, vec!["note A".to_string()]);
+        assert_eq!(
+            kill.missing,
+            vec![CalcGap::Note {
+                note: CalcNote::FactorSourceUnknown
+            }]
+        );
         let (a, n) = (flag::RAPID, flag::COUNTER);
         // A coefficient by kind of hit: the first case whose flags the hit all has, else the skill's own.
         d.rules
@@ -921,7 +1001,12 @@ mod tests {
         // Another skill's killing hit is an ordinary hit (with the flag's note).
         let other = work_out(&d, &hit(8, flag::KILLED), 9000).unwrap();
         assert!(other.steps.iter().all(|s| s.kind != StepKind::Execute));
-        assert_eq!(other.missing, vec!["note K".to_string()]);
+        assert_eq!(
+            other.missing,
+            vec![CalcGap::Note {
+                note: CalcNote::KillingHitCappedByHp
+            }]
+        );
         // With the target's defence known: no execute step and no defence step for the killing hit.
         let d = with_armor(d);
         let def = |skill, flags| HitIn {
@@ -942,7 +1027,7 @@ mod tests {
     fn without_the_cores_rules_no_rule_applies() {
         let mut d = data();
         d.rules = Rules::default();
-        let (none, no_slots) = (HashMap::new(), HashMap::new());
+        let (none, no_slots) = (BTreeMap::new(), BTreeMap::new());
         let h = HitIn {
             skill: 7,
             flags: flag::CRITICAL | flag::RAPID | flag::KILLED,
@@ -1005,7 +1090,7 @@ mod tests {
                 largest_only: false,
             }],
         );
-        let (g, sl) = (HashMap::new(), HashMap::new());
+        let (g, sl) = (BTreeMap::new(), BTreeMap::new());
         let h = HitIn {
             skill: 7,
             flags: flag::RAPID,
@@ -1047,8 +1132,8 @@ mod tests {
         d.coefs.insert(field, vec![1.0]);
         d.enhance.insert(parent, HashMap::from([(20, 1.5)]));
         d.rules.enhance_as.insert(field, parent);
-        let grades = HashMap::from([(parent, 20)]);
-        let sl = HashMap::new();
+        let grades = BTreeMap::from([(parent, 20)]);
+        let sl = BTreeMap::new();
         let h = HitIn {
             skill: field,
             flags: 0,
@@ -1067,7 +1152,7 @@ mod tests {
     fn a_skills_own_bonus() {
         let mut d = data();
         d.coefs.insert(40, vec![6.0]);
-        let (none, no_slots) = (HashMap::new(), HashMap::new());
+        let (none, no_slots) = (BTreeMap::new(), BTreeMap::new());
         let hit = |flags| HitIn {
             skill: 40,
             flags,
@@ -1096,8 +1181,8 @@ mod tests {
     #[test]
     fn grade_by_button_and_unknown() {
         let d = data();
-        let grades = HashMap::from([(9, 20)]);
-        let slots = HashMap::from([(7, "4".to_string()), (9, "4".to_string())]);
+        let grades = BTreeMap::from([(9, 20)]);
+        let slots = BTreeMap::from([(7, "4".to_string()), (9, "4".to_string())]);
         let h = HitIn {
             skill: 7,
             flags: 0,
@@ -1110,10 +1195,27 @@ mod tests {
             fresh: &[],
         };
         assert_eq!(work_out(&d, &h, 1).unwrap().enhance, 1.5);
-        let none = HashMap::new();
+        let none = BTreeMap::new();
         let c = work_out(&d, &HitIn { grades: &none, ..h }, 1).unwrap();
         assert_eq!(c.enhance, 1.0);
-        assert_eq!(c.missing, vec!["強化等級未知，以 ×1 計".to_string()]);
+        assert_eq!(c.missing, vec![CalcGap::GradeUnknown]);
+        // A grade its table does not have; a skill with two coefficients.
+        let g5 = BTreeMap::from([(9, 5)]);
+        let c = work_out(&d, &HitIn { grades: &g5, ..h }, 1).unwrap();
+        assert_eq!(
+            (c.enhance, c.missing),
+            (1.0, vec![CalcGap::GradeNotInTable { grade: 5 }])
+        );
+        let mut two = data();
+        two.coefs.insert(7, vec![2.0, 3.0]);
+        let c = work_out(&two, &h, 1).unwrap();
+        assert_eq!((c.coef, c.missing), (2.0, vec![CalcGap::ManyCoefs]));
+        // As the UI gets them.
+        assert_eq!(
+            serde_json::to_string(&[CalcGap::GradeNotInTable { grade: 5 }, CalcGap::ManyCoefs])
+                .unwrap(),
+            r#"[{"kind":"gradeNotInTable","grade":5},{"kind":"manyCoefs"}]"#
+        );
     }
 
     #[test]
@@ -1129,6 +1231,7 @@ mod tests {
                 defence: None,
                 target: None,
                 rest: 0.0,
+                variance: 0.05,
                 missing: vec![],
                 own: None,
             })
@@ -1174,6 +1277,7 @@ mod tests {
                 defence: Some(1),
                 target: None,
                 rest: 0.0,
+                variance: 0.05,
                 missing: vec![],
                 own: None,
             })
@@ -1194,16 +1298,16 @@ mod tests {
             factor: 2.5,
             on_target: 300,
             without_flags: flag::MULTI_HIT,
-            note: "粉碎中".into(),
+            note: Some(CalcNote::CoefFromExplosion),
             ..Default::default()
         };
         let plain = Measured {
             factor: 1.2,
-            note: "實測".into(),
+            note: Some(CalcNote::FactorSourceUnknown),
             ..Default::default()
         };
         d.rules.measured.insert(7, vec![marked, plain]);
-        let (none, no_slots) = (HashMap::new(), HashMap::new());
+        let (none, no_slots) = (BTreeMap::new(), BTreeMap::new());
         let hit = |flags, on_target| HitIn {
             skill: 7,
             flags,
@@ -1231,7 +1335,9 @@ mod tests {
         );
         let c = work_out(&d, &hit(flag::MULTI_HIT, &under), 1).unwrap();
         assert_eq!(case(&c), (Some((1.2, true, 0)), Some((7, 1, 1.2))));
-        assert!(c.missing.contains(&"實測".to_string()));
+        assert!(c.missing.contains(&CalcGap::Note {
+            note: CalcNote::FactorSourceUnknown
+        }));
         assert_eq!(
             case(&work_out(&data(), &hit(0, &under), 1).unwrap()),
             (None, None)
@@ -1295,6 +1401,7 @@ mod tests {
                 defence: Some(1),
                 target: None,
                 rest: 0.0,
+                variance: 0.05,
                 missing: vec![],
                 own,
             })

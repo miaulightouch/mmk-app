@@ -16,7 +16,7 @@ import {
   wallet,
 } from '@/lib/character'
 import { sampleProgress } from '@/dev/progress'
-import type { Character, QuestState } from '@/types'
+import type { Character } from '@/types'
 
 describe('character page', () => {
   it('lays the gear out in its two columns, a slot with nothing worn left empty', () => {
@@ -64,31 +64,6 @@ describe('character page', () => {
     expect(known({ ...none, equipmentKnown: true })).toBe(true)
     expect(known(sampleCharacter())).toBe(true)
   })
-})
-
-const quest = (
-  instance: number,
-  kind: QuestState['kind'],
-  counts: [number, number][],
-  more: Partial<QuestState> = {},
-): QuestState => ({
-  instance,
-  quest: instance,
-  kind,
-  name: `Q${instance}`,
-  title: `任務 ${instance}`,
-  description: '',
-  npc: '',
-  npcIcon: '',
-  status: 'accepted',
-  accepted: 0,
-  deadline: 0,
-  rewarded: false,
-  step: 0,
-  stepTitle: '',
-  objectives: counts.map(([count, goal], i) => ({ text: `目標 ${i}`, count, goal })),
-  repeatable: false,
-  ...more,
 })
 
 describe('what it carries', () => {

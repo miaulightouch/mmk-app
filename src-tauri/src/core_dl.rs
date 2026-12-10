@@ -49,7 +49,7 @@ fn major(v: &str) -> Option<u64> {
 
 /// Cores kept in `dir` of this contract's major version, newest first.
 fn kept(dir: &Path) -> Vec<(String, PathBuf)> {
-    let Some(rd) = crate::fs::read_dir("core", &dir) else {
+    let Some(rd) = crate::fs::read_dir("core", dir) else {
         return vec![];
     };
     let mut v: Vec<(String, PathBuf)> = rd
@@ -64,7 +64,7 @@ fn kept(dir: &Path) -> Vec<(String, PathBuf)> {
 
 /// Remove kept cores but the newest (one still loaded by an earlier run stays until it is not).
 fn prune(dir: &Path) {
-    let Some(rd) = crate::fs::read_dir("core", &dir) else {
+    let Some(rd) = crate::fs::read_dir("core", dir) else {
         return;
     };
     let newest = kept(dir).into_iter().next().map(|(v, _)| v);
@@ -99,8 +99,8 @@ pub(crate) fn local(dir: &Path) -> Result<Option<Core>, Msg> {
     };
     prune(dir);
     for (v, path) in kept(dir) {
-        let ok = std::fs::read(&path)
-            .and_then(|d| std::fs::read(path.with_extension("dll.sig")).map(|s| (d, s)))
+        let ok = crate::fs::read_file(&path)
+            .and_then(|d| crate::fs::read_file(path.with_extension("dll.sig")).map(|s| (d, s)))
             .map_err(Msg::text)
             .and_then(|(d, s)| update::verify(&d, &s, key, &v));
         match ok {

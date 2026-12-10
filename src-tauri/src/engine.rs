@@ -170,10 +170,10 @@ pub(crate) const WORLD_MAX_AGE: Duration = Duration::from_secs(12 * 3600);
 /// until the player changes zone, so the account is taken from an account profile's world that has it and has a
 /// connection in common (the same connection is the same player; the core applies it only once that connection is
 /// seen again, `try_resume`).
-fn resume_of(root: &Path, region: &str) -> Option<v1::Resume> {
+fn resume_of(root: &Path, region: &str, found: &crate::fs::Found) -> Option<v1::Resume> {
     let recent = |t: &SystemTime| t.elapsed().is_ok_and(|a| a < WORLD_MAX_AGE);
     // One that does not read is set aside (logged): this run's world takes its place.
-    let read = |p: &Path| crate::fs::load_with("world", p, |b| v1::Resume::decode(b)).read();
+    let read = |p: &Path| crate::fs::load_with("world", p, found, |b| v1::Resume::decode(b)).read();
     let worlds = crate::profile::worlds(root, region);
     let (first, rest) = worlds.split_first().filter(|(f, _)| recent(&f.0))?;
     let mut resume = read(&first.1)?;
@@ -235,13 +235,14 @@ impl Engine {
 
     pub fn new(idle: f64, store: Store) -> Self {
         let mut tracker = Tracker::new(idle);
-        tracker.progress = crate::progress::Book::new(crate::progress::load(&store.progress()));
-        tracker.chat = crate::chat::ChatBook::load(store.dir());
+        tracker.progress =
+            crate::progress::Book::new(crate::progress::load(&store.progress(), store.found()));
+        tracker.chat = crate::chat::ChatBook::load(store.dir(), store.found());
         tracker.fights.keep = KEEP_IN_MEMORY;
         tracker.fights.number_from(store.first_id());
         tracker.fights.set_recording(true);
         // Who is who as any profile of the service kept it last: the connection it names tells whose it is again.
-        let resume = resume_of(store.root(), store.region());
+        let resume = resume_of(store.root(), store.region(), store.found());
         Self {
             store: Arc::new(Mutex::new(store)),
             resume: Arc::new(Mutex::new(resume)),
@@ -480,7 +481,7 @@ impl Replay {
 
 /// Delete recordings beyond `keep`, leaving room for one more when keeping by count.
 fn prune(dir: &Path, keep: Keep, now: SystemTime) {
-    let Some(rd) = crate::fs::read_dir("recordings", &dir) else {
+    let Some(rd) = crate::fs::read_dir("recordings", dir) else {
         return;
     };
     let mut old: Vec<(SystemTime, PathBuf)> = rd
@@ -629,10 +630,10 @@ impl Ctx {
         } else {
             resume
         };
-        if let Some(r) = resume {
-            if let Err(e) = dec.ask(request::Kind::Resume(r)) {
-                crate::log::warn(format_args!("capture: resume: {e}"));
-            }
+        if let Some(r) = resume
+            && let Err(e) = dec.ask(request::Kind::Resume(r))
+        {
+            crate::log::warn(format_args!("capture: resume: {e}"));
         }
         match source {
             Source::Live { device, record, .. } => {
@@ -689,10 +690,10 @@ impl Ctx {
         }
         // `count` also ends by an early return: the loop is not running, whichever way it ended.
         self.heartbeat.pause();
-        if device.is_some() {
-            if let Err(e) = dec.ask(request::Kind::StopCapture(v1::StopCapture {})) {
-                crate::log::warn(format_args!("core: stop: {e}"));
-            }
+        if device.is_some()
+            && let Err(e) = dec.ask(request::Kind::StopCapture(v1::StopCapture {}))
+        {
+            crate::log::warn(format_args!("core: stop: {e}"));
         }
         Tracker::disconnect(dec);
         if let Packets::Live(Some(w)) = &mut src
@@ -728,10 +729,15 @@ impl Ctx {
                 crate::log::warn(format_args!("core callback: {l}"));
             }
             if self.stop.load(Ordering::Relaxed) && !stopping {
-                // What the core still has comes in after it stops capturing; fed packets (a replay) end the same
-                // way, so what the core held back for packets to come is handed over.
+                // What the core still has comes in after it stops capturing; fed packets (a replay) are ended
+                // instead, so what the core held back for packets to come is handed over.
                 stopping = true;
-                if let Err(e) = dec.ask(request::Kind::StopCapture(v1::StopCapture {})) {
+                let stop = match &*src {
+                    Packets::Live(_) => dec.ask(request::Kind::StopCapture(v1::StopCapture {})),
+                    #[cfg(feature = "dev")]
+                    Packets::Replay(_) => dec.end_feed(),
+                };
+                if let Err(e) = stop {
                     crate::log::warn(format_args!("core: stop: {e}"));
                 }
             }
@@ -764,7 +770,18 @@ impl Ctx {
             let mut applied = self.tracker.lock().apply_at(got, &mut news, now);
             // Written once the tracker is unlocked: a slow disk does not hold up capturing.
             applied.save(&self.store.lock().history());
-            // Whose game it is, told: the profile in use follows (once no fight is being recorded).
+            // Whose game it is, told: the profile in use follows (once no fight is being recorded). A move first waits
+            // for the saves asked so far: waited for here, with nothing locked, not inside the move under the locks
+            // capturing needs.
+            let due = {
+                let mut tracker = self.tracker.lock();
+                let mut store = self.store.lock();
+                crate::profile::told(&mut store, &mut tracker);
+                store.due(&tracker)
+            };
+            if let Some(history) = due {
+                history.wait();
+            }
             let moved = {
                 let mut tracker = self.tracker.lock();
                 let moved = crate::profile::follow(&mut self.store.lock(), &mut tracker);
@@ -815,19 +832,19 @@ impl Ctx {
             if let Some(st) = status {
                 core = st;
             }
-            if let Packets::Live(Some(w)) = &mut *src {
-                if let Some(e) = raw.iter().find_map(|p| w.write(p.ts, &p.data).err()) {
-                    self.recording_failed("write", &e.to_string());
-                    *src = Packets::Live(None);
-                }
+            if let Packets::Live(Some(w)) = &mut *src
+                && let Some(e) = raw.iter().find_map(|p| w.write(p.ts, &p.data).err())
+            {
+                self.recording_failed("write", &e.to_string());
+                *src = Packets::Live(None);
             }
-            if let Packets::Live(Some(w)) = &mut *src {
-                if last_flush.elapsed() >= Duration::from_secs(1) {
-                    last_flush = Instant::now();
-                    if let Err(e) = w.flush() {
-                        self.recording_failed("flush", &e.to_string());
-                        *src = Packets::Live(None);
-                    }
+            if let Packets::Live(Some(w)) = &mut *src
+                && last_flush.elapsed() >= Duration::from_secs(1)
+            {
+                last_flush = Instant::now();
+                if let Err(e) = w.flush() {
+                    self.recording_failed("flush", &e.to_string());
+                    *src = Packets::Live(None);
                 }
             }
             // A fight dropped once idle comes with no packet.
@@ -835,10 +852,14 @@ impl Ctx {
             history_dirty |= applied.history_changed();
             // Also in a batch with no facts: the profile may change once a fight ends, with no packet.
             if let Some(p) = applied.progress.take() {
-                let path = self.store.lock().progress();
-                let (p, now) = crate::progress::keep(&path, p, applied.progress_writable, |k| {
-                    self.tracker.lock().progress.reread(k)
-                });
+                let (path, found) = {
+                    let s = self.store.lock();
+                    (s.progress(), s.found().clone())
+                };
+                let (p, now) =
+                    crate::progress::keep(&path, p, applied.progress_writable, &found, |k| {
+                        self.tracker.lock().progress.reread(k)
+                    });
                 let trouble = match now {
                     crate::progress::Saved::Written | crate::progress::Saved::Reopened => None,
                     crate::progress::Saved::Unreadable => {
@@ -1039,10 +1060,10 @@ fn unreadable_warning(unreadable: u64, messages: u64) -> Option<String> {
         .then(|| format!("{unreadable} / {messages}"))
 }
 
-/// A fight is going on at `now`: `current` has hits, the last less than `idle` seconds ago (a fight is closed only
-/// by the first hit after that, or a change of zone).
+/// A fight is going on at `now`: `current` has hits, the last that keeps it going less than `idle` seconds ago (a
+/// fight is closed only by the first hit after that, or a change of zone).
 fn in_combat(current: &mmk_meter::Fight, idle: f64, now: f64) -> bool {
-    !current.is_empty() && now - current.last < idle
+    !current.is_empty() && now - current.active < idle
 }
 
 #[cfg(test)]
@@ -1093,16 +1114,22 @@ mod tests {
     }
 
     #[test]
-    fn a_fight_goes_on_until_the_idle_time_after_its_last_hit() {
+    fn a_fight_goes_on_until_the_idle_time_after_its_last_hit_that_keeps_it_going() {
         let mut f = mmk_meter::Fight::new(1, None);
         assert!(!super::in_combat(&f, 20.0, 100.0), "no hits yet");
-        (f.start, f.last) = (Some(100.0), 105.0);
+        // A later hit that does not keep it going (another player's, in a field) counts for nothing here.
+        (f.start, f.active, f.last) = (Some(100.0), 105.0, 115.0);
         assert!(super::in_combat(&f, 20.0, 124.9));
         assert!(!super::in_combat(&f, 20.0, 125.0));
     }
 
     fn flow(client_port: u32) -> v1::Flow {
-        let ep = |ip, port| Some(v1::Endpoint { ip, port });
+        let ep = |ip, port| {
+            Some(v1::Endpoint {
+                addr: Some(v1::endpoint::Addr::V4(ip)),
+                port,
+            })
+        };
         v1::Flow {
             server: ep(0x0a00_0001, 16000),
             client: ep(0x0a00_0002, client_port),
@@ -1149,7 +1176,7 @@ mod tests {
             vec![flow(50001)],
             Some(0xabc_0001),
         );
-        let r = super::resume_of(t.path(), "tw").unwrap();
+        let r = super::resume_of(t.path(), "tw", &crate::fs::Found::default()).unwrap();
         assert_eq!(
             r.self_identity.map(|s| (s.character_id, s.realm)),
             Some((0xabc_0001, 3))
@@ -1170,7 +1197,9 @@ mod tests {
             Some(0xabc_0001),
         );
         assert_eq!(
-            super::resume_of(t.path(), "tw").unwrap().self_identity,
+            super::resume_of(t.path(), "tw", &crate::fs::Found::default())
+                .unwrap()
+                .self_identity,
             None
         );
         // Nor from a profile that is not an account's, nor from one too old to resume.
@@ -1189,7 +1218,9 @@ mod tests {
             Some(0x123_0000),
         );
         assert_eq!(
-            super::resume_of(t.path(), "tw").unwrap().self_identity,
+            super::resume_of(t.path(), "tw", &crate::fs::Found::default())
+                .unwrap()
+                .self_identity,
             None
         );
     }
@@ -1206,14 +1237,14 @@ mod tests {
             Some(0xdef_0000),
         );
         assert_eq!(
-            super::resume_of(t.path(), "tw")
+            super::resume_of(t.path(), "tw", &crate::fs::Found::default())
                 .unwrap()
                 .self_identity
                 .map(|s| s.character_id),
             Some(0xabc_0001)
         );
         // Another service's worlds are not looked at.
-        assert!(super::resume_of(t.path(), "jp").is_none());
+        assert!(super::resume_of(t.path(), "jp", &crate::fs::Found::default()).is_none());
         let t = tempfile::tempdir().unwrap();
         keep(
             t.path(),
@@ -1222,7 +1253,7 @@ mod tests {
             vec![flow(50001)],
             Some(0xabc_0001),
         );
-        assert!(super::resume_of(t.path(), "tw").is_none());
+        assert!(super::resume_of(t.path(), "tw", &crate::fs::Found::default()).is_none());
     }
 
     /// With the real core (MMK_CORE_DLL) and a recording (MMK_TEST_PCAP) in which the player is identified at
@@ -1296,10 +1327,9 @@ mod tests {
                     ..world.clone()
                 },
             );
-            let resume = super::resume_of(t.path(), "tw").unwrap();
-            assert_eq!(
+            let resume = super::resume_of(t.path(), "tw", &crate::fs::Found::default()).unwrap();
+            assert!(
                 resume.self_identity.is_some(),
-                true,
                 "the account is taken from the account's world"
             );
             if with_account {

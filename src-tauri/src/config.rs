@@ -1,7 +1,10 @@
-//! MMK's settings (`config.json`) and the UI's preferences kept with them.
+//! MMK's settings (`config.json`), the UI's preferences (`prefs.json`), and how each is kept ([`KeptFile`]).
 use crate::engine::Keep;
+use crate::msg::Msg;
+use parking_lot::Mutex;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The game server's port, as the settings start with.
 pub const GAME_PORT: u16 = 16000;
@@ -15,8 +18,6 @@ pub struct Config {
     /// The game's service followed: "auto" (the client running), "tw" or "jp" (`region`). Read at start; changing
     /// it starts MMK again.
     pub region: String,
-    /// The service followed last ("tw", "jp"): auto follows it while no client runs.
-    pub last_region: String,
     /// Npcap device name (\Device\NPF_{…}).
     pub device: Option<String>,
     pub device_description: Option<String>,
@@ -56,7 +57,7 @@ pub struct Config {
     /// Also serve over https on the tailnet, with Tailscale's certificate (src/tailscale.rs); off until turned on.
     pub web_tailscale: bool,
     /// Admin mode: a viewer opened with the admin key (`web_admin_key`, not the view key) can change the app's settings
-    /// too (`for_remote` says which stay the host's). Turned on or off on this PC only.
+    /// too ([`SETTINGS`] says which stay the host's). Turned on or off on this PC only.
     pub web_admin: bool,
     /// The admin key; made when admin mode is first turned on. Never sent to a viewer.
     pub web_admin_key: String,
@@ -75,17 +76,14 @@ pub struct Config {
     /// first, the others after in load order.
     pub extension_order: mmk_ext::host::Order,
 
-    /// How the meter is shown; None until the UI first saves them.
-    pub prefs: Option<Prefs>,
-    /// The barter shops followed; None until the UI first saves it (then a device may bring what it remembered).
-    pub barter: Option<BarterTrack>,
     /// Which notifications are made, and when (src/notify.rs).
     pub notify: crate::notify::NotifyConfig,
     /// The floating windows over the game (src/overlay.rs).
     pub overlay: crate::overlay::OverlayConfig,
 }
 
-/// The barter shop stock page's own choices, kept here so every device shows the same (any viewer may change them).
+/// The barter shop stock page's own choices, kept in each account's profile (`barter.json`) so every device shows the
+/// same (any viewer may change them).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -111,7 +109,7 @@ impl Default for BarterTrack {
     }
 }
 
-/// Display preferences. Kept here rather than in the window so web clients show the same.
+/// Display preferences (`prefs.json`). Kept by the app rather than in the window so web clients show the same.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -212,7 +210,6 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             region: crate::region::AUTO.into(),
-            last_region: String::new(),
             device: None,
             device_description: None,
             device_manual: false,
@@ -241,8 +238,6 @@ impl Default for Config {
             extensions: false,
             extensions_off: vec![],
             extension_order: Default::default(),
-            prefs: None,
-            barter: None,
             notify: Default::default(),
             overlay: Default::default(),
         }
@@ -260,9 +255,6 @@ impl Config {
             self.region = crate::region::AUTO.into();
         }
         self.region = self.region.to_lowercase();
-        self.last_region = crate::region::known(&self.last_region)
-            .unwrap_or_default()
-            .into();
         self.port = self.port.max(1);
         self.idle_secs = if self.idle_secs.is_finite() {
             self.idle_secs.clamp(1.0, 600.0)
@@ -300,38 +292,47 @@ impl Config {
         }
     }
 
-    /// These settings as a viewer may save them over `current`: what could lock the viewer out or reach beyond the
-    /// app stays as it is. That is the remote view itself (on, port, keys, https, and admin mode), the adapter
-    /// (not shown to a viewer, so not sent back either), the recordings (what is kept and where; files are
-    /// deleted there) and the extensions (code that runs in MMK).
-    pub(crate) fn for_remote(mut self, current: &Config) -> Self {
-        let c = current.clone();
-        (
-            self.web_enabled,
-            self.web_port,
-            self.web_key,
-            self.web_tailscale,
-        ) = (c.web_enabled, c.web_port, c.web_key, c.web_tailscale);
-        (self.web_admin, self.web_admin_key) = (c.web_admin, c.web_admin_key);
-        (self.device, self.device_description, self.device_manual) =
-            (c.device, c.device_description, c.device_manual);
-        (
-            self.save_captures,
-            self.capture_limit_by,
-            self.capture_days,
-            self.capture_count,
-            self.capture_dir,
-        ) = (
-            c.save_captures,
-            c.capture_limit_by,
-            c.capture_days,
-            c.capture_count,
-            c.capture_dir,
+    /// These settings with `changes` (setting name, as in the file, to its new value) put in, every number put back
+    /// in range ([`Config::clamped`]). A name that is not a setting, or a value of the wrong type, refuses the whole
+    /// change; so does, from a viewer (`remote`), a setting only this PC may change ([`Setting::remote`]).
+    pub(crate) fn with_changes(
+        &self,
+        changes: &serde_json::Map<String, serde_json::Value>,
+        remote: bool,
+    ) -> Result<Config, Msg> {
+        for key in changes.keys() {
+            let s = setting(key)
+                .ok_or_else(|| Msg::with("err.config.unknownSetting", &[("key", key)]))?;
+            if remote && !s.remote {
+                return Err(Msg::with("err.config.hostOnlySetting", &[("key", key)]));
+            }
+        }
+        let serde_json::Value::Object(mut all) = serde_json::to_value(self).map_err(Msg::text)?
+        else {
+            unreachable!("settings are an object")
+        };
+        all.extend(changes.iter().map(|(k, v)| (k.clone(), v.clone())));
+        let next: Config = serde_json::from_value(serde_json::Value::Object(all))
+            .map_err(|e| Msg::with("err.config.badValue", &[("e", &e.to_string())]))?;
+        Ok(next.clamped())
+    }
+
+    /// Whether capture has to start again for `next` to take effect ([`Setting::restarts_capture`]).
+    pub(crate) fn restarts_capture(&self, next: &Config) -> bool {
+        let (a, b) = (
+            serde_json::to_value(self).unwrap_or_default(),
+            serde_json::to_value(next).unwrap_or_default(),
         );
-        (self.extensions, self.extensions_off, self.extension_order) =
-            (c.extensions, c.extensions_off, c.extension_order);
-        // Windows on the host's own screen.
-        self.overlay = c.overlay;
+        SETTINGS
+            .iter()
+            .filter(|s| s.restarts_capture)
+            .any(|s| a.get(s.key) != b.get(s.key))
+    }
+
+    /// What a viewer is shown: nothing about this PC's adapters, nor the keys.
+    pub(crate) fn for_viewer(mut self) -> Self {
+        (self.device, self.device_description) = (None, None);
+        (self.web_key, self.web_admin_key) = (String::new(), String::new());
         self
     }
 
@@ -343,59 +344,191 @@ impl Config {
     }
 }
 
-/// The saved settings ([`crate::fs::load_json`]). A file that does not read as these settings (damaged, or of another
-/// build: a value missing, retyped or renamed) is set aside as `config.json.bad`, logged, and the defaults are used; one
-/// that cannot be opened is left as it is ([`crate::fs::Kept::Unreadable`]: not to be written over).
-pub(crate) fn load_config(path: &Path) -> crate::fs::Kept<Config> {
-    crate::fs::load_json("config", path)
+/// One of the settings, by its name in the file.
+#[derive(Clone, Copy, Debug)]
+pub struct Setting {
+    pub key: &'static str,
+    /// A viewer opened with the admin key may change it. Not: what could lock the viewer out or reach beyond the app
+    /// (the remote view itself: on, port, keys, https, admin mode; the adapter, which a viewer is not shown; the
+    /// recordings: what is kept and where, files are deleted there; the extensions: code that runs in MMK), and the
+    /// floating windows on this PC's own screen.
+    pub remote: bool,
+    /// Capture starts again when it changes (what is captured, and how recordings are kept).
+    pub restarts_capture: bool,
+}
+
+const fn s(key: &'static str, remote: bool, restarts_capture: bool) -> Setting {
+    Setting {
+        key,
+        remote,
+        restarts_capture,
+    }
+}
+
+/// Every setting of [`Config`], once (a test checks the list against the struct, so one added there fails until it
+/// is listed here).
+pub const SETTINGS: &[Setting] = &[
+    s("region", true, false),
+    s("device", false, true),
+    s("deviceDescription", false, false),
+    s("deviceManual", false, true),
+    s("port", true, true),
+    s("idleSecs", true, false),
+    s("throttleUi", true, false),
+    s("chartStep", true, false),
+    s("chartActors", true, false),
+    s("gpuAcceleration", true, false),
+    s("historyDays", true, false),
+    s("recordFields", true, false),
+    s("saveCaptures", false, true),
+    s("captureLimitBy", false, true),
+    s("captureDays", false, true),
+    s("captureCount", false, true),
+    s("captureDir", false, true),
+    s("webEnabled", false, false),
+    s("webPort", false, false),
+    s("webKey", false, false),
+    s("webTailscale", false, false),
+    s("webAdmin", false, false),
+    s("webAdminKey", false, false),
+    s("closeAction", true, false),
+    s("startInTray", true, false),
+    s("language", true, false),
+    s("extensions", false, false),
+    s("extensionsOff", false, false),
+    s("extensionOrder", false, false),
+    s("notify", true, false),
+    s("overlay", false, false),
+];
+
+fn setting(key: &str) -> Option<&'static Setting> {
+    SETTINGS.iter().find(|s| s.key == key)
+}
+
+/// A JSON file MMK keeps ([`crate::fs::load_json`]) and what it holds now.
+pub struct KeptFile<T> {
+    /// Names it in the log.
+    what: &'static str,
+    value: Mutex<T>,
+    /// It was there but could not be opened at start: not written over this run.
+    unreadable: bool,
+    /// Its writes: an older value is never left on disk after a newer one, and no lock is held while writing.
+    file: crate::fs::Writer,
+}
+
+impl<T: Serialize + DeserializeOwned + Default> KeptFile<T> {
+    /// What `path` holds; `T`'s default when nothing could be read (logged; a file of another shape is set aside).
+    pub fn load(path: PathBuf, what: &'static str, found: &crate::fs::Found) -> Self {
+        let kept = crate::fs::load_json::<T>(what, &path, found);
+        let unreadable = !kept.writable();
+        Self {
+            what,
+            value: Mutex::new(kept.or_default()),
+            unreadable,
+            file: crate::fs::Writer::new(path),
+        }
+    }
+
+    /// What it holds now. Held briefly: nothing else is locked, and no file touched, while it is.
+    pub fn lock(&self) -> parking_lot::MutexGuard<'_, T> {
+        self.value.lock()
+    }
+
+    pub fn path(&self) -> &Path {
+        self.file.path()
+    }
+
+    /// Write what it holds now. Refused (and logged) when the file could not be opened at start. Saves at once leave
+    /// the value taken last on disk ([`crate::fs::Writer`]).
+    pub fn save(&self) -> Result<(), Msg> {
+        if self.unreadable {
+            crate::log::warn(format_args!(
+                "{}: {} could not be opened at start; not written over",
+                self.what,
+                self.path().display()
+            ));
+            return Err(Msg::key("err.config.unreadable"));
+        }
+        let (n, bytes) = {
+            let v = self.value.lock();
+            (
+                self.file.ticket(),
+                serde_json::to_vec_pretty(&*v).map_err(Msg::text)?,
+            )
+        };
+        self.file.write(n, bytes).map_err(|e| {
+            crate::log::warn(format_args!(
+                "{}: {}: {e}",
+                self.what,
+                self.path().display()
+            ));
+            Msg::text(e)
+        })
+    }
 }
 
 #[cfg(test)]
 mod remote_tests {
     use super::*;
 
+    fn changes(v: serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
+        let serde_json::Value::Object(m) = v else {
+            panic!("not an object")
+        };
+        m
+    }
+
     #[test]
-    fn a_viewer_cannot_change_the_remote_view_the_adapter_the_recordings_or_the_extensions() {
-        let current = Config {
-            web_enabled: true,
-            web_port: 16800,
-            web_key: "key".into(),
-            web_tailscale: true,
-            web_admin: true,
-            web_admin_key: "admin".into(),
-            device: Some("dev".into()),
-            device_description: Some("Ethernet".into()),
-            device_manual: true,
-            save_captures: true,
-            capture_dir: "D:\\captures".into(),
-            extensions: true,
-            extensions_off: vec!["a".into()],
-            ..Config::default()
+    fn every_setting_is_listed_once() {
+        let serde_json::Value::Object(all) = serde_json::to_value(Config::default()).unwrap()
+        else {
+            panic!()
         };
-        // What a viewer sends back: the adapter and key were hidden from it, and it flips every guarded setting.
-        let sent = Config {
-            web_enabled: false,
-            web_port: 2000,
-            web_key: String::new(),
-            web_tailscale: false,
-            web_admin: false,
-            web_admin_key: String::new(),
-            device: None,
-            device_description: None,
-            device_manual: false,
-            save_captures: false,
-            capture_limit_by: LimitBy::Count,
-            capture_days: 1,
-            capture_count: 1,
-            capture_dir: "C:\\Windows".into(),
-            extensions: false,
-            extensions_off: vec![],
-            idle_secs: 30.0,
-            history_days: 5,
-            close_action: CloseAction::Exit,
-            ..current.clone()
-        };
-        let kept = sent.for_remote(&current);
+        let mut file: Vec<&str> = all.keys().map(String::as_str).collect();
+        let mut listed: Vec<&str> = SETTINGS.iter().map(|s| s.key).collect();
+        file.sort_unstable();
+        listed.sort_unstable();
+        assert_eq!(
+            listed, file,
+            "SETTINGS must list each of Config's fields once"
+        );
+    }
+
+    #[test]
+    fn a_viewer_cannot_change_the_remote_view_the_adapter_the_recordings_the_extensions_or_the_windows()
+     {
+        let current = Config::default();
+        for key in [
+            "webEnabled",
+            "webPort",
+            "webKey",
+            "webTailscale",
+            "webAdmin",
+            "webAdminKey",
+            "device",
+            "deviceDescription",
+            "deviceManual",
+            "saveCaptures",
+            "captureLimitBy",
+            "captureDays",
+            "captureCount",
+            "captureDir",
+            "extensions",
+            "extensionsOff",
+            "extensionOrder",
+            "overlay",
+        ] {
+            let value = serde_json::to_value(&current).unwrap()[key].clone();
+            let one = changes(serde_json::json!({ key: value }));
+            assert!(current.with_changes(&one, true).is_err(), "{key}");
+            assert!(current.with_changes(&one, false).is_ok(), "{key}");
+        }
+        let next = current
+            .with_changes(
+                &changes(serde_json::json!({ "idleSecs": 30.0, "historyDays": 5, "closeAction": "exit" })),
+                true,
+            )
+            .unwrap();
         let want = Config {
             idle_secs: 30.0,
             history_days: 5,
@@ -403,8 +536,84 @@ mod remote_tests {
             ..current.clone()
         };
         assert_eq!(
-            serde_json::to_value(&kept).unwrap(),
+            serde_json::to_value(&next).unwrap(),
             serde_json::to_value(&want).unwrap()
         );
+    }
+
+    /// Only what was changed changes: two forms loaded at once and saved one after the other keep both changes.
+    #[test]
+    fn changes_from_two_forms_do_not_undo_each_other() {
+        let start = Config::default();
+        let a = start
+            .with_changes(&changes(serde_json::json!({ "idleSecs": 30.0 })), false)
+            .unwrap();
+        let b = a
+            .with_changes(&changes(serde_json::json!({ "historyDays": 5 })), true)
+            .unwrap();
+        assert_eq!((b.idle_secs, b.history_days), (30.0, 5));
+    }
+
+    #[test]
+    fn an_unknown_setting_or_a_value_of_the_wrong_type_refuses_the_whole_change() {
+        let c = Config::default();
+        assert!(
+            c.with_changes(
+                &changes(serde_json::json!({ "idleSecs": 30.0, "nope": 1 })),
+                false
+            )
+            .is_err()
+        );
+        assert!(
+            c.with_changes(&changes(serde_json::json!({ "idleSecs": "long" })), false)
+                .is_err()
+        );
+        // Numbers are put back in range.
+        let n = c
+            .with_changes(&changes(serde_json::json!({ "idleSecs": 100000.0 })), false)
+            .unwrap();
+        assert_eq!(n.idle_secs, 600.0);
+    }
+
+    #[test]
+    fn capture_starts_again_only_for_what_it_uses() {
+        let c = Config::default();
+        let with = |v| c.with_changes(&changes(v), false).unwrap();
+        assert!(c.restarts_capture(&with(serde_json::json!({ "port": 16001 }))));
+        assert!(c.restarts_capture(&with(serde_json::json!({ "captureDays": 3 }))));
+        assert!(c.restarts_capture(&with(serde_json::json!({ "deviceManual": true }))));
+        assert!(!c.restarts_capture(&with(serde_json::json!({ "idleSecs": 30.0 }))));
+        assert!(!c.restarts_capture(&c.clone()));
+    }
+
+    #[test]
+    fn a_kept_file_is_written_newest_last_and_not_over_one_that_could_not_be_opened() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("n.json");
+        let k = std::sync::Arc::new(KeptFile::<u32>::load(
+            path.clone(),
+            "test",
+            &crate::fs::Found::default(),
+        ));
+        std::thread::scope(|s| {
+            for i in 1..=50u32 {
+                let k = k.clone();
+                s.spawn(move || {
+                    {
+                        let mut v = k.lock();
+                        *v = (*v).max(i);
+                    }
+                    k.save().unwrap();
+                });
+            }
+        });
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "50");
+        // A folder in its place: not opened, not written.
+        let p2 = d.path().join("dir.json");
+        std::fs::create_dir(&p2).unwrap();
+        let k2 = KeptFile::<u32>::load(p2.clone(), "test", &crate::fs::Found::default());
+        *k2.lock() = 3;
+        assert!(k2.save().is_err());
+        assert!(p2.is_dir());
     }
 }

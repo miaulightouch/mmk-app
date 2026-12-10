@@ -9,7 +9,7 @@
 //!
 //! Three windows so far: the notices' (`Channel::Overlay`: the `Sink` here hands each notice to it), the minimap's
 //! (drawn over the game's own, from where we and our party are: map.rs) and the damage ranking's.
-use crate::notify::{Channel, Device, Notice, Sink};
+use crate::notify::{Channel, Device, Notice, Sink, Undelivered};
 use crate::{App, save_config};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -665,21 +665,19 @@ fn moved(app: &AppHandle, w: Widget, x: i32, y: i32) {
 }
 
 /// A notice (`shown`: as the page takes it) goes to the window, making it first if it is not there.
-pub fn show(app: &AppHandle, shown: String) {
+pub fn show(app: &AppHandle, shown: String) -> Result<(), String> {
     let w = Widget::Notice;
     let slot = app.state::<Overlay>();
     let slot = slot.of(w);
     if app.get_webview_window(w.label()).is_some() && slot.ready.load(Ordering::SeqCst) {
-        match serde_json::from_str::<serde_json::Value>(&shown) {
-            Ok(v) => {
-                let _ = app.emit_to(w.label(), "notify", v);
-            }
-            Err(e) => crate::log::warn(format_args!("overlay: notice not shown: {e}")),
-        }
-        return;
+        let v = serde_json::from_str::<serde_json::Value>(&shown).map_err(|e| e.to_string())?;
+        return app
+            .emit_to(w.label(), "notify", v)
+            .map_err(|e| e.to_string());
     }
     slot.pending.lock().push(shown);
     open(app, w);
+    Ok(())
 }
 
 /// The latest of what a window shows (not a series of them), to the window if its page listens, else kept for it.
@@ -775,8 +773,8 @@ pub fn ranking(v: &mmk_meter::view::MeterView, rows: usize, pets: bool, own: &[S
 pub fn meter(app: &AppHandle, v: &mmk_meter::view::MeterView) {
     let (on, rows, pets, own) = {
         let st = app.state::<App>();
+        let p = st.prefs.lock().clone().unwrap_or_default();
         let c = st.config.lock();
-        let p = c.prefs.clone().unwrap_or_default();
         (
             c.overlay.meter.on,
             c.overlay.meter.rows as usize,
@@ -813,14 +811,21 @@ pub fn meter(app: &AppHandle, v: &mmk_meter::view::MeterView) {
 pub struct Notices(pub AppHandle);
 
 impl Sink for Notices {
-    fn deliver(&self, n: &Notice, _devices: &HashMap<String, Device>) {
+    fn channel(&self) -> Channel {
+        Channel::Overlay
+    }
+
+    fn deliver(
+        &self,
+        n: &Notice,
+        _devices: &HashMap<String, Device>,
+        _targets: Option<&[String]>,
+    ) -> Result<(), Undelivered> {
         if n.quiet || !n.channels.contains(&Channel::Overlay) {
-            return;
+            return Ok(());
         }
-        let Ok(json) = serde_json::to_string(n) else {
-            return;
-        };
-        show(&self.0, crate::notice_for(&self.0, None, &json));
+        let json = serde_json::to_string(n).map_err(Undelivered::whole)?;
+        show(&self.0, crate::notice_for(&self.0, None, &json)).map_err(Undelivered::whole)
     }
 }
 

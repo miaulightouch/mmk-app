@@ -6,7 +6,7 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '@/components/Icon.vue'
 import { t } from '@/lib/i18n'
-import { ago, upcomingAt } from '@/lib/notify'
+import { ago, channelNames, upcomingAt } from '@/lib/notify'
 import { useNotifyStore } from '@/stores/notify'
 
 const notify = useNotifyStore()
@@ -46,7 +46,8 @@ function settings() {
         <Icon name="bell" :size="18" />
         <span
           v-if="notify.unread"
-          absolute top-0 right-0 min-w-4 h-4 px-1 rounded-full bg-accent text-on-accent text-[0.625rem] font-bold leading-4 text-center ring-2 ring-panel
+          absolute top-0 right-0 min-w-4 h-4 px-1 rounded-full bg-accent text-on-accent font-bold leading-4 text-center ring-2 ring-panel
+          class="text-[0.625rem]"
           aria-hidden="true"
         >{{ badge }}</span>
       </button>
@@ -78,6 +79,9 @@ function settings() {
                   <time shrink-0 text-xs text-muted>{{ ago(n.at, now) }}</time>
                 </div>
                 <span text-xs text-muted wrap-anywhere>{{ n.body }}<template v-if="n.quiet">{{ t('notify.quietSuffix') }}</template></span>
+                <span v-if="n.failed.length" text-xs text-bad wrap-anywhere data-undelivered>
+                  {{ t('notify.notDeliveredTo', { channels: channelNames(n.failed) }) }}
+                </span>
               </div>
             </li>
           </ul>

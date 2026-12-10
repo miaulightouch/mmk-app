@@ -5,6 +5,10 @@
 //!
 //! A line may be told more than once (a recording played again); its number tells lines apart, and
 //! [`ChatBook::event`] keeps each number once.
+//!
+//! The files are what is kept; in memory are only each guild's newest lines ([`RECENT`]) and every line's number
+//! with its guild. A page asked for that the newest lines do not answer (further up, or a search or days that
+//! reach past them) is read from the guild's file.
 
 use mmk_proto::v1::{self, event::Kind};
 use serde::{Deserialize, Serialize};
@@ -114,12 +118,18 @@ pub struct ChatHeard {
 
 pub const DEFAULT_LIMIT: usize = 200;
 pub const MAX_LIMIT: usize = 1000;
+/// Lines of each guild kept in memory, the newest: two of the largest pages.
+pub const RECENT: usize = 2 * MAX_LIMIT;
 
 #[derive(Default)]
 struct GuildLog {
     name: String,
-    /// In the order heard.
+    /// The newest lines (at most the book's `recent`), oldest first.
     lines: Vec<ChatLine>,
+    /// Lines kept for the guild, in memory or only in its file.
+    total: usize,
+    /// When the last line was said (milliseconds since the Unix epoch).
+    last_ms: i64,
 }
 
 /// New to the log: what to write to a guild's file.
@@ -129,8 +139,11 @@ pub struct Fresh {
     pub lines: Vec<ChatLine>,
 }
 
-#[derive(Default)]
 pub struct ChatBook {
+    /// The service's data folder the files are in; none: nothing is kept but what is in memory.
+    dir: Option<PathBuf>,
+    /// Lines of each guild kept in memory ([`RECENT`]).
+    recent: usize,
     guilds: BTreeMap<u64, GuildLog>,
     /// Each line's number, and the guild it is kept under.
     seen: HashMap<u64, u64>,
@@ -142,6 +155,25 @@ pub struct ChatBook {
     last: Option<u64>,
 }
 
+impl Default for ChatBook {
+    fn default() -> Self {
+        Self {
+            dir: None,
+            recent: RECENT,
+            guilds: BTreeMap::new(),
+            seen: HashMap::new(),
+            fresh: BTreeMap::new(),
+            renamed: BTreeSet::new(),
+            last: None,
+        }
+    }
+}
+
+/// Order lines as kept: by when they were said, then by number.
+fn order(l: &ChatLine) -> (i64, u64) {
+    (l.time_ms, l.id.parse::<u64>().unwrap_or(0))
+}
+
 fn file(dir: &Path, guild: u64) -> PathBuf {
     dir.join("guild-chat").join(format!("{guild}.jsonl"))
 }
@@ -149,14 +181,27 @@ fn file(dir: &Path, guild: u64) -> PathBuf {
 impl ChatBook {
     /// The lines kept in `dir` (a service's data folder), by the time they were said. A line a guild's file and
     /// guild 0's both have is the guild's; one it cannot read is left out.
-    pub fn load(dir: &Path) -> Self {
-        let b = Self::load_files(dir);
-        b.compact_unknown(dir);
+    pub fn load(dir: &Path, found: &crate::fs::Found) -> Self {
+        Self::load_keeping(dir, found, RECENT)
+    }
+
+    /// [`ChatBook::load`], keeping `recent` lines of each guild in memory.
+    fn load_keeping(dir: &Path, found: &crate::fs::Found, recent: usize) -> Self {
+        let mut b = Self::load_files(dir, found, recent);
+        b.compact_unknown(dir, found);
+        for log in b.guilds.values_mut() {
+            let over = log.lines.len().saturating_sub(recent);
+            log.lines.drain(..over);
+        }
         b
     }
 
-    fn load_files(dir: &Path) -> Self {
-        let mut b = Self::default();
+    fn load_files(dir: &Path, found: &crate::fs::Found, recent: usize) -> Self {
+        let mut b = Self {
+            dir: Some(dir.to_path_buf()),
+            recent,
+            ..Self::default()
+        };
         let Some(rd) = crate::fs::read_dir("chat", &dir.join("guild-chat")) else {
             return b;
         };
@@ -174,10 +219,10 @@ impl ChatBook {
         files.sort_by_key(|(g, _)| (*g == 0, *g));
         for (guild, path) in files {
             // One that is not text is set aside (logged): what comes next is kept in a new file, not after it.
-            let Some(text) =
-                crate::fs::load_with("chat", &path, |b| std::str::from_utf8(b).map(str::to_owned))
-                    .read()
-            else {
+            let Some(text) = crate::fs::load_with("chat", &path, found, |b| {
+                std::str::from_utf8(b).map(str::to_owned)
+            })
+            .read() else {
                 continue;
             };
             let log = b.guilds.entry(guild).or_default();
@@ -199,17 +244,21 @@ impl ChatBook {
                     Row::Line(l) => lines.push(l),
                 }
             }
-            lines.sort_by_key(|l| (l.time_ms, l.id.parse::<u64>().unwrap_or(0)));
+            lines.sort_by_key(order);
             for l in lines {
                 let Ok(id) = l.id.parse::<u64>() else {
                     continue;
                 };
-                if b.seen.insert(id, guild).is_none() {
+                // Kept under the first guild it is in (guild 0's file is read last); `insert` would put it under the last.
+                if let std::collections::hash_map::Entry::Vacant(e) = b.seen.entry(id) {
+                    e.insert(guild);
+                    log.total += 1;
+                    log.last_ms = log.last_ms.max(l.time_ms);
                     log.lines.push(l);
                 }
             }
         }
-        b.guilds.retain(|g, l| *g != 0 || !l.lines.is_empty());
+        b.guilds.retain(|g, l| *g != 0 || l.total > 0);
         b
     }
 
@@ -220,10 +269,11 @@ impl ChatBook {
         };
         match self.seen.get(&c.id) {
             Some(&g) if g == c.guild_id || c.guild_id == 0 => return false,
-            // Told with its guild now: it was kept with none.
+            // Told with its guild now: it was kept with none (its line in guild 0's file leaves at the next load).
             Some(&0) => {
                 if let Some(log) = self.guilds.get_mut(&0) {
                     log.lines.retain(|l| l.id != c.id.to_string());
+                    log.total = log.total.saturating_sub(1);
                 }
             }
             Some(_) => return false,
@@ -242,6 +292,10 @@ impl ChatBook {
             self.renamed.insert(c.guild_id);
         }
         log.lines.push(line.clone());
+        let over = log.lines.len().saturating_sub(self.recent);
+        log.lines.drain(..over);
+        log.total += 1;
+        log.last_ms = log.last_ms.max(line.time_ms);
         self.fresh.entry(c.guild_id).or_default().push(line);
         self.last = Some(c.guild_id);
         true
@@ -268,12 +322,12 @@ impl ChatBook {
         let mut v: Vec<ChatGuild> = self
             .guilds
             .iter()
-            .filter(|(_, l)| !l.lines.is_empty())
+            .filter(|(_, l)| l.total > 0)
             .map(|(g, l)| ChatGuild {
                 id: g.to_string(),
                 name: l.name.clone(),
-                lines: l.lines.len(),
-                last_ms: l.lines.iter().map(|x| x.time_ms).max().unwrap_or(0),
+                lines: l.total,
+                last_ms: l.last_ms,
             })
             .collect();
         v.sort_by(|a, b| b.last_ms.cmp(&a.last_ms).then(a.id.cmp(&b.id)));
@@ -288,67 +342,70 @@ impl ChatBook {
             .or_else(|| self.guilds().first().and_then(|g| g.id.parse().ok()))
             .unwrap_or(0);
         let empty = GuildLog::default();
-        let all = &self.guilds.get(&guild).unwrap_or(&empty).lines;
+        let log = self.guilds.get(&guild).unwrap_or(&empty);
         let limit = q.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
-        let end = q
-            .before
-            .as_deref()
-            .and_then(|b| all.iter().position(|l| l.id == b))
-            .unwrap_or(all.len());
-        let needle = q
-            .search
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_lowercase);
-        let hit = |l: &&ChatLine| {
-            q.from_ms.is_none_or(|f| l.time_ms >= f)
-                && q.to_ms.is_none_or(|t| l.time_ms < t)
-                && needle.as_ref().is_none_or(|n| {
-                    l.sender.to_lowercase().contains(n) || l.text.to_lowercase().contains(n)
-                })
+        let whole = log.lines.len() >= log.total;
+        // The newest lines answer it when they hold the line asked from and more matches than are asked for, or
+        // when they are all there is; else the guild's file is read.
+        let (lines, more) = match pick(&log.lines, q, limit) {
+            Some((lines, more)) if more || whole => (lines, more),
+            _ => {
+                let all = self.read(guild, log);
+                pick(&all, q, limit).unwrap_or_default()
+            }
         };
-        let mut matched: Vec<&ChatLine> = all[..end]
-            .iter()
-            .rev()
-            .filter(hit)
-            .take(limit + 1)
-            .collect();
-        let more = matched.len() > limit;
-        matched.truncate(limit);
-        matched.reverse();
         ChatPage {
             guild: guild.to_string(),
-            lines: matched.into_iter().cloned().collect(),
+            lines,
             more,
-            total: all.len(),
+            total: log.total,
         }
     }
 
-    /// Everything kept, by guild (id, name, lines): to write elsewhere.
-    pub fn all(&self) -> impl Iterator<Item = (u64, &str, &[ChatLine])> {
-        self.guilds
-            .iter()
-            .map(|(g, l)| (*g, l.name.as_str(), l.lines.as_slice()))
+    /// Every line kept for `guild`, oldest first: its file's (the lines kept under it, see `seen`) and those in
+    /// memory not written yet. One that cannot be read is logged, and what is in memory is all there is.
+    fn read(&self, guild: u64, log: &GuildLog) -> Vec<ChatLine> {
+        let mut all: Vec<ChatLine> = vec![];
+        if let Some(bytes) = self
+            .dir
+            .as_deref()
+            .and_then(|d| crate::fs::read("chat", &file(d, guild)))
+        {
+            all = String::from_utf8_lossy(&bytes)
+                .lines()
+                .filter_map(|l| match serde_json::from_str::<Row>(l) {
+                    Ok(Row::Line(x)) => Some(x),
+                    _ => None,
+                })
+                .collect();
+        }
+        all.extend(log.lines.iter().cloned());
+        let mut ids = BTreeSet::new();
+        all.retain(|l| {
+            l.id.parse::<u64>()
+                .is_ok_and(|id| self.seen.get(&id) == Some(&guild) && ids.insert(id))
+        });
+        all.sort_by_key(order);
+        all
     }
 }
 
 impl ChatBook {
     /// Keep in guild 0's file only the lines kept under no other guild: those moved to a guild (given theirs later, or
     /// told again with it) leave it, and the file with them when none is left.
-    fn compact_unknown(&self, dir: &Path) {
+    fn compact_unknown(&self, dir: &Path, found: &crate::fs::Found) {
         let path = file(dir, 0);
-        let Some(text) =
-            crate::fs::load_with("chat", &path, |b| std::str::from_utf8(b).map(str::to_owned))
-                .read()
-        else {
+        let Some(text) = crate::fs::load_with("chat", &path, found, |b| {
+            std::str::from_utf8(b).map(str::to_owned)
+        })
+        .read() else {
             return;
         };
-        let keep: BTreeSet<&str> = self
-            .guilds
-            .get(&0)
-            .map(|l| l.lines.iter().map(|x| x.id.as_str()).collect())
-            .unwrap_or_default();
+        // Kept under guild 0: those no other guild's file has.
+        let keep = |id: &str| {
+            id.parse::<u64>()
+                .is_ok_and(|id| self.seen.get(&id) == Some(&0))
+        };
         let rows: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
         // A line that cannot be read is kept as it is: only lines known to be elsewhere leave.
         let mut unread = 0;
@@ -356,7 +413,7 @@ impl ChatBook {
             .iter()
             .copied()
             .filter(|l| match serde_json::from_str::<ChatLine>(l) {
-                Ok(x) => keep.contains(x.id.as_str()),
+                Ok(x) => keep(&x.id),
                 Err(_) => {
                     unread += 1;
                     true
@@ -376,15 +433,45 @@ impl ChatBook {
             crate::fs::remove("chat", &path, false);
             return;
         }
-        let tmp = path.with_extension("jsonl.tmp");
         let body = kept.join("\n") + "\n";
-        let written = crate::fs::logged("chat", &tmp, std::fs::write(&tmp, body));
-        if written.is_some()
-            && crate::fs::logged("chat", &path, std::fs::rename(&tmp, &path)).is_none()
-        {
-            crate::fs::remove("chat", &tmp, false);
-        }
+        crate::fs::logged(
+            "chat",
+            &path,
+            crate::fs::write_atomic(&path, body.as_bytes()),
+        );
     }
+}
+
+/// The newest `limit` of `all` (oldest first) that match `q`, older than `q.before`, and whether older ones match
+/// too; None when `q.before` is not among them.
+fn pick(all: &[ChatLine], q: &ChatQuery, limit: usize) -> Option<(Vec<ChatLine>, bool)> {
+    let end = match q.before.as_deref() {
+        Some(b) => all.iter().position(|l| l.id == b)?,
+        None => all.len(),
+    };
+    let needle = q
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase);
+    let hit = |l: &&ChatLine| {
+        q.from_ms.is_none_or(|f| l.time_ms >= f)
+            && q.to_ms.is_none_or(|t| l.time_ms < t)
+            && needle.as_ref().is_none_or(|n| {
+                l.sender.to_lowercase().contains(n) || l.text.to_lowercase().contains(n)
+            })
+    };
+    let mut matched: Vec<&ChatLine> = all[..end]
+        .iter()
+        .rev()
+        .filter(hit)
+        .take(limit + 1)
+        .collect();
+    let more = matched.len() > limit;
+    matched.truncate(limit);
+    matched.reverse();
+    Some((matched.into_iter().cloned().collect(), more))
 }
 
 /// Add `lines` (and the guild's `name`, when it is new) to the guild's file in `dir` (made if there is none). A
@@ -422,6 +509,7 @@ pub fn guilds_of(
     book: &ChatBook,
     regions: &[&str],
     dir_of: impl Fn(&str) -> Option<PathBuf>,
+    found: &crate::fs::Found,
 ) -> ChatGuilds {
     let regions = regions
         .iter()
@@ -430,7 +518,7 @@ pub fn guilds_of(
                 book.guilds()
             } else {
                 dir_of(r)
-                    .map(|d| ChatBook::load(&d).guilds())
+                    .map(|d| ChatBook::load(&d, found).guilds())
                     .unwrap_or_default()
             };
             (*r == active || !guilds.is_empty()).then(|| ChatRegion {
@@ -589,7 +677,7 @@ mod tests {
             .unwrap()
             .write_all(b"not json\n")
             .unwrap();
-        let mut again = ChatBook::load(&dir);
+        let mut again = ChatBook::load(&dir, &crate::fs::Found::default());
         let q = ChatQuery {
             guild: Some("7".into()),
             ..Default::default()
@@ -625,7 +713,7 @@ mod tests {
         std::fs::write(file(&dir, 0), body).unwrap();
         // "3" moves to guild 7: guild 0's file is rewritten, and the unreadable line stays in it.
         append(&dir, 7, Some("甲會"), &[line("3", 3_000)]).unwrap();
-        ChatBook::load(&dir);
+        ChatBook::load(&dir, &crate::fs::Found::default());
         let left = std::fs::read_to_string(file(&dir, 0)).unwrap();
         assert_eq!(left.lines().collect::<Vec<_>>(), vec![bad]);
         let _ = std::fs::remove_dir_all(dir);
@@ -643,7 +731,7 @@ mod tests {
         };
         append(&dir, 0, None, &[line("3", 3_000), line("11", 11_000)]).unwrap();
         append(&dir, 7, Some("甲會"), &[line("3", 3_000)]).unwrap();
-        let b = ChatBook::load(&dir);
+        let b = ChatBook::load(&dir, &crate::fs::Found::default());
         let q = |g: &str| {
             ids(&b.query(&ChatQuery {
                 guild: Some(g.into()),
@@ -666,7 +754,7 @@ mod tests {
         );
         // None left: no file.
         append(&dir, 7, None, &[line("11", 11_000)]).unwrap();
-        let b = ChatBook::load(&dir);
+        let b = ChatBook::load(&dir, &crate::fs::Found::default());
         assert!(
             !file(&dir, 0).exists()
                 && b.query(&ChatQuery {
@@ -677,5 +765,131 @@ mod tests {
                 .is_empty()
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Ten lines of guild 7 in its file, loaded keeping 3 in memory.
+    fn kept_ten(name: &str) -> (PathBuf, ChatBook) {
+        let dir = std::env::temp_dir().join(format!("mmk-chat-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let lines: Vec<ChatLine> = (1..=10)
+            .map(|i| ChatLine {
+                id: i.to_string(),
+                time_ms: i * 1_000,
+                sender: "甲".into(),
+                text: format!("w{i}x"),
+            })
+            .collect();
+        append(&dir, 7, Some("甲會"), &lines).unwrap();
+        let b = ChatBook::load_keeping(&dir, &crate::fs::Found::default(), 3);
+        (dir, b)
+    }
+
+    fn page(b: &ChatBook, q: ChatQuery) -> (Vec<String>, bool, usize) {
+        let p = b.query(&ChatQuery {
+            guild: Some("7".into()),
+            ..q
+        });
+        (
+            p.lines.iter().map(|l| l.id.clone()).collect(),
+            p.more,
+            p.total,
+        )
+    }
+
+    fn strs(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn only_the_newest_lines_stay_in_memory_and_the_rest_are_read_from_the_file() {
+        let (dir, mut b) = kept_ten("recent");
+        assert_eq!(b.guilds[&7].lines.len(), 3);
+        assert_eq!(b.guilds()[0].lines, 10, "the count is of every line kept");
+        let q = |before: Option<&str>, limit: usize| ChatQuery {
+            limit: Some(limit),
+            before: before.map(Into::into),
+            ..Default::default()
+        };
+        // From memory.
+        assert_eq!(page(&b, q(None, 2)), (strs(&["9", "10"]), true, 10));
+        // Further up than memory holds: from the file.
+        assert_eq!(page(&b, q(Some("8"), 2)), (strs(&["6", "7"]), true, 10));
+        assert_eq!(page(&b, q(Some("3"), 5)), (strs(&["1", "2"]), false, 10));
+        assert_eq!(page(&b, q(None, 20)).0.len(), 10);
+        // A search or days reaching past memory.
+        let found = page(
+            &b,
+            ChatQuery {
+                search: Some("W2X".into()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(found, (strs(&["2"]), false, 10));
+        let days = page(
+            &b,
+            ChatQuery {
+                from_ms: Some(1_000),
+                to_ms: Some(3_000),
+                ..Default::default()
+            },
+        );
+        assert_eq!(days.0, strs(&["1", "2"]));
+        // A line heard and not written yet is read with the file's; memory stays at 3.
+        assert!(b.event(&said(11, 11_000, 7, "甲會", "甲", "w11x")));
+        assert_eq!(b.guilds[&7].lines.len(), 3);
+        let all = page(&b, q(None, 20));
+        assert_eq!(
+            (all.0.len(), all.0.last().unwrap().as_str(), all.2),
+            (11, "11", 11)
+        );
+        assert_eq!(page(&b, q(Some("9"), 2)), (strs(&["7", "8"]), true, 11));
+        // A line asked from that is kept nowhere: nothing, not the newest again.
+        assert_eq!(page(&b, q(Some("99"), 2)), (vec![], false, 11));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_line_moved_out_of_guild_0_is_not_read_from_its_file() {
+        let dir = std::env::temp_dir().join(format!("mmk-chat-moved-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let lines: Vec<ChatLine> = (1..=5)
+            .map(|i| ChatLine {
+                id: i.to_string(),
+                time_ms: i * 1_000,
+                sender: "丙".into(),
+                text: "y".into(),
+            })
+            .collect();
+        append(&dir, 0, None, &lines).unwrap();
+        let mut b = ChatBook::load_keeping(&dir, &crate::fs::Found::default(), 2);
+        // "1" is only in guild 0's file (memory holds 4 and 5); told with its guild, it leaves guild 0.
+        assert!(b.event(&said(1, 1_000, 7, "甲會", "丙", "y")));
+        let p = b.query(&ChatQuery {
+            guild: Some("0".into()),
+            limit: Some(20),
+            ..Default::default()
+        });
+        assert_eq!(
+            (
+                p.lines.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(),
+                p.total
+            ),
+            (vec!["2", "3", "4", "5"], 4)
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_leaves_what_is_in_memory() {
+        let (dir, b) = kept_ten("unreadable");
+        std::fs::remove_dir_all(&dir).unwrap();
+        let p = page(
+            &b,
+            ChatQuery {
+                limit: Some(20),
+                ..Default::default()
+            },
+        );
+        assert_eq!(p, (strs(&["8", "9", "10"]), false, 10));
     }
 }

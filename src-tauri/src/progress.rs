@@ -15,7 +15,7 @@ use std::path::Path;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub struct MissionState {
+pub struct MissionProgress {
     pub key: u32,
     pub count: u32,
     /// Its reward was taken.
@@ -33,8 +33,8 @@ pub struct CharacterProgress {
     pub name: String,
     /// When they were last told (Unix seconds).
     pub updated: f64,
-    pub daily: Vec<MissionState>,
-    pub weekly: Vec<MissionState>,
+    pub daily: Vec<MissionProgress>,
+    pub weekly: Vec<MissionProgress>,
     /// Milestone rewards taken (milestone numbers).
     pub daily_milestones: Vec<u32>,
     pub weekly_milestones: Vec<u32>,
@@ -69,7 +69,7 @@ pub struct Records {
     /// What the character holds, once told.
     pub inventory: Option<InventoryState>,
     /// What the altering (processing) facilities are making, once told.
-    pub altering: Option<AlteringState>,
+    pub altering: Option<AlterStationState>,
     /// The quests the game's quest log lists (not the part-time jobs), once told.
     pub quests: Option<Vec<QuestState>>,
 }
@@ -118,7 +118,7 @@ pub struct QuestObjectiveState {
     pub goal: i64,
 }
 
-/// The client's quest types (`main`, `side`, `lowMain`, `event`).
+/// The quest kinds (`main`, `side`, `subMain`, `event`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -127,7 +127,7 @@ pub enum QuestKind {
     Unknown,
     Main,
     Side,
-    LowMain,
+    SubMain,
     Event,
 }
 
@@ -177,8 +177,8 @@ pub enum ItemPlace {
     #[default]
     Unknown,
     Bag,
-    AccountStorage,
-    CharacterStorage,
+    AccountChest,
+    CharacterChest,
 }
 
 /// How many of a gem or a rune (`GameNames.socketables` key) are held.
@@ -217,7 +217,7 @@ pub struct MoneyStockState {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub struct AlteringState {
+pub struct AlterStationState {
     pub queues: Vec<AlteringQueueState>,
 }
 
@@ -225,15 +225,15 @@ pub struct AlteringState {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct AlteringQueueState {
-    pub facility: AlteringFacility,
+    pub facility: AlterStation,
     /// In the order they are made: each starts when the one before it ends. One done stays until its result is taken.
-    pub works: Vec<AlteringWorkState>,
+    pub works: Vec<AlterStationWork>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub struct AlteringWorkState {
+pub struct AlterStationWork {
     /// What it makes (`GameNames::altering_items`).
     pub item: u32,
     /// When it starts and ends (Unix seconds).
@@ -245,7 +245,7 @@ pub struct AlteringWorkState {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub enum AlteringFacility {
+pub enum AlterStation {
     #[default]
     Unknown,
     Metal,
@@ -256,16 +256,16 @@ pub enum AlteringFacility {
     Food,
 }
 
-impl AlteringFacility {
-    pub fn from_proto(f: v1::AlteringFacility) -> Self {
+impl AlterStation {
+    pub fn from_proto(f: v1::AlterStation) -> Self {
         match f {
-            v1::AlteringFacility::Metal => Self::Metal,
-            v1::AlteringFacility::Wood => Self::Wood,
-            v1::AlteringFacility::Cloth => Self::Cloth,
-            v1::AlteringFacility::Leather => Self::Leather,
-            v1::AlteringFacility::Medicine => Self::Medicine,
-            v1::AlteringFacility::Food => Self::Food,
-            v1::AlteringFacility::Unspecified => Self::Unknown,
+            v1::AlterStation::Metal => Self::Metal,
+            v1::AlterStation::Wood => Self::Wood,
+            v1::AlterStation::Cloth => Self::Cloth,
+            v1::AlterStation::Leather => Self::Leather,
+            v1::AlterStation::Medicine => Self::Medicine,
+            v1::AlterStation::Food => Self::Food,
+            v1::AlterStation::Unspecified => Self::Unknown,
         }
     }
 }
@@ -476,7 +476,7 @@ impl From<&v1::Records> for Records {
                         kind: match q.kind() {
                             v1::QuestKind::Main => QuestKind::Main,
                             v1::QuestKind::Side => QuestKind::Side,
-                            v1::QuestKind::LowMain => QuestKind::LowMain,
+                            v1::QuestKind::SubMain => QuestKind::SubMain,
                             v1::QuestKind::Event => QuestKind::Event,
                             v1::QuestKind::Unspecified => QuestKind::Unknown,
                         },
@@ -557,24 +557,24 @@ impl From<&v1::Records> for Records {
                         enhance: e.enhance,
                         place: match e.place() {
                             v1::ItemPlace::Bag => ItemPlace::Bag,
-                            v1::ItemPlace::AccountStorage => ItemPlace::AccountStorage,
-                            v1::ItemPlace::CharacterStorage => ItemPlace::CharacterStorage,
+                            v1::ItemPlace::AccountChest => ItemPlace::AccountChest,
+                            v1::ItemPlace::CharacterChest => ItemPlace::CharacterChest,
                             v1::ItemPlace::Unspecified => ItemPlace::Unknown,
                         },
                         equipped: e.equipped,
                     })
                     .collect(),
             }),
-            altering: r.altering.as_ref().map(|a| AlteringState {
+            altering: r.altering.as_ref().map(|a| AlterStationState {
                 queues: a
                     .queues
                     .iter()
                     .map(|q| AlteringQueueState {
-                        facility: AlteringFacility::from_proto(q.facility()),
+                        facility: AlterStation::from_proto(q.facility()),
                         works: q
                             .works
                             .iter()
-                            .map(|w| AlteringWorkState {
+                            .map(|w| AlterStationWork {
                                 item: w.item,
                                 start: w.start,
                                 end: w.end,
@@ -751,7 +751,7 @@ impl Book {
     fn put(&mut self, id: u64, m: &v1::Missions) -> bool {
         let list = |v: &[v1::Mission]| {
             v.iter()
-                .map(|x| MissionState {
+                .map(|x| MissionProgress {
                     key: x.key,
                     count: x.count,
                     rewarded: x.rewarded,
@@ -786,8 +786,8 @@ pub type Kept = crate::fs::Kept<Progress>;
 
 /// Read what an earlier run kept ([`crate::fs::load_json`]: a file that does not read is set aside, one that cannot be
 /// opened is left as it is; both logged).
-pub fn load(path: &Path) -> Kept {
-    crate::fs::load_json("progress", path)
+pub fn load(path: &Path, found: &crate::fs::Found) -> Kept {
+    crate::fs::load_json("progress", path, found)
 }
 
 /// Each character's progress (found by its key) from whichever told it last.
@@ -822,6 +822,7 @@ pub fn keep(
     path: &Path,
     p: Progress,
     writable: bool,
+    found: &crate::fs::Found,
     reread: impl FnOnce(Kept) -> Option<Progress>,
 ) -> (Progress, Saved) {
     if writable {
@@ -831,7 +832,7 @@ pub fn keep(
         };
     }
     crate::log::info(format_args!("progress: reading {} again", path.display()));
-    match reread(load(path)) {
+    match reread(load(path, found)) {
         Some(joined) => match try_save(path, &joined) {
             Ok(()) => (joined, Saved::Reopened),
             Err(_) => (joined, Saved::Unwritable),
@@ -968,7 +969,7 @@ mod tests {
         ev(Kind::Records(v1::Records {
             t,
             snapshot,
-            raids: vec![v1::RaidRecord {
+            raids: vec![v1::RaidClears {
                 key: 3,
                 clears: 1,
                 rewards_taken: 1,
@@ -1009,8 +1010,14 @@ mod tests {
         b.event(&id(10));
         b.event(&missions(1.0, true, 3));
         save(&p, &b.progress);
-        assert_eq!(load(&p), Kept::Read(b.progress));
-        assert_eq!(load(&dir.join("none.json")), Kept::Missing);
+        assert_eq!(
+            load(&p, &crate::fs::Found::default()),
+            Kept::Read(b.progress)
+        );
+        assert_eq!(
+            load(&dir.join("none.json"), &crate::fs::Found::default()),
+            Kept::Missing
+        );
         assert!(!dir.join("none.json.bad").exists());
     }
 
@@ -1022,8 +1029,8 @@ mod tests {
         let old = br#"{"characters":[{"name":"x","updated":1,"daily":[],"weekly":[],"dailyMilestones":[],"weeklyMilestones":[],"dailyReset":0,"weeklyReset":0}]}"#;
         std::fs::write(&p, old).unwrap();
         assert_eq!(
-            load(&p),
-            Kept::SetAside(Some(tmp.path().join("progress.json.bad")))
+            load(&p, &crate::fs::Found::default()),
+            Kept::SetAside(tmp.path().join("progress.json.bad"))
         );
         assert_eq!(
             std::fs::read(tmp.path().join("progress.json.bad")).unwrap(),
@@ -1037,14 +1044,14 @@ mod tests {
         // A folder in its place: it is there, but does not open as a file.
         let p = tmp.path().join("progress.json");
         std::fs::create_dir(&p).unwrap();
-        let b = Book::new(load(&p));
+        let b = Book::new(load(&p, &crate::fs::Found::default()));
         assert!(!b.writable());
         b.save(&p);
         assert!(p.is_dir());
         assert!(!tmp.path().join("progress.json.bad").exists());
         // Once it reads (here: gone), it is written again.
         std::fs::remove_dir(&p).unwrap();
-        let b = Book::new(load(&p));
+        let b = Book::new(load(&p, &crate::fs::Found::default()));
         b.save(&p);
         assert!(p.is_file());
     }
@@ -1056,15 +1063,15 @@ mod tests {
         kept.event(&id(20));
         kept.event(&missions(1.0, true, 3));
         std::fs::create_dir(&p).unwrap();
-        let mut b = Book::new(load(&p));
+        let mut b = Book::new(load(&p, &crate::fs::Found::default()));
         assert!(!b.writable());
         b.event(&id(10));
         b.event(&missions(2.0, true, 1));
         // Still not open: nothing to write.
-        assert_eq!(b.reread(load(&p)), None);
+        assert_eq!(b.reread(load(&p, &crate::fs::Found::default())), None);
         std::fs::remove_dir(&p).unwrap();
         save(&p, &kept.progress);
-        let now = b.reread(load(&p)).unwrap();
+        let now = b.reread(load(&p, &crate::fs::Found::default())).unwrap();
         assert!(b.writable());
         let mut ids: Vec<_> = now.characters.iter().map(|c| c.id.as_str()).collect();
         ids.sort();
@@ -1087,24 +1094,43 @@ mod tests {
         on_disk.event(&id(20));
         on_disk.event(&missions(1.0, true, 3));
         std::fs::create_dir(&p).unwrap();
-        let mut b = Book::new(load(&p));
+        let mut b = Book::new(load(&p, &crate::fs::Found::default()));
         b.event(&id(10));
         assert!(b.event(&missions(2.0, true, 1)));
-        let (_, now) = keep(&p, b.progress.clone(), b.writable(), |k| b.reread(k));
+        let (_, now) = keep(
+            &p,
+            b.progress.clone(),
+            b.writable(),
+            &crate::fs::Found::default(),
+            |k| b.reread(k),
+        );
         assert_eq!(now, Saved::Unreadable);
         assert!(p.is_dir());
         std::fs::remove_dir(&p).unwrap();
         save(&p, &on_disk.progress);
-        let (kept, now) = keep(&p, b.progress.clone(), b.writable(), |k| b.reread(k));
+        let (kept, now) = keep(
+            &p,
+            b.progress.clone(),
+            b.writable(),
+            &crate::fs::Found::default(),
+            |k| b.reread(k),
+        );
         assert_eq!(now, Saved::Reopened);
-        assert_eq!(load(&p), Kept::Read(kept.clone()));
+        assert_eq!(
+            load(&p, &crate::fs::Found::default()),
+            Kept::Read(kept.clone())
+        );
         assert_eq!(kept.characters.len(), 2);
-        let (kept, now) = keep(&p, kept, b.writable(), |k| b.reread(k));
+        let (kept, now) = keep(&p, kept, b.writable(), &crate::fs::Found::default(), |k| {
+            b.reread(k)
+        });
         assert_eq!(now, Saved::Written);
         // A file where its folder should be: it cannot be written, and says so.
         std::fs::write(tmp.path().join("blocker"), b"").unwrap();
         let blocked = tmp.path().join("blocker").join("progress.json");
-        let (_, now) = keep(&blocked, kept, true, |k| b.reread(k));
+        let (_, now) = keep(&blocked, kept, true, &crate::fs::Found::default(), |k| {
+            b.reread(k)
+        });
         assert_eq!(now, Saved::Unwritable);
     }
 
@@ -1133,8 +1159,8 @@ mod tests {
             inventory: Some(v1::InventoryRecords {
                 equipment: vec![
                     held(u64::MAX, v1::ItemPlace::Bag, true),
-                    held(2, v1::ItemPlace::AccountStorage, false),
-                    held(3, v1::ItemPlace::CharacterStorage, false),
+                    held(2, v1::ItemPlace::AccountChest, false),
+                    held(3, v1::ItemPlace::CharacterChest, false),
                     held(4, v1::ItemPlace::Unspecified, false),
                 ],
                 ..Default::default()
@@ -1153,8 +1179,8 @@ mod tests {
             [
                 // The whole instance, as a string: it does not fit a JS number.
                 (u64::MAX.to_string(), ItemPlace::Bag, true),
-                ("2".into(), ItemPlace::AccountStorage, false),
-                ("3".into(), ItemPlace::CharacterStorage, false),
+                ("2".into(), ItemPlace::AccountChest, false),
+                ("3".into(), ItemPlace::CharacterChest, false),
                 ("4".into(), ItemPlace::Unknown, false),
             ]
         );

@@ -3,7 +3,7 @@
 import { onClickOutside } from '@vueuse/core'
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { computed, useTemplateRef } from 'vue'
-import Icon, { type IconName } from '@/components/Icon.vue'
+import Icon, { type GlyphName } from '@/components/Icon.vue'
 import MenuLogo from '@/components/MenuLogo.vue'
 import ZoomControl from '@/components/ZoomControl.vue'
 import { inTauri, readOnly } from '@/lib/backend'
@@ -24,7 +24,7 @@ const app = useAppStore()
 /** The link and QR code for opening the meter on a phone: in the app, where the remote view is on. */
 const web = computed(() => inTauri && !!app.config?.webEnabled)
 
-type Item = { name: string; text: string; icon: IconName; dot?: boolean; params?: Record<string, string> }
+type Item = { name: string; text: string; icon: GlyphName; dot?: boolean; params?: Record<string, string> }
 const extensions = useExtensions()
 const pages = computed<Item[]>(() => [
   { name: 'meter', text: t('nav.damageMeter'), icon: 'meter' },
@@ -128,7 +128,7 @@ const itemTitle = (i: Item) =>
           >
             <span relative grid place-items-center>
               <Icon :name="i.icon" :size="20" />
-              <span v-if="i.dot" absolute -top-1 -right-1 size-2 rounded-full bg-accent aria-hidden="true"></span>
+              <span v-if="i.dot" class="-top-1 -right-1" absolute size-2 rounded-full bg-accent aria-hidden="true"></span>
             </span>
             <span v-if="names" truncate>{{ i.text }}</span>
           </RouterLink>
@@ -233,7 +233,7 @@ const itemTitle = (i: Item) =>
           >
             <span relative grid place-items-center>
               <Icon :name="i.icon" :size="20" />
-              <span v-if="i.dot" absolute -top-1 -right-1 size-2 rounded-full bg-accent aria-hidden="true"></span>
+              <span v-if="i.dot" class="-top-1 -right-1" absolute size-2 rounded-full bg-accent aria-hidden="true"></span>
             </span>
             <span truncate>{{ itemTitle(i) }}</span>
           </RouterLink>

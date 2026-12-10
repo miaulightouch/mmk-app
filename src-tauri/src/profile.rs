@@ -62,8 +62,8 @@ pub struct Meta {
 
 /// `meta.json` of the profile in `dir` ([`crate::fs::load_json`]: one that does not read is set aside, one that cannot
 /// be opened is left as it is and not written over).
-pub fn read_meta(dir: &Path) -> crate::fs::Kept<Meta> {
-    crate::fs::load_json("profile meta", &dir.join(META))
+pub fn read_meta(dir: &Path, found: &crate::fs::Found) -> crate::fs::Kept<Meta> {
+    crate::fs::load_json("profile meta", &dir.join(META), found)
 }
 
 fn write_meta(dir: &Path, m: &Meta) {
@@ -77,7 +77,7 @@ fn write_meta(dir: &Path, m: &Meta) {
 
 /// The profiles of `region` under `root` (the account's ones, then unknown; not the one waiting), newest first.
 pub fn of_region(root: &Path, region: &str) -> Vec<PathBuf> {
-    let Some(rd) = crate::fs::read_dir("profile", &root) else {
+    let Some(rd) = crate::fs::read_dir("profile", root) else {
         return vec![];
     };
     let prefix = format!("{region}-");
@@ -92,7 +92,7 @@ pub fn of_region(root: &Path, region: &str) -> Vec<PathBuf> {
         })
         .map(|e| (touched(&e.path()), e.path()))
         .collect();
-    v.sort_by(|a, b| b.0.cmp(&a.0));
+    v.sort_by_key(|x| std::cmp::Reverse(x.0));
     v.into_iter().map(|(_, p)| p).collect()
 }
 
@@ -120,7 +120,7 @@ pub fn worlds(root: &Path, region: &str) -> Vec<(std::time::SystemTime, PathBuf)
         .map(|d| world(&d))
         .filter_map(|w| Some((crate::fs::modified("profile", &w)?, w)))
         .collect();
-    v.sort_by(|a, b| b.0.cmp(&a.0));
+    v.sort_by_key(|x| std::cmp::Reverse(x.0));
     v
 }
 
@@ -167,7 +167,7 @@ fn max_id(fights: &Path) -> u32 {
 
 /// Move what `from` holds into `to` (made if need be), leaving `from` gone. Fights, guild channel lines and missions are joined with what `to` has; a world, the newer;
 /// anything else `to` has already stays and the other copy is set aside in `to/leftover-<from's name>/`.
-pub fn merge_into(from: &Path, to: &Path) -> std::io::Result<()> {
+pub fn merge_into(from: &Path, to: &Path, found: &crate::fs::Found) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     let aside = to.join(format!(
         "leftover-{}",
@@ -183,21 +183,19 @@ pub fn merge_into(from: &Path, to: &Path) -> std::io::Result<()> {
         };
         let dst = to.join(&name);
         match name.to_str().unwrap_or_default() {
-            "fights" => merge_fights(&src, &dst, &aside.join("fights"))?,
+            "fights" => merge_fights(&src, &dst, &aside.join("fights"), found)?,
             "guild-chat" => merge_chat(&src, &dst)?,
             "progress.json" => {
                 use crate::progress::{Kept, load, save};
-                match (load(&dst), load(&src)) {
+                match (load(&dst, found), load(&src, found)) {
                     // One could not be opened: nothing is joined, and what came is kept aside as it is.
                     (into, from) if !into.writable() || !from.writable() => {
                         move_or_aside(&src, &aside.join(&name), &aside.join(&name))?
                     }
                     (into, Kept::SetAside(bad)) => {
                         save(&dst, &into.or_default());
-                        if let Some(bad) = bad {
-                            let n = bad.file_name().map(|n| n.to_owned()).unwrap_or_default();
-                            move_or_aside(&bad, &to.join(&n), &aside.join(&n))?;
-                        }
+                        let n = bad.file_name().map(|n| n.to_owned()).unwrap_or_default();
+                        move_or_aside(&bad, &to.join(&n), &aside.join(&n))?;
                     }
                     (into, from) => {
                         let joined = crate::progress::join(into.or_default(), from.or_default());
@@ -221,7 +219,7 @@ pub fn merge_into(from: &Path, to: &Path) -> std::io::Result<()> {
             }
             META => {
                 use crate::fs::Kept;
-                let (a, b) = match (read_meta(to), read_meta(from)) {
+                let (a, b) = match (read_meta(to, found), read_meta(from, found)) {
                     // One could not be opened: nothing is joined, and what came is kept aside as it is.
                     (a, b) if !a.writable() || !b.writable() => {
                         move_or_aside(&src, &aside.join(&name), &aside.join(&name))?;
@@ -229,10 +227,8 @@ pub fn merge_into(from: &Path, to: &Path) -> std::io::Result<()> {
                     }
                     // What came did not read: set aside beside it; that copy goes with the rest, nothing is joined.
                     (_, Kept::SetAside(bad)) => {
-                        if let Some(bad) = bad {
-                            let n = bad.file_name().map(|n| n.to_owned()).unwrap_or_default();
-                            move_or_aside(&bad, &to.join(&n), &aside.join(&n))?;
-                        }
+                        let n = bad.file_name().map(|n| n.to_owned()).unwrap_or_default();
+                        move_or_aside(&bad, &to.join(&n), &aside.join(&n))?;
                         continue;
                     }
                     (a, b) => (a, b),
@@ -277,12 +273,17 @@ fn move_or_aside(src: &Path, dst: &Path, aside: &Path) -> std::io::Result<()> {
 
 /// Fights of two folders in one: the files moved, the indexes joined (a fight file is named by its start and id,
 /// which are not given twice).
-fn merge_fights(from: &Path, to: &Path, aside: &Path) -> std::io::Result<()> {
+fn merge_fights(
+    from: &Path,
+    to: &Path,
+    aside: &Path,
+    found: &crate::fs::Found,
+) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     // An index that does not read is set aside (logged); one that cannot be opened is not written over. Either way the
     // fights it lists are still found: a fights folder lists the files its index lacks from their trailers (history.rs).
     let index = |d: &Path| {
-        crate::fs::load_json::<Vec<serde_json::Value>>("fights index", &d.join("index.json"))
+        crate::fs::load_json::<Vec<serde_json::Value>>("fights index", &d.join("index.json"), found)
     };
     let (kept, theirs) = (index(to), index(from));
     let to_writable = kept.writable();
@@ -331,7 +332,7 @@ fn merge_chat(from: &Path, to: &Path) -> std::io::Result<()> {
     for e in std::fs::read_dir(from)?.flatten() {
         let (src, dst) = (e.path(), to.join(e.file_name()));
         if src.extension().is_some_and(|x| x == "jsonl") && dst.exists() {
-            let body = std::fs::read(&src)?;
+            let body = crate::fs::read_file(&src)?;
             std::fs::OpenOptions::new()
                 .append(true)
                 .open(&dst)?
@@ -384,23 +385,30 @@ pub struct Store {
     want: Option<(u64, u32)>,
     /// The character playing, by name.
     me: Option<String>,
+    /// Where kept files found not to read or open are told.
+    found: Arc<crate::fs::Found>,
 }
 
 impl Store {
     /// The profiles of `region` in `root`, starting with none known (the pending folder). What a run that ended
     /// without knowing its account left pending goes to the unknown profile first.
-    pub fn open(root: PathBuf, region: &'static str, keep_days: u32) -> Self {
+    pub fn open(
+        root: PathBuf,
+        region: &'static str,
+        keep_days: u32,
+        found: Arc<crate::fs::Found>,
+    ) -> Self {
         let pending = root.join(format!("{region}-{PENDING}"));
         if has_content(&pending) {
             let unknown = root.join(format!("{region}-{UNKNOWN}"));
-            match merge_into(&pending, &unknown) {
+            match merge_into(&pending, &unknown, &found) {
                 Ok(()) => crate::log::info(format_args!(
                     "profile: what a run before left of an account not known moved to {region}-{UNKNOWN}"
                 )),
                 Err(e) => crate::log::warn(format_args!("profile: {e}")),
             }
         }
-        let history = History::open(fights(&pending), keep_days, region);
+        let history = History::open(fights(&pending), keep_days, region, &found);
         let current = Current {
             account: None,
             character: None,
@@ -415,11 +423,17 @@ impl Store {
             history,
             want: None,
             me: None,
+            found,
         }
     }
 
     pub fn region(&self) -> &'static str {
         self.region
+    }
+
+    /// Where kept files found not to read or open are told.
+    pub fn found(&self) -> &Arc<crate::fs::Found> {
+        &self.found
     }
 
     pub fn root(&self) -> &Path {
@@ -511,7 +525,7 @@ impl Store {
         if !self.known() {
             return;
         }
-        let kept = read_meta(&self.current.dir);
+        let kept = read_meta(&self.current.dir, &self.found);
         if !kept.writable() {
             return;
         }
@@ -527,24 +541,35 @@ impl Store {
         write_meta(&self.current.dir, &m);
     }
 
+    /// The history whose saves [`Store::settle`] is about to wait for, when it would move now: the caller waits for
+    /// them first with nothing locked (up to 30 s on a slow disk), so the wait in `settle`, under the tracker's and
+    /// the store's locks, finds them written.
+    pub fn due(&self, tracker: &Tracker) -> Option<Arc<History>> {
+        self.would_settle(tracker).then(|| self.history.clone())
+    }
+
+    fn would_settle(&self, tracker: &Tracker) -> bool {
+        self.want.is_some() && tracker.fights.current.is_empty() && !self.history.recording()
+    }
+
     /// Move to the account told ([`Store::identity`]) once no fight is being recorded (one goes on until the zone
     /// changes, which a new connection does): what the pending folder holds goes with it. True if it moved.
     pub fn settle(&mut self, tracker: &mut Tracker) -> bool {
+        if !self.would_settle(tracker) {
+            return false;
+        }
         let Some((character, realm)) = self.want else {
             return false;
         };
-        if !tracker.fights.current.is_empty() || self.history.recording() {
-            return false;
-        }
         self.want = None;
         self.history.wait();
         let account = account_of(character);
         let to = self.root.join(key(self.region, account));
         tracker.progress.save(&self.progress());
-        if self.current.account.is_none() {
-            if let Err(e) = merge_into(&self.current.dir, &to) {
-                crate::log::warn(format_args!("profile: {e}"));
-            }
+        if self.current.account.is_none()
+            && let Err(e) = merge_into(&self.current.dir, &to, &self.found)
+        {
+            crate::log::warn(format_args!("profile: {e}"));
         }
         let name_known = self
             .me
@@ -568,11 +593,16 @@ impl Store {
 
     /// The profile in use's fights, missions and guild lines, read again.
     fn reopen(&mut self, tracker: &mut Tracker) {
-        self.history = History::open(fights(&self.current.dir), self.keep_days, self.region);
+        self.history = History::open(
+            fights(&self.current.dir),
+            self.keep_days,
+            self.region,
+            &self.found,
+        );
         tracker
             .progress
-            .replace(crate::progress::load(&self.progress()));
-        tracker.chat = crate::chat::ChatBook::load(&self.current.dir);
+            .replace(crate::progress::load(&self.progress(), &self.found));
+        tracker.chat = crate::chat::ChatBook::load(&self.current.dir, &self.found);
         let next = tracker.fights.current.id.max(self.first_id());
         tracker.fights.number_from(next);
     }
@@ -584,18 +614,23 @@ impl Store {
         }
         self.history.wait();
         let unknown = self.root.join(format!("{}-{UNKNOWN}", self.region));
-        if let Err(e) = merge_into(&self.current.dir, &unknown) {
+        if let Err(e) = merge_into(&self.current.dir, &unknown, &self.found) {
             crate::log::warn(format_args!("profile: {e}"));
         }
+    }
+}
+
+/// What the facts just counted told of whose game it is (`tracker.take_identity`), given to the store.
+pub fn told(store: &mut Store, tracker: &mut Tracker) {
+    if let Some((character, realm)) = tracker.take_identity() {
+        store.identity(character, realm);
     }
 }
 
 /// Follow what the facts just counted told of whose game it is (`tracker.take_identity`) and who plays: the
 /// profile in use changes when the account does. True if it did (or data was moved in).
 pub fn follow(store: &mut Store, tracker: &mut Tracker) -> bool {
-    if let Some((character, realm)) = tracker.take_identity() {
-        store.identity(character, realm);
-    }
+    told(store, tracker);
     let moved = store.settle(tracker);
     if let Some(name) = tracker.progress.me().map(String::from) {
         store.named(&name);
@@ -650,7 +685,7 @@ mod tests {
         crate::progress::save(&progress(&a), &chars(&[("甲", 20.0)]));
         std::fs::write(barter(&b), b"kept").unwrap();
         std::fs::write(barter(&a), b"other").unwrap();
-        merge_into(&a, &b).unwrap();
+        merge_into(&a, &b, &crate::fs::Found::default()).unwrap();
 
         assert!(!a.exists());
         let index: Vec<serde_json::Value> =
@@ -667,7 +702,7 @@ mod tests {
             std::fs::read_to_string(b.join("guild-chat").join("7.jsonl")).unwrap(),
             "{\"id\":\"1\"}\n{\"id\":\"2\"}\n"
         );
-        let p = crate::progress::load(&progress(&b)).or_default();
+        let p = crate::progress::load(&progress(&b), &crate::fs::Found::default()).or_default();
         assert_eq!(
             p.characters
                 .iter()
@@ -692,12 +727,12 @@ mod tests {
         std::fs::write(progress(&a), old).unwrap();
         std::fs::write(barter(&a), b"b").unwrap();
         crate::progress::save(&progress(&b), &chars(&[("甲", 1.0)]));
-        merge_into(&a, &b).unwrap();
+        merge_into(&a, &b, &crate::fs::Found::default()).unwrap();
 
         assert!(!a.exists(), "nothing is left pending");
         assert_eq!(std::fs::read(b.join("progress.json.bad")).unwrap(), old);
         assert_eq!(std::fs::read(barter(&b)).unwrap(), b"b");
-        let p = crate::progress::load(&progress(&b)).or_default();
+        let p = crate::progress::load(&progress(&b), &crate::fs::Found::default()).or_default();
         assert_eq!(p.characters.len(), 1);
     }
 
@@ -718,10 +753,15 @@ mod tests {
         std::fs::write(fights(&b).join("1_1.mmkr"), b"x").unwrap();
         std::fs::write(fights(&b).join("index.json"), b"[{").unwrap();
         std::fs::write(fights(&a).join("5_2.mmkr"), b"y").unwrap();
-        merge_into(&a, &b).unwrap();
+        merge_into(&a, &b, &crate::fs::Found::default()).unwrap();
 
         assert!(!a.exists());
-        assert_eq!(read_meta(&b).or_default().characters, ["x"]);
+        assert_eq!(
+            read_meta(&b, &crate::fs::Found::default())
+                .or_default()
+                .characters,
+            ["x"]
+        );
         assert_eq!(
             std::fs::read(b.join("meta.json.bad")).unwrap(),
             br#"{"region":"tw"}"#
@@ -745,7 +785,7 @@ mod tests {
             std::fs::create_dir_all(&a).unwrap();
             std::fs::write(barter(&a), n).unwrap();
             std::fs::write(progress(&a), old).unwrap();
-            merge_into(&a, &b).unwrap();
+            merge_into(&a, &b, &crate::fs::Found::default()).unwrap();
             assert!(!a.exists());
         }
         let left = b.join("leftover-tw-pending");
@@ -803,7 +843,7 @@ mod tests {
     fn data_waits_pending_until_the_account_is_known_then_goes_to_its_profile() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join(DIR);
-        let mut s = Store::open(root.clone(), "tw", 30);
+        let mut s = Store::open(root.clone(), "tw", 30, Default::default());
         let mut tr = tracker();
         assert!(!s.known() && s.dir().ends_with("tw-pending"));
         crate::progress::save(&s.progress(), &chars(&[("甲", 5.0)]));
@@ -815,13 +855,21 @@ mod tests {
         assert_eq!(s.dir(), root.join("tw-abc"));
         assert!(!root.join("tw-pending").exists());
         assert_eq!(
-            crate::progress::load(&progress(&root.join("tw-abc")))
-                .or_default()
-                .characters
-                .len(),
+            crate::progress::load(
+                &progress(&root.join("tw-abc")),
+                &crate::fs::Found::default()
+            )
+            .or_default()
+            .characters
+            .len(),
             1
         );
-        assert_eq!(read_meta(s.dir()).or_default().realm, 3);
+        assert_eq!(
+            read_meta(s.dir(), &crate::fs::Found::default())
+                .or_default()
+                .realm,
+            3
+        );
         // Another character of the same account: no move.
         s.identity(0xabc_0002, 3);
         assert!(!s.settle(&mut tr));
@@ -833,10 +881,47 @@ mod tests {
     }
 
     #[test]
+    fn a_move_is_due_exactly_when_settle_would_move_and_names_the_history_left_behind() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join(DIR);
+        let mut s = Store::open(root.clone(), "tw", 30, Default::default());
+        let mut tr = tracker();
+        // Nothing told: no move, nothing to wait for.
+        assert!(s.due(&tr).is_none());
+        assert!(!s.settle(&mut tr));
+        // Another account told: due, with the saves of the profile being left (what `settle` waits for).
+        let left = s.history();
+        s.identity(0xabc_0001, 3);
+        // Not while a fight goes on: it is recorded where it began.
+        let mut fighting = tracker();
+        fighting.facts(vec![mmk_proto::v1::Event {
+            kind: Some(mmk_proto::v1::event::Kind::Hit(mmk_proto::v1::Hit {
+                seq: 1,
+                t: 1.0,
+                src: 1,
+                dst: 9,
+                amount: 10,
+                ..Default::default()
+            })),
+        }]);
+        assert!(s.due(&fighting).is_none());
+        assert!(!s.settle(&mut fighting));
+        let due = s.due(&tr).expect("due");
+        assert!(Arc::ptr_eq(&due, &left));
+        due.wait();
+        assert!(s.settle(&mut tr));
+        // Moved: nothing more due; the same account told again moves nothing.
+        assert!(s.due(&tr).is_none());
+        s.identity(0xabc_0002, 3);
+        assert!(s.due(&tr).is_none());
+        assert!(!s.settle(&mut tr));
+    }
+
+    #[test]
     fn moving_to_a_profile_whose_progress_cannot_be_opened_keeps_it_unwritten() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join(DIR);
-        let mut s = Store::open(root.clone(), "tw", 30);
+        let mut s = Store::open(root.clone(), "tw", 30, Default::default());
         let mut tr = tracker();
         // A folder in the file's place: there, but it does not open as a file.
         std::fs::create_dir_all(progress(&root.join("tw-abc"))).unwrap();
@@ -851,7 +936,7 @@ mod tests {
     fn a_run_that_never_knew_its_account_leaves_its_data_to_the_unknown_profile() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join(DIR);
-        let mut s = Store::open(root.clone(), "jp", 30);
+        let mut s = Store::open(root.clone(), "jp", 30, Default::default());
         crate::progress::save(&s.progress(), &chars(&[("乙", 5.0)]));
         s.finish();
         assert!(root.join("jp-unknown").join("progress.json").exists());
@@ -859,7 +944,7 @@ mod tests {
         // Left pending by a run that did not end normally: moved when the next starts.
         std::fs::create_dir_all(root.join("jp-pending")).unwrap();
         std::fs::write(root.join("jp-pending").join("world.pb"), b"w").unwrap();
-        let _ = Store::open(root.clone(), "jp", 30);
+        let _ = Store::open(root.clone(), "jp", 30, Default::default());
         assert!(root.join("jp-unknown").join("world.pb").exists());
     }
 
@@ -867,7 +952,7 @@ mod tests {
     fn the_character_playing_is_kept_in_the_profiles_list_once_the_account_is_known() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join(DIR);
-        let mut s = Store::open(root.clone(), "tw", 30);
+        let mut s = Store::open(root.clone(), "tw", 30, Default::default());
         let mut tr = tracker();
         // Named before the account is: kept for when it is.
         s.named("甲");
@@ -876,7 +961,12 @@ mod tests {
         s.settle(&mut tr);
         s.named("甲");
         s.named("乙");
-        assert_eq!(read_meta(s.dir()).or_default().characters, ["乙", "甲"]);
+        assert_eq!(
+            read_meta(s.dir(), &crate::fs::Found::default())
+                .or_default()
+                .characters,
+            ["乙", "甲"]
+        );
         assert!(s.info().known);
         assert_eq!(s.info().name, "乙");
     }
@@ -890,7 +980,7 @@ mod tests {
             b"[{\"file\":\"x\",\"summary\":{\"id\":41}}]",
         )
         .unwrap();
-        let s = Store::open(root, "tw", 30);
+        let s = Store::open(root, "tw", 30, Default::default());
         assert_eq!(s.first_id(), 42);
     }
 
@@ -957,7 +1047,7 @@ mod tests {
 
         let engine = std::sync::Arc::new(crate::engine::Engine::new(
             20.0,
-            Store::open(root.clone(), "tw", 30),
+            Store::open(root.clone(), "tw", 30, Default::default()),
         ));
         // What was heard before the account was known sits in the pending folder.
         {
@@ -1025,7 +1115,8 @@ mod tests {
             !root.join("tw-pending").exists(),
             "what was pending went to the profile"
         );
-        let p = crate::progress::load(&progress(&target)).or_default();
+        let p =
+            crate::progress::load(&progress(&target), &crate::fs::Found::default()).or_default();
         assert_eq!(
             p.characters
                 .iter()
@@ -1033,7 +1124,12 @@ mod tests {
                 .collect::<std::collections::BTreeSet<_>>(),
             ["乙", "甲"].into_iter().collect()
         );
-        assert_eq!(read_meta(&target).or_default().realm, 3);
+        assert_eq!(
+            read_meta(&target, &crate::fs::Found::default())
+                .or_default()
+                .realm,
+            3
+        );
         assert_eq!(std::fs::read(data.join("notify.json")).unwrap(), b"{}");
     }
 }

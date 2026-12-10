@@ -16,7 +16,7 @@ import type {
   QuestStatus,
 } from '@/types'
 
-export type QuestObjective = { text: string; count: number; goal: number; done: boolean }
+export type QuestGoal = { text: string; count: number; goal: number; done: boolean }
 
 export type { QuestPhase }
 /** Where a quest or a job is, in the words of the client's quest log (`ready` is ours: the client's has none). */
@@ -45,7 +45,7 @@ export type QuestRow = {
   /** The line under the title: who gives it, and where it is at. */
   sub: string
   status: QuestStatus
-  objectives: QuestObjective[]
+  objectives: QuestGoal[]
   /** When it must be done by (Unix seconds; 0: no limit or not accepted). */
   deadline: number
   /** Past its deadline, as of now. */
@@ -68,13 +68,13 @@ export const FILTERS: { key: QuestFilter; title: Key }[] = [
   { key: 'repeat', title: N('quests.quests') },
   { key: 'etc', title: N('quests.regular') },
 ]
-export type QuestGroup = { key: QuestStatus; title: Key; rows: QuestRow[] }
+export type QuestSection = { key: QuestStatus; title: Key; rows: QuestRow[] }
 
 /** The log's groups, named as the client names them. */
 const GROUP: Record<QuestStatus, Key> = { accepted: N('quests.progress'), open: N('quests.notAccepted'), done: N('common.done') }
 const ORDER: QuestStatus[] = ['accepted', 'open', 'done']
 /** The game's own order of the kinds: the main story first. */
-const KIND: Record<QuestKind, number> = { main: 0, lowMain: 1, side: 2, event: 3, unknown: 4 }
+const KIND: Record<QuestKind, number> = { main: 0, subMain: 1, side: 2, event: 3, unknown: 4 }
 
 function row(q: QuestNow): QuestRow {
   return {
@@ -98,7 +98,7 @@ function row(q: QuestNow): QuestRow {
 }
 
 /** The log of a character's quests as they stand (`CharacterNow.quests`); `null` when none was told yet. */
-export function questLog(quests: QuestNow[] | null, filter: QuestFilter | null = null): QuestGroup[] | null {
+export function questLog(quests: QuestNow[] | null, filter: QuestFilter | null = null): QuestSection[] | null {
   if (!quests) return null
   const rows = quests
     .map(row)
@@ -127,7 +127,7 @@ export function arbeitLog(
   b: ArbeitBoard,
   spots: Record<string, PlaceSpot> = {},
   at: Standing | null = null,
-): QuestGroup[] {
+): QuestSection[] {
   const spot = (j: ArbeitRow) => spots[j.spot] ?? null
   const row = (j: ArbeitRow): QuestRow => ({
     quest: j.quest,

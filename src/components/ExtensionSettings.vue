@@ -6,7 +6,7 @@ import { api } from '@/lib/backend'
 import Icon from '@/components/Icon.vue'
 import Toggle from '@/components/ui/Toggle.vue'
 import { chain, moved } from '@/lib/extensionOrder'
-import type { ExtensionInfo, HookKind, HookOrder } from '@/lib/extensions'
+import { extText, type ExtensionInfo, type HookKind, type HookOrder } from '@/lib/extensions'
 import { host, N, t, type Key } from '@/lib/i18n'
 
 const props = defineProps<{ list: ExtensionInfo[] }>()
@@ -80,7 +80,7 @@ function drop(kind: Exclude<HookKind, 'listen'>) {
       :data-extension-row="e.id"
     >
       <span min-w-0 break-words :class="{ 'opacity-60': !e.enabled }">
-        {{ e.name }} <span v-if="e.version" text-muted>v{{ e.version }}</span>
+        {{ extText(e, e.name) }} <span v-if="e.version" text-muted>v{{ e.version }}</span>
       </span>
       <div flex items-center gap-2>
         <button
@@ -96,16 +96,16 @@ function drop(kind: Exclude<HookKind, 'listen'>) {
         <Toggle
           v-if="switchable(e)"
           :model-value="!off.includes(e.id)"
-          :label="t('extension.enable', { name: e.name })"
+          :label="t('extension.enable', { name: extText(e, e.name) })"
           @update:model-value="(v) => setOn(e.id, !!v)"
         />
       </div>
       <div col-span-full min-w-0 flex flex-col gap-0.5 :class="{ 'opacity-60': !e.enabled }">
         <span v-if="e.error" text-xs text-bad class="[overflow-wrap:anywhere]">{{ t('extension.notLoaded', { e: host(e.error) }) }}</span>
         <span v-else-if="!e.enabled" class="hint">{{ t('extension.disabled') }}</span>
-        <span v-else-if="e.description" class="hint">{{ e.description }}</span>
+        <span v-else-if="e.description" class="hint">{{ extText(e, e.description) }}</span>
         <span v-for="h in e.hooks" :key="h.key" class="hint" data-extension-hook>
-          {{ t(KIND_TEXT[h.kind]) }}{{ t('common.sep') }}{{ h.name }}<template v-if="h.description">{{ t('common.colon') }}{{ h.description }}</template>
+          {{ t(KIND_TEXT[h.kind]) }}{{ t('common.sep') }}{{ extText(e, h.name) }}<template v-if="h.description">{{ t('common.colon') }}{{ extText(e, h.description) }}</template>
         </span>
         <span class="hint" font-mono break-all>{{ e.source }}</span>
       </div>
@@ -140,15 +140,15 @@ function drop(kind: Exclude<HookKind, 'listen'>) {
       >
         <Icon name="grip" text-muted shrink-0 />
         <span text-muted tabular-nums w-4 text-right shrink-0>{{ i + 1 }}</span>
-        <span flex-1 min-w-0 flex flex-col :title="x.hook.description || undefined">
-          <span break-words>{{ x.hook.name }}</span>
-          <span text-xs text-muted break-words>{{ x.ext.name }}</span>
+        <span flex-1 min-w-0 flex flex-col :title="x.hook.description ? extText(x.ext, x.hook.description) : undefined">
+          <span break-words>{{ extText(x.ext, x.hook.name) }}</span>
+          <span text-xs text-muted break-words>{{ extText(x.ext, x.ext.name) }}</span>
         </span>
         <button
           type="button"
           class="btn-icon !px-1 !min-w-7"
           :disabled="i === 0"
-          :aria-label="t('common.moveUp', { name: x.hook.name })"
+          :aria-label="t('common.moveUp', { name: extText(x.ext, x.hook.name) })"
           disabled:opacity-30
           @click="move(c.kind, i, i - 1)"
         >
@@ -158,7 +158,7 @@ function drop(kind: Exclude<HookKind, 'listen'>) {
           type="button"
           class="btn-icon !px-1 !min-w-7"
           :disabled="i === c.entries.length - 1"
-          :aria-label="t('common.moveDown', { name: x.hook.name })"
+          :aria-label="t('common.moveDown', { name: extText(x.ext, x.hook.name) })"
           disabled:opacity-30
           @click="move(c.kind, i, i + 1)"
         >

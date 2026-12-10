@@ -5,9 +5,9 @@
 import { useIntervalFn } from '@vueuse/core'
 import { computed, onMounted, ref } from 'vue'
 import PageMeta from '@/components/PageMeta.vue'
-import QuestItem from '@/components/quests/QuestItem.vue'
+import QuestCard from '@/components/quests/QuestCard.vue'
 import { when } from '@/lib/format'
-import { N, t, type Key } from '@/lib/i18n'
+import { N, t } from '@/lib/i18n'
 import { useNarrow } from '@/lib/media'
 import { until } from '@/lib/missions'
 import { arbeitLog, FILTERS, questLog, type QuestFilter } from '@/lib/quests'
@@ -142,7 +142,7 @@ const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, names.names.
                   {{ t(g.title) }} <span tabular-nums>{{ g.rows.length }}</span>
                 </h3>
                 <ul flex flex-col gap-1.5 px-2>
-                  <QuestItem v-for="q in g.rows" :key="q.quest" :row="q" :now="now" />
+                  <QuestCard v-for="q in g.rows" :key="q.quest" :row="q" :now="now" />
                 </ul>
               </section>
             </template>
@@ -174,7 +174,7 @@ const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, names.names.
                   {{ t(g.title) }} <span tabular-nums>{{ g.rows.length }}</span>
                 </h3>
                 <ul flex flex-col gap-1.5 px-2>
-                  <QuestItem v-for="j in g.rows" :key="j.quest" :row="j" :now="now" />
+                  <QuestCard v-for="j in g.rows" :key="j.quest" :row="j" :now="now" />
                 </ul>
               </section>
             </template>

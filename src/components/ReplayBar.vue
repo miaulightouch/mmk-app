@@ -25,8 +25,8 @@ const STOP = 'h-8 min-w-8 shrink-0 max-sm:px-0'
   <div
     v-if="r"
     role="group" :aria-label="t('settings.packets.replayStart')"
-    class="replaybar"
-    flex items-center gap-3 px-3 py-1 bg-raised border-t border-line text-sm text-muted whitespace-nowrap max-sm:(gap-2 px-2)
+    class="replaybar max-sm:(gap-2 px-2)"
+    flex items-center gap-3 px-3 py-1 bg-raised border-t border-line text-sm text-muted whitespace-nowrap
   >
     <span shrink-0 text-accent font-semibold max-sm:hidden>{{ t('settings.packets.replayStart') }}</span>
     <button type="button" class="btn-primary" :class="[BTN, HIT]" :title="r.playing ? t('replay.pause') : t('replay.playStart')" :aria-label="r.playing ? t('replay.pause') : t('replay.play')" @click="meter.togglePlay()">

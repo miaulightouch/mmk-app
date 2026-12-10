@@ -157,6 +157,7 @@ test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the c
     const box = await c.boundingBox()
     throw new Error(
       `${(e as Error).message}\naimed at (${p.x.toFixed(1)}, ${p.y.toFixed(1)}), canvas measured at (${b.x}, ${b.y}) ${b.width}×${b.height}, now ${JSON.stringify(box)}\nreceived: ${seen.join(' | ') || 'nothing'}`,
+      { cause: e },
     )
   }
   await expect(used).toContainText(L('analysis.fromHits', { n: 14 }).replace(/^\P{L}+/u, ''))
@@ -259,6 +260,9 @@ test(`fight ${CALC}: a hit's damage as a receipt, whole, with the tabs still the
   await expect(receipt).toContainText(L('analysis.baseDamage'))
   await expect(receipt).toContainText('1,008,425')
   await expect(receipt).toContainText(L('analysis.targetDefenceLabel'))
+  // The roll it is held to is the tables' (0.05 in the fixture), worded from them.
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  await expect(receipt).toContainText(new RegExp(`${esc(L('analysis.rollNote', { n: '5%' }))}|${esc(L('analysis.beyondRoll', { n: '5%' }))}`))
   await expect(page.locator('main section', { hasText: L('analysis.consumed') }).first()).toContainText(L('analysis.stacksN', { n: 25 }))
   // Each line starts with its icon: the skill's on the base, an effect's (a rune's own for a rune's) on its sources;
   // a source with none keeps the room, so the column stays straight.

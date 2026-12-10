@@ -2,7 +2,7 @@
 // notify.rs); here is what this device does with them, by its own choices (`DevicePrefs`, kept on the device and told
 // to the host, which never changes them), and the device's id the host knows it by.
 import { N, t, type Key } from '@/lib/i18n'
-import type { DevicePrefs, NoticeKind, Notification } from '@/types'
+import type { Channel, DevicePrefs, NoticeKind, Notification } from '@/types'
 import { report } from '@/lib/report'
 
 /** The kinds, in the order the settings list them, with what each is called. */
@@ -14,6 +14,20 @@ export const KINDS: { kind: NoticeKind; text: Key }[] = [
   { kind: 'barter', text: N('common.barterRestock') },
   { kind: 'quest', text: N('common.questEndingSoon') },
 ]
+
+/** What each channel is called (the settings' choices, and a notice's channels it could not be delivered on). */
+export const CHANNEL_NAMES: Record<Channel, Key> = {
+  app: N('settings.notify.channelApp'),
+  remote: N('settings.notify.channelRemote'),
+  native: N('settings.notify.channelNative'),
+  push: N('settings.notify.channelPush'),
+  overlay: N('settings.notify.overlay'),
+}
+
+/** The channels `channels` named, in the list's words. */
+export function channelNames(channels: readonly Channel[]): string {
+  return channels.map((c) => t(CHANNEL_NAMES[c])).join(t('common.listSeparator'))
+}
 
 export const DEFAULT_PREFS: DevicePrefs = { toasts: true, muted: [] }
 
@@ -90,7 +104,7 @@ export function deviceId(): string {
 export const browserTag = () =>
   typeof navigator === 'undefined' ? '' : navigator.languages?.[0] || navigator.language || ''
 
-/** on with  turned on or off, in the order of order (the order the rules keep their channels in), each once. */
+/** `on` with `v` turned on or off, in the order of `order` (the order the rules keep their channels in), each once. */
 export function toggled<T>(order: readonly T[], on: readonly T[], v: T): T[] {
   const had = on.includes(v)
   return order.filter((x) => (x === v ? !had : on.includes(x)))

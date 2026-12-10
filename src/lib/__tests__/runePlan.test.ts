@@ -23,6 +23,7 @@ const hit = (amount: number, over: Partial<HitView> = {}, steps: { kind: string;
       defence: null,
       target: null,
       rest: 1,
+      variance: 0.05,
       missing: [],
     },
     ...over,
@@ -32,7 +33,7 @@ const gem = (value: number, kind: 'attack' | 'damage' | 'critRate' | 'text' = 'd
   name: 'g',
   icon: '',
   rune: false,
-  rarity: null,
+  rarity: 'unknown',
   effects: [{ text: '', kind, value }],
 })
 
@@ -131,8 +132,8 @@ describe('suggest', () => {
 describe('shownEffects', () => {
   const eff = (text: string) => ({ text, kind: 'text', value: 0 }) as const
   const sockets: Record<number, Socketable> = {
-    1: { name: 'gem', icon: '', rune: false, rarity: null, effects: [eff('table gem')] },
-    2: { name: 'rune', icon: '', rune: true, rarity: null, effects: [eff('table rune')] },
+    1: { name: 'gem', icon: '', rune: false, rarity: 'unknown', effects: [eff('table gem')] },
+    2: { name: 'rune', icon: '', rune: true, rarity: 'unknown', effects: [eff('table rune')] },
   }
   it('shows what the core tells, rolls included', () => {
     expect(shownEffects([eff('own')], 1, sockets)).toEqual([eff('own')])

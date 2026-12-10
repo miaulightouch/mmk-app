@@ -48,7 +48,6 @@ const EMPTY: GameNames = {
   alteringItems: {},
   alteringFacilities: {},
   alteringFacilityIcons: {},
-  questWords: {},
   questCategories: {},
   uiTerms: {},
   recipes: {},
@@ -66,7 +65,7 @@ export const useNamesStore = defineStore('names', () => {
   /** Item icons drawn in grey with no dye though dyeable (their colours are not known), by icon name. */
   const dyeUnknown = shallowRef(new Set<string>())
 
-  /** Icon URLs that did not load, kept from being asked for on every tile and page (`IconImg`), but not for good:
+  /** Icon URLs that did not load, kept from being asked for on every tile and page (`IconOrSlot`), but not for good:
    * the client may have none, or the network may have dropped for a moment. One is asked for again after a wait that
    * doubles with each failure in a row (ICON_RETRY_MS, up to ICON_RETRY_MAX_MS); one that loads starts over. */
   const brokenIcons = shallowRef(new Set<string>())

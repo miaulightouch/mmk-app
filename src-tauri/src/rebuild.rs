@@ -212,7 +212,9 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
         dec.path.display()
     ));
 
-    let mut store = Store::open(a.out.join(profile::DIR), region, 100_000);
+    // Kept files of the output found not to read or open (each logged as found), said again at the end.
+    let found = std::sync::Arc::new(crate::fs::Found::default());
+    let mut store = Store::open(a.out.join(profile::DIR), region, 100_000, found.clone());
     let mut tracker = Tracker::new(idle);
     if config.extensions {
         let work = a.out.join(".mmk-ext");
@@ -224,6 +226,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
         tracker.ext = mmk_ext::host::Host::load(
             &folders,
             env!("CARGO_PKG_VERSION"),
+            &crate::texts::languages(),
             &config.extensions_off,
             &config.extension_order,
         );
@@ -319,8 +322,9 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
                 // As the app restarts: the fight going on is saved and closed, and a new core takes over who is
                 // who as the last one left it (world.pb) when that is recent enough. It tells the zone again once
                 // the game's connection shows it is the same one; until then, as live, the zone is not known.
-                // Capturing stops first, as when the app quits: the core hands over what it held back.
-                dec.ask(request::Kind::StopCapture(v1::StopCapture {}))?;
+                // The packets fed end first, as capturing stops when the app quits: the core hands over what it
+                // held back.
+                dec.end_feed()?;
                 let got = tracker.lock().apply(rx.try_iter(), &mut news);
                 keep(&mut store, &tracker, got);
                 let world = dec
@@ -348,7 +352,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
         }
     }
     // The last recording ends as capturing does: the core hands over what it held back.
-    dec.ask(request::Kind::StopCapture(v1::StopCapture {}))?;
+    dec.end_feed()?;
     let got = tracker.lock().apply(rx.try_iter(), &mut news);
     keep(&mut store, &tracker, got);
     let got = tracker.lock().finish();
@@ -364,7 +368,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
         .flat_map(|r| profile::of_region(store.root(), r))
         .collect();
     for (i, d) in dirs.iter().enumerate() {
-        let h = crate::history::History::open(profile::fights(d), 100_000, region);
+        let h = crate::history::History::open(profile::fights(d), 100_000, region, &found);
         let saved = h.summaries(vec![]);
         say(&format!("profile {}: {} fights", i + 1, saved.len()));
         for s in &saved {
@@ -379,6 +383,9 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
             ));
         }
         n += saved.len();
+    }
+    for p in found.told() {
+        say(&format!("{}: {}", p.r#where, p.message));
     }
     Ok(n)
 }
@@ -416,7 +423,7 @@ fn lost(dec: &Core, say: &mut dyn FnMut(&str)) {
 fn app_starts(logs: Vec<PathBuf>, say: &mut dyn FnMut(&str)) -> Vec<String> {
     let mut v = vec![];
     for p in logs {
-        match std::fs::read(&p) {
+        match crate::fs::read_file(&p) {
             Ok(text) => v.extend(
                 String::from_utf8_lossy(&text)
                     .lines()
@@ -442,13 +449,13 @@ fn start_stamp(line: &str) -> Option<String> {
 }
 
 /// The settings captures are read with, as live: `path` (which has to be there when `named`), else the app's
-/// defaults. Read only (not through `load_config`, which sets an unreadable file aside).
+/// defaults. Read only (not through `config::KeptFile::load`, which sets an unreadable file aside).
 fn settings(path: PathBuf, named: bool, say: &mut dyn FnMut(&str)) -> Result<Config, String> {
     if !named && !path.is_file() {
         say("settings: the app's defaults");
         return Ok(Config::default());
     }
-    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let bytes = crate::fs::read_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let config: Config =
         serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     say(&format!("settings from {}", path.display()));

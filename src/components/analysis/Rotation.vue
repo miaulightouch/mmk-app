@@ -107,7 +107,7 @@ const gestures = useTimeGestures(box, {
               <i v-for="(g, i) in shade" :key="'g' + i" absolute inset-y-0 :class="g.idle ? 'bg-muted opacity-15' : 'bg-bad opacity-15'" :style="{ left: g.left, width: g.width }"></i>
               <i v-for="(t, i) in l.times" :key="i" absolute inset-y-0 w-0.5 rounded-xs :style="{ left: at(t), background: color }"></i>
               <i v-for="(d, i) in dim" :key="'d' + i" absolute inset-y-0 bg-bg opacity-60 :style="d"></i>
-              <i v-if="named && named.lane === li" absolute inset-y-0 w-1 -ml-0.25 rounded-xs bg-strong :style="{ left: at(named.t) }"></i>
+              <i v-if="named && named.lane === li" class="-ml-0.25" absolute inset-y-0 w-1 rounded-xs bg-strong :style="{ left: at(named.t) }"></i>
             </div>
           </td>
         </tr>

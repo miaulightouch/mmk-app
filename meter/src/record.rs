@@ -169,7 +169,7 @@ impl Fights {
         if !self.rec.as_ref().is_some_and(|r| r.is_open(f.id)) {
             return;
         }
-        let live = |t: f64| !f.is_empty() && t - f.last <= self.idle;
+        let live = |t: f64| !f.is_empty() && t - f.active <= self.idle;
         let in_fight = |id: &u64| {
             f.actors.contains_key(id) || f.actors.values().any(|a| a.targets.contains_key(id))
         };
@@ -193,13 +193,67 @@ impl Fights {
             Some(Kind::Actor(a)) => live(a.t) || ours(&a.id) || a.owner.is_some_and(|o| ours(&o)),
             Some(Kind::IdChanged(x)) => live(x.t) || ours(&x.old) || ours(&x.new),
             Some(Kind::SkillGrades(_)) => true,
-            // A zone change closes the fight; the rest is not about fights.
-            _ => false,
+            // A zone change closes the fight; the rest is not about fights. Every kind is named, so one added to the
+            // contract does not compile until it is decided whether fights keep it.
+            Some(
+                Kind::Zone(_)
+                | Kind::Status(_)
+                | Kind::RawPacket(_)
+                | Kind::Joined(_)
+                | Kind::SelfNamed(_)
+                | Kind::Missions(_)
+                | Kind::Records(_)
+                | Kind::CaptureEnded(_)
+                | Kind::GuildChat(_)
+                | Kind::Character(_)
+                | Kind::SelfIdentity(_)
+                | Kind::Positions(_)
+                | Kind::PartyRoster(_)
+                | Kind::MapObject(_)
+                | Kind::MapObjectGone(_)
+                | Kind::PlaceSeen(_)
+                | Kind::PositionGone(_)
+                | Kind::CoreReset(_),
+            )
+            | None => false,
         };
         if keep {
             self.rec.as_mut().unwrap().event(e);
         }
     }
+}
+
+/// When `e` happened (seconds, packet time); None for a kind that does not tell. Every kind is named, so one added to
+/// the contract does not compile until it is placed here.
+pub fn time(e: &v1::Event) -> Option<f64> {
+    Some(match e.kind.as_ref()? {
+        Kind::Zone(x) => x.t,
+        Kind::Actor(x) => x.t,
+        Kind::IdChanged(x) => x.t,
+        Kind::Hit(x) => x.t,
+        Kind::Cast(x) => x.t,
+        Kind::Effect(x) => x.t,
+        Kind::EffectEnd(x) => x.t,
+        Kind::SelfNamed(x) => x.t,
+        Kind::Missions(x) => x.t,
+        Kind::Records(x) => x.t,
+        Kind::GuildChat(x) => x.t,
+        Kind::Character(x) => x.t,
+        Kind::SelfIdentity(x) => x.t,
+        Kind::Positions(x) => x.t,
+        Kind::PartyRoster(x) => x.t,
+        Kind::MapObject(x) => x.t,
+        Kind::MapObjectGone(x) => x.t,
+        Kind::PlaceSeen(x) => x.t,
+        Kind::PositionGone(x) => x.t,
+        Kind::CoreReset(x) => x.t,
+        Kind::Status(_)
+        | Kind::HitCorrected(_)
+        | Kind::SkillGrades(_)
+        | Kind::RawPacket(_)
+        | Kind::Joined(_)
+        | Kind::CaptureEnded(_) => return None,
+    })
 }
 
 pub(crate) fn encode(events: &[v1::Event]) -> Vec<u8> {
@@ -312,6 +366,35 @@ pub fn trim(snapshot: &[u8], events: &[u8]) -> Result<Vec<u8>, String> {
         })
         .collect();
     Ok(encode(&kept))
+}
+
+#[cfg(test)]
+mod time_tests {
+    use super::*;
+
+    #[test]
+    fn an_event_tells_its_time_or_none() {
+        let ev = |k| v1::Event { kind: Some(k) };
+        assert_eq!(
+            time(&ev(Kind::Cast(v1::Cast {
+                t: 2.5,
+                ..Default::default()
+            }))),
+            Some(2.5)
+        );
+        assert_eq!(
+            time(&ev(Kind::Missions(v1::Missions {
+                t: 7.0,
+                ..Default::default()
+            }))),
+            Some(7.0)
+        );
+        assert_eq!(
+            time(&ev(Kind::HitCorrected(v1::HitCorrected::default()))),
+            None
+        );
+        assert_eq!(time(&v1::Event { kind: None }), None);
+    }
 }
 
 #[cfg(test)]

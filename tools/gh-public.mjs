@@ -112,8 +112,10 @@ export const plan = (args, { cwd, read }) => {
       if (API_VALUE.has(flag)) {
         const v = inline ?? args[++i] ?? ''
         if (flag === '-X' || flag === '--method') method = v.toUpperCase()
-        else if (flag === '-f' || flag === '--raw-field') (fields++, texts.push(v.slice(v.indexOf('=') + 1)))
-        else if (flag === '-F' || flag === '--field') {
+        else if (flag === '-f' || flag === '--raw-field') {
+          fields++
+          texts.push(v.slice(v.indexOf('=') + 1))
+        } else if (flag === '-F' || flag === '--field') {
           fields++
           const val = v.slice(v.indexOf('=') + 1)
           texts.push(val.startsWith('@') ? read(val.slice(1)) : val)

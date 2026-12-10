@@ -4,12 +4,12 @@
 //! - `<dir>/game.pb`: one line with `GameData.version`, then the contract's `GameData`.
 //! - `<dir>/icons/<skill|job>/<name>.png`, and `<dir>/icons/stamp` = `GameData.icons_version`.
 use crate::mmk_core::Core;
-use crate::progress::AlteringFacility;
+use crate::progress::AlterStation;
 use crate::{log, tracker, web};
 use mmk_proto::Message;
 use mmk_proto::v1::{self, request, response};
 use parking_lot::Mutex;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -51,7 +51,7 @@ pub fn load(dec: &Core, dir: &Path, region: &str) -> Result<v1::GameData, String
 pub fn load_request(known: String, region: &str) -> request::Kind {
     request::Kind::LoadGameData(v1::LoadGameData {
         client_root: String::new(),
-        region: region.into(),
+        service: crate::region::to_v1(region) as i32,
         known_version: known,
     })
 }
@@ -97,6 +97,10 @@ pub fn icon_dir(dir: &Path) -> PathBuf {
 /// The item icons kept drawn in a neutral grey (`Png.dye_unknown`), as a JSON list of icon names, in the icon cache.
 const DYE_UNKNOWN: &str = "dye-unknown.json";
 
+/// The icons the core did not give when last asked, as a JSON list of `[IconKind, name]`: asked for again at the next
+/// start (the others are current while the stamp is).
+const MISSED: &str = "missed.json";
+
 /// The item icons whose colours are not known: dyeable ones the cache holds drawn with no dye (empty: none, or the
 /// icons not copied yet).
 pub fn dye_unknown_icons(dir: &Path) -> Vec<String> {
@@ -110,12 +114,24 @@ pub fn dye_unknown_icons(dir: &Path) -> Vec<String> {
 /// The list written by `extract_icons`. Not there yet (icons not extracted) is an empty list; any other read or
 /// parse failure is an error, so the caller logs it instead of passing it off as "no dyed icons".
 fn read_dye_unknown(path: &Path) -> Result<Vec<String>, String> {
-    let b = match std::fs::read(path) {
+    let b = match crate::fs::read_file(path) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e.to_string()),
     };
     serde_json::from_slice(&b).map_err(|e| e.to_string())
+}
+
+/// Of `names`, those listed in `missed` (`[IconKind, name]` as kept in [`MISSED`]).
+fn still_missing<'a>(
+    names: &[(v1::IconKind, &'a str)],
+    missed: &[(i32, String)],
+) -> Vec<(v1::IconKind, &'a str)> {
+    names
+        .iter()
+        .copied()
+        .filter(|(k, n)| missed.iter().any(|(mk, mn)| *mk == *k as i32 && mn == n))
+        .collect()
 }
 
 /// Copy the client's icons into the cache unless they are current (the core reads them all once: tens of
@@ -208,14 +224,34 @@ pub fn extract_icons(dec: &Core, game: &v1::GameData, dir: &Path) -> Result<usiz
     // Current when the client's icons are the same and so are those asked for (a newer app asks for more), and the
     // dyeable ones drawn with no dye are listed (`dye`).
     let want = format!("{}:{}:dye", game.icons_version, names.len());
-    if crate::fs::read("icon cache", &stamp).is_some_and(|s| s == want.as_bytes()) {
-        return Ok(0);
-    }
+    let missed_path = dir.join(MISSED);
+    let current = crate::fs::read("icon cache", &stamp).is_some_and(|s| s == want.as_bytes());
+    // Current: only those the core did not give last time are asked for again (the others are kept).
+    let (ask, mut dye_unknown): (Vec<(v1::IconKind, &str)>, Vec<String>) = if current {
+        let missed: Vec<(i32, String)> = match crate::fs::read_file(&missed_path) {
+            Ok(b) => {
+                serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", missed_path.display()))?
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+            Err(e) => return Err(format!("{}: {e}", missed_path.display())),
+        };
+        (
+            still_missing(&names, &missed),
+            read_dye_unknown(&dir.join(DYE_UNKNOWN))?,
+        )
+    } else {
+        (names, Vec::new())
+    };
     let mut n = 0;
-    let mut dye_unknown: Vec<String> = Vec::new();
-    for (kind, name) in names {
+    // Names no file can have (logged, not asked for), and icons the core did not give (kept in `MISSED`, asked for
+    // again at the next start).
+    let mut unnamed = 0usize;
+    let mut missed: Vec<(i32, String)> = Vec::new();
+    let mut why: Vec<String> = Vec::new();
+    for (kind, name) in ask {
         let sub = match kind {
             v1::IconKind::Skill => "skill",
+            v1::IconKind::Job => "job",
             v1::IconKind::Abyss => "abyss",
             v1::IconKind::Raid => "raid",
             v1::IconKind::Field => "field",
@@ -224,7 +260,12 @@ pub fn extract_icons(dec: &Core, game: &v1::GameData, dir: &Path) -> Result<usiz
             v1::IconKind::Buff => "buff",
             v1::IconKind::Rune => "rune",
             v1::IconKind::Facility => "facility",
-            _ => "job",
+            // Every icon above is asked for with its kind; one that comes without is told and left out, not a
+            // reason to stop the others.
+            v1::IconKind::Unspecified => {
+                crate::log::warn(format_args!("icons: {name}: no kind; not asked for"));
+                continue;
+            }
         };
         // Only names a file can have (they come from the client).
         if name.is_empty()
@@ -233,24 +274,50 @@ pub fn extract_icons(dec: &Core, game: &v1::GameData, dir: &Path) -> Result<usiz
                 .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.')
             || name.contains("..")
         {
+            unnamed += 1;
             continue;
         }
-        if let Ok(response::Kind::Png(p)) = dec.call(request::Kind::GetIcon(v1::GetIcon {
+        match dec.call(request::Kind::GetIcon(v1::GetIcon {
             kind: kind as i32,
             name: name.into(),
             ..Default::default()
         })) {
-            std::fs::create_dir_all(dir.join(sub)).map_err(|e| e.to_string())?;
-            std::fs::write(dir.join(sub).join(format!("{name}.png")), p.data)
-                .map_err(|e| e.to_string())?;
-            if p.dye_unknown {
-                dye_unknown.push(name.to_string());
+            Ok(response::Kind::Png(p)) => {
+                std::fs::create_dir_all(dir.join(sub)).map_err(|e| e.to_string())?;
+                std::fs::write(dir.join(sub).join(format!("{name}.png")), p.data)
+                    .map_err(|e| e.to_string())?;
+                if p.dye_unknown && !dye_unknown.iter().any(|d| d == name) {
+                    dye_unknown.push(name.to_string());
+                }
+                n += 1;
             }
-            n += 1;
+            Ok(_) => {
+                missed.push((kind as i32, name.to_string()));
+                why.push(format!("{sub}/{name}: not an image"));
+            }
+            Err(e) => {
+                missed.push((kind as i32, name.to_string()));
+                why.push(format!("{sub}/{name}: {e}"));
+            }
         }
+    }
+    if unnamed > 0 {
+        crate::log::warn(format_args!(
+            "icons: {unnamed} names are not file names; not asked for"
+        ));
+    }
+    if !missed.is_empty() {
+        crate::log::warn(format_args!(
+            "icons: {} not given (asked for again at the next start); first: {}",
+            missed.len(),
+            why.iter().take(5).cloned().collect::<Vec<_>>().join("; ")
+        ));
     }
     let list = serde_json::to_vec(&dye_unknown).map_err(|e| e.to_string())?;
     crate::fs::write_atomic(&dir.join(DYE_UNKNOWN), &list).map_err(|e| e.to_string())?;
+    let list = serde_json::to_vec(&missed).map_err(|e| e.to_string())?;
+    crate::fs::write_atomic(&missed_path, &list).map_err(|e| e.to_string())?;
+    // Written last: a run cut short before here copies them all again.
     std::fs::write(&stamp, &want).map_err(|e| e.to_string())?;
     Ok(n)
 }
@@ -278,7 +345,7 @@ pub struct GameNames {
     /// Status effects whose icon the game hides (`GameData.hidden_buffs`), by key.
     pub hidden_buffs: Vec<u32>,
     /// Daily and weekly missions by mission key.
-    pub missions: HashMap<u32, MissionInfo>,
+    pub missions: HashMap<u32, MissionEntry>,
     /// Abyss dungeon seasons' names by key.
     pub abyss_seasons: HashMap<u32, String>,
     /// Raid groups (one boss, all its difficulties) by key.
@@ -292,7 +359,7 @@ pub struct GameNames {
     /// When each abyss season runs, a week at a time, earliest first.
     pub abyss_schedules: Vec<AbyssSchedule>,
     /// When each raid rotation runs, a week at a time, earliest first.
-    pub raid_schedules: Vec<RaidSchedule>,
+    pub raid_schedules: Vec<RaidRotation>,
     /// Limits of black hole entries, once read.
     pub dimension_hole: Option<DimensionHoleLimits>,
     /// Summoning barrier rewards a character can hold (0: not read).
@@ -320,16 +387,19 @@ pub struct GameNames {
     pub buff_icons: HashMap<u32, String>,
     /// Icon name (`icon://localhost/rune/<name>.png`) by status effect key, for the effects a rune puts on.
     pub rune_icons: HashMap<u32, String>,
-    /// What the altering facilities make, by `AlteringWorkState.item`.
+    /// What the altering facilities make, by `AlterStationWork.item`.
     pub altering_items: HashMap<u32, AlteringItem>,
-    /// The altering facilities' names as the game shows them, by `AlteringFacility` (missing: not known).
-    #[cfg_attr(test, ts(type = "Partial<Record<AlteringFacility, string>>"))]
-    pub altering_facilities: HashMap<AlteringFacility, String>,
-    /// The altering facilities' icons (`icon://localhost/facility/<name>.png`), by `AlteringFacility` (missing: none read).
-    #[cfg_attr(test, ts(type = "Partial<Record<AlteringFacility, string>>"))]
-    pub altering_facility_icons: HashMap<AlteringFacility, String>,
-    /// Words in a quest's text as the game shows them, by marker (`world,<area>`, `fakeitem,<id>`).
-    pub quest_words: HashMap<String, String>,
+    /// The altering facilities' names as the game shows them, by `AlterStation` (missing: not known).
+    #[cfg_attr(test, ts(type = "Partial<Record<AlterStation, string>>"))]
+    pub altering_facilities: HashMap<AlterStation, String>,
+    /// The altering facilities' icons (`icon://localhost/facility/<name>.png`), by `AlterStation` (missing: none read).
+    #[cfg_attr(test, ts(type = "Partial<Record<AlterStation, string>>"))]
+    pub altering_facility_icons: HashMap<AlterStation, String>,
+    /// Words in a quest's text as the game shows them, by the marker's kind and the argument that names it
+    /// (`v1::QuestWord`). Read by the rules here only, not sent to the UI.
+    #[serde(skip)]
+    #[cfg_attr(test, ts(skip))]
+    pub quest_words: HashMap<(v1::QuestWordKind, String), String>,
     /// The side quests' categories (`Epic`, `Guide`, …), by `QuestState.name`.
     pub quest_categories: HashMap<String, String>,
     /// Equipment names by item key.
@@ -337,9 +407,9 @@ pub struct GameNames {
     /// Equipment icons (`IconKind::Item`) by item key; missing: none read.
     pub equipment_icons: HashMap<u32, String>,
     /// Every consumable (`ItemStockState.key`): its name and icon.
-    pub items: HashMap<u32, ItemInfo>,
+    pub items: HashMap<u32, ItemLabel>,
     /// The moneys (`MoneyStockState.money`): name and icon.
-    pub moneys: HashMap<u32, ItemInfo>,
+    pub moneys: HashMap<u32, ItemLabel>,
     /// The client's own words for the app's labels, by term id (`GameData.ui_terms`).
     pub ui_terms: HashMap<String, String>,
     /// How each item is made (`GameData.recipes`), by the item's key: the ways to make it (missing: not made).
@@ -361,7 +431,7 @@ pub struct Recipe {
     pub ingredients: Vec<RecipeIngredient>,
     /// How many one making gives.
     pub amount: u32,
-    /// The altering facility (`AlteringFacility` number) it is made at; 0: crafting.
+    /// The altering facility (`AlterStation` number) it is made at; 0: crafting.
     pub facility: u32,
     /// Seconds since 1970 it can be made from (0: always).
     pub start: f64,
@@ -379,7 +449,7 @@ pub struct RecipeIngredient {
 #[derive(Default, Debug, Clone, serde::Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub struct ItemInfo {
+pub struct ItemLabel {
     /// As the game shows it ('': not known).
     pub name: String,
     /// Its icon ('': none), of the kind `rune` says: a rune's (`IconKind::Rune`) or else an item's.
@@ -406,9 +476,9 @@ pub enum Rarity {
     Unique,
 }
 
-impl From<v1::ItemRarity> for Rarity {
-    fn from(r: v1::ItemRarity) -> Self {
-        use v1::ItemRarity as R;
+impl From<v1::Rarity> for Rarity {
+    fn from(r: v1::Rarity) -> Self {
+        use v1::Rarity as R;
         match r {
             R::Unspecified => Self::Unknown,
             R::Common => Self::Common,
@@ -423,8 +493,8 @@ impl From<v1::ItemRarity> for Rarity {
     }
 }
 
-impl From<&v1::ItemInfo> for ItemInfo {
-    fn from(x: &v1::ItemInfo) -> Self {
+impl From<&v1::ItemLabel> for ItemLabel {
+    fn from(x: &v1::ItemLabel) -> Self {
         Self {
             name: x.name.clone(),
             icon: x.icon.clone(),
@@ -435,7 +505,7 @@ impl From<&v1::ItemInfo> for ItemInfo {
 }
 
 /// Where an item's icon is kept: with the runes, or the items.
-fn item_icon_kind(x: &v1::ItemInfo) -> v1::IconKind {
+fn item_icon_kind(x: &v1::ItemLabel) -> v1::IconKind {
     if x.icon_kind() == v1::IconKind::Rune {
         v1::IconKind::Rune
     } else {
@@ -518,8 +588,8 @@ pub struct Socketable {
     /// Its icon ('': none), of the kind `rune` says.
     pub icon: String,
     pub rune: bool,
-    /// As the game numbers it; missing: not read.
-    pub rarity: Option<u32>,
+    /// Its rarity (`unknown`: not read, or one the contract has no value for).
+    pub rarity: Rarity,
     pub effects: Vec<GearEffect>,
 }
 
@@ -529,7 +599,7 @@ impl From<&v1::Socketable> for Socketable {
             name: x.name.clone(),
             icon: x.icon.clone(),
             rune: socketable_icon_kind(x) == v1::IconKind::Rune,
-            rarity: x.rarity,
+            rarity: x.rarity().into(),
             effects: x.effects.iter().map(GearEffect::from).collect(),
         }
     }
@@ -627,7 +697,7 @@ pub struct ArbeitInfo {
     /// Where.
     pub place: String,
     pub kind: ArbeitKind,
-    pub difficulty: ArbeitDifficulty,
+    pub difficulty: PartTimeLevel,
     /// What it is about (empty for some).
     pub reward: String,
 }
@@ -668,7 +738,7 @@ pub enum ArbeitKind {
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS, serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
-pub enum ArbeitDifficulty {
+pub enum PartTimeLevel {
     #[default]
     Unknown,
     Easy,
@@ -725,7 +795,7 @@ pub struct AbyssSchedule {
 #[derive(Default, Debug, Clone, serde::Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub struct RaidSchedule {
+pub struct RaidRotation {
     /// When it runs (Unix seconds).
     pub start: f64,
     pub end: f64,
@@ -764,7 +834,7 @@ pub struct RaidInfo {
 #[derive(Default, Debug, Clone, serde::Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS, serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
-pub struct MissionInfo {
+pub struct MissionEntry {
     pub title: String,
     pub description: String,
     /// Count at which it is done.
@@ -779,7 +849,7 @@ pub struct MissionInfo {
 
 impl From<&v1::GameData> for GameNames {
     fn from(g: &v1::GameData) -> Self {
-        let m = |m: &HashMap<u32, String>| m.clone();
+        let m = |m: &BTreeMap<u32, String>| unordered(m);
         Self {
             skills: m(&g.skills),
             monsters: m(&g.monsters),
@@ -798,7 +868,7 @@ impl From<&v1::GameData> for GameNames {
                 .map(|(k, x)| {
                     (
                         *k,
-                        MissionInfo {
+                        MissionEntry {
                             title: x.title.clone(),
                             description: x.description.clone(),
                             goal: x.goal,
@@ -880,7 +950,7 @@ impl From<&v1::GameData> for GameNames {
             raid_schedules: g
                 .raid_schedules
                 .iter()
-                .map(|s| RaidSchedule {
+                .map(|s| RaidRotation {
                     start: s.start,
                     end: s.end,
                     groups: s.groups.clone(),
@@ -912,7 +982,7 @@ impl From<&v1::GameData> for GameNames {
                 .map(|(k, a)| (*k, ArbeitInfo::from(a)))
                 .collect(),
             arbeit_renew_minutes: g.arbeit_renew_minutes,
-            npcs: g.npcs.clone(),
+            npcs: unordered(&g.npcs),
             place_spots: g
                 .place_spots
                 .iter()
@@ -934,12 +1004,12 @@ impl From<&v1::GameData> for GameNames {
             items: g
                 .items
                 .iter()
-                .map(|(k, x)| (*k, ItemInfo::from(x)))
+                .map(|(k, x)| (*k, ItemLabel::from(x)))
                 .collect(),
             moneys: g
                 .moneys
                 .iter()
-                .map(|(k, x)| (*k, ItemInfo::from(x)))
+                .map(|(k, x)| (*k, ItemLabel::from(x)))
                 .collect(),
             socketables: g
                 .socketables
@@ -1003,9 +1073,19 @@ impl From<&v1::GameData> for GameNames {
                 .collect(),
             altering_facilities: by_facility(&g.altering_facilities),
             altering_facility_icons: by_facility(&g.altering_facility_icons),
-            quest_words: g.quest_words.clone(),
-            quest_categories: g.quest_categories.clone(),
-            ui_terms: g.ui_terms.clone(),
+            // A kind this build does not know is left out: its markers are then told unknown (`rules::Drift`).
+            quest_words: g
+                .quest_words
+                .iter()
+                .filter_map(|w| {
+                    let kind = v1::QuestWordKind::try_from(w.kind)
+                        .ok()
+                        .filter(|k| *k != v1::QuestWordKind::Unspecified)?;
+                    Some(((kind, w.id.clone()), w.word.clone()))
+                })
+                .collect(),
+            quest_categories: unordered(&g.quest_categories),
+            ui_terms: unordered(&g.ui_terms),
             recipes: g
                 .recipes
                 .iter()
@@ -1030,21 +1110,38 @@ impl From<&v1::GameData> for GameNames {
                     (*k, list)
                 })
                 .collect(),
-            unread_start_rows: g.unread_start_rows.clone(),
+            // Keyed as before contract 1.22 (the kind's name in snake case, `raid_schedule`, …) until the status bar
+            // takes the kinds themselves.
+            unread_start_rows: g
+                .unread_starts
+                .iter()
+                .map(|u| {
+                    let kind = u.kind().as_str_name();
+                    (
+                        kind.trim_start_matches("UNREAD_KIND_").to_ascii_lowercase(),
+                        u.rows,
+                    )
+                })
+                .collect(),
         }
     }
 }
 
-/// A map by 1::AlteringFacility number as one by AlteringFacility, those not known left out.
-fn by_facility(m: &HashMap<u32, String>) -> HashMap<AlteringFacility, String> {
+/// The contract's maps are ordered (mmk-proto writes BTreeMap); the app's own are not, and need not be.
+fn unordered<K: Clone + Eq + std::hash::Hash, V: Clone>(m: &BTreeMap<K, V>) -> HashMap<K, V> {
+    m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+}
+
+/// A map by v1::AlterStation number as one by AlterStation, those not known left out.
+fn by_facility(m: &BTreeMap<u32, String>) -> HashMap<AlterStation, String> {
     m.iter()
         .filter_map(|(k, v)| {
             Some((
-                AlteringFacility::from_proto(v1::AlteringFacility::try_from(*k as i32).ok()?),
+                AlterStation::from_proto(v1::AlterStation::try_from(*k as i32).ok()?),
                 v.clone(),
             ))
         })
-        .filter(|(f, _)| *f != AlteringFacility::Unknown)
+        .filter(|(f, _)| *f != AlterStation::Unknown)
         .collect()
 }
 
@@ -1057,10 +1154,10 @@ impl From<&v1::ArbeitInfo> for ArbeitInfo {
             v1::ArbeitKind::Unspecified => ArbeitKind::Unknown,
         };
         let difficulty = match a.difficulty() {
-            v1::ArbeitDifficulty::Easy => ArbeitDifficulty::Easy,
-            v1::ArbeitDifficulty::Normal => ArbeitDifficulty::Normal,
-            v1::ArbeitDifficulty::Hard => ArbeitDifficulty::Hard,
-            v1::ArbeitDifficulty::Unspecified => ArbeitDifficulty::Unknown,
+            v1::PartTimeLevel::Easy => PartTimeLevel::Easy,
+            v1::PartTimeLevel::Normal => PartTimeLevel::Normal,
+            v1::PartTimeLevel::Hard => PartTimeLevel::Hard,
+            v1::PartTimeLevel::Unspecified => PartTimeLevel::Unknown,
         };
         ArbeitInfo {
             title: a.title.clone(),
@@ -1106,10 +1203,10 @@ pub(crate) fn load_game(
             Ok(g) => g,
             Err(e) => return log::warn(format_args!("game data ({region}): {e}")),
         };
-        if g.region != region {
+        if g.service() != crate::region::to_v1(region) {
             return log::warn(format_args!(
                 "game data: the core read the {:?} client, not the {region} one; not used",
-                g.region
+                crate::region::of_v1(g.service())
             ));
         }
         {
@@ -1208,6 +1305,18 @@ pub(crate) fn icon_response(path: &str) -> tauri::http::Response<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_icons_not_given_last_time_are_asked_for_again() {
+        use v1::IconKind::{Item, Skill};
+        let names = [(Skill, "a"), (Item, "a"), (Item, "b")];
+        let missed = vec![
+            (Item as i32, "a".to_string()),
+            (Skill as i32, "z".to_string()),
+        ];
+        assert_eq!(still_missing(&names, &missed), [(Item, "a")]);
+        assert!(still_missing(&names, &[]).is_empty());
+    }
 
     #[test]
     fn the_dye_unknown_list_is_empty_only_when_it_was_never_written() {

@@ -379,7 +379,7 @@ mod tests {
                 t,
                 src: 1,
                 dst: 9,
-                skill: 5,
+                source: mmk_meter::source_of(5),
                 amount: 10,
                 ..Default::default()
             })),
