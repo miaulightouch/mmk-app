@@ -99,7 +99,7 @@ const { schedule } = useCanvas(canvas, ({ w, h, begin }) => {
   // px of the canvas, as drawn at this size, and the seconds and damage at its edges.
   canvas.value!.dataset.plot = JSON.stringify({ w, h, ...plot, from: ax.from, to: ax.to, lo: ya.lo, hi: ya.hi })
   drawYGrid(ctx, plot, ya.hi, 3, t, ya.lo)
-  drawXLabels(ctx, ax.from, ax.to, Math.max(3, Math.floor(w / 70)), X, h - PAD.b + 6, t)
+  drawXLabels(ctx, ax.from, ax.to, X, h - PAD.b + 6, t)
   ctx.save()
   ctx.beginPath()
   // Zoomed into the damage, dots past the plot's top or bottom are cut off.
