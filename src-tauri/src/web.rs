@@ -132,24 +132,30 @@ const NOTICE: &str = "notify";
 pub struct InApp(pub AppHandle);
 
 impl crate::notify::Sink for InApp {
+    fn channel(&self) -> crate::notify::Channel {
+        crate::notify::Channel::App
+    }
+
     fn deliver(
         &self,
         n: &crate::notify::Notice,
         _devices: &HashMap<String, crate::notify::Device>,
-    ) {
-        let Ok(json) = serde_json::to_string(n) else {
-            return;
-        };
+        _targets: Option<&[String]>,
+    ) -> Result<(), crate::notify::Undelivered> {
+        use crate::notify::Undelivered;
+        let json = serde_json::to_string(n).map_err(Undelivered::whole)?;
         if let Some(hub) = self.0.try_state::<Hub>()
             && hub.tx.receiver_count() > 0
         {
+            // None listening between the count and the send: no page to deliver to.
             let _ = hub.tx.send(Arc::new((NOTICE.to_string(), json.clone())));
         }
         let shown: serde_json::Value =
             serde_json::from_str(&crate::notice_for(&self.0, None, &json))
-                .map_err(|e| crate::log::warn(format_args!("notice: {e}")))
-                .unwrap_or_default();
-        let _ = self.0.emit_to(MAIN_WINDOW, NOTICE, shown);
+                .map_err(Undelivered::whole)?;
+        self.0
+            .emit_to(MAIN_WINDOW, NOTICE, shown)
+            .map_err(Undelivered::whole)
     }
 }
 
@@ -902,9 +908,26 @@ fn given_key(headers: &HeaderMap, carried: Carried) -> &str {
     let header = headers.get("x-mmk-key").and_then(|v| v.to_str().ok());
     match carried {
         Carried::Header => header,
-        Carried::HeaderOrCookie { port } => header.or_else(|| cookie(headers, &cookie_name(port))),
+        Carried::HeaderOrCookie { port } => header.or_else(|| {
+            cookie_sent_by_us(headers)
+                .then(|| cookie(headers, &cookie_name(port)))
+                .flatten()
+        }),
     }
     .unwrap_or("")
+}
+
+/// Whether a request's cookie can be taken as sent by our own pages: not one a page of another site, or of another
+/// port of this PC, made the browser send. `SameSite=Strict` should already keep the cookie off those, but WebKit on
+/// Windows was measured sending it cross-site anyway; what every engine measured sends is the request's
+/// `Sec-Fetch-Site`, so that decides: `same-origin`, or `none` (an address typed or opened by the user). A browser
+/// that sends no `Sec-Fetch-Site` (older than about 2023) is left to `SameSite`.
+fn cookie_sent_by_us(headers: &HeaderMap) -> bool {
+    match headers.get("sec-fetch-site").map(|v| v.to_str()) {
+        None => true,
+        Some(Ok(site)) => matches!(site, "same-origin" | "none"),
+        Some(Err(_)) => false,
+    }
 }
 
 /// What `given` lets a request do.
@@ -1314,6 +1337,26 @@ mod tests {
             given_key(&cookie_only, Carried::HeaderOrCookie { port: 16802 }),
             ""
         );
+    }
+
+    #[test]
+    fn the_cookie_is_not_taken_from_a_request_another_site_made() {
+        let from = |site: &str| headers(&[("cookie", "mmk_key_16800=c"), ("sec-fetch-site", site)]);
+        let by_cookie = Carried::HeaderOrCookie { port: 16800 };
+        assert_eq!(given_key(&from("same-origin"), by_cookie), "c");
+        assert_eq!(given_key(&from("none"), by_cookie), "c");
+        assert_eq!(given_key(&from("cross-site"), by_cookie), "");
+        // Another port of this PC is the same site to a browser, not the same origin.
+        assert_eq!(given_key(&from("same-site"), by_cookie), "");
+        assert_eq!(given_key(&from("anything else"), by_cookie), "");
+        // No Sec-Fetch-Site (an older browser): the cookie, as SameSite left it.
+        assert_eq!(
+            given_key(&headers(&[("cookie", "mmk_key_16800=c")]), by_cookie),
+            "c"
+        );
+        // The header is the page's own: taken whatever the site.
+        let header = headers(&[("x-mmk-key", "h"), ("sec-fetch-site", "cross-site")]);
+        assert_eq!(given_key(&header, by_cookie), "h");
     }
 
     #[test]
