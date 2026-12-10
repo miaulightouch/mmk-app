@@ -48,8 +48,8 @@ export type ActorView = {
   crits: number
   /**
    * Hits with the 強擊, the 連擊 and the 追擊 flag. 追擊 is the DoubleHit flag: a character's DoubleHit points go
-   * with its rate of it (r = 0.55 over 629 characters-in-a-recording of 244 recordings, against 0.05 for AdditionalHit), and the
-   * game's 追擊 text shows at a hit that carries it (2026-12-10).
+   * with its rate of it (r ≈ 0.55 over about 630 characters, against ≈ 0.05 for AdditionalHit), and the
+   * game's 追擊 text shows beside a hit that carries it (2026-12-10; method and output in the core's hit notes).
    */
   powerful: number
   rapid: number
