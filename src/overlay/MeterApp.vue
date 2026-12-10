@@ -37,7 +37,6 @@ const top = computed(() => Math.max(1, ...(view.value?.rows ?? []).map((r) => r.
 
 <template>
   <div ref="root" data-meter w-65 flex flex-col gap-1 p-1 :style="cfg ? { opacity: cfg.opacity / 100 } : undefined">
-    <OverlayHandle v-if="!pinned" @pin="pin(true)" />
     <div v-if="view" class="bg-bg/90" rounded-lg border border-line px-2 py-1.5 grid gap-1 shadow-xl>
       <div flex items-baseline justify-between text-xs text-muted font-mono>
         <span>{{ dur(view.duration) }}</span>
@@ -58,5 +57,7 @@ const top = computed(() => Math.max(1, ...(view.value?.rows ?? []).map((r) => r.
         </div>
       </div>
     </div>
+    <!-- Below what it shows: pinning takes it away without moving what is shown (the window keeps its top). -->
+    <OverlayHandle v-if="!pinned" @pin="pin(true)" />
   </div>
 </template>

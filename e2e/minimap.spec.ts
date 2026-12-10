@@ -37,9 +37,15 @@ test('the minimap draws once we are placed: wedge, party, chests and orbs in ran
   await send(page, view)
   await expect(page.locator('[data-minimap-wedge]')).toHaveCount(1)
   await expect(page.locator('[data-minimap-mate]')).toHaveCount(2)
-  // The far chest is out of range; the near ones are drawn.
-  await expect(page.locator('[data-minimap-chest]')).toHaveCount(1)
+  // The near chest and orb where they are; the far chest on the circle's edge, the way it is (north east of us).
+  await expect(page.locator('[data-minimap-chest]')).toHaveCount(2)
   await expect(page.locator('[data-minimap-orb]')).toHaveCount(1)
+  const edge = page.locator('[data-minimap-chest][data-far]')
+  await expect(edge).toHaveCount(1)
+  const [ex = NaN, ey = NaN] = ((await edge.getAttribute('transform')) ?? '').match(/-?[\d.]+/g)!.map(Number)
+  expect(Math.hypot(ex, ey)).toBeCloseTo(96, 0)
+  expect(ex).toBeGreaterThan(0)
+  expect(ey).toBeLessThan(0)
 
   // North is up, east is right: the party member 10 m north east of us is above and right of the centre.
   const near = page.locator('[data-minimap-mate] circle').first()
@@ -51,8 +57,12 @@ test('the minimap draws once we are placed: wedge, party, chests and orbs in ran
   expect(Math.hypot(Number(await far.getAttribute('cx')), Number(await far.getAttribute('cy')))).toBeLessThanOrEqual(96)
   await expect(far).toHaveClass(/fill-none/)
 
+  // Pinning takes the handle away without moving the map: the window keeps its top, so the drawing must too.
+  const top = async () => (await page.locator('[data-minimap] > svg').boundingBox())!.y
+  const before = await top()
   await page.locator('[data-overlay-pin]').click()
   await expect(page.locator('[data-overlay-handle]')).toHaveCount(0)
+  expect(await top()).toBe(before)
   await expect(page.locator('[data-minimap-ring]')).toHaveCount(0)
   await expect(page.locator('[data-minimap-wedge]')).toHaveCount(1)
 })

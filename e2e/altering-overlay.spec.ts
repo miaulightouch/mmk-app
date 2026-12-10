@@ -13,7 +13,10 @@ test('the altering window lists the facilities making something, then pins', asy
   await expect(facilities.first().locator('[data-total]')).toContainText(/全部完成 2:59:\d\d/)
   await expect(facilities.first().locator('[data-making]')).toHaveCount(1)
 
+  // Pinning does not move the list (the handle is under it; the window keeps its top).
+  const top = (await facilities.first().boundingBox())!.y
   await page.locator('[data-overlay-pin]').click()
   await expect(page.locator('[data-overlay-handle]')).toHaveCount(0)
+  expect((await facilities.first().boundingBox())!.y).toBe(top)
   await expect(facilities).toHaveCount(3)
 })

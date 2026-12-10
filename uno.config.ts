@@ -64,6 +64,9 @@ const palette = {
   'on-warn': tw.yellow[950],
   // Errors, and targets broken.
   bad: tw.red[400],
+  // The minimap's marks: chests and quest orbs.
+  chest: tw.amber[500],
+  orb: tw.sky[400],
   // Series: actors in this order (our own character is `self`), and a fight's skills; `series-other` for the rest.
   series: {
     1: tw.amber[400],

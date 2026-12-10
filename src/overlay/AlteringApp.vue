@@ -44,7 +44,6 @@ const icon = (f: (typeof busy.value)[number]['facility']) => {
 
 <template>
   <div ref="root" data-altering w-70 flex flex-col gap-1 p-1>
-    <OverlayHandle v-if="!pinned" @pin="pin(true)" />
     <p
       v-if="!pinned && !busy.length"
       data-altering-empty
@@ -91,5 +90,7 @@ const icon = (f: (typeof busy.value)[number]['facility']) => {
         </div>
       </template>
     </div>
+    <!-- Below what it shows: pinning takes it away without moving what is shown (the window keeps its top). -->
+    <OverlayHandle v-if="!pinned" @pin="pin(true)" />
   </div>
 </template>
