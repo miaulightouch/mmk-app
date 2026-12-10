@@ -539,6 +539,7 @@ const zhTW = {
   'notice.quest.title': '任務快結束：{title}',
   'notice.test.body': '通知會像這樣顯示。',
   'notice.test.title': 'MMK 通知',
+  'notice.unknownWord': '（不明）',
   'notice.weekly.title': '每週任務還沒完成',
 
   // notify
