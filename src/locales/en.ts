@@ -379,6 +379,7 @@ export default {
   'err.fight.noHitData': 'Per-hit data is available once the fight is saved',
   'err.fight.notFound': 'No record found for this fight',
   'err.progress.unreadable': 'The progress file cannot be opened; nothing is written to it until it opens, then what came since is added',
+  'err.progress.unwritable': 'The progress file cannot be written (disk full or no rights?); progress is kept in memory only until it can',
   'err.push.badDevice': 'Not a valid device ID',
   'err.push.badSubscription': 'This push subscription cannot be used',
   'err.push.expired': 'The phone’s push no longer works; turn it on again',

@@ -378,6 +378,7 @@ export default {
   'err.fight.noHitData': 'ヒットごとのデータは戦闘の保存後に利用できます',
   'err.fight.notFound': 'この戦闘の記録が見つかりません',
   'err.progress.unreadable': '進捗ファイルを開けません。開けるようになるまで書き込まず、開けたらその間の分をまとめて保存します',
+  'err.progress.unwritable': '進捗ファイルに書き込めません（ディスク容量不足か権限なし？）。書き込めるまで進捗はメモリにだけ残ります',
   'err.push.badDevice': '端末 ID が正しくありません',
   'err.push.badSubscription': 'このプッシュ通知の登録は使えません',
   'err.push.expired': 'スマホのプッシュ通知が無効になりました。もう一度有効にしてください',

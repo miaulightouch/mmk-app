@@ -839,6 +839,8 @@ pub fn join(a: Progress, b: Progress) -> Progress {
 #[derive(Debug, PartialEq)]
 pub enum Saved {
     Written,
+    /// Writing it failed (disk full, no rights …): logged.
+    Unwritable,
     /// The file still does not open: not written.
     Unreadable,
     /// The file opens again: what it holds was joined with what is kept, and written.
@@ -854,25 +856,35 @@ pub fn keep(
     reread: impl FnOnce(Kept) -> Option<Progress>,
 ) -> (Progress, Saved) {
     if writable {
-        save(path, &p);
-        return (p, Saved::Written);
+        return match try_save(path, &p) {
+            Ok(()) => (p, Saved::Written),
+            Err(_) => (p, Saved::Unwritable),
+        };
     }
     crate::log::info(format_args!("progress: reading {} again", path.display()));
     match reread(load(path)) {
-        Some(joined) => {
-            save(path, &joined);
-            (joined, Saved::Reopened)
-        }
+        Some(joined) => match try_save(path, &joined) {
+            Ok(()) => (joined, Saved::Reopened),
+            Err(_) => (joined, Saved::Unwritable),
+        },
         None => (p, Saved::Unreadable),
     }
 }
 
 /// Write what is kept (see [`Book::save`] for a book read from a file).
 pub fn save(path: &Path, p: &Progress) {
-    let Ok(b) = serde_json::to_vec(p) else { return };
-    if let Err(e) = crate::fs::write_atomic(path, &b) {
-        crate::log::warn(format_args!("progress: {e}"));
+    let _ = try_save(path, p);
+}
+
+/// Write what is kept; a failure is logged and returned.
+pub fn try_save(path: &Path, p: &Progress) -> std::io::Result<()> {
+    let r = serde_json::to_vec(p)
+        .map_err(std::io::Error::other)
+        .and_then(|b| crate::fs::write_atomic(path, &b));
+    if let Err(e) = &r {
+        crate::log::warn(format_args!("progress: {}: {e}", path.display()));
     }
+    r
 }
 
 #[cfg(test)]
@@ -1118,8 +1130,12 @@ mod tests {
         assert_eq!(now, Saved::Reopened);
         assert_eq!(load(&p), Kept::Read(kept.clone()));
         assert_eq!(kept.characters.len(), 2);
-        let (_, now) = keep(&p, kept, b.writable(), |k| b.reread(k));
+        let (kept, now) = keep(&p, kept, b.writable(), |k| b.reread(k));
         assert_eq!(now, Saved::Written);
+        // Its folder gone: it cannot be written, and says so.
+        let gone = tmp.path().join("gone").join("progress.json");
+        let (_, now) = keep(&gone, kept, true, |k| b.reread(k));
+        assert_eq!(now, Saved::Unwritable);
     }
 
     #[test]

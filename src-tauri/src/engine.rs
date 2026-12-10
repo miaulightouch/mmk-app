@@ -636,6 +636,8 @@ impl Ctx {
         let mut first = true;
         let mut last_flush = Instant::now();
         let mut stopping = false;
+        // The progress file's trouble told to the page, if any (its `err.…` key): told gone once it is over.
+        let mut progress_problem: Option<&'static str> = None;
         loop {
             if self.stop.load(Ordering::Relaxed) && !stopping {
                 // What the core still has comes in after it stops capturing.
@@ -746,24 +748,29 @@ impl Ctx {
                 let (p, now) = crate::progress::keep(&path, p, applied.progress_writable, |k| {
                     self.tracker.lock().progress.reread(k)
                 });
-                match now {
-                    crate::progress::Saved::Written => {}
-                    crate::progress::Saved::Reopened => {
-                        crate::web::emit(&self.app, "problem-gone", "err.progress.unreadable")
-                    }
-                    crate::progress::Saved::Unreadable => crate::web::emit(
+                let trouble = match now {
+                    crate::progress::Saved::Written | crate::progress::Saved::Reopened => None,
+                    crate::progress::Saved::Unreadable => Some("err.progress.unreadable"),
+                    crate::progress::Saved::Unwritable => Some("err.progress.unwritable"),
+                };
+                if let Some(over) = progress_problem.filter(|k| Some(*k) != trouble) {
+                    crate::web::emit(&self.app, "problem-gone", over);
+                }
+                if let Some(k) = trouble {
+                    crate::web::emit(
                         &self.app,
                         "problem",
                         crate::web::Problem {
-                            r#where: "err.progress.unreadable".into(),
+                            r#where: k.into(),
                             // The file's name only: the path holds the Windows user name, and web clients get it too.
                             message: path
                                 .file_name()
                                 .map(|n| n.to_string_lossy().into_owned())
                                 .unwrap_or_default(),
                         },
-                    ),
+                    );
                 }
+                progress_problem = trouble;
                 crate::web::emit(&self.app, "progress", p);
             }
             if let Some(ts) = applied.last_t {

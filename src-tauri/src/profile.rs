@@ -181,10 +181,11 @@ pub fn merge_into(from: &Path, to: &Path) -> std::io::Result<()> {
                         }
                     }
                     (into, from) => {
-                        save(
+                        // Not written: what came stays where it is (the error ends the merge).
+                        crate::progress::try_save(
                             &dst,
                             &crate::progress::join(into.progress(), from.progress()),
-                        );
+                        )?;
                         std::fs::remove_file(&src)?;
                     }
                 }
