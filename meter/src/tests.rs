@@ -236,6 +236,40 @@ fn elsewhere_or_while_ours_is_not_known_every_hit_keeps_a_fight_going() {
 }
 
 #[test]
+fn a_fields_boss_map_is_counted_whatever_the_setting_and_split_as_a_field_is() {
+    let mine = |seq, t| hit(seq, t, 1, 9, 5, 10, 0);
+    let others = |seq, t| hit(seq, t, 2, 9, 5, 10, 0);
+    let mut f = Fights::new(20.0);
+    f.fields.insert(8);
+    f.field_boss_zones.insert(7);
+    assert!(!f.record_fields);
+    run(
+        &mut f,
+        &[
+            zone(0.0, 7),
+            ev(Kind::Actor(actor(1, ActorKind::Self_, Some("me")))),
+            mine(1, 0.0),
+            mine(2, 1.0),
+            others(3, 12.0),
+            hit(4, 18.0, 9, 1, 5, 10, 0),
+            others(5, 30.0),
+            mine(6, 35.0),
+            mine(7, 36.0),
+        ],
+    );
+    // As in a field: 29 s after our last hit, the next hit starts a new fight.
+    assert_eq!(
+        f.all()
+            .map(|x| (x.start, x.hit_count()))
+            .collect::<Vec<_>>(),
+        [(Some(0.0), 4), (Some(30.0), 3)]
+    );
+    // A field, the setting off: not counted.
+    run(&mut f, &[zone(40.0, 8), mine(8, 41.0), mine(9, 42.0)]);
+    assert!(f.current.is_empty());
+}
+
+#[test]
 fn in_a_field_a_fight_is_over_the_idle_time_after_our_own_last_hit() {
     let mut f = Fights::new(20.0);
     f.record_fields = true;

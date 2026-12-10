@@ -74,6 +74,9 @@ pub struct Fights {
     /// Open-world field zones, whose hits are not counted unless `record_fields`.
     pub fields: HashSet<u32>,
     pub record_fields: bool,
+    /// Zones of the fields' boss maps: always counted, whatever `record_fields`; the idle time counts as in a field
+    /// ([`Fights::keeps_going`]).
+    pub field_boss_zones: HashSet<u32>,
     /// Monster keys the game ranks as a boss. What was fought on the way to one and the boss are two fights:
     /// the current fight closes when one is first hit `BOSS_WAIT` or longer after our side's last hit. Once a
     /// boss was hit in a fight, pauses (to dodge what it does) split nothing but by the idle time.
@@ -123,6 +126,7 @@ impl Fights {
             idle,
             fields: HashSet::new(),
             record_fields: false,
+            field_boss_zones: HashSet::new(),
             bosses: HashSet::new(),
             field_bosses: HashSet::new(),
             ours_last: None,
@@ -399,11 +403,19 @@ impl Fights {
         self.zone.is_some_and(|z| self.fields.contains(&z))
     }
 
+    /// We are on a field's boss map.
+    fn in_field_boss_zone(&self) -> bool {
+        self.zone
+            .is_some_and(|z| self.field_boss_zones.contains(&z))
+    }
+
     /// Whether `h` keeps the current fight going (the idle time counts from the last such hit). In an open-world
-    /// field only the hits of our own character and its pets do, once which one is ours is known: other players
-    /// fighting nearby, and monsters hitting us, do not keep a fight of ours going. Elsewhere every hit does.
+    /// field or on a field's boss map only the hits of our own character and its pets do, once which one is ours
+    /// is known: other players fighting nearby, and monsters hitting us, do not keep a fight of ours going.
+    /// Elsewhere every hit does.
     fn keeps_going(&self, h: &v1::Hit) -> bool {
-        !(self.in_field() && self.self_known(&self.current)) || self.roster.is_ours(h.src)
+        let open = self.in_field() || self.in_field_boss_zone();
+        !(open && self.self_known(&self.current)) || self.roster.is_ours(h.src)
     }
 
     fn close_if_idle(&mut self, t: f64) -> bool {
