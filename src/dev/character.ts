@@ -69,6 +69,8 @@ export function sampleCharacter(): Character {
                 gold: 386145,
                 // The first needs more of item 2 than is held (3), the second no more than is held of item 1 (2).
                 materials: [i === 0 ? { key: 2, amount: 5 } : { key: 1, amount: 2 }],
+                // The first step can use a catalyst (of which none is held); the second cannot.
+                catalyst: i === 0 ? { key: 11, amount: 5 } : null,
               },
             ],
           }
