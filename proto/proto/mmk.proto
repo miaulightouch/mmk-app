@@ -806,7 +806,8 @@ message PositionGone {
   uint64 id = 2;
 }
 
-// Who is in our party, as far as they are in view (told whole, when it changes). Since contract 1.21.
+// Who is in our party, of the players seen in this zone (told whole, when it changes); one who left view stays in
+// it (PositionGone tells that their place is not known). Since contract 1.21.
 message PartyMembers {
   // Packet time.
   double t = 1;
