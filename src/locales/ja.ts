@@ -542,6 +542,7 @@ export default {
   'notice.quest.title': 'クエスト期限間近：{title}',
   'notice.test.body': '通知はこのように表示されます。',
   'notice.test.title': 'MMK の通知',
+  'notice.unknownWord': '（不明）',
   'notice.weekly.title': 'ウィークリーミッション未完了',
 
   // notify

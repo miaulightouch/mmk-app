@@ -35,6 +35,10 @@ use crate::progress::{
 };
 use crate::push::{PushStatus, SubKeys, Subscription};
 use crate::replay::ReplayFrame;
+use crate::rules::{
+    ArbeitBoard, ArbeitRow, CharacterNow, MissionKind, MissionList, MissionRow, ObjectiveRow,
+    Piece, ProductLeft, ProgressNow, QuestFilter, QuestPhase, QuestRow, ShopStock,
+};
 use crate::sysstat::Usage;
 use crate::update::UpdateState;
 use crate::web::{Access, AccessUrl, Update};
@@ -180,6 +184,20 @@ fn generate() -> String {
         QuestObjectiveState,
         QuestKind,
         QuestStatus,
+        ProgressNow,
+        CharacterNow,
+        MissionKind,
+        MissionList,
+        MissionRow,
+        ShopStock,
+        ProductLeft,
+        QuestRow,
+        ObjectiveRow,
+        QuestPhase,
+        QuestFilter,
+        ArbeitBoard,
+        ArbeitRow,
+        Piece,
         ChatLine,
         ChatQuery,
         ChatPage,
