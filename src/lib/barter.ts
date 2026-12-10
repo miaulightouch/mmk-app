@@ -120,7 +120,12 @@ export function moveShop(
 
 /** The order to keep after moving the area at `from` one place (`by`) among `groups` (each the keys of its shops):
     its shops move together, and keep their order inside. */
-export function moveRegion(order: readonly number[], groups: readonly (readonly number[])[], from: number, by: -1 | 1): number[] {
+export function moveRegion(
+  order: readonly number[],
+  groups: readonly (readonly number[])[],
+  from: number,
+  by: -1 | 1,
+): number[] {
   const at = from + by
   if (at < 0 || at >= groups.length) return [...order]
   const next = [...groups]
@@ -156,6 +161,15 @@ export type Need = {
   storage: number | null
   /** What is lacking (0: enough; `null`: not known). */
   missing: number | null
+}
+
+/**
+ * How many of an item are held: in the bag, and in the storages (the account's and the character's together). Whether
+ * what is in a storage can be used where it is wanted is not known (INFERRED: the app counts it, and shows both).
+ */
+export function heldOf(inventory: InventoryState | null | undefined, key: number): { bag: number; storage: number } {
+  const it = inventory?.items.find((x) => x.key === key)
+  return { bag: it?.bag ?? 0, storage: (it?.accountStorage ?? 0) + (it?.characterStorage ?? 0) }
 }
 
 /** What the products in `stocks` still to buy cost, by what is paid, against `inventory` (an item not in it is held
