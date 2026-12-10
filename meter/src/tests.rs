@@ -367,6 +367,31 @@ fn powerful_and_rapid_hits_are_counted() {
     assert_eq!((a.hits, a.powerful, a.rapid), (3, 2, 1));
 }
 
+#[test]
+fn hit_kinds_are_counted_per_skill() {
+    use mmk_proto::v1::HitFlag as F;
+    let (p, r, d) = (
+        1u64 << F::Powerful as u64,
+        1u64 << F::Rapid as u64,
+        1u64 << F::DoubleHit as u64,
+    );
+    let mut f = Fights::new(20.0);
+    run(
+        &mut f,
+        &[
+            hit(1, 5.0, 1, 9, 5, 10, p),
+            hit(2, 5.5, 1, 9, 5, 20, p | r | d),
+            hit(3, 6.0, 1, 9, 6, 1, d),
+        ],
+    );
+    let a = &f.current.actors[&1];
+    assert_eq!((a.hits, a.powerful, a.rapid, a.double), (3, 2, 1, 2));
+    let s5 = &a.skills[&5];
+    assert_eq!((s5.hits, s5.powerful, s5.rapid, s5.double), (2, 2, 1, 1));
+    let s6 = &a.skills[&6];
+    assert_eq!((s6.hits, s6.powerful, s6.rapid, s6.double), (1, 0, 0, 1));
+}
+
 mod records {
     use super::*;
     use crate::record::{self, Out};

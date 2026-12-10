@@ -12,7 +12,7 @@ import { N, t, type Key } from '@/lib/i18n'
 
 type Tab = 'skills' | 'targets'
 const HEADS: Record<Tab, Key[]> = {
-  skills: [N('common.skill'), N('common.damage'), N('meter.uses'), N('common.crit'), N('common.avg'), N('common.max')],
+  skills: [N('common.skill'), N('common.damage'), N('meter.uses'), N('common.crit'), N('analysis.strongHit'), N('analysis.rapid'), N('analysis.doubleHit'), N('common.avg'), N('common.max')],
   targets: [N('common.target'), N('common.damage')],
 }
 
@@ -58,20 +58,23 @@ function rowsOf(kind: Tab): Row[] {
       .map(([id, g]) => ({ key: id, name: names.monsterName(g.kind) || `#${id}`, color: actor.value ? meter.colorOf(actor.value) : undefined, total: g.total, extra: [] }))
   }
   // Variants of one skill share its name; show them as one row.
-  const m = new Map<string, { name: string; color: string; owner: string; total: number; hits: number; crits: number; max: number; slot?: string; icon?: string }>()
+  const m = new Map<string, { name: string; color: string; owner: string; total: number; hits: number; crits: number; powerful: number; rapid: number; double: number; max: number; slot?: string; icon?: string }>()
   // Kept apart per actor, so each row has one owner.
   for (const a of list)
     for (const s of a.skills) {
       const name = names.skillName(s.id)
       const key = `${a.id}:${name}`
       const g = m.get(key)
-      if (!g) m.set(key, { name, color: meter.colorOf(a), owner: names.actorName(a), total: s.total, hits: s.hits, crits: s.crits, max: s.max, slot: names.skillSlot(s.id), icon: names.skillIcon(s.id) })
+      if (!g) m.set(key, { name, color: meter.colorOf(a), owner: names.actorName(a), total: s.total, hits: s.hits, crits: s.crits, powerful: s.powerful ?? 0, rapid: s.rapid ?? 0, double: s.double ?? 0, max: s.max, slot: names.skillSlot(s.id), icon: names.skillIcon(s.id) })
       else {
         g.slot ??= names.skillSlot(s.id)
         g.icon ??= names.skillIcon(s.id)
         g.total += s.total
         g.hits += s.hits
         g.crits += s.crits
+        g.powerful += s.powerful ?? 0
+        g.rapid += s.rapid ?? 0
+        g.double += s.double ?? 0
         g.max = Math.max(g.max, s.max)
       }
     }
@@ -85,7 +88,7 @@ function rowsOf(kind: Tab): Row[] {
       slot: s.slot,
       icon: s.icon,
       total: s.total,
-      extra: [fmt(s.hits), s.hits ? pct(s.crits / s.hits) : '—', compact(s.total / s.hits), compact(s.max)],
+      extra: [fmt(s.hits), ...[s.crits, s.powerful, s.rapid, s.double].map((n) => (s.hits ? pct(n / s.hits) : '—')), compact(s.total / s.hits), compact(s.max)],
     }))
 }
 

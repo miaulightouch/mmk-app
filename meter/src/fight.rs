@@ -13,9 +13,10 @@ const MAX_BREAKS: usize = 500;
 
 /// Hit flag: critical.
 const CRITICAL: u64 = 1 << v1::HitFlag::Critical as u64;
-/// Hit flags: the sub-stat procs 強擊 and 連擊.
+/// Hit flags: the sub-stat procs 強擊, 連擊 and 追擊 (the client's UI name for DoubleHit).
 const POWERFUL: u64 = 1 << v1::HitFlag::Powerful as u64;
 const RAPID: u64 = 1 << v1::HitFlag::Rapid as u64;
+const DOUBLE: u64 = 1 << v1::HitFlag::DoubleHit as u64;
 /// Hit flags: the target is broken, or this hit broke it.
 const ON_BREAK: u64 = 1 << v1::HitFlag::OnBroken as u64 | 1 << v1::HitFlag::Break as u64;
 
@@ -24,16 +25,24 @@ pub struct SkillStats {
     pub total: u64,
     pub hits: u32,
     pub crits: u32,
+    /// Hits with the 強擊, 連擊 and 追擊 flag.
+    pub powerful: u32,
+    pub rapid: u32,
+    pub double: u32,
     pub max: u64,
     /// (timeline slot, damage, hits, critical hits) for each `TICK` this skill hit in, in time order.
     pub slots: Vec<(u32, u64, u16, u16)>,
 }
 
 impl SkillStats {
-    fn add(&mut self, amount: u64, crit: bool, slot: u32) {
+    fn add(&mut self, amount: u64, flags: u64, slot: u32) {
+        let crit = flags & CRITICAL != 0;
         self.total += amount;
         self.hits += 1;
         self.crits += crit as u32;
+        self.powerful += (flags & POWERFUL != 0) as u32;
+        self.rapid += (flags & RAPID != 0) as u32;
+        self.double += (flags & DOUBLE != 0) as u32;
         self.max = self.max.max(amount);
         let i = self.slots.iter().rposition(|s| s.0 <= slot);
         match i {
@@ -53,10 +62,14 @@ impl SkillStats {
     }
 
     /// Take back a hit added with `add` (it turned out to be of another skill). Leaves `max` as is.
-    fn remove(&mut self, amount: u64, crit: bool, slot: u32) {
+    fn remove(&mut self, amount: u64, flags: u64, slot: u32) {
+        let crit = flags & CRITICAL != 0;
         self.total -= amount;
         self.hits -= 1;
         self.crits -= crit as u32;
+        self.powerful -= (flags & POWERFUL != 0) as u32;
+        self.rapid -= (flags & RAPID != 0) as u32;
+        self.double -= (flags & DOUBLE != 0) as u32;
         if let Some(i) = self.slots.iter().rposition(|s| s.0 == slot) {
             let s = &mut self.slots[i];
             *s = (
@@ -75,6 +88,9 @@ impl SkillStats {
         self.total += o.total;
         self.hits += o.hits;
         self.crits += o.crits;
+        self.powerful += o.powerful;
+        self.rapid += o.rapid;
+        self.double += o.double;
         self.max = self.max.max(o.max);
         for (slot, amount, hits, crits) in o.slots {
             match self.slots.binary_search_by_key(&slot, |s| s.0) {
@@ -98,9 +114,10 @@ pub struct ActorStats {
     pub total: u64,
     pub hits: u32,
     pub crits: u32,
-    /// Hits with the 強擊 and the 連擊 flag.
+    /// Hits with the 強擊, the 連擊 and the 追擊 flag.
     pub powerful: u32,
     pub rapid: u32,
+    pub double: u32,
     pub max_hit: u64,
     pub first_ts: f64,
     pub last_ts: f64,
@@ -128,6 +145,7 @@ impl ActorStats {
         self.crits += o.crits;
         self.powerful += o.powerful;
         self.rapid += o.rapid;
+        self.double += o.double;
         self.max_hit = self.max_hit.max(o.max_hit);
         self.first_ts = self.first_ts.min(o.first_ts);
         self.last_ts = self.last_ts.max(o.last_ts);
@@ -168,8 +186,8 @@ pub struct Hit {
     pub estimated: bool,
 }
 
-/// A hit counted with no skill, until a correction names it: (src, amount, crit, slot, index in `hits`).
-type Unnamed = (u64, u64, bool, u32, Option<usize>);
+/// A hit counted with no skill, until a correction names it: (src, amount, flags, slot, index in `hits`).
+type Unnamed = (u64, u64, u64, u32, Option<usize>);
 
 /// A finished or running fight.
 #[derive(Debug, Default)]
@@ -222,7 +240,7 @@ impl Fight {
         let log_i = self.hits.as_ref().map(|v| v.len());
         if h.skill == 0 {
             self.unnamed
-                .insert(h.seq, (h.src, h.amount, crit, slot as u32, log_i));
+                .insert(h.seq, (h.src, h.amount, h.flags, slot as u32, log_i));
         }
         if let Some(log) = &mut self.hits {
             log.push(Hit {
@@ -254,6 +272,7 @@ impl Fight {
         a.crits += crit as u32;
         a.powerful += (h.flags & POWERFUL != 0) as u32;
         a.rapid += (h.flags & RAPID != 0) as u32;
+        a.double += (h.flags & DOUBLE != 0) as u32;
         a.max_hit = a.max_hit.max(h.amount);
         a.last_ts = h.t;
         *a.targets.entry(h.dst).or_default() += h.amount;
@@ -266,22 +285,22 @@ impl Fight {
         a.skills
             .entry(h.skill)
             .or_default()
-            .add(h.amount, crit, slot as u32);
+            .add(h.amount, h.flags, slot as u32);
     }
 
     /// Hit `seq`, counted with no skill, is of `skill`. False when it is not one of this fight's.
     pub(crate) fn correct(&mut self, seq: u64, skill: u32) -> bool {
-        let Some((src, amount, crit, slot, log_i)) = self.unnamed.remove(&seq) else {
+        let Some((src, amount, flags, slot, log_i)) = self.unnamed.remove(&seq) else {
             return false;
         };
         if let Some(a) = self.actors.get_mut(&src) {
             if let Some(u) = a.skills.get_mut(&0) {
-                u.remove(amount, crit, slot);
+                u.remove(amount, flags, slot);
                 if u.hits == 0 {
                     a.skills.remove(&0);
                 }
             }
-            a.skills.entry(skill).or_default().add(amount, crit, slot);
+            a.skills.entry(skill).or_default().add(amount, flags, slot);
         }
         if let (Some(i), Some(log)) = (log_i, &mut self.hits) {
             log[i].skill = skill;

@@ -4,7 +4,7 @@ import type { ActorView } from '@/types'
 
 const actor = (id: number, timeline: number[], casts: [number, number][] = []): ActorView => ({
   id, name: null, kind: 'player', job: null, npc: null, companion: null, pet: null,
-  total: 0, hits: 0, crits: 0, powerful: 0, rapid: 0, maxHit: 0, dps: 0, share: 0, active: 0, skills: [], targets: [], hitTimeline: [], timeline, casts,
+  total: 0, hits: 0, crits: 0, powerful: 0, rapid: 0, double: 0, maxHit: 0, dps: 0, share: 0, active: 0, skills: [], targets: [], hitTimeline: [], timeline, casts,
 })
 const view = (o: Partial<Tail>): Tail => ({
   id: 1, start: 0, duration: 0, total: 0, hits: 0, crits: 0, dps: 0, actorCount: 0, step: 1,

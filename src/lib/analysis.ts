@@ -281,9 +281,10 @@ export interface Stats {
   of: number
   crit: number
   hits: number
-  /** Share of hits with the 強擊 and the 連擊 flag; whole fight only (not known per point), else null. */
+  /** Share of hits with the 強擊, the 連擊 and the 追擊 flag; whole fight only (not known per point), else null. */
   powerful: number | null
   rapid: number | null
+  double: number | null
   /** Whole fight only (not known per point). */
   maxHit: number | null
   maxSkill: string
@@ -337,6 +338,7 @@ export function stats(f: Fight, who: Who | null, span: Span, whole: boolean, pee
     hits,
     powerful: rate((a) => a.powerful ?? 0),
     rapid: rate((a) => a.rapid ?? 0),
+    double: rate((a) => a.double ?? 0),
     maxHit,
     maxSkill,
     maxWho,
