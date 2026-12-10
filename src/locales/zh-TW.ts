@@ -261,6 +261,7 @@ const zhTW = {
   'character.zone': '區域 {key}',
 
   // chart
+  'chart.breakMark': '破',
   'chart.breakTime': '破防：{b}',
   'chart.moreItems': '還有 {n} 項',
   'chart.moreSkills': '還有 {n} 招',
@@ -341,6 +342,7 @@ const zhTW = {
   'common.rosterHideNote': '名單超過 12 列時，先隱藏占比不到 1% 的。',
   'common.scanQrCodeAgain': '重新掃描 QR code',
   'common.secondsN': '{n} 秒',
+  'common.sep': '・',
   'common.share': '占比',
   'common.shopStock': '商店庫存追蹤',
   'common.skill': '技能',
