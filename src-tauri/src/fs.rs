@@ -364,7 +364,7 @@ impl<T> Kept<T> {
 
 /// Kept files found not to read (set aside) or not to open since MMK started, one entry per file name, for the status
 /// bar. Made once at start and handed to whatever reads kept files ([`load_with`]); most are read before any page
-/// listens, so a page asks for them when it starts ([`Found::told`], the `kept_problems` command) as well as hearing
+/// listens, so a page asks for them when it starts ([`Found::told`], the `problems` command) as well as hearing
 /// those found once the app is up ([`Found::listen`]: `problem` events).
 #[derive(Default)]
 pub struct Found {

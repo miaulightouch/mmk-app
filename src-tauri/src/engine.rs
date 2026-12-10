@@ -927,13 +927,12 @@ impl Ctx {
                     .as_ref()
                     .filter(|m| Some(*m) != trouble.as_ref())
                 {
-                    crate::web::emit(&self.app, "problem-gone", crate::web::Problem::kind(over));
+                    crate::web::problem_over(&self.app, &crate::web::Problem::kind(over));
                 }
                 if let Some(m) = &trouble {
                     // No path in it: it holds the Windows user name, and web clients get it too.
-                    crate::web::emit(
+                    crate::web::tell_problem(
                         &self.app,
-                        "problem",
                         crate::web::Problem {
                             r#where: crate::web::Problem::kind(m),
                             message: m.clone(),

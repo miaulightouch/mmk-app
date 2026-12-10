@@ -18,8 +18,8 @@ class FakeSource {
   addEventListener(name: string, h: (e: unknown) => void) {
     this.handlers.set(name, [...(this.handlers.get(name) ?? []), h])
   }
-  emit(name: string) {
-    for (const h of this.handlers.get(name) ?? []) h({ data: 'null' })
+  emit(name: string, payload: unknown = null) {
+    for (const h of this.handlers.get(name) ?? []) h({ data: JSON.stringify(payload) })
   }
 }
 vi.stubGlobal('EventSource', FakeSource)
@@ -32,7 +32,7 @@ const answers: Record<string, unknown> = {
   progress: { characters: [] },
   fights: [],
   character: { name: 'Mira' },
-  kept_problems: [],
+  problems: [],
 }
 const asked: string[] = []
 /** Every address the page asked for, and the key header it gave, in order. */
@@ -48,6 +48,7 @@ vi.stubGlobal(
 )
 
 const { createWeb } = await import('@/lib/web')
+const { problems, problemGone, report, showProblem, showStanding } = await import('@/lib/report')
 
 describe('a viewer whose connection comes back', () => {
   it('reads names, icons and characters again: MMK may follow the other service now', async () => {
@@ -81,19 +82,55 @@ describe('a viewer whose connection comes back', () => {
     expect(asked).toContain('character')
   })
 
-  it('shows the kept files found not to read while it was away (MMK may have started again)', async () => {
+  it('is told the problems standing now: kept files found not to read while it was away (MMK may have started again)', async () => {
     const told = { where: 'kept:config.json', message: { key: 'err.kept.setAside', params: { file: 'config.json' } } }
-    answers.kept_problems = [told]
+    answers.problems = [told]
     const web = await createWeb()
     const got: unknown[] = []
-    await web.listen('problem', (p) => got.push(p))
+    await web.listen<unknown[]>('problems', (p) => got.push(...p))
     await web.listen('history', () => got.push('history'))
     const s = FakeSource.last
     s.emit('error')
     s.emit('open')
     await vi.waitFor(() => expect(got).toContain('history'))
     expect(got).toContainEqual(told)
-    answers.kept_problems = []
+    answers.problems = []
+  })
+
+  it('drops a problem told before it went away that ended while it was away', async () => {
+    problems.value = []
+    const web = await createWeb()
+    // As lib/events.ts listens.
+    await web.listen('problem', showProblem)
+    await web.listen('problem-gone', problemGone)
+    await web.listen('problems', showStanding)
+    let caughtUp = false
+    await web.listen('history', () => (caughtUp = true))
+    const s = FakeSource.last
+    s.emit('problem', { where: 'startLive', message: 'no capture driver' })
+    expect(problems.value.map((p) => p.where)).toEqual(['startLive'])
+    // Lost; meanwhile the capture started (its problem-gone went to no one); back.
+    s.emit('error')
+    s.emit('open')
+    await vi.waitFor(() => expect(caughtUp).toBe(true))
+    expect(problems.value).toEqual([])
+  })
+
+  it('shows a problem told while it was away, and keeps what the page found itself', async () => {
+    problems.value = []
+    const web = await createWeb()
+    await web.listen('problem', showProblem)
+    await web.listen('problems', showStanding)
+    let caughtUp = false
+    await web.listen('history', () => (caughtUp = true))
+    report('web.meter', { show: true })(new Error('timed out'))
+    answers.problems = [{ where: 'err.progress.unwritable', message: { key: 'err.progress.unwritable' } }]
+    const s = FakeSource.last
+    s.emit('error')
+    s.emit('open')
+    await vi.waitFor(() => expect(caughtUp).toBe(true))
+    expect(problems.value.map((p) => p.where)).toEqual(['web.meter', 'err.progress.unwritable'])
+    answers.problems = []
   })
 
   it('does not say icons are ready when the app has none yet', async () => {
