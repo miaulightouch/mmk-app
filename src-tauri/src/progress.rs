@@ -1132,9 +1132,10 @@ mod tests {
         assert_eq!(kept.characters.len(), 2);
         let (kept, now) = keep(&p, kept, b.writable(), |k| b.reread(k));
         assert_eq!(now, Saved::Written);
-        // Its folder gone: it cannot be written, and says so.
-        let gone = tmp.path().join("gone").join("progress.json");
-        let (_, now) = keep(&gone, kept, true, |k| b.reread(k));
+        // A file where its folder should be: it cannot be written, and says so.
+        std::fs::write(tmp.path().join("blocker"), b"").unwrap();
+        let blocked = tmp.path().join("blocker").join("progress.json");
+        let (_, now) = keep(&blocked, kept, true, |k| b.reread(k));
         assert_eq!(now, Saved::Unwritable);
     }
 
