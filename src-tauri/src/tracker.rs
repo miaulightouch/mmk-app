@@ -63,6 +63,8 @@ pub struct Applied {
     pub last_t: Option<f64>,
     /// Our characters' missions, when they changed.
     pub progress: Option<crate::progress::Progress>,
+    /// Whether `progress` may be written (the file it was read from could be opened).
+    pub progress_writable: bool,
     /// Guild channel lines new to the log (to keep and show).
     pub chat: Vec<crate::chat::Fresh>,
     /// Our character, when what is shown of it changed.
@@ -263,6 +265,7 @@ impl Tracker {
         a.map = map.then(|| self.map.view());
         a.character = character.then(|| self.character.now.clone());
         a.progress = progress.then(|| self.progress.progress.clone());
+        a.progress_writable = self.progress.writable();
         a.chat = self.chat.take_new();
         a.named = self.fights.take_named();
         let outs = self.fights.take_records();
