@@ -16,7 +16,7 @@ const KEEP: usize = 4;
 
 /// A saved fight as it stood `at` seconds in.
 #[derive(Clone, Debug, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, derive(ts_rs::TS, serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub struct ReplayFrame {
     pub view: MeterView,

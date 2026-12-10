@@ -11,6 +11,8 @@ mod e2e_fixtures;
 mod engine;
 mod ext;
 mod extra_dl;
+#[cfg(test)]
+mod fixture_shape;
 mod fs;
 mod game;
 mod gamewin;
