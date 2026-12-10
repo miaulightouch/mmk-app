@@ -19,7 +19,7 @@ const view: MapView = {
 }
 
 const send = async (page: Page, v: MapView) => {
-  await page.waitForFunction(() => '__fixtureEmit' in window)
+  await page.waitForFunction(() => '__fixtureEmit' in window && (window as unknown as { __overlayReady?: boolean }).__overlayReady)
   await page.evaluate(
     (v) => (window as unknown as { __fixtureEmit: (k: string, p: unknown) => void }).__fixtureEmit('minimap', v),
     v,

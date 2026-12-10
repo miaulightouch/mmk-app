@@ -792,11 +792,6 @@ export type RankRow = {
   name: string
   job: number | null
   total: number
-  dps: number
-  /**
-   * Of what the rows listed made.
-   */
-  share: number
   /**
    * One of ours (our own character, or one marked by hand).
    */
