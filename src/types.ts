@@ -2756,3 +2756,23 @@ export const DEFAULT_CONFIG: Config = {
     },
   },
 }
+
+/** Display preferences until the app has some (`units` aside: until chosen, the UI follows the language's). */
+export const DEFAULT_PREFS: Prefs = {
+  showPets: true,
+  smoothSecs: 1.0,
+  units: 'cjk',
+  selfNames: [],
+  foldPets: true,
+  hideSmall: true,
+  hideMembershipMissions: false,
+  hiddenMoneys: [],
+}
+
+/** The barter page's choices until the account in use has some. */
+export const DEFAULT_BARTER: BarterTrack = {
+  tracked: [],
+  order: [],
+  byArea: true,
+  needOrder: [],
+}

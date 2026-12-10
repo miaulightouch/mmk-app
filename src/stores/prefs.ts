@@ -7,18 +7,18 @@ import { units } from '@/lib/format'
 import { lang } from '@/lib/i18n'
 import { usePersisted } from '@/lib/persisted'
 import { MIN_SMOOTH } from '@/lib/series'
-import type { Prefs } from '@/types'
+import { DEFAULT_PREFS, type Prefs } from '@/types'
 
 /** Our own characters marked by hand; the oldest go past this many. */
 const MAX_SELF = 8
 
 export const usePrefsStore = defineStore('prefs', () => {
-  const showPets = usePersisted('mmk.showPets', true)
+  const showPets = usePersisted('mmk.showPets', DEFAULT_PREFS.showPets)
   /** Chart line averaging window, seconds; at least MIN_SMOOTH. */
-  const smoothSecs = usePersisted('mmk.smoothSecs', 1)
-  if (!(smoothSecs.value >= MIN_SMOOTH)) smoothSecs.value = 1
+  const smoothSecs = usePersisted('mmk.smoothSecs', DEFAULT_PREFS.smoothSecs)
+  if (!(smoothSecs.value >= MIN_SMOOTH)) smoothSecs.value = DEFAULT_PREFS.smoothSecs
   /** Names marked as our own characters by hand (in addition to the one detected). */
-  const selfNames = usePersisted<string[]>('mmk.selfNames', [])
+  const selfNames = usePersisted<string[]>('mmk.selfNames', [...DEFAULT_PREFS.selfNames])
   // Empty until chosen: then the language's (萬／億 in 正體中文 and 日本語, K／M／B in English).
   const storedUnits = usePersisted<string>('mmk.units', '')
   const byLanguage = () => (lang.value === 'en' ? 'en' : 'cjk')
@@ -29,12 +29,12 @@ export const usePrefsStore = defineStore('prefs', () => {
   })
 
   /** Fight analysis: pets in their owner's row; rows under 1% left out of a long list. */
-  const foldPets = usePersisted('mmk.foldPets', true)
-  const hideSmall = usePersisted('mmk.hideSmall', true)
+  const foldPets = usePersisted('mmk.foldPets', DEFAULT_PREFS.foldPets)
+  const hideSmall = usePersisted('mmk.hideSmall', DEFAULT_PREFS.hideSmall)
   /** Daily and weekly missions: those needing a membership the account lacks left out. */
-  const hideMembershipMissions = usePersisted('mmk.hideMembershipMissions', false)
+  const hideMembershipMissions = usePersisted('mmk.hideMembershipMissions', DEFAULT_PREFS.hideMembershipMissions)
   /** The character page: wallet moneys not shown (a money not listed is shown). */
-  const hiddenMoneys = usePersisted<number[]>('mmk.hiddenMoneys', [])
+  const hiddenMoneys = usePersisted<number[]>('mmk.hiddenMoneys', [...DEFAULT_PREFS.hiddenMoneys])
 
   /** This device only: summary cards for our own character instead of our whole side. */
   const personal = usePersisted('mmk.personalCards', false)
