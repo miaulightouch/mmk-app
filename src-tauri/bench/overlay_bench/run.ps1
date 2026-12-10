@@ -7,6 +7,8 @@ param(
   [string]$Out = (Join-Path $env:TEMP 'overlay-bench'),
   [int]$Secs = 60,
   [string]$PresentMon = '',
+  # The process PresentMon records (the game; a self-test can name msedgewebview2.exe, which the panels keep drawing).
+  [string]$PmTarget = 'MabinogiMobile.exe',
   [switch]$Gpu,
   [string]$Only = ''
 )
@@ -78,8 +80,9 @@ function Summary($rows, [string]$field) {
 
 function Fps([string]$csv) {
   if (-not (Test-Path $csv)) { return $null }
-  $r = Import-Csv $csv | Where-Object { $_.Application -like 'MabinogiMobile*' }
+  $r = Import-Csv $csv | Where-Object { $_.Application -eq $PmTarget }
   if (-not $r) { return $null }
+  # FrameTime in the PresentMon AMD ships; MsBetweenPresents in the official 2.6.1.
   $col = @('FrameTime', 'MsBetweenPresents') | Where-Object { $r[0].PSObject.Properties.Name -contains $_ } | Select-Object -First 1
   $ft = @($r | ForEach-Object { [double]$_.$col } | Where-Object { $_ -gt 0 } | Sort-Object)
   $modes = $r | Group-Object PresentMode | ForEach-Object { @{ mode = $_.Name; frames = $_.Count } }
@@ -100,11 +103,12 @@ function Run-Bench([string]$name, [string[]]$a, [switch]$Fps, [switch]$Sampled) 
     # As a job (its own PowerShell, output kept), the way PresentMon wrote its file when run by hand; started with
     # Start-Process -WindowStyle Hidden it exited 0 without writing one (2026-12-10, cause unknown).
     $pm = Start-Job -ScriptBlock {
-      param($exe, $csv, $secs, $gamePid)
-      # By process id: by name it sometimes wrote nothing (exit 0), cause unknown (2026-12-10).
-      $o = & $exe --process_id $gamePid --output_file $csv --timed $secs --terminate_after_timed --stop_existing_session --session_name mmk_overlay_bench 2>&1
+      param($exe, $csv, $secs, $target)
+      # PresentMon writes no file when the process presents nothing in the window (the game draws only when its
+      # picture changes: 2026-12-10, two PresentMon builds, game idle in front).
+      $o = & $exe --process_name $target --output_file $csv --timed $secs --terminate_after_timed --stop_existing_session --session_name mmk_overlay_bench 2>&1
       [pscustomobject]@{ exit = $LASTEXITCODE; out = ($o | Out-String) }
-    } -ArgumentList @($PresentMon, $csv, [string]($Secs - 5), [string](Get-Process -Name MabinogiMobile | Select-Object -First 1).Id)
+    } -ArgumentList @($PresentMon, $csv, [string]($Secs - 5), $PmTarget)
   }
   $rows = @()
   if ($Sampled -and $proc) { $rows = Sample $proc 5 }
