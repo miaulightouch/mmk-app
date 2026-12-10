@@ -8,8 +8,7 @@ fn tmp(name: &str) -> PathBuf {
 }
 
 /// Its texts in the app's languages, as [`LANGS`].
-const LOCALES: &str =
-    r#"{"zh-TW":{"n":"Name zh","t":"Page zh"},"ja":{"n":"Name ja","t":"Page ja"},"en":{"n":"Name","t":"Page"}}"#;
+const LOCALES: &str = r#"{"zh-TW":{"n":"Name zh","t":"Page zh"},"ja":{"n":"Name ja","t":"Page ja"},"en":{"n":"Name","t":"Page"}}"#;
 const LANGS: [&str; 3] = ["zh-TW", "ja", "en"];
 
 fn langs() -> Vec<String> {
