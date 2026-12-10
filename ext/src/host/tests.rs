@@ -157,14 +157,25 @@ fn every_kind_has_a_name() {
     let oneof = &body[body.find("oneof kind {").unwrap()..];
     let oneof = &oneof[..oneof.find('}').unwrap()];
     // `Type field = tag;` lines of the oneof.
+    // Every line of the oneof, its comment cut off, is empty or `Type field = tag;`: anything else fails here, so
+    // no kind is passed over unread.
     let fields: Vec<(&str, u32)> = oneof
         .lines()
-        .map(str::trim)
-        .filter(|l| !l.starts_with("//") && l.ends_with(';'))
+        .skip(1)
+        .map(|l| l.split("//").next().unwrap().trim())
+        .filter(|l| !l.is_empty())
         .map(|l| {
-            let mut w = l.trim_end_matches(';').split_whitespace();
-            let (_, name, _, tag) = (w.next(), w.next().unwrap(), w.next(), w.next().unwrap());
-            (name, tag.parse().unwrap())
+            let w: Vec<&str> = l
+                .strip_suffix(';')
+                .unwrap_or("")
+                .split_whitespace()
+                .collect();
+            match w[..] {
+                [_, name, "=", tag] => {
+                    (name, tag.parse().unwrap_or_else(|_| panic!("tag of `{l}`")))
+                }
+                _ => panic!("a line of Event.kind not read as `Type field = tag;`: `{l}`"),
+            }
         })
         .collect();
     assert!(
