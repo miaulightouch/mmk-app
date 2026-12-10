@@ -354,10 +354,7 @@ pub(crate) fn load_config(path: &Path) -> Config {
     let file = match serde_json::from_slice::<serde_json::Value>(&bytes) {
         Ok(serde_json::Value::Object(m)) => m,
         _ => {
-            let _ = std::fs::copy(path, path.with_extension("json.bad"));
-            log::warn(format_args!(
-                "config: unreadable, set aside as config.json.bad"
-            ));
+            crate::fs::set_aside(path, "config", &"not a JSON object");
             return Config::default();
         }
     };
