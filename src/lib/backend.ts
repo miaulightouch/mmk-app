@@ -35,7 +35,7 @@ import type {
 } from '@/types'
 
 /** The floating windows over the game (src/overlay/). */
-export type OverlayWidget = 'notice' | 'minimap' | 'meter'
+export type OverlayWidget = 'notice' | 'minimap' | 'meter' | 'altering'
 
 export interface Backend {
   invoke<T>(cmd: Command, args?: Record<string, unknown>): Promise<T>

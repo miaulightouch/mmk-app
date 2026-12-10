@@ -741,6 +741,7 @@ impl Ctx {
                 }
                 if let Some(p) = applied.progress.take() {
                     crate::progress::save(&self.store.lock().progress(), &p);
+                    crate::overlay::progress(&self.app, &p);
                     crate::web::emit(&self.app, "progress", p);
                 }
                 if let Some(c) = applied.character.take() {

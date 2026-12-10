@@ -30,6 +30,7 @@ pub enum Widget {
     Notice,
     Minimap,
     Meter,
+    Altering,
 }
 
 /// What sets a window apart from the others: everything about a widget that is not in its page.
@@ -46,7 +47,12 @@ struct Spec {
 impl Widget {
     /// Every widget, in the order of `index` (a test holds them to it: a new one is listed here, in `spec`, and in
     /// the config's `frame`/`frame_mut`/`on`, which the compiler checks).
-    const ALL: [Widget; 3] = [Widget::Notice, Widget::Minimap, Widget::Meter];
+    const ALL: [Widget; 4] = [
+        Widget::Notice,
+        Widget::Minimap,
+        Widget::Meter,
+        Widget::Altering,
+    ];
 
     fn index(self) -> usize {
         self as usize
@@ -71,6 +77,12 @@ impl Widget {
                 page: "index.html#/overlay/meter",
                 size: (260.0, 200.0),
                 corner: (false, false),
+            },
+            Widget::Altering => Spec {
+                label: "ov-altering",
+                page: "index.html#/overlay/altering",
+                size: (280.0, 160.0),
+                corner: (false, true),
             },
         }
     }
@@ -130,6 +142,7 @@ pub struct OverlayConfig {
     pub notice_secs: u32,
     pub minimap: MinimapConfig,
     pub meter: MeterConfig,
+    pub altering: AlteringConfig,
 }
 
 impl Default for OverlayConfig {
@@ -139,6 +152,7 @@ impl Default for OverlayConfig {
             notice_secs: 8,
             minimap: MinimapConfig::default(),
             meter: MeterConfig::default(),
+            altering: AlteringConfig::default(),
         }
     }
 }
@@ -152,6 +166,7 @@ impl OverlayConfig {
         self.meter.frame = self.meter.frame.clamped();
         self.meter.rows = self.meter.rows.clamp(1, 10);
         self.meter.opacity = self.meter.opacity.clamp(30, 100);
+        self.altering.frame = self.altering.frame.clamped();
         self
     }
 
@@ -172,6 +187,7 @@ impl OverlayConfig {
             Widget::Notice => true,
             Widget::Minimap => self.minimap.on,
             Widget::Meter => self.meter.on,
+            Widget::Altering => self.altering.on,
         }
     }
 
@@ -180,6 +196,7 @@ impl OverlayConfig {
             Widget::Notice => &self.notice,
             Widget::Minimap => &self.minimap.frame,
             Widget::Meter => &self.meter.frame,
+            Widget::Altering => &self.altering.frame,
         }
     }
 
@@ -188,8 +205,18 @@ impl OverlayConfig {
             Widget::Notice => &mut self.notice,
             Widget::Minimap => &mut self.minimap.frame,
             Widget::Meter => &mut self.meter.frame,
+            Widget::Altering => &mut self.altering.frame,
         }
     }
+}
+
+/// What the altering (加工) facilities are making.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase", default)]
+pub struct AlteringConfig {
+    pub on: bool,
+    pub frame: OverlayFrame,
 }
 
 /// The damage ranking of the fight going on.
@@ -614,6 +641,19 @@ fn feed(app: &AppHandle, w: Widget, event: &str, data: &impl Serialize) {
         let _ = app.emit_to(w.label(), event, data);
     } else if let Ok(j) = serde_json::to_string(data) {
         *slot.pending.lock() = vec![j];
+    }
+}
+
+/// What the altering window shows: the progress as told (every character; the page picks), to its window if it is on.
+pub fn progress(app: &AppHandle, p: &crate::progress::Progress) {
+    if app
+        .state::<App>()
+        .config
+        .lock()
+        .overlay
+        .on(Widget::Altering)
+    {
+        feed(app, Widget::Altering, "progress", p);
     }
 }
 

@@ -716,6 +716,11 @@ export type OverlayFrame = {
 }
 
 /**
+ * What the altering (加工) facilities are making.
+ */
+export type AlteringConfig = { on: boolean; frame: OverlayFrame }
+
+/**
  * The floating windows' settings.
  */
 export type OverlayConfig = {
@@ -726,6 +731,7 @@ export type OverlayConfig = {
   noticeSecs: number
   minimap: MinimapConfig
   meter: MeterConfig
+  altering: AlteringConfig
 }
 
 /**
@@ -2421,6 +2427,18 @@ export const DEFAULT_CONFIG: Config = {
       },
       rows: 6,
       opacity: 90,
+    },
+    altering: {
+      on: false,
+      frame: {
+        pinned: false,
+        x: null,
+        y: null,
+        scale: 100,
+        relX: null,
+        relY: null,
+        refH: null,
+      },
     },
   },
 }

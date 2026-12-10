@@ -43,8 +43,10 @@ if (overlay) {
       ? (await import('./overlay/MinimapApp.vue')).default
       : which === 'meter'
         ? (await import('./overlay/MeterApp.vue')).default
-        : (await import('./overlay/OverlayApp.vue')).default
-  createApp(page).mount('#app')
+        : which === 'altering'
+          ? (await import('./overlay/AlteringApp.vue')).default
+          : (await import('./overlay/OverlayApp.vue')).default
+  createApp(page).use(createPinia()).mount('#app')
 } else {
   const app = createApp(App)
 
