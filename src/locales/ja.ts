@@ -775,6 +775,7 @@ export default {
   'status.cpu': '本体 {app}% + UI {ui}%',
   'status.detectingNic': 'ネットワークアダプターを検出中',
   'status.error': 'エラー',
+  'status.gameData': 'ゲームデータ',
   'status.latencyTip': 'パケット受信からデコード完了まで (Avg/Max)',
   'status.lossTip': 'キャプチャドライバが落としたパケット / パケット欠落で飛ばしたデータ区間',
   'status.memory': '本体 {app} MB + UI {ui} MB',
@@ -786,6 +787,8 @@ export default {
   'status.regionTwRunning': '台湾版が実行中です。MMK は現在、日本版に合わせています',
   'status.replaying': 'リプレイ {path}',
   'status.status': '状態',
+  'status.unreadStart': '開始日時を読めない行：{tables}',
+  'status.unreadStartShort': 'テーブルを読み切れず',
   'status.waitingForGameStart': 'ゲームの起動を待っています',
   'status.waitingGame': 'ゲーム待機中',
 
