@@ -238,6 +238,7 @@ export default {
   'character.equipmentAfterZone': 'Equipment shows once you change zones.',
   'character.equipmentPlanning': 'Equipment planning',
   'character.gearTotal': 'Total on all gear (the part that converts to damage)',
+  'character.gearTotalSeparator': ' · ',
   'character.gemRune': 'Gem/rune {key}',
   'character.gloves': 'Gloves',
   'character.gold': 'Gold',

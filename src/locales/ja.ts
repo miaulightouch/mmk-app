@@ -237,6 +237,7 @@ export default {
   'character.equipmentAfterZone': '装備はエリアを移動すると表示されます。',
   'character.equipmentPlanning': '装備プラン',
   'character.gearTotal': '全身の合計（ダメージに換算できる分）',
+  'character.gearTotalSeparator': '　',
   'character.gemRune': '宝石／ルーン {key}',
   'character.gloves': '手袋',
   'character.gold': 'ゴールド',

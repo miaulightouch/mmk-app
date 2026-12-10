@@ -236,6 +236,7 @@ const zhTW = {
   'character.equipmentAfterZone': '裝備在換一次區域後顯示。',
   'character.equipmentPlanning': '裝備規劃',
   'character.gearTotal': '全身合計（可換算成傷害的部分）',
+  'character.gearTotalSeparator': '　',
   'character.gemRune': '寶石／符文 {key}',
   'character.gloves': '手套',
   'character.gold': '金幣',
