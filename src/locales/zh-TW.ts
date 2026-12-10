@@ -182,7 +182,7 @@ const zhTW = {
   'barter.breakDownIntoBase': '拆成基礎材料',
   'barter.condition': '有條件',
   'barter.conditionNote': '需符合購買條件',
-  'barter.craft': '要合成',
+  'barter.craft': '需要合成',
   'barter.dragReorder': '拖曳排序',
   'barter.emptyHint': '挑選商品，就會列出剩餘次數與重置時間。',
   'barter.enough': '材料都夠了',

@@ -25,6 +25,7 @@ import {
 import PROGRESS_NOW from '@/dev/progress-now.json'
 import type { Backend } from '@/lib/backend'
 import { UI_COMMIT } from '@/lib/build'
+import { TABLES } from '@/lib/localeText'
 import { DEFAULT_CONFIG } from '@/types'
 import type {
   AlteringState,
@@ -213,18 +214,32 @@ export async function createFixture(): Promise<Backend> {
     extensions: () => [
       {
         id: 'sample-ext',
-        name: 'Sample Extension',
+        // What it shows is keys of its texts (manifest.json `locales`), in each of the app's languages.
+        name: 'name',
         version: '0.1.1',
-        description: 'Sample Extension: provides extra features for MMK',
+        description: 'description',
         source: 'C:\\Users\\player\\AppData\\Local\\net.lightouch.mmk\\extensions\\sample-ext.zip',
         ui: null,
         enabled: true,
         hooks: [
-          { key: 'sample-ext/a1', kind: 'preprocessor', name: 'Sample handler 1', description: 'Sample handler for event 1' },
-          { key: 'sample-ext/a2', kind: 'preprocessor', name: 'Sample handler 2 with a longer name', description: '' },
-          { key: 'sample-ext/m1', kind: 'middleware', name: 'Sample middleware', description: '' },
+          { key: 'sample-ext/a1', kind: 'preprocessor', name: 'a1', description: 'a1.about' },
+          { key: 'sample-ext/a2', kind: 'preprocessor', name: 'a2', description: '' },
+          { key: 'sample-ext/m1', kind: 'middleware', name: 'm1', description: '' },
         ],
         error: null,
+        locales: Object.fromEntries(
+          Object.keys(TABLES).map((l) => [
+            l,
+            {
+              name: `Sample Extension (${l})`,
+              description: `Sample Extension: provides extra features for MMK (${l})`,
+              a1: `Sample handler 1 (${l})`,
+              'a1.about': `Sample handler for event 1 (${l})`,
+              a2: `Sample handler 2 with a longer name (${l})`,
+              m1: `Sample middleware (${l})`,
+            },
+          ]),
+        ),
       },
     ],
     set_config: ({ changes }) => {

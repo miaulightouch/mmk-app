@@ -94,18 +94,25 @@ test('shop stock: the materials still to buy, taken apart into base ones', async
   await expect(lack.first()).toBeVisible()
   const before = await lack.count()
   await info.attach('needs-before', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
-  await expect(page.locator('[data-needs-made]')).toHaveCount(0)
+  await expect(page.locator('[data-need-craft]')).toHaveCount(0)
 
-  // Taken apart: only base materials are left, and what is to be made is listed (the held ones are not made again).
+  // Taken apart: one flat list of what is short, the items to make among it tagged (short by what of them is not
+  // held), and the base materials short; held ones are not made again.
   await page.getByRole('switch', { name: L('barter.breakDownIntoBase') }).click()
-  await expect(page.locator('[data-needs-made]')).toBeVisible()
-  await expect(page.locator('[data-lack][data-lack="item:13"]')).toContainText('鐵礦石')
-  await expect(page.locator('[data-lack][data-lack="item:1"]')).toHaveCount(0)
-  // Item 4 is made two ways: the one with fewer base materials first, the other a click away.
-  const made = page.locator('[data-needs-made] li', { hasText: '米' })
-  await expect(made.locator('button')).toContainText('1/2')
-  await made.locator('button').click()
-  await expect(made.locator('button')).toContainText('2/2')
+  await expect(page.locator('[data-lack] [data-need-craft]').first()).toBeVisible()
+  await expect(page.locator('[data-lack="item:13"]')).toContainText('鐵礦石')
+  await expect(page.locator('[data-lack="item:13"] [data-need-craft]')).toHaveCount(0)
+  // Item 1 (needs 4, holds 2) is now to make: still short 2, and tagged.
+  await expect(page.locator('[data-lack="item:1"]')).toContainText(L('barter.short', { n: 2 }))
+  await expect(page.locator('[data-lack="item:1"] [data-need-craft]')).toHaveText(L('barter.craft'))
+  // Item 4 is made two ways: the one with fewer base materials first, the other a click on its tag away.
+  const made = page.locator('[data-lack="item:4"] [data-need-craft]')
+  await expect(made).toContainText('1/2')
+  await made.click()
+  await expect(made).toContainText('2/2')
+  // Every row is as tall as the others: the tag stays on the name's line.
+  const heights = await lack.evaluateAll((rows) => rows.map((r) => Math.round(r.getBoundingClientRect().height)))
+  expect(new Set(heights).size, `row heights ${heights}`).toBe(1)
   await info.attach('needs-after', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
   // Off again: back to what the products cost.
   await page.getByRole('switch', { name: L('barter.breakDownIntoBase') }).click()

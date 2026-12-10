@@ -49,7 +49,7 @@ fn major(v: &str) -> Option<u64> {
 
 /// Cores kept in `dir` of this contract's major version, newest first.
 fn kept(dir: &Path) -> Vec<(String, PathBuf)> {
-    let Some(rd) = crate::fs::read_dir("core", &dir) else {
+    let Some(rd) = crate::fs::read_dir("core", dir) else {
         return vec![];
     };
     let mut v: Vec<(String, PathBuf)> = rd
@@ -64,7 +64,7 @@ fn kept(dir: &Path) -> Vec<(String, PathBuf)> {
 
 /// Remove kept cores but the newest (one still loaded by an earlier run stays until it is not).
 fn prune(dir: &Path) {
-    let Some(rd) = crate::fs::read_dir("core", &dir) else {
+    let Some(rd) = crate::fs::read_dir("core", dir) else {
         return;
     };
     let newest = kept(dir).into_iter().next().map(|(v, _)| v);

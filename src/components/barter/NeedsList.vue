@@ -8,7 +8,8 @@ import Toggle from '@/components/ui/Toggle.vue'
 import type { Need } from '@/lib/barter'
 import { t } from '@/lib/i18n'
 
-type Made = { key: number; name: string; icon: string; times: number; amount: number; ways: number; pick: number }
+/** An item to make: how many ways there are and which one is used. */
+type Made = { ways: number; pick: number }
 
 const props = defineProps<{
   /** The lacking ones, in order. */
@@ -22,11 +23,13 @@ const props = defineProps<{
   bare?: boolean
   /** The game data has recipes to take the materials apart with. */
   canExpand?: boolean
-  /** The items made on the way when taken apart (empty when not). */
-  made?: Made[]
+  /** The items to make when taken apart, by key (empty when not): their rows are tagged. */
+  made?: Map<number, Made>
 }>()
 /** Taken apart: the switch (on: the materials are shown as base ones). */
 const expanding = defineModel<boolean>('expanding', { default: false })
+/** The item to make that `n` is (when taken apart), if it is one. */
+const craftOf = (n: Need): Made | undefined => (n.kind === 'item' ? props.made?.get(n.key) : undefined)
 const emit = defineEmits<{ reorder: [ids: string[]]; nextRecipe: [key: number] }>()
 
 const drag = ref<{ id: string; over: string } | null>(null)
@@ -83,12 +86,28 @@ function up() {
       >
         <GameIcon kind="item" :name="n.icon" :size="32" />
         <span flex-1 min-w-0>
-          <span block break-words text-sm>{{ t('common.countOf', { name: n.name, n: n.need }) }}</span>
+          <span block break-words text-sm
+            >{{ t('common.countOf', { name: n.name, n: n.need }) }}
+            <button
+              v-if="(craftOf(n)?.ways ?? 0) > 1"
+              type="button"
+              class="hint tag"
+              :title="t('barter.otherRecipe')"
+              data-need-craft
+              @click="emit('nextRecipe', n.key)"
+            >
+              {{ t('barter.craft') }} {{ craftOf(n)!.pick + 1 }}/{{ craftOf(n)!.ways }}
+            </button>
+            <span v-else-if="craftOf(n)" class="hint tag" data-need-craft>{{ t('barter.craft') }}</span>
+          </span>
           <span block break-words class="hint"
-            >{{ t('barter.bag', { n: n.bag ?? 0 }) }}{{ t('common.sep') }}{{ t('barter.storage', { n: n.storage ?? 0 }) }}</span
+            >{{ t('barter.bag', { n: n.bag ?? 0 }) }}{{ t('common.sep')
+            }}{{ t('barter.storage', { n: n.storage ?? 0 }) }}</span
           >
         </span>
-        <span shrink-0 tabular-nums text-sm font-semibold text-warn>{{ t('barter.short', { n: n.missing ?? 0 }) }}</span>
+        <span shrink-0 tabular-nums text-sm font-semibold text-warn>{{
+          t('barter.short', { n: n.missing ?? 0 })
+        }}</span>
         <span
           v-if="arranging"
           shrink-0
@@ -107,27 +126,20 @@ function up() {
         </span>
       </li>
     </ul>
-    <div v-if="expanding && made?.length" flex flex-col gap-1 data-needs-made>
-      <h3 class="hint">{{ t('barter.craft') }}</h3>
-      <ul flex flex-col gap-1>
-        <li v-for="m in made" :key="m.key" flex items-center gap-2 min-w-0>
-          <GameIcon kind="item" :name="m.icon" :size="24" />
-          <span flex-1 min-w-0 break-words text-sm>{{ t('common.countOf', { name: m.name, n: m.amount }) }}</span>
-          <button
-            v-if="m.ways > 1"
-            type="button"
-            class="hint underline"
-            shrink-0
-            :title="t('barter.otherRecipe')"
-            @click="emit('nextRecipe', m.key)"
-          >
-            {{ t('barter.otherRecipe') }} {{ m.pick + 1 }}/{{ m.ways }}
-          </button>
-        </li>
-      </ul>
-    </div>
     <p v-if="hasInventory && unknown.length" class="hint">
       {{ t('barter.holdingUnknown', { names: unknown.map((n) => n.name).join(t('common.listSeparator')) }) }}
     </p>
   </section>
 </template>
+
+<style scoped>
+/* The tag beside an item to make: one line, so the row is as tall as the others. */
+.tag {
+  margin-left: 0.25rem;
+  padding: 0 0.25rem;
+  border: 1px solid currentColor;
+  border-radius: 0.25rem;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+</style>
