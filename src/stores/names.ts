@@ -55,6 +55,10 @@ const EMPTY: GameNames = {
   unreadStartRows: {},
 }
 
+/** How long an icon that did not load waits to be asked for again, the first time; then twice as long each time. */
+export const ICON_RETRY_MS = 30_000
+export const ICON_RETRY_MAX_MS = 30 * 60_000
+
 export const useNamesStore = defineStore('names', () => {
   const names = shallowRef<GameNames>(EMPTY)
   /** The app has the icons ready to serve. */
@@ -62,12 +66,29 @@ export const useNamesStore = defineStore('names', () => {
   /** Item icons drawn in grey with no dye though dyeable (their colours are not known), by icon name. */
   const dyeUnknown = shallowRef(new Set<string>())
 
-  /** Icon URLs the app could not give (the client has none): not asked for again this run (`IconImg`). */
+  /** Icon URLs that did not load, kept from being asked for on every tile and page (`IconImg`), but not for good:
+   * the client may have none, or the network may have dropped for a moment. One is asked for again after a wait that
+   * doubles with each failure in a row (ICON_RETRY_MS, up to ICON_RETRY_MAX_MS); one that loads starts over. */
   const brokenIcons = shallowRef(new Set<string>())
+  /** Failures in a row, by icon URL. */
+  const iconMisses = new Map<string, number>()
   const iconBroken = (url: string) => {
-    if (!brokenIcons.value.has(url)) brokenIcons.value = new Set(brokenIcons.value).add(url)
+    // Several tiles with the same icon fail together: one failure.
+    if (brokenIcons.value.has(url)) return
+    const misses = (iconMisses.get(url) ?? 0) + 1
+    iconMisses.set(url, misses)
+    brokenIcons.value = new Set(brokenIcons.value).add(url)
+    setTimeout(
+      () => {
+        const left = new Set(brokenIcons.value)
+        left.delete(url)
+        brokenIcons.value = left
+      },
+      Math.min(ICON_RETRY_MS * 2 ** (misses - 1), ICON_RETRY_MAX_MS),
+    )
   }
-  /** `url` is an icon to show: given, and not one that failed. */
+  const iconLoaded = (url: string) => iconMisses.delete(url)
+  /** `url` is an icon to show: given, and not one that failed and waits to be asked for again. */
   const iconShown = (url: string | null | undefined): url is string => !!url && !brokenIcons.value.has(url)
 
   /** Which item icons have unknown colours: asked once the icons are ready. */
@@ -136,6 +157,7 @@ export const useNamesStore = defineStore('names', () => {
     iconsReady,
     brokenIcons,
     iconBroken,
+    iconLoaded,
     iconShown,
     dyeUnknown,
     loadDyeUnknown,
