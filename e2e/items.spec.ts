@@ -4,6 +4,9 @@
 import type { Page } from '@playwright/test'
 import { expect, expectLongNameWhole, open, test } from './lib'
 
+/** A picture of one transparent pixel. */
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+
 /** Where the tabs and the items stand. */
 const box = (page: Page, selector: string) =>
   page.evaluate((s) => {
@@ -79,6 +82,32 @@ test('items: how full a place is, what is held', async ({ page }, info) => {
     })
   })
   await expect(page.locator('[data-load]')).toHaveCount(0)
+})
+
+test('items: a picture that did not load is asked for again later, and shown', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.clock.install()
+  await page.clock.resume()
+  await open(page)
+  // Not a picture the first time (the server busy, the network dropped), the client's picture after.
+  let asked = 0
+  await page.route('**/__e2e_icon/item/sample_missing.png', (route) => {
+    asked++
+    return asked === 1
+      ? route.fulfill({ contentType: 'image/png', body: 'not a picture' })
+      : route.fulfill({ contentType: 'image/png', body: Buffer.from(PNG, 'base64') })
+  })
+  await page.evaluate(() => (location.hash = '#/items'))
+  const missing = page.locator('[data-item][data-key="3"]')
+  await expect(missing).toContainText('無圖')
+  await expect(missing.locator('img')).toHaveCount(0)
+  expect(asked).toBe(1)
+  // Not before the first wait (the names store's ICON_RETRY_MS, 30 s), then again by itself.
+  await page.clock.fastForward(29_000)
+  await expect(missing.locator('img')).toHaveCount(0)
+  await page.clock.fastForward(1_000)
+  await expect(missing.locator('img')).toHaveCount(1)
+  expect(asked).toBe(2)
 })
 
 test('items: on a phone how full a place is stands in its tab, not in a row of its own', async ({ page }, info) => {
