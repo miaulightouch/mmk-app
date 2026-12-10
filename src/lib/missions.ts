@@ -1,7 +1,7 @@
 // Daily and weekly missions as the page shows them: as they stand now by the game's rules (src-tauri/src/rules.rs,
 // `MissionList`), with their names.
 import { t as text } from '@/lib/i18n'
-import type { MissionInfo, MissionList } from '@/types'
+import type { MissionEntry, MissionList } from '@/types'
 
 export type Kind = 'daily' | 'weekly'
 
@@ -37,7 +37,7 @@ const DAY = 86400
 /** `list` with the missions' names; `noMembership`: leave out the missions that need a membership. */
 export function missionView(
   list: MissionList,
-  names: Record<number, MissionInfo>,
+  names: Record<number, MissionEntry>,
   noMembership = false,
 ): MissionView {
   const rows = list.rows

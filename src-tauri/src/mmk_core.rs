@@ -246,6 +246,16 @@ impl Core {
             packets: vec![v1::RawPacket { ts, data }],
             start,
             port: port as u32,
+            end: false,
+        }))
+    }
+
+    /// Fed packets end here (FeedPackets.end): the core hands over what it held back for packets to come, as
+    /// StopCapture does for a capture.
+    pub fn end_feed(&self) -> Result<(), String> {
+        self.ask(request::Kind::FeedPackets(v1::FeedPackets {
+            end: true,
+            ..Default::default()
         }))
     }
 

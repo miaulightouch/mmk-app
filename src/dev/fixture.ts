@@ -25,9 +25,10 @@ import {
 import PROGRESS_NOW from '@/dev/progress-now.json'
 import type { Backend } from '@/lib/backend'
 import { UI_COMMIT } from '@/lib/build'
+import { TABLES } from '@/lib/localeText'
 import { DEFAULT_CONFIG } from '@/types'
 import type {
-  AlteringState,
+  AlterStationState,
   BarterPurchaseState,
   BarterShop,
   BarterTrack,
@@ -75,7 +76,7 @@ const LOCAL_BARTER = local['./local/barter.json']?.default as
 // Real altering queues as told at `t` (src/dev/local/altering.json, from mmk-cli altering --dump), with their names:
 // shown in place of the samples, moved in time so that `t` is now.
 const LOCAL_ALTERING = local['./local/altering.json']?.default as
-  { t: number; names: Pick<GameNames, 'alteringItems' | 'alteringFacilities'>; altering: AlteringState } | undefined
+  { t: number; names: Pick<GameNames, 'alteringItems' | 'alteringFacilities'>; altering: AlterStationState } | undefined
 /** The guild chat the stand-in answers with (src/dev/chat.ts). */
 const CHAT: Record<string, ChatLine[]> = LOCAL_CHAT?.lines ?? {
   '1': sampleChat(450),
@@ -223,18 +224,32 @@ export async function createFixture(): Promise<Backend> {
     extensions: () => [
       {
         id: 'sample-ext',
-        name: 'Sample Extension',
+        // What it shows is keys of its texts (manifest.json `locales`), in each of the app's languages.
+        name: 'name',
         version: '0.1.1',
-        description: 'Sample Extension: provides extra features for MMK',
+        description: 'description',
         source: 'C:\\Users\\player\\AppData\\Local\\net.lightouch.mmk\\extensions\\sample-ext.zip',
         ui: null,
         enabled: true,
         hooks: [
-          { key: 'sample-ext/a1', kind: 'preprocessor', name: 'Sample handler 1', description: 'Sample handler for event 1' },
-          { key: 'sample-ext/a2', kind: 'preprocessor', name: 'Sample handler 2 with a longer name', description: '' },
-          { key: 'sample-ext/m1', kind: 'middleware', name: 'Sample middleware', description: '' },
+          { key: 'sample-ext/a1', kind: 'preprocessor', name: 'a1', description: 'a1.about' },
+          { key: 'sample-ext/a2', kind: 'preprocessor', name: 'a2', description: '' },
+          { key: 'sample-ext/m1', kind: 'middleware', name: 'm1', description: '' },
         ],
         error: null,
+        locales: Object.fromEntries(
+          Object.keys(TABLES).map((l) => [
+            l,
+            {
+              name: `Sample Extension (${l})`,
+              description: `Sample Extension: provides extra features for MMK (${l})`,
+              a1: `Sample handler 1 (${l})`,
+              'a1.about': `Sample handler for event 1 (${l})`,
+              a2: `Sample handler 2 with a longer name (${l})`,
+              m1: `Sample middleware (${l})`,
+            },
+          ]),
+        ),
       },
     ],
     set_config: ({ changes }) => {
