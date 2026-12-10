@@ -66,7 +66,7 @@ const pct = (v: number) => `${(Math.round(v * 1000) / 10).toString()}%`
                 object-contain
               />
               <span min-w-0 break-words>
-                {{ itemName(p.catalyst.key) }} ×{{ p.catalyst.amount.toLocaleString() }}
+                {{ t('common.countOf', { name: itemName(p.catalyst.key), n: p.catalyst.amount.toLocaleString() }) }}
                 <span class="hint">{{ t('character.optionalHeld', { held: heldText(p.catalyst) }) }}</span>
               </span>
             </li>
