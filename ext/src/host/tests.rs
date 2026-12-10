@@ -144,14 +144,56 @@ fn a_registration_is_checked() {
     assert_eq!(r[0].1.description, "d");
 }
 
+/// Every kind in mmk.proto's `Event.kind` is named as its field is named there, and every name but `self_identity`
+/// (the app's alone) is in EVENT_KINDS, once. kind_name fails to compile until a new kind is named; this fails
+/// until it is named right and listed.
 #[test]
 fn every_kind_has_a_name() {
-    // A kind added to mmk.proto fails to compile kind_name until named; this checks EVENT_KINDS agrees.
-    for n in EVENT_KINDS {
-        assert_eq!(EVENT_KINDS.iter().filter(|m| *m == n).count(), 1);
+    let proto = include_str!("../../../proto/proto/mmk.proto");
+    let start = proto
+        .find("message Event {")
+        .expect("message Event in mmk.proto");
+    let body = &proto[start..];
+    let oneof = &body[body.find("oneof kind {").unwrap()..];
+    let oneof = &oneof[..oneof.find('}').unwrap()];
+    // `Type field = tag;` lines of the oneof.
+    let fields: Vec<(&str, u32)> = oneof
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.starts_with("//") && l.ends_with(';'))
+        .map(|l| {
+            let mut w = l.trim_end_matches(';').split_whitespace();
+            let (_, name, _, tag) = (w.next(), w.next().unwrap(), w.next(), w.next().unwrap());
+            (name, tag.parse().unwrap())
+        })
+        .collect();
+    assert!(
+        fields.len() >= 25,
+        "read {} kinds from mmk.proto",
+        fields.len()
+    );
+    let mut named = vec![];
+    for (field, tag) in &fields {
+        // An Event holding this kind, empty: its key (tag, length-delimited) and a length of 0.
+        let mut b = vec![];
+        prost::encoding::encode_key(*tag, prost::encoding::WireType::LengthDelimited, &mut b);
+        b.push(0);
+        let kind = v1::Event::decode(&b[..])
+            .unwrap()
+            .kind
+            .unwrap_or_else(|| panic!("no kind at tag {tag}"));
+        assert_eq!(kind_name(&kind), *field, "tag {tag}");
+        if *field != "self_identity" {
+            named.push(*field);
+        }
     }
-    assert_eq!(kind_name(&Kind::Hit(Default::default())), "hit");
-    assert!(EVENT_KINDS.contains(&kind_name(&Kind::Records(Default::default()))));
+    let mut listed = EVENT_KINDS.to_vec();
+    listed.sort();
+    named.sort();
+    assert_eq!(
+        listed, named,
+        "EVENT_KINDS is every kind but self_identity, once each"
+    );
 }
 
 #[test]
