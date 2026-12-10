@@ -347,7 +347,7 @@ impl Config {
 /// build: a value missing, retyped or renamed) is set aside as `config.json.bad`, logged, and the defaults are used; one
 /// that cannot be opened is left as it is ([`crate::fs::Kept::Unreadable`]: not to be written over).
 pub(crate) fn load_config(path: &Path) -> crate::fs::Kept<Config> {
-    crate::fs::load_json(path, "config")
+    crate::fs::load_json("config", path)
 }
 
 #[cfg(test)]

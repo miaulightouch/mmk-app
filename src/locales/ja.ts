@@ -281,6 +281,7 @@ export default {
   'chat.date': '日付',
   'chat.empty': 'チャットはまだありません（MMK の起動中に受信した分だけ保存されます）。',
   'chat.guild': 'ギルド',
+  'chat.guildLabel': 'ギルド {id}',
   'chat.loadEarlier': '以前の発言を読み込む',
   'chat.loadFailed': 'チャットログを読み込めません。',
   'chat.noMatches': '一致する発言はありません。',
@@ -292,6 +293,7 @@ export default {
   'common.about': '情報',
   'common.aboutMmk': 'MMK について',
   'common.accountWide': 'アカウント共有',
+  'common.actorLabel': 'ユニット {id}',
   'common.all': '全体',
   'common.avg': '平均',
   'common.bag': 'バッグ',
@@ -330,6 +332,7 @@ export default {
   'common.max': '最大',
   'common.moveDown': '{name} を下へ',
   'common.moveUp': '{name} を上へ',
+  'common.multiply': ' × ',
   'common.nameUnknown': '（名称不明）',
   'common.noCharacterData': 'キャラクターのデータはまだありません。エリア移動かテレポートの後に表示されます。',
   'common.noFights': 'まだ戦闘がありません',
@@ -361,8 +364,10 @@ export default {
   'common.shopStock': 'ショップ在庫',
   'common.skill': 'スキル',
   'common.skillId': 'スキル {id}',
+  'common.space': '　',
   'common.summaryCardsCountOnly': 'サマリーカードを自分のみで集計',
   'common.target': 'ターゲット',
+  'common.times': '×{n}',
   'common.topHit': '最大ヒット',
   'common.topListed': '{total} 名・上位 {listed} を表示',
   'common.totalDamage': '総ダメージ',
@@ -473,6 +478,8 @@ export default {
   'items.characterStorage': 'キャラクター倉庫',
   'items.empty': 'ここにアイテムはありません。',
   'items.itemLabel': 'アイテム {key}',
+  'items.load': '{weight} / {capacity}',
+  'items.loadUnknown': '?',
   'items.noWallet': 'まだ所持金が届いていません。キャラクターがログインすると表示されます。',
   'items.weight': '重量',
 
@@ -541,6 +548,7 @@ export default {
   'notice.quest.title': 'クエスト期限間近：{title}',
   'notice.test.body': '通知はこのように表示されます。',
   'notice.test.title': 'MMK の通知',
+  'notice.unknownWord': '（不明）',
   'notice.weekly.title': 'ウィークリーミッション未完了',
 
   // notify
@@ -825,6 +833,11 @@ export default {
   'status.unreadKind.skillSlot': 'スキルスロット',
   'status.waitingForGameStart': 'ゲームの起動を待っています',
   'status.waitingGame': 'ゲーム待機中',
+  'status.warnRecording': 'パケットが記録されていません：{detail}',
+  'status.warnStalled': 'キャプチャが {detail} 停止しています。MMK を再起動して報告してください',
+  'status.warnDrifted': 'ゲーム更新で {detail} 種類のメッセージ形式が変わった可能性があります。MMK の更新が必要かもしれません',
+  'status.warnUnreadable': '読み取れないゲームメッセージがあります（{detail}）',
+  'status.unreadable': '読み取れないメッセージ',
 
   // topBar
   'topBar.solo': '個人',

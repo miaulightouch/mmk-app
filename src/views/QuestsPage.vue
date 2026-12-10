@@ -16,6 +16,9 @@ import { useTabSwipe } from '@/lib/tabSwipe'
 import { useCharacterStore } from '@/stores/character'
 import { useNamesStore } from '@/stores/names'
 import { useProgressStore } from '@/stores/progress'
+import CharacterPicker from '@/components/CharacterPicker.vue'
+import { usePickedCharacter } from '@/lib/pickedCharacter'
+import { isCharacter } from '@/lib/character'
 
 const store = useProgressStore()
 const names = useNamesStore()
@@ -32,9 +35,8 @@ useIntervalFn(() => {
 // Where we stand, and places the app has seen since (an NPC walked past).
 useIntervalFn(() => void names.loadSpots(), 5_000)
 
-const pick = ref<string | null>(null)
 const chars = computed(() => store.progress.characters)
-const char = computed(() => chars.value.find((c) => c.name === pick.value) ?? chars.value[0])
+const { pick, char } = usePickedCharacter(chars)
 
 /** On a phone one card shows at a time, picked by its tab (or by swiping sideways); wider, both show side by side. */
 const TABS = [
@@ -81,7 +83,7 @@ const tabCount = (key: string) => (key === 'arbeit' ? arbeitCount.value : questC
 /** Where it stands in that zone (told once it moved; none for another character's). */
 const at = computed(() => {
   const l = live.now
-  return l && l.name === char.value?.name ? names.standing : null
+  return isCharacter(l, char.value) ? names.standing : null
 })
 const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, now.value, at.value) : null))
 </script>
@@ -92,18 +94,7 @@ const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, now.value, a
       {{ t('common.noMissionData') }}
     </p>
     <template v-else>
-      <div flex flex-wrap items-center gap-1.5>
-        <button
-          v-for="c in chars"
-          :key="c.name"
-          class="btn"
-          :class="c.name === char.name ? 'border-accent text-accent' : ''"
-          :aria-pressed="c.name === char.name"
-          @click="pick = c.name"
-        >
-          {{ c.name }}
-        </button>
-      </div>
+      <CharacterPicker :chars="chars" :picked="char.id" @pick="pick = $event" />
       <PageMeta data-updated>{{
         t('common.lastUpdated', { time: when(char.records?.updated || char.updated) })
       }}</PageMeta>

@@ -1,5 +1,6 @@
 // The guild chat page's lines laid out: a divider at each day, and a line's sender named once for the lines they say in
 // a row (a pause of `GAP_MS` or someone else's line starts the name again). Days are the device's own.
+import { t } from '@/lib/i18n'
 import type { ChatGuild, ChatGuilds, ChatLine } from '@/types'
 
 /** A pause this long names the sender again. */
@@ -58,7 +59,7 @@ export function join(shown: readonly ChatLine[], heard: readonly ChatLine[]): Ch
 /** What a guild is called in a list: its name, or when that is not known the id (0: lines told with no guild). */
 export function guildLabel(g: Pick<ChatGuild, 'id' | 'name'>, unknown: string): string {
   if (g.name) return g.name
-  return g.id === '0' ? unknown : `#${g.id}`
+  return g.id === '0' ? unknown : t('chat.guildLabel', { id: g.id })
 }
 
 /** The service and guild to show: the remembered one when it is still kept, else the one heard last (the first of

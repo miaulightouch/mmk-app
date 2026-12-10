@@ -139,7 +139,7 @@ impl Push {
     /// of no use).
     pub fn load(path: PathBuf) -> Self {
         let rng = SystemRandom::new();
-        let kept = crate::fs::load_json::<File>(&path, "push");
+        let kept = crate::fs::load_json::<File>("push", &path);
         let unreadable = !kept.writable();
         let mut file = kept.or_default();
         let mut made = false;
@@ -540,7 +540,6 @@ pub fn try_device(app: &AppHandle, id: &str) -> Result<(), Msg> {
         }
         Sent::Failed(e) => {
             crate::log::warn(format_args!("push: test to {}: {e}", sub.service()));
-            let _ = e;
             Err(Msg::key("err.push.rejected"))
         }
     }

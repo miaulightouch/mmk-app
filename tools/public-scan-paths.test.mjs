@@ -122,3 +122,18 @@ test('--text applies every rule and tier with no path limits, checks emails, and
   assert.equal(none.status, 1)
   assert.match(none.stderr, /--text needs the local rules/)
 })
+
+test('--history skips a line the local rules list in HISTORY_BASELINE; the same line in the working tree still fails', () => {
+  const { repo } = repoWith({ 'f.txt': 'NAME_X here\n' })
+  const rules = join(repo, '..', `rules-${Date.now()}.mjs`)
+  writeFileSync(rules, 'export const RULES = [{ id: "n", tier: "block", re: /NAME_X/, why: "n" }]\nexport const HISTORY_BASELINE = new Set(["n\\tf.txt\\tNAME_X here"])\n')
+  const e = { ...env, MMK_SCAN_RULES: rules }
+  const kept = spawnSync('node', [script, '--history'], { cwd: repo, encoding: 'utf8', env: e })
+  assert.equal(kept.status, 1, kept.stdout)
+  assert.match(kept.stdout, /FAIL \[n\][^]*\n  f\.txt:1 /)
+  assert.match(kept.stdout, /1 history line\(s\) skipped/)
+  execFileSync('git', ['-C', repo, 'rm', '-q', 'f.txt'])
+  execFileSync('git', ['-C', repo, 'commit', '-qm', 'gone'])
+  const gone = spawnSync('node', [script, '--history'], { cwd: repo, encoding: 'utf8', env: e })
+  assert.equal(gone.status, 0, gone.stdout)
+})

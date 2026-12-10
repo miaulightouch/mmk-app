@@ -7,12 +7,15 @@ import { computed, onMounted, ref } from 'vue'
 import AlteringSlot from '@/components/altering/AlteringSlot.vue'
 import PageMeta from '@/components/PageMeta.vue'
 import Icon from '@/components/Icon.vue'
+import IconImg from '@/components/IconImg.vue'
 import { clock, facilities, facilityIconName, facilityName as nameOf } from '@/lib/altering'
 import { iconUrl } from '@/lib/backend'
 import { t } from '@/lib/i18n'
 import { useNamesStore } from '@/stores/names'
 import { useProgressStore } from '@/stores/progress'
 import type { AlteringFacility } from '@/types'
+import CharacterPicker from '@/components/CharacterPicker.vue'
+import { usePickedCharacter } from '@/lib/pickedCharacter'
 
 const store = useProgressStore()
 const names = useNamesStore()
@@ -20,18 +23,16 @@ onMounted(() => void store.load())
 const now = ref(Date.now() / 1000)
 useIntervalFn(() => (now.value = Date.now() / 1000), 1000)
 
-const pick = ref<string | null>(null)
 const chars = computed(() => store.progress.characters)
-const char = computed(() => chars.value.find((c) => c.name === pick.value) ?? chars.value[0])
+const { pick, char } = usePickedCharacter(chars)
 const altering = computed(() => char.value?.records?.altering ?? null)
 const board = computed(() => altering.value && facilities(altering.value, names.names, now.value))
 
 const facilityName = (f: AlteringFacility) => nameOf(names.names, f)
-// The facility's own icon, where the game data names one and it loads; none else (no stand-in).
-const failed = ref(new Set<AlteringFacility>())
+// The facility's own icon, where the game data names one and it loads (`IconImg`); none else (no stand-in).
 const facilityIcon = (f: AlteringFacility) => {
   const n = facilityIconName(names.names, f)
-  return names.iconsReady && n && !failed.value.has(f) ? iconUrl('facility', n) : ''
+  return names.iconsReady && n ? iconUrl('facility', n) : ''
 }
 const updated = computed(() => {
   const s = char.value?.records?.updated
@@ -52,19 +53,9 @@ const updated = computed(() => {
       {{ t('common.noCharacterData') }}
     </p>
     <template v-else>
-      <div flex flex-wrap items-center gap-1.5>
-        <button
-          v-for="c in chars"
-          :key="c.name"
-          class="btn"
-          :class="c.name === char.name ? 'border-accent text-accent' : ''"
-          :aria-pressed="c.name === char.name"
-          @click="pick = c.name"
-        >
-          {{ c.name }}
-        </button>
+      <CharacterPicker :chars="chars" :picked="char.id" @pick="pick = $event">
         <PageMeta v-if="board && updated" data-updated>{{ t('altering.asOf', { time: updated }) }}</PageMeta>
-      </div>
+      </CharacterPicker>
 
       <div v-if="!board" flex-1 grid place-items-center data-empty>
         <div flex flex-col items-center gap-3 max-w-sm text-center px-4>
@@ -91,16 +82,13 @@ const updated = computed(() => {
             :data-idle="f.works.length ? undefined : true"
           >
             <header flex items-center gap-2 px-3 pt-2 pb-1>
-              <img
-                v-if="facilityIcon(f.facility)"
+              <IconImg
                 :src="facilityIcon(f.facility)"
-                alt=""
                 size-6
                 shrink-0
                 object-contain
                 class="-my-0.5"
                 data-facility-icon
-                @error="failed = new Set(failed).add(f.facility)"
               />
               <b flex-1 min-w-0 truncate text-sm>{{ facilityName(f.facility) }}</b>
               <span

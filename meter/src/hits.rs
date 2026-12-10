@@ -66,6 +66,9 @@ pub struct HitLog {
     pub effects: Vec<EffectSpan>,
     /// Whether the record has effects at all.
     pub has_effects: bool,
+    /// The multiplier of a critical hit the receipts are worked out with (the core's `CalcRules.crit`); `None`
+    /// without the core's rules. Gear suggestions take it from here so that the app holds no number of its own.
+    pub crit: Option<f64>,
 }
 
 struct Span {
@@ -275,6 +278,7 @@ pub fn hit_log(
         hits,
         effects,
         has_effects,
+        crit: tables.as_ref().map(|d| d.rules.crit).filter(|&c| c > 0.0),
     })
 }
 
@@ -540,6 +544,28 @@ mod tests {
             ),
             (None, 1.0)
         );
+    }
+
+    /// The crit multiplier the receipts use goes out with them, from the core's rules only.
+    #[test]
+    fn the_crit_multiplier_is_the_cores() {
+        let evs = bytes(&[hit(1, 10.0, 1, 5, 50, 0, 0)]);
+        let who = HashSet::from([1]);
+        let with = |rules: Option<v1::CalcRules>| v1::GameData {
+            calc: Some(v1::CalcTables {
+                rules,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let crit = |g: Option<&v1::GameData>| hit_log(&[], &evs, 20.0, &who, g).unwrap().crit;
+        let rules = v1::CalcRules {
+            crit: 2.33,
+            ..Default::default()
+        };
+        assert_eq!(crit(Some(&with(Some(rules)))), Some(2.33));
+        assert_eq!(crit(Some(&with(None))), None);
+        assert_eq!(crit(None), None);
     }
 
     /// The fight's first hit is its first event: effects from the snapshot are on for it too.

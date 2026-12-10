@@ -63,7 +63,7 @@ pub struct Meta {
 /// `meta.json` of the profile in `dir` ([`crate::fs::load_json`]: one that does not read is set aside, one that cannot
 /// be opened is left as it is and not written over).
 pub fn read_meta(dir: &Path) -> crate::fs::Kept<Meta> {
-    crate::fs::load_json(&dir.join(META), "profile meta")
+    crate::fs::load_json("profile meta", &dir.join(META))
 }
 
 fn write_meta(dir: &Path, m: &Meta) {
@@ -77,7 +77,7 @@ fn write_meta(dir: &Path, m: &Meta) {
 
 /// The profiles of `region` under `root` (the account's ones, then unknown; not the one waiting), newest first.
 pub fn of_region(root: &Path, region: &str) -> Vec<PathBuf> {
-    let Ok(rd) = std::fs::read_dir(root) else {
+    let Some(rd) = crate::fs::read_dir("profile", &root) else {
         return vec![];
     };
     let prefix = format!("{region}-");
@@ -105,7 +105,7 @@ fn touched(dir: &Path) -> std::time::SystemTime {
         dir.join(META),
     ]
     .iter()
-    .filter_map(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
+    .filter_map(|p| crate::fs::modified("profile", p))
     .max()
     .unwrap_or(std::time::UNIX_EPOCH)
 }
@@ -118,7 +118,7 @@ pub fn worlds(root: &Path, region: &str) -> Vec<(std::time::SystemTime, PathBuf)
         .into_iter()
         .chain(std::iter::once(root.join(format!("{region}-{PENDING}"))))
         .map(|d| world(&d))
-        .filter_map(|w| Some((std::fs::metadata(&w).and_then(|m| m.modified()).ok()?, w)))
+        .filter_map(|w| Some((crate::fs::modified("profile", &w)?, w)))
         .collect();
     v.sort_by(|a, b| b.0.cmp(&a.0));
     v
@@ -134,31 +134,24 @@ pub fn is_account(dir: &Path) -> bool {
 /// The largest fight id in a fights folder: of those its index lists and of its fight files' names (`<start>_<id>.…`,
 /// history.rs), so ids are not given again when the index is gone or does not read.
 fn max_id(fights: &Path) -> u32 {
-    let listed = match std::fs::read(fights.join("index.json")) {
-        Ok(b) => match serde_json::from_slice::<Vec<serde_json::Value>>(&b) {
-            Ok(v) => v
-                .iter()
+    let listed = crate::fs::read("profile", &fights.join("index.json"))
+        .and_then(|b| {
+            serde_json::from_slice::<Vec<serde_json::Value>>(&b)
+                .map_err(|e| {
+                    crate::log::warn(format_args!(
+                        "profile: {}: {e}; ids from the fight files only",
+                        fights.display()
+                    ))
+                })
+                .ok()
+        })
+        .map_or(0, |v| {
+            v.iter()
                 .filter_map(|s| s.pointer("/summary/id")?.as_u64())
                 .max()
-                .unwrap_or(0) as u32,
-            Err(e) => {
-                crate::log::warn(format_args!(
-                    "profile: {}: {e}; ids from the fight files only",
-                    fights.display()
-                ));
-                0
-            }
-        },
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
-        Err(e) => {
-            crate::log::warn(format_args!(
-                "profile: {}: {e}; ids from the fight files only",
-                fights.display()
-            ));
-            0
-        }
-    };
-    let named = std::fs::read_dir(fights)
+                .unwrap_or(0) as u32
+        });
+    let named = crate::fs::read_dir("profile", fights)
         .into_iter()
         .flatten()
         .flatten()
@@ -217,8 +210,10 @@ pub fn merge_into(from: &Path, to: &Path) -> std::io::Result<()> {
                 }
             }
             "world.pb" => {
-                let newer = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
-                if !dst.exists() || newer(&src) > newer(&dst) {
+                // Both are there (src is listed, dst checked): one whose time cannot be read stops the move
+                // rather than deciding which world is kept.
+                let written = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified());
+                if !dst.exists() || written(&src)? > written(&dst)? {
                     std::fs::rename(&src, &dst)?;
                 } else {
                     std::fs::remove_file(&src)?;
@@ -260,7 +255,7 @@ pub fn merge_into(from: &Path, to: &Path) -> std::io::Result<()> {
             _ => move_or_aside(&src, &dst, &aside.join(&name))?,
         }
     }
-    let _ = std::fs::remove_dir(from);
+    crate::fs::remove("profile", from, true);
     Ok(())
 }
 
@@ -287,7 +282,7 @@ fn merge_fights(from: &Path, to: &Path, aside: &Path) -> std::io::Result<()> {
     // An index that does not read is set aside (logged); one that cannot be opened is not written over. Either way the
     // fights it lists are still found: a fights folder lists the files its index lacks from their trailers (history.rs).
     let index = |d: &Path| {
-        crate::fs::load_json::<Vec<serde_json::Value>>(&d.join("index.json"), "fights index")
+        crate::fs::load_json::<Vec<serde_json::Value>>("fights index", &d.join("index.json"))
     };
     let (kept, theirs) = (index(to), index(from));
     let to_writable = kept.writable();
@@ -323,12 +318,8 @@ fn merge_fights(from: &Path, to: &Path, aside: &Path) -> std::io::Result<()> {
         )?;
     }
     // Gone already when it did not read (set aside, and moved with the rest).
-    if let Err(e) = std::fs::remove_file(from.join("index.json"))
-        && e.kind() != std::io::ErrorKind::NotFound
-    {
-        crate::log::warn(format_args!("profile: {}: {e}", from.display()));
-    }
-    let _ = std::fs::remove_dir(from);
+    crate::fs::remove("profile", &from.join("index.json"), false);
+    crate::fs::remove("profile", from, true);
     Ok(())
 }
 
@@ -352,13 +343,13 @@ fn merge_chat(from: &Path, to: &Path) -> std::io::Result<()> {
             std::fs::rename(&src, &dst)?;
         }
     }
-    let _ = std::fs::remove_dir(from);
+    crate::fs::remove("profile", from, true);
     Ok(())
 }
 
 /// Whether `dir` holds anything (a missing one does not).
 fn has_content(dir: &Path) -> bool {
-    std::fs::read_dir(dir).is_ok_and(|mut d| d.next().is_some())
+    crate::fs::read_dir("profile", dir).is_some_and(|mut d| d.next().is_some())
 }
 
 /// The account playing, as far as it is known.

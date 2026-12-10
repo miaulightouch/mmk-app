@@ -5,9 +5,9 @@
 // Each line starts with its icon where the game has one: the skill's on the base, an effect's (a rune's own for
 // what a rune puts on) on its source; a source with none keeps the room so the column stays straight.
 import { computed, ref } from 'vue'
+import IconImg from '@/components/IconImg.vue'
 import { compact, fmt } from '@/lib/format'
 import { STEP_NAME, STEP_NOTE, multiplies, pct, times, triggerName, type HitCalc } from '@/lib/hitCalc'
-import { hideBroken } from '@/lib/nav'
 import { useNamesStore } from '@/stores/names'
 import { t } from '@/lib/i18n'
 import type { CalcSource } from '@/types'
@@ -52,10 +52,10 @@ const iconColumn = computed(() => props.calc.steps.some((s) => s.sources.some((x
     <ol flex flex-col gap-0.5>
       <li flex flex-wrap items-baseline gap-x-2>
         <span w-24 shrink-0 font-sans text-text>
-          <img v-if="skillIcon" data-icon="skill" inline-block size-4 mr-1 align-text-bottom rounded-full :src="skillIcon" alt="" @error="hideBroken" />{{ t('analysis.baseDamage') }}
+          <IconImg :src="skillIcon" data-icon="skill" inline-block size-4 mr-1 align-text-bottom rounded-full><i v-if="skillIcon" inline-block size-4 mr-1></i></IconImg>{{ t('analysis.baseDamage') }}
         </span>
         <b text-strong>{{ num(calc.base) }}</b>
-        <span text-muted text-xs>= {{ t('analysis.attack') }} {{ fmt(Math.round(calc.attack)) }} × {{ t('analysis.coef') }} {{ +calc.coef.toFixed(3) }}<template v-if="calc.enhance !== 1"> × {{ t('analysis.enhance') }} {{ +calc.enhance.toFixed(3) }}</template></span>
+        <span text-muted text-xs>= {{ t('analysis.attack') }} {{ fmt(Math.round(calc.attack)) }}{{ t('common.multiply') }}{{ t('analysis.coef') }} {{ +calc.coef.toFixed(3) }}<template v-if="calc.enhance !== 1">{{ t('common.multiply') }}{{ t('analysis.enhance') }} {{ +calc.enhance.toFixed(3) }}</template></span>
       </li>
       <li v-for="(s, i) in calc.steps" :key="i" flex flex-col>
         <p flex flex-wrap items-baseline gap-x-2>
@@ -68,7 +68,7 @@ const iconColumn = computed(() => props.calc.steps.some((s) => s.sources.some((x
         <ul v-if="open && s.sources.length" flex flex-col pl-26 class="max-sm:pl-4" text-xs>
           <li v-for="(x, j) in s.sources" :key="j" flex items-baseline gap-1.5 min-w-0>
             <!-- min-w: Safari leaves an image out of the line's width otherwise. -->
-            <img v-if="sourceIcon(x)" data-icon="source" shrink-0 size-4 min-w-4 self-center object-contain :src="sourceIcon(x)" alt="" @error="hideBroken" />
+            <IconImg v-if="names.iconShown(sourceIcon(x))" data-icon="source" shrink-0 size-4 min-w-4 self-center object-contain :src="sourceIcon(x)" />
             <i v-else-if="iconColumn" data-icon="none" shrink-0 size-4 min-w-4 self-center></i>
             <span shrink-0 :class="helps(s.kind, x.value) ? 'text-good' : 'text-bad'">{{ multiplies(s.kind) ? times(1 + x.value) : pct(x.value) }}</span>
             <span font-sans min-w-0 truncate text-text>{{ sourceName(s.kind, x.key) }}</span>

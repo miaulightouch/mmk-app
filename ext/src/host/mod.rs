@@ -34,10 +34,8 @@ pub struct Manifest {
     // shortcut-ok(F24): an extension's author writes the manifest; leaving the description out is allowed, not an old file.
     #[serde(default)]
     pub description: String,
-    /// The ABI version its backend was built for ([`abi::VERSION`]). Not needed without a backend.
-    // shortcut-ok(F24): an extension's author writes the manifest; one without a backend leaves `abi` out.
-    #[serde(default)]
-    pub abi: u32,
+    /// The ABI version its backend was built for ([`abi::VERSION`]): given exactly when there is a backend.
+    pub abi: Option<u32>,
     /// The core contract's major version it was written for (mmk-proto `CONTRACT_MAJOR`).
     pub contract: u32,
     /// The backend library's name; none for an extension with a page only.
@@ -153,12 +151,16 @@ impl Manifest {
                 mmk_proto::CONTRACT_MAJOR
             ));
         }
-        if self.backend.is_some() && self.abi != abi::VERSION {
-            return Err(format!(
-                "backend built for ABI {}, MMK has {}",
-                self.abi,
-                abi::VERSION
-            ));
+        match (&self.backend, self.abi) {
+            (Some(_), None) => return Err("a backend without the ABI it was built for".into()),
+            (None, Some(_)) => return Err("an ABI without a backend".into()),
+            (Some(_), Some(v)) if v != abi::VERSION => {
+                return Err(format!(
+                    "backend built for ABI {v}, MMK has {}",
+                    abi::VERSION
+                ));
+            }
+            _ => {}
         }
         if let Some(ui) = &self.ui {
             if safe_path(&ui.entry).is_none() {

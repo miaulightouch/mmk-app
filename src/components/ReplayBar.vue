@@ -11,7 +11,7 @@ import { useMeterStore } from '@/stores/meter'
 
 const meter = useMeterStore()
 const r = computed(() => meter.replay)
-const SPEEDS = [1, 2, 4, 8, 16].map((s) => ({ value: s, text: `×${s}` }))
+const SPEEDS = [1, 2, 4, 8, 16].map((s) => ({ value: s, text: t('common.times', { n: s }) }))
 const speed = computed({ get: () => r.value?.speed ?? 1, set: (s: number) => meter.setSpeed(s) })
 /** How far in, as a share of the fight (fills the track up to the handle). */
 const done = computed(() => (r.value?.end ? Math.min(r.value.at / r.value.end, 1) : 0))

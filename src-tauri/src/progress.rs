@@ -787,7 +787,7 @@ pub type Kept = crate::fs::Kept<Progress>;
 /// Read what an earlier run kept ([`crate::fs::load_json`]: a file that does not read is set aside, one that cannot be
 /// opened is left as it is; both logged).
 pub fn load(path: &Path) -> Kept {
-    crate::fs::load_json(path, "progress")
+    crate::fs::load_json("progress", path)
 }
 
 /// Each character's progress (found by its key) from whichever told it last.

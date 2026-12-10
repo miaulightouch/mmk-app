@@ -63,6 +63,11 @@ const gitQuiet = (...a) => {
   }
 }
 
+// History lines the local rules module lists as already public before its rule existed (`<rule id>\t<file>\t<line>`):
+// only --history skips them.
+const historyBaseline = new Set()
+let baselined = 0
+
 // Local rules (names of private things), kept outside this repository. Required for a push to this repository itself.
 const PUBLIC_REMOTE = /[/:]miaulightouch\/mmk-app(\.git)?\/?$/i
 const extraPath = process.env.MMK_SCAN_RULES || gitQuiet('config', '--get', 'mmk.scanRules')
@@ -70,6 +75,7 @@ if (extraPath) {
   try {
     const mod = await import(pathToFileURL(resolve(extraPath)).href)
     RULES.push(...mod.RULES)
+    for (const k of mod.HISTORY_BASELINE ?? []) historyBaseline.add(k)
   } catch (e) {
     console.error(`public-scan: cannot load rules from ${extraPath}: ${e.message}`)
     process.exit(2)
@@ -126,7 +132,8 @@ const scan = (file, text, lineNo = (i) => i + 1) => {
   if (file === SELF || file === `history:${SELF}` || file === `push:${SELF}`) return
   text.split('\n').forEach((l, i) => {
     for (const r of RULES)
-      if (r.re.test(l) && (!r.paths || r.paths.test(file)) && (!r.notPaths || !r.notPaths.test(file)))
+      if (file.startsWith('history:') && r.re.test(l) && historyBaseline.has(`${r.id}\t${file.slice(8)}\t${l.trim()}`)) baselined++
+      else if (r.re.test(l) && (!r.paths || r.paths.test(file)) && (!r.notPaths || !r.notPaths.test(file)))
         add(r, file, lineNo(i), l)
   })
 }
@@ -194,5 +201,6 @@ for (const r of RULES) {
   for (const x of h.slice(0, fatal ? 50 : 5)) console.log(`  ${x.file}${x.line ? `:${x.line}` : ''}  ${x.text}`)
   if (h.length > (fatal ? 50 : 5)) console.log(`  … ${h.length - (fatal ? 50 : 5)} more`)
 }
+if (baselined) console.log(`\n(${baselined} history line(s) skipped: listed by the local rules as public before their rule)`)
 console.log(failed ? `\npublic-scan: ${failed} hit(s)` : '\npublic-scan: clean')
 process.exit(failed ? 1 : 0)

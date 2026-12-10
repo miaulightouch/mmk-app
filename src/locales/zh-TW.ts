@@ -280,6 +280,7 @@ const zhTW = {
   'chat.date': '日期',
   'chat.empty': '還沒有聊天紀錄（只記 MMK 開著時收到的）。',
   'chat.guild': '公會',
+  'chat.guildLabel': '公會 {id}',
   'chat.loadEarlier': '載入更早的發言',
   'chat.loadFailed': '讀不到聊天紀錄。',
   'chat.noMatches': '沒有符合的發言。',
@@ -291,6 +292,7 @@ const zhTW = {
   'common.about': '關於',
   'common.aboutMmk': '關於 MMK',
   'common.accountWide': '帳號共用',
+  'common.actorLabel': '單位 {id}',
   'common.all': '全部',
   'common.avg': '平均',
   'common.bag': '背包',
@@ -329,6 +331,7 @@ const zhTW = {
   'common.max': '最高',
   'common.moveDown': '{name} 往下',
   'common.moveUp': '{name} 往上',
+  'common.multiply': ' × ',
   'common.nameUnknown': '（名稱未知）',
   'common.noCharacterData': '還沒有角色資料，換區域或傳送後出現。',
   'common.noFights': '還沒有戰鬥',
@@ -360,8 +363,10 @@ const zhTW = {
   'common.shopStock': '商店庫存追蹤',
   'common.skill': '技能',
   'common.skillId': '技能 {id}',
+  'common.space': '　',
   'common.summaryCardsCountOnly': '摘要卡片只算自己',
   'common.target': '目標',
+  'common.times': '×{n}',
   'common.topHit': '最高一擊',
   'common.topListed': '{total} 名・列出前 {listed}',
   'common.totalDamage': '總傷害',
@@ -470,6 +475,8 @@ const zhTW = {
   'items.characterStorage': '角色倉庫',
   'items.empty': '這裡沒有道具。',
   'items.itemLabel': '道具 {key}',
+  'items.load': '{weight} / {capacity}',
+  'items.loadUnknown': '?',
   'items.noWallet': '還沒看到錢包：角色上線後就會列出。',
   'items.weight': '重量',
 
@@ -538,6 +545,7 @@ const zhTW = {
   'notice.quest.title': '任務快結束：{title}',
   'notice.test.body': '通知會像這樣顯示。',
   'notice.test.title': 'MMK 通知',
+  'notice.unknownWord': '（不明）',
   'notice.weekly.title': '每週任務還沒完成',
 
   // notify
@@ -817,6 +825,11 @@ const zhTW = {
   'status.unreadKind.skillSlot': '技能欄位',
   'status.waitingForGameStart': '等待遊戲啟動',
   'status.waitingGame': '等待遊戲',
+  'status.warnRecording': '封包未被記錄：{detail}',
+  'status.warnStalled': '擷取停住 {detail}，請重啟 MMK 並回報',
+  'status.warnDrifted': '有 {detail} 種訊息疑似因遊戲更新而改變，MMK 可能需要更新',
+  'status.warnUnreadable': '部分遊戲訊息無法解讀（{detail}）',
+  'status.unreadable': '無法解讀的訊息',
 
   // topBar
   'topBar.solo': '個人',

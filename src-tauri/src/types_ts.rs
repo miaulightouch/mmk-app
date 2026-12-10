@@ -8,7 +8,7 @@ use crate::character::{
 };
 use crate::chat::{ChatGuild, ChatGuilds, ChatHeard, ChatLine, ChatPage, ChatQuery, ChatRegion};
 use crate::dev::{DevRecording, DevReplayInfo};
-use crate::engine::{State, Status};
+use crate::engine::{State, Status, Warn, WarnKind};
 use crate::ext::ExtEvent;
 use crate::game::{
     AbyssDifficulty, AbyssGroupInfo, AbyssSchedule, AbyssStageInfo, AlteringItem, ArbeitDifficulty,
@@ -35,6 +35,10 @@ use crate::progress::{
 };
 use crate::push::{PushStatus, SubKeys, Subscription};
 use crate::replay::ReplayFrame;
+use crate::rules::{
+    ArbeitBoard, ArbeitRow, CharacterNow, MissionKind, MissionList, MissionRow, ObjectiveRow,
+    Piece, ProductLeft, ProgressNow, QuestFilter, QuestPhase, QuestRow, ShopStock,
+};
 use crate::sysstat::Usage;
 use crate::update::UpdateState;
 use crate::web::{Access, AccessUrl, Update};
@@ -89,6 +93,8 @@ fn generate() -> String {
         Usage,
         State,
         Status,
+        Warn,
+        WarnKind,
         AppConfig,
         RegionInfo,
         ProfileInfo,
@@ -178,6 +184,20 @@ fn generate() -> String {
         QuestObjectiveState,
         QuestKind,
         QuestStatus,
+        ProgressNow,
+        CharacterNow,
+        MissionKind,
+        MissionList,
+        MissionRow,
+        ShopStock,
+        ProductLeft,
+        QuestRow,
+        ObjectiveRow,
+        QuestPhase,
+        QuestFilter,
+        ArbeitBoard,
+        ArbeitRow,
+        Piece,
         ChatLine,
         ChatQuery,
         ChatPage,

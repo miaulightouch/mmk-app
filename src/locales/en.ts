@@ -282,6 +282,7 @@ export default {
   'chat.date': 'Date',
   'chat.empty': 'No chat yet (only messages received while MMK is running are kept).',
   'chat.guild': 'Guild',
+  'chat.guildLabel': 'Guild {id}',
   'chat.loadEarlier': 'Load earlier messages',
   'chat.loadFailed': 'The chat log could not be read.',
   'chat.noMatches': 'No messages match.',
@@ -293,6 +294,7 @@ export default {
   'common.about': 'About',
   'common.aboutMmk': 'About MMK',
   'common.accountWide': 'Account-wide',
+  'common.actorLabel': 'Unit {id}',
   'common.all': 'All',
   'common.avg': 'Avg',
   'common.bag': 'Bag',
@@ -331,6 +333,7 @@ export default {
   'common.max': 'Max',
   'common.moveDown': 'Move {name} down',
   'common.moveUp': 'Move {name} up',
+  'common.multiply': ' × ',
   'common.nameUnknown': '(name unknown)',
   'common.noCharacterData': 'No character data yet: it appears after you change area or teleport.',
   'common.noFights': 'No fights yet',
@@ -362,8 +365,10 @@ export default {
   'common.shopStock': 'Shop stock',
   'common.skill': 'Skill',
   'common.skillId': 'Skill {id}',
+  'common.space': '  ',
   'common.summaryCardsCountOnly': 'Summary cards count only me',
   'common.target': 'Target',
+  'common.times': '×{n}',
   'common.topHit': 'Top hit',
   'common.topListed': '{total} {total|player|players} · top {listed} listed',
   'common.totalDamage': 'Total damage',
@@ -474,6 +479,8 @@ export default {
   'items.characterStorage': 'Character storage',
   'items.empty': 'Nothing here.',
   'items.itemLabel': 'Item {key}',
+  'items.load': '{weight} / {capacity}',
+  'items.loadUnknown': '?',
   'items.noWallet': 'No wallet seen yet: it is listed once the character is online.',
   'items.weight': 'Weight',
 
@@ -542,6 +549,7 @@ export default {
   'notice.quest.title': 'Quest ending soon: {title}',
   'notice.test.body': 'Notifications look like this.',
   'notice.test.title': 'MMK notification',
+  'notice.unknownWord': '(unknown)',
   'notice.weekly.title': 'Weekly missions unfinished',
 
   // notify
@@ -826,6 +834,11 @@ export default {
   'status.unreadKind.skillSlot': 'Skill slots',
   'status.waitingForGameStart': 'Waiting for the game to start',
   'status.waitingGame': 'Waiting for game',
+  'status.warnRecording': 'Packets are not being recorded: {detail}',
+  'status.warnStalled': 'Capture is stuck for {detail}; restart MMK and report it',
+  'status.warnDrifted': '{detail} kinds of game message may have changed with a game update; MMK may need an update',
+  'status.warnUnreadable': 'Some game messages cannot be read ({detail})',
+  'status.unreadable': 'Unreadable messages',
 
   // topBar
   'topBar.solo': 'Solo',

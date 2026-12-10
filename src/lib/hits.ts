@@ -31,13 +31,12 @@ export function stacksAt(e: EffectSpan, seq: number): number {
   return n
 }
 
-/** Effects on `entity` when `hit` came (on before it, not yet off), one per name: ours first, then by stacks. `hidden`:
- * the ones the game does not show (`GameData.hidden_buffs`), left out. */
-export function effectsAt(log: HitLog, entity: number, hit: HitView, mine: Set<number>, nameOf: (key: number) => string, hidden: ReadonlySet<number>): EffectAt[] {
+/** Effects on `entity` when `hit` came (on before it, not yet off), one per name: ours first, then by stacks. All of
+ * them, also the ones whose icon the game hides: that flag is about the icon only. */
+export function effectsAt(log: HitLog, entity: number, hit: HitView, mine: Set<number>, nameOf: (key: number) => string): EffectAt[] {
   const by = new Map<string, EffectAt>()
   for (const e of log.effects) {
     if (e.entity !== entity || (e.fromSeq >= hit.seq && !e.before) || (e.toSeq !== null && e.toSeq <= hit.seq)) continue
-    if (hidden.has(e.key)) continue
     const name = nameOf(e.key)
     const ours = mine.has(e.caster)
     const n = stacksAt(e, hit.seq)

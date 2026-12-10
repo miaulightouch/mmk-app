@@ -86,7 +86,8 @@ function flipShop(k: number) {
 const shopOpen = (v: View) => searching.value || unfolded.value.has(v.shop.key)
 const regionOpen = (k: string) => searching.value || !folded.value.has(k)
 const cycle = (s: BarterShop) => (s.cycle === 'weekly' ? t('common.weekly') : t('common.daily'))
-const title = (p: BarterProduct) => (p.item || t('common.nameUnknown')) + (p.amount > 1 ? ` ×${p.amount}` : '')
+const title = (p: BarterProduct) =>
+  p.amount > 1 ? t('common.countOf', { name: p.item || t('common.nameUnknown'), n: p.amount }) : p.item || t('common.nameUnknown')
 </script>
 
 <template>
@@ -214,7 +215,7 @@ const title = (p: BarterProduct) => (p.item || t('common.nameUnknown')) + (p.amo
                           ><mark v-if="x.hit" class="bg-accent/90 text-on-accent rounded-sm px-0.5">{{ x.text }}</mark
                           ><template v-else>{{ x.text }}</template></template
                         >
-                        ×{{ p.price }}</span
+                        {{ t('common.times', { n: p.price }) }}</span
                       ></span
                     >
                   </span>

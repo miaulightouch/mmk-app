@@ -26,6 +26,7 @@ mod push;
 mod rebuild;
 mod region;
 mod replay;
+mod rules;
 mod sysstat;
 mod tailscale;
 mod texts;
@@ -34,6 +35,7 @@ mod tray;
 #[cfg(test)]
 mod types_ts;
 mod update;
+mod watchdog;
 mod web;
 
 use crate::msg::Msg;
@@ -131,6 +133,8 @@ struct App {
     replays: replay::Replays,
     /// The folders of the extensions' pages, by id (ext.rs).
     ext_ui: std::collections::HashMap<String, PathBuf>,
+    /// The kinds of the game's markers left unknown so far (`rules::MarkerDrift`).
+    markers: Mutex<rules::MarkerDrift>,
 }
 
 impl App {
@@ -226,7 +230,7 @@ fn open_captures_dir(state: State<'_, App>) -> Result<(), Msg> {
 /// can be found and deleted.
 #[tauri::command]
 fn has_captures(state: State<'_, App>) -> bool {
-    std::fs::read_dir(state.captures_dir()).is_ok_and(|mut d| d.next().is_some())
+    crate::fs::read_dir("recordings", &state.captures_dir()).is_some_and(|mut d| d.next().is_some())
 }
 
 #[tauri::command]
@@ -324,7 +328,7 @@ fn set_barter(app: AppHandle, state: State<'_, App>, barter: BarterTrack) -> Res
     let dir = dir.ok_or(Msg::key("err.config.accountUnknown"))?;
     let path = profile::barter(&dir);
     // One there that cannot be opened is not written over (one that does not read is set aside first).
-    if !fs::load_json::<BarterTrack>(&path, "barter").writable() {
+    if !fs::load_json::<BarterTrack>("barter", &path).writable() {
         return Err(Msg::key("err.barter.unreadable"));
     }
     let b = serde_json::to_vec_pretty(&barter).map_err(Msg::text)?;
@@ -344,7 +348,7 @@ pub(crate) fn profile_changed(app: &AppHandle) {
         (s.known().then(|| s.dir().to_path_buf()), s.info())
     };
     if let Some(dir) = dir {
-        let barter = match fs::load_json::<BarterTrack>(&profile::barter(&dir), "barter") {
+        let barter = match fs::load_json::<BarterTrack>("barter", &profile::barter(&dir)) {
             fs::Kept::Read(b) => Some(b),
             // Nothing kept, set aside, or not opened (logged; `set_barter` does not write over it).
             _ => None,
@@ -510,9 +514,15 @@ fn export_fight(app: AppHandle, state: State<'_, App>, id: u32) -> Result<String
         .map_or(0.0, |s| s.start);
     let path = dir.join(format!("MMK-{}-{id}.json", engine::local_stamp(start)));
     std::fs::write(&path, json).map_err(Msg::text)?;
-    let _ = std::process::Command::new("explorer")
+    if let Err(e) = std::process::Command::new("explorer")
         .arg(format!("/select,{}", path.display()))
-        .spawn();
+        .spawn()
+    {
+        crate::log::warn(format_args!(
+            "export: cannot show {} in Explorer: {e}",
+            path.display()
+        ));
+    }
     Ok(path.display().to_string())
 }
 
@@ -619,6 +629,27 @@ fn progress(state: State<'_, App>) -> progress::Progress {
     state.engine.tracker.lock().progress.progress.clone()
 }
 
+/// How our characters' progress stands now, by the game's rules (rules.rs): missions open and left, shops' stock
+/// left, quests and jobs with their texts as the game shows them. None until the game's names are read.
+#[tauri::command]
+fn progress_now(state: State<'_, App>) -> Option<rules::ProgressNow> {
+    let game = state.game.get()?.clone();
+    let progress = state.engine.tracker.lock().progress.progress.clone();
+    let now = rules::progress_now(&progress, &game.names, notify::unix_now());
+    note_markers(&state, &now.unknown_markers);
+    Some(now)
+}
+
+/// Logs the kinds of the game's markers left unknown in `unknown` not logged before this run.
+fn note_markers(state: &App, unknown: &std::collections::BTreeMap<String, u32>) {
+    let new = state.markers.lock().new_kinds(unknown);
+    for (kind, n) in new {
+        log::warn(format_args!(
+            "rules: {n} of the game's markers of kind '{kind}' could not be filled in (a kind not known, or a word the game data lacks)"
+        ));
+    }
+}
+
 /// Our character now (see character.rs).
 #[tauri::command]
 fn character(state: State<'_, App>) -> character::Character {
@@ -668,13 +699,15 @@ fn notice_plan(app: &AppHandle, now: f64) -> Option<Vec<notify::Planned>> {
         (c.notify.clone(), c.barter.clone())
     };
     let progress = st.engine.tracker.lock().progress.progress.clone();
-    Some(notify::plan(
-        &progress,
-        &game.names,
-        barter.as_ref(),
-        &rules,
-        now,
-    ))
+    let plan = notify::plan(&progress, &game.names, barter.as_ref(), &rules, now);
+    let mut unknown = std::collections::BTreeMap::new();
+    for p in &plan {
+        if let notify::Subject::Quest { title, .. } = &p.subject {
+            rules::count_unknown(title, &mut unknown);
+        }
+    }
+    note_markers(&st, &unknown);
+    Some(plan)
 }
 
 /// The language notices go to `device` in (one that has not said what it is: the app's).
@@ -692,8 +725,12 @@ fn notice_language(app: &AppHandle, device: Option<&str>) -> Language {
 
 /// A notice (`notify::Notice` as JSON) as `device` shows it, as JSON.
 pub(crate) fn notice_for(app: &AppHandle, device: Option<&str>, notice: &str) -> String {
-    let Ok(n) = serde_json::from_str::<notify::Notice>(notice) else {
-        return "null".into();
+    let n = match serde_json::from_str::<notify::Notice>(notice) {
+        Ok(n) => n,
+        Err(e) => {
+            log::warn(format_args!("notice: not read: {e}"));
+            return "null".into();
+        }
     };
     serde_json::to_string(&n.shown(notice_language(app, device))).unwrap_or_else(|_| "null".into())
 }
@@ -861,7 +898,10 @@ fn place_spots(state: State<'_, App>) -> game::PlaceBook {
 /// Display names by table key, empty until read from the game client.
 #[tauri::command]
 fn game_names(state: State<'_, App>) -> Option<game::GameNames> {
-    state.game.get().map(|g| g.names.clone())
+    state
+        .game
+        .get()
+        .map(|g| rules::shown_names(g.names.clone()))
 }
 
 commands::commands! {
@@ -908,6 +948,7 @@ commands::commands! {
     icons_ready => |app, args| commands::ok(icons_ready(app.state())),
     dye_unknown_icons,
     progress => |app, args| commands::ok(progress(app.state())),
+    progress_now => |app, args| commands::ok(progress_now(app.state())),
     character => |app, args| commands::ok(character(app.state())),
     guild_chat => |app, args| commands::ok(guild_chat(app.state(), args.get("q")?)),
     guild_chat_guilds => |app, _args| commands::ok(guild_chat_guilds(app.state())),
@@ -1059,7 +1100,9 @@ fn watch_game(app: AppHandle) {
                 let st = app.state::<App>();
                 if !st.engine.is_running() && st.engine.status.lock().state != engine::State::Error
                 {
-                    let _ = begin(&app);
+                    if let Err(e) = begin(&app) {
+                        crate::log::error(format_args!("replay: cannot start: {e:?}"));
+                    }
                 }
                 was = None;
                 std::thread::sleep(Duration::from_secs(2));
@@ -1320,6 +1363,7 @@ pub fn run() {
                 gpu,
                 replays: Default::default(),
                 ext_ui,
+                markers: Default::default(),
             };
             app.manage(st);
             // Only now: requests from pages left open (the app restarting) use the state above.
@@ -1328,10 +1372,11 @@ pub fn run() {
             if !in_tray {
                 open_main_window(app.handle(), gpu)?;
             }
-            if (new_key || remember)
-                && let Err(e) = save_config(&app.state::<App>())
-            {
-                log::warn(format_args!("config: not saved at start: {e}"));
+            if new_key || remember {
+                // A new key not kept changes on the next start: told in the log.
+                if let Err(e) = save_config(&app.state::<App>()) {
+                    log::error(format_args!("config: the new settings were not saved: {e}"));
+                }
             }
             watch_game(app.handle().clone());
             update::watch(app.handle().clone());
@@ -1353,7 +1398,9 @@ pub fn run() {
                     api.prevent_exit();
                     // Where the window was, kept should MMK not get to quit normally.
                     use tauri_plugin_window_state::AppHandleExt;
-                    let _ = app.save_window_state(WINDOW_STATE);
+                    if let Err(e) = app.save_window_state(WINDOW_STATE) {
+                        log::warn(format_args!("window state: {e}"));
+                    }
                 }
             }
             // Keep the fight in progress; let the extensions keep what they keep.

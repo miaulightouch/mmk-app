@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { t } from '@/lib/i18n'
 import { sampleCharacter } from '@/dev/character'
 import {
   LEFT,
@@ -9,6 +10,7 @@ import {
   loadShare,
   loadText,
   seenMoneys,
+  isCharacter,
   others,
   progressOf,
   wallet,
@@ -31,8 +33,10 @@ describe('character page', () => {
   })
 
   it('says how much is carried, what is not known as ?', () => {
-    expect(loadText({ weight: 869.7, capacity: 1230 })).toBe(`869.7 / ${(1230).toLocaleString()}`)
-    expect(loadText({ weight: null, capacity: 2000 })).toBe(`? / ${(2000).toLocaleString()}`)
+    expect(loadText({ weight: 869.7, capacity: 1230 })).toBe(t('items.load', { weight: '869.7', capacity: (1230).toLocaleString() }))
+    expect(loadText({ weight: null, capacity: 2000 })).toBe(
+      t('items.load', { weight: t('items.loadUnknown'), capacity: (2000).toLocaleString() }),
+    )
     expect(loadText({ weight: null, capacity: null })).toBeNull()
     expect(loadText(null)).toBeNull()
     expect(loadShare({ weight: 615, capacity: 1230 })).toBe(0.5)
@@ -128,6 +132,13 @@ describe('the current character', () => {
     expect(progressOf(sampleCharacter(), all)?.id).toBe(sampleCharacter().id)
     // Not by its name: another character named the same is another one.
     expect(progressOf({ ...sampleCharacter(), id: '5', name: all[0]!.name }, all)).toBeUndefined()
+  })
+  it('is told apart from a kept one by its key alone', () => {
+    expect(isCharacter(sampleCharacter(), all[0])).toBe(true)
+    expect(isCharacter({ id: '5' }, { id: all[0]!.id })).toBe(false)
+    expect(isCharacter({ id: null }, all[0])).toBe(false)
+    expect(isCharacter(null, all[0])).toBe(false)
+    expect(isCharacter(sampleCharacter(), undefined)).toBe(false)
   })
   it('is none while its key is not told, never another character', () => {
     expect(progressOf({ ...sampleCharacter(), id: null }, all)).toBeUndefined()

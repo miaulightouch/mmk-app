@@ -62,6 +62,14 @@ export const useNamesStore = defineStore('names', () => {
   /** Item icons drawn in grey with no dye though dyeable (their colours are not known), by icon name. */
   const dyeUnknown = shallowRef(new Set<string>())
 
+  /** Icon URLs the app could not give (the client has none): not asked for again this run (`IconImg`). */
+  const brokenIcons = shallowRef(new Set<string>())
+  const iconBroken = (url: string) => {
+    if (!brokenIcons.value.has(url)) brokenIcons.value = new Set(brokenIcons.value).add(url)
+  }
+  /** `url` is an icon to show: given, and not one that failed. */
+  const iconShown = (url: string | null | undefined): url is string => !!url && !brokenIcons.value.has(url)
+
   /** Which item icons have unknown colours: asked once the icons are ready. */
   async function loadDyeUnknown() {
     dyeUnknown.value = new Set(await api.dyeUnknownIcons())
@@ -89,24 +97,29 @@ export const useNamesStore = defineStore('names', () => {
     key != null ? names.value.monsters[key] || undefined : undefined
   const companionName = (key: number | null) => (key != null ? names.value.companions[key] || undefined : undefined)
   const petName = (a: ActorView) => (a.pet ? names.value.pets[a.pet[0]] || undefined : undefined)
+  /** Anyone in a fight: by its name, its companion's, pet's or monster's, else its id with the word for one. */
   const actorName = (a: ActorView) =>
-    a.name || companionName(a.companion) || petName(a) || monsterName(a.npc) || `#${a.id}`
+    a.name || companionName(a.companion) || petName(a) || monsterName(a.npc) || t('common.actorLabel', { id: a.id })
+  /** A target hit (`ActorView.targets`): its monster's name, else its id with the word for one. */
+  const targetName = (id: number, kind: number | null | undefined) =>
+    monsterName(kind) || t('common.actorLabel', { id })
   const zoneName = (key: number | null | undefined) => (key != null ? names.value.zones[key] || undefined : undefined)
   const skillName = (id: number) =>
     id === 0 ? t('common.dotOrOther') : id === EXTRA_SKILL ? t('common.extraDamage') : names.value.skills[id] || t('common.skillId', { id })
   const jobName = (a: ActorView) =>
     a.job != null ? names.value.jobs[a.job] || undefined : a.companion != null ? t('common.npc') : a.pet ? t('common.pet') : undefined
   const buffName = (key: number) => names.value.buffs[key] || t('common.effectLabel', { key })
-  /** Status effects the game does not show, as a set (kept out of what was on a target). */
+  /** Status effects whose icon the game hides, as a set (shown without one). */
   const hiddenBuffs = computed(() => new Set(names.value.hiddenBuffs))
   const skillSlot = (id: number) => names.value.slots[id]
   const skillIcon = (id: number) => {
     const n = iconsReady.value ? names.value.skillIcons[id] : undefined
     return n ? iconUrl('skill', n) : undefined
   }
-  /** A status effect's icon: a rune's own for the effects a rune puts on, else the one the game shows it with. */
+  /** A status effect's icon: a rune's own for the effects a rune puts on, else the one the game shows it with; none
+   * for one whose icon the game hides. */
   const effectIcon = (key: number) => {
-    const i = iconsReady.value ? iconOfEffect(names.value, key) : null
+    const i = iconsReady.value ? iconOfEffect(names.value, key, hiddenBuffs.value) : null
     return i ? iconUrl(i.kind, i.name) : undefined
   }
   const jobIcon = (a: ActorView) => {
@@ -117,6 +130,9 @@ export const useNamesStore = defineStore('names', () => {
   return {
     names,
     iconsReady,
+    brokenIcons,
+    iconBroken,
+    iconShown,
     dyeUnknown,
     loadDyeUnknown,
     load,
@@ -124,6 +140,7 @@ export const useNamesStore = defineStore('names', () => {
     standing,
     monsterName,
     actorName,
+    targetName,
     zoneName,
     skillName,
     jobName,

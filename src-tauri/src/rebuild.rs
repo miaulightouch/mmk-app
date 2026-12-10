@@ -113,12 +113,22 @@ fn app_dir() -> Option<PathBuf> {
 
 /// Run `--rebuild`: the exit code.
 pub fn main(a: Args) -> i32 {
-    let _ = std::fs::create_dir_all(&a.out);
-    let mut log = std::fs::File::create(a.out.join("rebuild.log")).ok();
+    // Every line goes to stderr; rebuild.log is a copy, and a copy that cannot be kept is said there once.
+    let path = a.out.join("rebuild.log");
+    let mut log = std::fs::create_dir_all(&a.out)
+        .and_then(|()| std::fs::File::create(&path))
+        .map_err(|e| eprintln!("rebuild: {}: {e}", path.display()))
+        .ok();
     let mut say = |line: &str| {
         eprintln!("{line}");
-        if let Some(f) = log.as_mut() {
-            let _ = writeln!(f, "{line}");
+        if let Some(f) = log.as_mut()
+            && let Err(e) = writeln!(f, "{line}")
+        {
+            eprintln!(
+                "rebuild: {}: {e}; the lines from here are on stderr only",
+                path.display()
+            );
+            log = None;
         }
     };
     match run(&a, &mut say) {
@@ -309,6 +319,8 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
                 // As the app restarts: the fight going on is saved and closed, and a new core takes over who is
                 // who as the last one left it (world.pb) when that is recent enough. It tells the zone again once
                 // the game's connection shows it is the same one; until then, as live, the zone is not known.
+                // Capturing stops first, as when the app quits: the core hands over what it held back.
+                dec.ask(request::Kind::StopCapture(v1::StopCapture {}))?;
                 let got = tracker.lock().apply(rx.try_iter(), &mut news);
                 keep(&mut store, &tracker, got);
                 let world = dec
@@ -335,6 +347,10 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
             return Err(e);
         }
     }
+    // The last recording ends as capturing does: the core hands over what it held back.
+    dec.ask(request::Kind::StopCapture(v1::StopCapture {}))?;
+    let got = tracker.lock().apply(rx.try_iter(), &mut news);
+    keep(&mut store, &tracker, got);
     let got = tracker.lock().finish();
     keep(&mut store, &tracker, got);
     Tracker::disconnect(&dec);

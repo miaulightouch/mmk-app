@@ -8,7 +8,7 @@ import { host, N, t, type Key } from '@/lib/i18n'
 import { dismissProblems, problems } from '@/lib/report'
 import { useAppStore } from '@/stores/app'
 import { useNamesStore } from '@/stores/names'
-import type { EngineState } from '@/types'
+import type { EngineState, WarningKind } from '@/types'
 
 const app = useAppStore()
 const s = computed(() => app.status)
@@ -17,6 +17,14 @@ const latency = computed(() =>
   s.value.latencyMaxMs ? `${s.value.latencyAvgMs!.toFixed(1)} / ${s.value.latencyMaxMs.toFixed(1)} ms` : '—',
 )
 const u = computed(() => s.value.usage)
+const WARN_TEXT: Record<WarningKind, Key> = {
+  recording: N('status.warnRecording'),
+  stalled: N('status.warnStalled'),
+  unreadable: N('status.warnUnreadable'),
+  drifted: N('status.warnDrifted'),
+}
+/** What is wrong while capturing goes on, in words. */
+const warnings = computed(() => (s.value.warnings ?? []).map((w) => t(WARN_TEXT[w.kind], { detail: w.detail })))
 /** The latest failure of something the user asked for (`report(where, { show: true })`), until dismissed. */
 const problem = computed(() => problems.value.at(-1))
 /** What it says: "failed:" and the error as it came (a host's error key read in the language shown). */
@@ -72,7 +80,9 @@ const profileName = computed(() => (s.value.profile?.known && s.value.profile.na
 const rows = computed(() => {
   const out: [string, string][] = [[t('status.status'), stateTitle.value]]
   if (profileName.value) out.push([t('status.account'), profileName.value])
+  for (const w of warnings.value) out.push([t('status.status'), w])
   if (loss.value) out.push([t('status.packetLoss'), LOSS_TEXT.value])
+  if (s.value.unreadable) out.push([t('status.unreadable'), String(s.value.unreadable)])
   out.push([t('status.captureLatency'), `${LATENCY_TEXT.value}${t('common.colon')}${latency.value}`])
   if (unreadStart.value) out.push([t('status.gameData'), t('status.unreadStart', { kinds: unreadStart.value })])
   if (u.value) out.push(['CPU', cpuText.value!], ['RAM', ramText.value!])
@@ -128,6 +138,7 @@ const rows = computed(() => {
         <span inline-flex items-center gap-1 shrink-0 text-text :title="stateTitle"><span size-2 rounded-full :class="DOT[s.state]"></span>{{ stateText }}</span>
         <span v-if="profileName" min-w-0 truncate text-text data-account>{{ profileName }}</span>
         <span v-if="s.state === 'error' && s.error" min-w-0 truncate text-bad>{{ host(s.error) }}</span>
+        <span v-for="w in warnings" :key="w" min-w-0 truncate text-warn font-bold data-warning :title="w">⚠ {{ w }}</span>
         <span v-if="unreadStart" class="text-warn" shrink-0 data-unread-start :title="t('status.unreadStart', { kinds: unreadStart })">⚠ {{ t('status.unreadStartShort') }}</span>
         <span v-if="loss" :title="LOSS_TEXT">
           {{ t('status.packetLoss') }} <b font-mono font-medium text-text>{{ fmt(s.dropped || 0) }} / {{ fmt(s.gaps || 0) }}</b>

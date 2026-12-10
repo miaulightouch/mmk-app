@@ -67,6 +67,6 @@ describe('guild choice', () => {
   it('names a guild by its name, else says it is unknown', () => {
     expect(guildLabel({ id: '7', name: 'A' }, '?')).toBe('A')
     expect(guildLabel({ id: '0', name: '' }, '?')).toBe('?')
-    expect(guildLabel({ id: '7', name: '' }, '?')).toBe('#7')
+    expect(guildLabel({ id: '7', name: '' }, '?')).toBe('公會 7')
   })
 })

@@ -19,6 +19,8 @@ import { useTabSwipe } from '@/lib/tabSwipe'
 import { useBarterStore } from '@/stores/barter'
 import { useNamesStore } from '@/stores/names'
 import { useProgressStore } from '@/stores/progress'
+import CharacterPicker from '@/components/CharacterPicker.vue'
+import { usePickedCharacter } from '@/lib/pickedCharacter'
 
 const store = useProgressStore()
 const names = useNamesStore()
@@ -26,9 +28,8 @@ onMounted(() => void store.load())
 const now = ref(Date.now() / 1000)
 useIntervalFn(() => (now.value = Date.now() / 1000), 30_000)
 
-const pick = ref<string | null>(null)
 const chars = computed(() => store.progress.characters)
-const char = computed(() => chars.value.find((c) => c.name === pick.value) ?? chars.value[0])
+const { pick, char } = usePickedCharacter(chars)
 
 /** Product keys followed, the shops' order (keys), and how they are laid out. */
 const { tracked, order, byArea } = storeToRefs(useBarterStore())
@@ -56,14 +57,15 @@ useTabSwipe(page, ['shops', 'needs'] as const, tab, () => !wide.value)
 /** Shops differ in height, so they flow down columns (up to three, each at least 16rem: with the materials' column, four in all) and fill each other's gaps. */
 const FLOW = { columns: '16rem 3', columnGap: '0.5rem' }
 
-const title = (r: BarterRow) => (r.item || t('common.nameUnknown')) + (r.amount > 1 ? ` ×${r.amount}` : '')
+const title = (r: BarterRow) =>
+  r.amount > 1 ? t('common.countOf', { name: r.item || t('common.nameUnknown'), n: r.amount }) : r.item || t('common.nameUnknown')
 function hint(r: BarterRow) {
   const limit = !r.limit
     ? t('barter.noLimit')
     : r.scope === 'account'
       ? t('barter.limitPerAccount', { n: r.limit })
       : t('barter.limitPerCharacter', { n: r.limit })
-  return [`${r.priceItem} ×${r.price}`, limit, r.conditional ? t('barter.conditionNote') : ''].filter(Boolean).join(t('common.sep'))
+  return [t('common.countOf', { name: r.priceItem, n: r.price }), limit, r.conditional ? t('barter.conditionNote') : ''].filter(Boolean).join(t('common.sep'))
 }
 const cycle = (x: ShopStock) => (x.shop.cycle === 'weekly' ? t('common.weekly') : t('common.daily'))
 const untrack = (key: number) => (tracked.value = tracked.value.filter((k) => k !== key))
@@ -106,18 +108,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
       {{ t('common.noCharacterData') }}
     </p>
     <template v-else>
-      <div flex flex-wrap items-center gap-1.5>
-        <button
-          v-for="c in chars"
-          :key="c.name"
-          class="btn"
-          :class="c.name === char.name ? 'border-accent text-accent' : ''"
-          :aria-pressed="c.name === char.name"
-          @click="pick = c.name"
-        >
-          {{ c.name }}
-        </button>
-      </div>
+      <CharacterPicker :chars="chars" :picked="char.id" @pick="pick = $event" />
 
       <!-- Nothing followed yet: say what the page is for, and the way in. -->
       <div v-if="!stocks.length" flex-1 grid place-items-center data-empty>
@@ -304,7 +295,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
                           <Tag v-if="r.conditional">{{ t('barter.condition') }}</Tag>
                         </span>
                         <span flex items-center gap-1 class="hint"
-                          ><GameIcon kind="item" :name="r.priceIcon" :size="14" />{{ r.priceItem }} ×{{ r.price }}</span
+                          ><GameIcon kind="item" :name="r.priceIcon" :size="14" />{{ t('common.countOf', { name: r.priceItem, n: r.price }) }}</span
                         >
                       </span>
                       <span

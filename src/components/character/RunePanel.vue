@@ -71,6 +71,7 @@ const heldRows = computed(() => [...props.held].filter((h) => h.count > 0).sort(
 // Suggestions, from the latest saved fights.
 const hits = ref<HitView[] | null>(null)
 const fights = ref(0)
+const crit = ref<number | null>(null)
 const loading = ref(false)
 async function load() {
   if (loading.value) return
@@ -79,6 +80,7 @@ async function load() {
     const r = await recentOwnHits()
     hits.value = r.hits
     fights.value = r.fights
+    crit.value = r.crit
   } catch (e) {
     // Shown as no suggestions; what failed is said in the status bar.
     report('recentOwnHits', { show: true })(e)
@@ -91,7 +93,7 @@ onMounted(load)
 const CONF: Record<Confidence, Key> = { mid: N('character.confidenceMedium'), low: N('character.confidenceLow') }
 const tips = computed(() => {
   if (!hits.value) return []
-  return suggest(props.gear, sockets.value, props.held, hits.value)
+  return suggest(props.gear, sockets.value, props.held, hits.value, crit.value)
     .filter((s) => s.change > 0.0005)
     .slice(0, 5)
 })
