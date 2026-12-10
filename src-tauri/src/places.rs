@@ -20,7 +20,8 @@ struct Learned {
     zone: u32,
     x: f32,
     y: f32,
-    /// Visits it was seen at this spot in a row (the core tells a place once per visit to a zone).
+    /// Visits it was seen at this spot in a row (once per visit to a zone, however often it is told on one: the
+    /// core tells it again when its position differs by any amount).
     seen: u32,
     /// Times it was seen to have moved, ever.
     moves: u32,
@@ -114,7 +115,14 @@ impl Places {
             }
             return false;
         }
-        self.here.insert(name.to_string(), PlaceSpot { zone, x, y });
+        // Counted once per visit: later sightings on this visit only say where it stands now.
+        if self
+            .here
+            .insert(name.to_string(), PlaceSpot { zone, x, y })
+            .is_some()
+        {
+            return false;
+        }
         let changed = match self.learned.get_mut(name) {
             None => {
                 self.learned.insert(
@@ -285,6 +293,22 @@ mod tests {
     }
 
     #[test]
+    fn one_visit_counts_once_however_often_it_is_told() {
+        let mut p = Places::default();
+        let none = HashMap::new();
+        // Told twice on one visit with slightly different positions (the core tells each change).
+        assert!(p.seen(7, "Nerys", 1.0, 2.0));
+        assert!(!p.seen(7, "Nerys", 1.2, 2.0));
+        assert!(!p.seen(7, "Nerys", 1.4, 2.1));
+        assert_eq!(p.learned["Nerys"].seen, 1);
+        // Shown where it stands now on this visit.
+        assert_eq!(p.merged(&none)["Nerys"].x, 1.4);
+        p.visit();
+        // One visit is not enough to go by.
+        assert!(!p.merged(&none).contains_key("Nerys"));
+    }
+
+    #[test]
     fn a_bad_file_that_cannot_be_moved_aside_is_not_written_over() {
         let dir = std::env::temp_dir().join(format!("mmk-places-stuck-{}", std::process::id()));
         // A folder (with something in it) where the bad file would go: the move fails.
@@ -313,6 +337,7 @@ mod tests {
         p.attach(path.clone(), HashMap::new());
         assert!(dir.join("places-tw.json.bad").exists());
         p.seen(7, "Nerys", 1.0, 2.0);
+        p.visit();
         p.seen(7, "Nerys", 1.0, 2.0);
         // The file is written in the background, the latest copy last.
         let mut kept = None;
