@@ -1,12 +1,12 @@
 <script setup lang="ts">
 // The UI's icons, all SVG. `label` names it for screen readers; without one it is decoration.
-const props = defineProps<{ name: IconName; size?: number; label?: string }>()
+const props = defineProps<{ name: GlyphName; size?: number; label?: string }>()
 // In rem: the icons scale with the page zoom (lib/zoom.ts), as the text beside them does.
 const rem = `${(props.size ?? 16) / 16}rem`
 </script>
 
 <script lang="ts">
-export type IconName =
+export type GlyphName =
   | 'meter'
   | 'analysis'
   | 'hide'
@@ -132,7 +132,7 @@ const ICONS = {
   window: [{ d: 'M4 5h16v14H4ZM4 9.5h16M7 7.2h.01', stroke: 1.9 }],
   desktop: [{ d: 'M3 5h18v11H3ZM9 20h6M12 16v4', stroke: 1.9 }],
   phone: [{ d: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM11 18h2', stroke: 1.9 }],
-} satisfies Record<IconName, Part[]>
+} satisfies Record<GlyphName, Part[]>
 </script>
 
 <template>

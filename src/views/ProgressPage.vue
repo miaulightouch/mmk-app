@@ -5,7 +5,8 @@
 // Missions that need a membership are marked, and can be left out. When it was last heard goes in the top bar.
 import { useIntervalFn } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { accountMemberships, missionList, until, type Kind } from '@/lib/missions'
+import { missionView, until, type Kind } from '@/lib/missions'
+import { useProgressNow } from '@/stores/progressNow'
 import { abyssWeek, blackHoles, raidRows, summonBarrier } from '@/lib/records'
 import { iconUrl } from '@/lib/backend'
 import PageMeta from '@/components/PageMeta.vue'
@@ -18,6 +19,8 @@ import { when } from '@/lib/format'
 import { N, t, type Key } from '@/lib/i18n'
 import { useNarrow } from '@/lib/media'
 import { useTabSwipe } from '@/lib/tabSwipe'
+import CharacterPicker from '@/components/CharacterPicker.vue'
+import { usePickedCharacter } from '@/lib/pickedCharacter'
 
 // Tiles, three to a line, every one as tall as the tallest; or, in a card too small for them, lines of a bar each.
 const GRID = 'px-3 pb-3 grid grid-cols-3 auto-rows-fr gap-2'
@@ -103,7 +106,6 @@ onMounted(() => void store.load())
 const now = ref(Date.now() / 1000)
 useIntervalFn(() => (now.value = Date.now() / 1000), 30_000)
 
-const pick = ref<string | null>(null)
 /** On a phone one card shows at a time, picked by its tab; wider, they all show side by side as they fit. */
 const TABS = [
   { key: 'daily', title: N('common.daily') },
@@ -121,20 +123,16 @@ const noMembership = computed({
   set: (v: boolean) => void prefs.setPrefs({ hideMembershipMissions: v }),
 })
 const chars = computed(() => store.progress.characters)
-const char = computed(() => chars.value.find((c) => c.name === pick.value) ?? chars.value[0])
+const { pick, char } = usePickedCharacter(chars)
 
-/** The account's, from whichever character told them last. */
-const memberships = computed(() => accountMemberships(chars.value))
+/** How the picked character's missions stand now, by the game's rules (worked out by the app). */
+const standing = useProgressNow()
+const charNow = computed(() => standing.of(char.value?.id))
 
 /** Some mission needs a membership the account does not have: only then can they be left out. */
 const lacking = computed(() => {
-  const c = char.value
-  if (!c) return false
-  return KINDS.some((k) =>
-    missionList(c, k.kind, names.names.missions, now.value, { memberships: memberships.value }).rows.some(
-      (m) => m.locked,
-    ),
-  )
+  const c = charNow.value
+  return !!c && KINDS.some((k) => c[k.kind].rows.some((m) => m.locked))
 })
 
 const KINDS: { kind: Kind; title: Key }[] = [
@@ -143,13 +141,11 @@ const KINDS: { kind: Kind; title: Key }[] = [
 ]
 const lists = computed(() => {
   const c = char.value
-  if (!c) return []
+  const cn = charNow.value
+  if (!c || !cn) return []
   return KINDS.map((k) => ({
     ...k,
-    list: missionList(c, k.kind, names.names.missions, now.value, {
-      noMembership: lacking.value && noMembership.value,
-      memberships: memberships.value,
-    }),
+    list: missionView(cn[k.kind], names.names.missions, lacking.value && noMembership.value),
     milestones: k.kind === 'daily' ? c.dailyMilestones : c.weeklyMilestones,
   })).map((l) => ({ ...l, breakAt: membershipBreak(l.list.rows) }))
 })
@@ -180,8 +176,10 @@ const records = computed(() => {
   if (!c || !r) return null
   const n = names.names
   // Past a reset the character has not been on since: what was done before it does not count.
-  const daily = c.dailyReset > 0 && now.value >= c.dailyReset
-  const weekly = c.weeklyReset > 0 && now.value >= c.weeklyReset
+  const cn = charNow.value
+  if (!cn) return null
+  const daily = cn.daily.stale
+  const weekly = cn.weekly.stale
   return {
     raids: raidRows(r, n, now.value),
     abyss: abyssWeek(r, n, now.value, weekly),
@@ -223,22 +221,12 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
       {{ t('common.noMissionData') }}
     </p>
     <template v-else>
-      <div flex flex-wrap items-center gap-1.5>
-        <button
-          v-for="c in chars"
-          :key="c.name"
-          class="btn"
-          :class="c.name === char.name ? 'border-accent text-accent' : ''"
-          :aria-pressed="c.name === char.name"
-          @click="pick = c.name"
-        >
-          {{ c.name }}
-        </button>
+      <CharacterPicker :chars="chars" :picked="char.id" @pick="pick = $event">
         <label v-if="lacking" ml-auto flex items-center gap-2 text-xs text-muted cursor-pointer data-hide-membership>
           {{ t('settings.progress.hideMembership') }}
           <Toggle v-model="noMembership" :label="t('settings.progress.hideMembership')" />
         </label>
-      </div>
+      </CharacterPicker>
       <PageMeta data-updated>{{ t('common.lastUpdated', { time: when(char.updated) }) }}</PageMeta>
       <div class="tab-bar bleed-page sm:hidden" shrink-0 role="tablist" data-tabs>
         <button
@@ -285,7 +273,8 @@ watch([() => store.progress, pick, noMembership, tab], refitAll, { deep: true })
                 :title="m.title"
                 :hint="m.description"
                 :count="m.count"
-                :goal="m.goal"
+                :goal="m.goal ?? 0"
+                :label="m.goal === null ? t('progress.goalUnknown', { count: m.count }) : undefined"
                 :rewarded="m.rewarded"
                 :membership="m.membership || undefined"
                 :locked="m.locked"

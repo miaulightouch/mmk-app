@@ -65,13 +65,16 @@ export function swapRatio(
   remove: Sum,
   add: Sum,
   gear: Sum = {},
+  crit: number | null = null,
 ): { ratio: number; used: number } {
   const d = (k: GearEffectKind) => (add[k] ?? 0) - (remove[k] ?? 0)
   const eligible = hits.filter((h) => h.calc && h.amount > 0 && !h.tags.includes('dot'))
   if (!eligible.length) return { ratio: 1, used: 0 }
+  // A critical hit's multiplier is the core's (`HitLog.crit`), the one the receipts were worked out with. Without it
+  // what a change of crit rate or crit damage does cannot be worked out: no figure, rather than one from a guess.
+  if (crit == null && (d('critRate') || d('critDamage'))) return { ratio: 1, used: 0 }
+  const critFactor = crit ?? 1
   // Crit rate as seen in the hits (a swap changes the expected share, not the hits that were rolled).
-  const critOf = (h: HitView) => h.calc!.steps.find((s) => s.kind === 'crit')?.factor ?? 0
-  const critFactor = eligible.map(critOf).find((f) => f > 1) ?? 2.4
   const crits = eligible.filter((h) => h.crit).length
   const rate = crits / eligible.length
   let before = 0
@@ -119,6 +122,7 @@ export function suggest(
   sockets: Record<number, Socketable | undefined>,
   held: readonly { key: number; count: number }[],
   hits: readonly HitView[],
+  crit: number | null,
 ): Suggestion[] {
   const out: Suggestion[] = []
   const free = new Map(held.map((h) => [h.key, h.count]))
@@ -131,7 +135,7 @@ export function suggest(
         const add = sumEffects(sockets[to]?.effects ?? [])
         const kinds = new Set([...Object.keys(add), ...Object.keys(remove)]) as Set<GearEffectKind>
         if (!kinds.size) continue
-        const { ratio, used } = swapRatio(hits, remove, add, all)
+        const { ratio, used } = swapRatio(hits, remove, add, all, crit)
         if (!used || Math.abs(ratio - 1) < 0.0005) continue
         out.push({
           slot: g.slot,

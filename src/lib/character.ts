@@ -1,6 +1,6 @@
 // What the character page shows of our character (views/CharacterPage.vue): its gear in two columns as the game lays
 // it out around the character, and how much it carries.
-import { N, type Key } from '@/lib/i18n'
+import { N, t, type Key } from '@/lib/i18n'
 import type {
   Character,
   CharacterProgress,
@@ -12,9 +12,18 @@ import type {
   Rarity,
 } from '@/types'
 
+/** Whether the kept character `kept` is `c` (the one the game tells of now): by its key, never its name; not while
+ * `c`'s key is not told. */
+export function isCharacter(
+  c: Pick<Character, 'id'> | null | undefined,
+  kept: Pick<CharacterProgress, 'id'> | null | undefined,
+) {
+  return c?.id != null && kept?.id === c.id
+}
+
 /** `c`'s entry among the characters kept, by its key: none while its key is not told (never another's). */
 export function progressOf(c: Character | null | undefined, all: CharacterProgress[]) {
-  return c?.id != null ? all.find((x) => x.id === c.id) : undefined
+  return all.find((x) => isCharacter(c, x))
 }
 
 /** The gear's two columns, top to bottom. */
@@ -49,12 +58,14 @@ export function others(c: Character | null): Gear[] {
 const num = (x: number, digits: number) =>
   x.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: digits })
 
-/** "869.7 / 1,230", with what is not known as "?"; null if neither is. */
+/** "869.7 / 1,230" (items.load), with what is not known as items.loadUnknown; null if neither is known. */
 export function loadText(l: Load | null | undefined): string | null {
   if (!l || (l.weight == null && l.capacity == null)) return null
-  const w = l.weight == null ? '?' : num(l.weight, 1)
-  const c = l.capacity == null ? '?' : num(l.capacity, 1)
-  return `${w} / ${c}`
+  const unknown = t('items.loadUnknown')
+  return t('items.load', {
+    weight: l.weight == null ? unknown : num(l.weight, 1),
+    capacity: l.capacity == null ? unknown : num(l.capacity, 1),
+  })
 }
 
 /** How full (0–1; null when not known). */
@@ -117,4 +128,3 @@ export function seenMoneys(characters: { records?: { inventory: InventoryState |
   for (const c of characters) for (const m of c.records?.inventory?.wallet ?? []) s.add(m.money)
   return [...s].sort((a, b) => a - b)
 }
-

@@ -1,17 +1,13 @@
-// The barter shops' stock as it stands now. The game tells, for each product ever bought, how many times it was
-// bought and when last; a purchase from before the cycle now running counts for nothing (the game does not
-// zero them), so what is left is the limit less those of this cycle. The cycle's start is worked out from the
-// character's reset time as the missions' (the shops' own is not known to be the same).
+// The barter shops' stock as the page shows it. What is left of each product in the cycle now running the app works
+// out by the game's rules (src-tauri/src/rules.rs, `ShopStock`); here it gets the products' names and prices, and
+// what the products still to buy cost against what is held.
 import type {
   BarterProduct,
-  BarterPurchaseState,
   BarterShop,
-  CharacterProgress,
   InventoryState,
   ItemStockState,
+  ShopStock as ShopNow,
 } from '@/types'
-
-const DAY = 86400
 
 export type BarterRow = {
   key: number
@@ -28,8 +24,9 @@ export type BarterRow = {
   priceMoney: number
   conditional: boolean
   limit: number
-  /** Times it can still be bought this cycle (`limit` if no limit is set: nothing to count). */
-  left: number
+  /** Times it can still be bought this cycle (1 if no limit is set: nothing to count; null: not known, the shop's
+   * cycle not being known). */
+  left: number | null
 }
 
 /** A shop and the products of it that are followed, with what is left of each. */
@@ -40,64 +37,33 @@ export type ShopStock = {
   reset: number
 }
 
-/** The reset after `now` that `told` (one of the character's, past or coming) leads to. */
-export function nextReset(told: number, period: number, now: number): number {
-  if (told <= 0) return 0
-  return told > now ? told : told + Math.ceil((now - told + 1) / period) * period
-}
-
-type Told = Pick<CharacterProgress, 'dailyReset' | 'weeklyReset' | 'records'>
-
-/** The latest purchase of `product` among the characters (the account's: each character is told them all at login, but
-    only when it logs in, so the one that bought last knows best). */
-function latest(chars: readonly Told[], product: number): BarterPurchaseState | undefined {
-  let best: BarterPurchaseState | undefined
-  for (const c of chars)
-    for (const p of c.records?.barter ?? [])
-      if (
-        p.product === product &&
-        (!best || p.lastBuy > best.lastBuy || (p.lastBuy === best.lastBuy && p.count > best.count))
-      )
-        best = p
-  return best
-}
-
-/** The products on sale at `now`, with what is left of them, for the character `c`; those in `only` if given.
-    A product limited per account counts the purchases of all the characters `all`. */
-export function shopStock(
-  c: Told,
-  shop: BarterShop,
-  now: number,
-  only?: ReadonlySet<number>,
-  all: readonly Told[] = [c],
-): ShopStock {
-  const period = shop.cycle === 'weekly' ? 7 * DAY : DAY
-  const reset = nextReset(shop.cycle === 'weekly' ? c.weeklyReset : c.dailyReset, period, now)
-  const from = reset > 0 ? reset - period : 0
-  const bought = new Map<number, BarterPurchaseState>((c.records?.barter ?? []).map((p) => [p.product, p]))
-  const rows = shop.products
-    .filter((p) => !only || only.has(p.key))
-    .filter((p) => !(p.start > 0 && p.start > now) && !(p.end > 0 && p.end <= now))
-    .map((p): BarterRow => {
-      const b = p.scope === 'account' ? latest([c, ...all], p.key) : bought.get(p.key)
-      const used = b && b.lastBuy >= from ? b.count : 0
-      return {
-        key: p.key,
-        item: p.item,
-        itemIcon: p.itemIcon,
-        amount: p.amount,
-        price: p.price,
-        priceItem: p.priceItem,
-        priceIcon: p.priceIcon,
-        scope: p.scope,
-        priceKey: p.priceKey,
-        priceMoney: p.priceMoney,
-        conditional: p.conditional,
-        limit: p.limit,
-        left: p.limit > 0 ? Math.max(p.limit - used, 0) : 1,
-      }
+/** `stock` (one shop's, as it stands) with its products' names and prices, of `shop`; those in `only` if given. */
+export function shopView(stock: ShopNow, shop: BarterShop, only?: ReadonlySet<number>): ShopStock {
+  const products = new Map(shop.products.map((p) => [p.key, p]))
+  const rows = stock.rows
+    .filter((x) => !only || only.has(x.key))
+    .flatMap((x): BarterRow[] => {
+      const p = products.get(x.key)
+      if (!p) return []
+      return [
+        {
+          key: p.key,
+          item: p.item,
+          itemIcon: p.itemIcon,
+          amount: p.amount,
+          price: p.price,
+          priceItem: p.priceItem,
+          priceIcon: p.priceIcon,
+          scope: p.scope,
+          priceKey: p.priceKey,
+          priceMoney: p.priceMoney,
+          conditional: p.conditional,
+          limit: p.limit,
+          left: x.left,
+        },
+      ]
     })
-  return { shop, rows, reset }
+  return { shop, rows, reset: stock.reset }
 }
 
 /** `list` with the shops named in `order` first, in that order; the others after, as they were. */
@@ -202,7 +168,9 @@ export function needs(stocks: ShopStock[], inventory: InventoryState | null | un
   const all = new Map<string, Need>()
   for (const { rows } of stocks) {
     for (const r of rows) {
-      const times = r.limit > 0 ? r.left : 1
+      // Not known what is left (the shop's cycle not known): all it can be bought, at most (the row shows it as
+      // not known).
+      const times = r.limit > 0 ? (r.left ?? r.limit) : 1
       if (times <= 0 || r.price <= 0 || (!r.priceKey && !r.priceMoney)) continue
       const kind = r.priceKey ? 'item' : 'money'
       const key = r.priceKey || r.priceMoney

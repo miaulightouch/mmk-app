@@ -5,6 +5,7 @@ import { api, listen, readOnly } from '@/lib/backend'
 import { setGameRegion, setLangPref } from '@/lib/i18n'
 import type { Config, Status } from '@/types'
 import { report } from '@/lib/report'
+import { changed } from '@/lib/changed'
 
 /** The engine's status; only its state until the app first sends one, or when the app cannot be reached. */
 export type ShownStatus = Partial<Status> & Pick<Status, 'state'>
@@ -28,23 +29,16 @@ export const useAppStore = defineStore('app', () => {
   void loadRegion()
   void listen<{ active: string }>('region', (r) => setGameRegion(r.active))
 
-  async function saveConfig(next: Config) {
-    const prev = config.value
-    const live = status.value.state === 'live'
-    const keys = ['device', 'deviceManual', 'port', 'saveCaptures', 'captureLimitBy', 'captureDays', 'captureCount', 'captureDir'] as const
-    const restart = live && keys.some((k) => next[k] !== prev?.[k])
-    await api.setConfig(next)
-    config.value = next
-    if (restart || !live) await api.startLive().catch(report('startLive', { show: true }))
+  /** Save the settings of `next` that differ from `base`, the settings the form was filled from: only those are sent,
+   * so what another page changed meanwhile stays. The app starts capture again when it has to. */
+  async function saveConfig(next: Config, base: Config | null) {
+    config.value = await api.setConfig(changed(base, next))
   }
 
   /** The app's language, kept at once (the settings page's form holds the rest until saved). */
   async function setLanguage(language: Config['language']) {
-    const prev = config.value
-    if (!prev || prev.language === language) return
-    const next = { ...prev, language }
-    await api.setConfig(next)
-    config.value = next
+    if (!config.value || config.value.language === language) return
+    config.value = await api.setConfig({ language })
   }
 
   return { status, config, admin, saveConfig, setLanguage }

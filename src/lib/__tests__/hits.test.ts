@@ -20,6 +20,9 @@ const log: HitLog = {
     { entity: 1, caster: 1, key: 70, from: 8, to: null, fromSeq: 25, toSeq: null, before: false, stacks: [[8, 1, 25]] },
   ],
   hasEffects: true,
+  hitsLeftOut: 0,
+  effectsLeftOut: 0,
+  crit: null,
 }
 const names: Record<number, string> = { 50: '計數', 51: '計數', 52: '新的', 60: '舊的', 61: '內部', 70: '效果甲' }
 const nameOf = (k: number) => names[k] ?? String(k)
@@ -31,15 +34,19 @@ describe('hit causes', () => {
   })
 
   it('lists what was on the target before the hit, one row a name, ours first', () => {
-    expect(effectsAt(log, 9, big, new Set([1]), nameOf, new Set([61]))).toEqual([{ key: 50, name: '計數', stacks: 25, count: 2, mine: true, on: 8, endedBy: true }])
-    expect(effectsAt(log, 1, big, new Set([1]), nameOf, new Set())).toEqual([{ key: 70, name: '效果甲', stacks: 1, count: 1, mine: true, on: 2, endedBy: false }])
+    // 61 is one whose icon the game hides: listed all the same (that flag is about the icon only).
+    expect(effectsAt(log, 9, big, new Set([1]), nameOf)).toEqual([
+      { key: 50, name: '計數', stacks: 25, count: 2, mine: true, on: 8, endedBy: true },
+      { key: 61, name: '內部', stacks: 1, count: 1, mine: false, on: 10, endedBy: false },
+    ])
+    expect(effectsAt(log, 1, big, new Set([1]), nameOf)).toEqual([{ key: 70, name: '效果甲', stacks: 1, count: 1, mine: true, on: 2, endedBy: false }])
   })
 
   it('counts what was on before the fight for its first hit (both at place 0)', () => {
     const first: HitView = { ...hit(0, 5), seq: 0 }
-    const l: HitLog = { hits: [first], effects: [{ entity: 9, caster: 1, key: 70, from: -3, to: null, fromSeq: 0, toSeq: null, before: true, stacks: [[-3, 2, 0]] }], hasEffects: true }
-    expect(effectsAt(l, 9, first, new Set([1]), nameOf, new Set())).toEqual([{ key: 70, name: '效果甲', stacks: 2, count: 1, mine: true, on: 3, endedBy: false }])
-    expect(effectsAt({ ...l, effects: [{ ...l.effects[0]!, before: false }] }, 9, first, new Set([1]), nameOf, new Set())).toEqual([])
+    const l: HitLog = { hits: [first], effects: [{ entity: 9, caster: 1, key: 70, from: -3, to: null, fromSeq: 0, toSeq: null, before: true, stacks: [[-3, 2, 0]] }], hasEffects: true, crit: null, hitsLeftOut: 0, effectsLeftOut: 0 }
+    expect(effectsAt(l, 9, first, new Set([1]), nameOf)).toEqual([{ key: 70, name: '效果甲', stacks: 2, count: 1, mine: true, on: 3, endedBy: false }])
+    expect(effectsAt({ ...l, effects: [{ ...l.effects[0]!, before: false }] }, 9, first, new Set([1]), nameOf)).toEqual([])
   })
 
   it('lists what came in the five seconds before, uses first at a time', () => {
@@ -70,6 +77,9 @@ describe('stacks used up', () => {
       { entity: 9, caster: 2, key: 6, from: 1, to: null, fromSeq: 12, toSeq: null, before: false, stacks: [[1, 3, 12], [4, 1, 40]] },
     ],
     hasEffects: true,
+    hitsLeftOut: 0,
+    effectsLeftOut: 0,
+    crit: null,
   }
   const mine = new Set([1])
 

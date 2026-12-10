@@ -20,7 +20,8 @@ struct Learned {
     zone: u32,
     x: f32,
     y: f32,
-    /// Visits it was seen at this spot in a row (the core tells a place once per visit to a zone).
+    /// Visits it was seen at this spot in a row (once per visit to a zone, however often it is told on one: the
+    /// core tells it again when its position differs by any amount).
     seen: u32,
     /// Times it was seen to have moved, ever.
     moves: u32,
@@ -44,7 +45,7 @@ pub struct Places {
     /// Sightings of shipped places somewhere else than shipped.
     pub drift: u32,
     /// The latest to be written, and whether a writer is at it (one at a time, so an older copy never lands last).
-    writing: std::sync::Arc<parking_lot::Mutex<(Option<Vec<u8>>, bool)>>,
+    writing: crate::fs::Pending,
 }
 
 impl Places {
@@ -53,7 +54,7 @@ impl Places {
     pub fn attach(&mut self, path: PathBuf, shipped: HashMap<String, PlaceSpot>) {
         self.shipped = shipped;
         // Only written to once what is there was taken in or moved aside: never written over unread.
-        let writable = match std::fs::read(&path) {
+        let writable = match crate::fs::read_file(&path) {
             Ok(b) => match serde_json::from_slice::<HashMap<String, Learned>>(&b) {
                 Ok(kept) => {
                     for (k, v) in kept {
@@ -114,7 +115,14 @@ impl Places {
             }
             return false;
         }
-        self.here.insert(name.to_string(), PlaceSpot { zone, x, y });
+        // Counted once per visit: later sightings on this visit only say where it stands now.
+        if self
+            .here
+            .insert(name.to_string(), PlaceSpot { zone, x, y })
+            .is_some()
+        {
+            return false;
+        }
         let changed = match self.learned.get_mut(name) {
             None => {
                 self.learned.insert(
@@ -166,32 +174,7 @@ impl Places {
             Ok(b) => b,
             Err(e) => return log::warn(format_args!("places: {e}")),
         };
-        let mut w = self.writing.lock();
-        w.0 = Some(b);
-        if w.1 {
-            return;
-        }
-        w.1 = true;
-        drop(w);
-        let writing = self.writing.clone();
-        std::thread::spawn(move || {
-            loop {
-                let Some(b) = ({
-                    let mut w = writing.lock();
-                    let b = w.0.take();
-                    w.1 = b.is_some();
-                    b
-                }) else {
-                    return;
-                };
-                if let Err(e) = crate::fs::write_atomic(&path, &b) {
-                    log::warn(format_args!(
-                        "places: could not keep {}: {e}",
-                        path.display()
-                    ));
-                }
-            }
-        });
+        crate::fs::write_latest(&self.writing, &path, b, "places");
     }
 
     /// The places the core ships with, and those seen that it lacks.
@@ -285,6 +268,22 @@ mod tests {
     }
 
     #[test]
+    fn one_visit_counts_once_however_often_it_is_told() {
+        let mut p = Places::default();
+        let none = HashMap::new();
+        // Told twice on one visit with slightly different positions (the core tells each change).
+        assert!(p.seen(7, "Nerys", 1.0, 2.0));
+        assert!(!p.seen(7, "Nerys", 1.2, 2.0));
+        assert!(!p.seen(7, "Nerys", 1.4, 2.1));
+        assert_eq!(p.learned["Nerys"].seen, 1);
+        // Shown where it stands now on this visit.
+        assert_eq!(p.merged(&none)["Nerys"].x, 1.4);
+        p.visit();
+        // One visit is not enough to go by.
+        assert!(!p.merged(&none).contains_key("Nerys"));
+    }
+
+    #[test]
     fn a_bad_file_that_cannot_be_moved_aside_is_not_written_over() {
         let dir = std::env::temp_dir().join(format!("mmk-places-stuck-{}", std::process::id()));
         // A folder (with something in it) where the bad file would go: the move fails.
@@ -313,6 +312,7 @@ mod tests {
         p.attach(path.clone(), HashMap::new());
         assert!(dir.join("places-tw.json.bad").exists());
         p.seen(7, "Nerys", 1.0, 2.0);
+        p.visit();
         p.seen(7, "Nerys", 1.0, 2.0);
         // The file is written in the background, the latest copy last.
         let mut kept = None;

@@ -8,7 +8,7 @@ use crate::character::{
 };
 use crate::chat::{ChatGuild, ChatGuilds, ChatHeard, ChatLine, ChatPage, ChatQuery, ChatRegion};
 use crate::dev::{DevRecording, DevReplayInfo};
-use crate::engine::{State, Status};
+use crate::engine::{State, Status, Warn, WarnKind};
 use crate::ext::ExtEvent;
 use crate::game::{
     AbyssDifficulty, AbyssGroupInfo, AbyssSchedule, AbyssStageInfo, AlteringItem, ArbeitDifficulty,
@@ -36,8 +36,12 @@ use crate::progress::{
 };
 use crate::push::{PushStatus, SubKeys, Subscription};
 use crate::replay::ReplayFrame;
+use crate::rules::{
+    ArbeitBoard, ArbeitRow, CharacterNow, MissionKind, MissionList, MissionRow, ObjectiveRow,
+    Piece, ProductLeft, ProgressNow, QuestFilter, QuestPhase, QuestRow, ShopStock,
+};
 use crate::sysstat::Usage;
-use crate::update::UpdateState;
+use crate::update::UpdaterState;
 use crate::web::{Access, AccessUrl, Update};
 use crate::{
     BarterTrack, BuildInfo, CloseAction, Config as AppConfig, CoreBuild, DeviceInfo, Language,
@@ -46,7 +50,7 @@ use crate::{
 use mmk_ext::host::{
     HookInfo, Info as ExtensionInfo, Order as HookOrder, Page as ExtensionPage, Ui as ExtensionUi,
 };
-use mmk_meter::calc::{CalcSource, CalcStep, HitCalc, StepKind};
+use mmk_meter::calc::{CalcGap, CalcSource, CalcStep, HitCalc, StepKind};
 use mmk_meter::hits::{EffectSpan, HitLog, HitView};
 use mmk_meter::view::{
     ActorSeries, ActorView, FightSummary, MeterView, Role, SkillSeries, SkillView, TimelineDetail,
@@ -82,6 +86,7 @@ fn generate() -> String {
         FightSummary,
         HitView,
         HitCalc,
+        CalcGap,
         CalcStep,
         StepKind,
         CalcSource,
@@ -90,6 +95,8 @@ fn generate() -> String {
         Usage,
         State,
         Status,
+        Warn,
+        WarnKind,
         AppConfig,
         RegionInfo,
         ProfileInfo,
@@ -180,6 +187,20 @@ fn generate() -> String {
         QuestObjectiveState,
         QuestKind,
         QuestStatus,
+        ProgressNow,
+        CharacterNow,
+        MissionKind,
+        MissionList,
+        MissionRow,
+        ShopStock,
+        ProductLeft,
+        QuestRow,
+        ObjectiveRow,
+        QuestPhase,
+        QuestFilter,
+        ArbeitBoard,
+        ArbeitRow,
+        Piece,
         ChatLine,
         ChatQuery,
         ChatPage,
@@ -194,7 +215,7 @@ fn generate() -> String {
         RuneEnhanceStep,
         EnhanceMaterial,
         Character,
-        UpdateState,
+        UpdaterState,
         BuildInfo,
         CoreBuild,
         ReplayFrame,
@@ -246,6 +267,18 @@ fn generate() -> String {
         "DEFAULT_CONFIG",
         ": Config",
         serde_json::to_string_pretty(&AppConfig::default()).unwrap(),
+    );
+    value(
+        "Display preferences until the app has some (`units` aside: until chosen, the UI follows the language's).",
+        "DEFAULT_PREFS",
+        ": Prefs",
+        serde_json::to_string_pretty(&Prefs::default()).unwrap(),
+    );
+    value(
+        "The barter page's choices until the account in use has some.",
+        "DEFAULT_BARTER",
+        ": BarterTrack",
+        serde_json::to_string_pretty(&BarterTrack::default()).unwrap(),
     );
     out
 }

@@ -8,13 +8,13 @@ import DyeUnknownMark from '@/components/character/DyeUnknownMark.vue'
 import EnhancePanel from '@/components/character/EnhancePanel.vue'
 import RunePanel from '@/components/character/RunePanel.vue'
 import Icon from '@/components/Icon.vue'
+import IconOrSlot from '@/components/IconOrSlot.vue'
 import MoneyChoices from '@/components/MoneyChoices.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { iconUrl } from '@/lib/backend'
 import { LEFT, type Place, RIGHT, SLOT_NAMES, column, known, others, wallet } from '@/lib/character'
 import { t } from '@/lib/i18n'
 import { useCurrentCharacter } from '@/lib/currentCharacter'
-import { questText } from '@/lib/quests'
 import { tileStyle } from '@/lib/rarity'
 import { useNamesStore } from '@/stores/names'
 import { usePrefsStore } from '@/stores/prefs'
@@ -39,16 +39,11 @@ const zoneName = computed(() => {
   return names.zoneName(z) ?? (z ? t('character.zone', { key: z }) : t('character.unknownZone'))
 })
 
-/** Icons the app could not give (the client has none): the slot's letter stands in; not asked for twice. */
-const broken = ref(new Set<string>())
+/** Its icon (where the app has none, or it does not load, the slot's letter stands in: `IconOrSlot`). */
 const gearIcon = (g: Gear) => {
   const n = names.iconsReady ? names.names.equipmentIcons?.[g.key] : undefined
   // A dyed piece's as dyed (made by the app when first asked for).
-  const url = n ? iconUrl('item', g.dye ? `${n}.${g.dye}` : n) : undefined
-  return url && !broken.value.has(url) ? url : undefined
-}
-const failed = (url: string | undefined) => {
-  if (url) broken.value = new Set(broken.value).add(url)
+  return n ? iconUrl('item', g.dye ? `${n}.${g.dye}` : n) : undefined
 }
 /** A dyeable piece whose dye is not told: its icon is the shape in grey, not its colours. */
 const dyeUnknown = (g: Gear) => {
@@ -56,12 +51,9 @@ const dyeUnknown = (g: Gear) => {
   return !g.dye && !!n && names.dyeUnknown.has(n)
 }
 /** The wallet: the moneys chosen to show (here, or on the settings page), as the game names them. */
-const shown = (x: string) => questText(x, names.names.npcs, names.names.questWords ?? {})
-const moneyName = (m: { money: number; name: string }) => shown(m.name) || t('common.currencyLabel', { key: m.money })
-const moneyIcon = (m: { icon: string; rune: boolean }) => {
-  const url = names.iconsReady && m.icon ? iconUrl(m.rune ? 'rune' : 'item', m.icon) : undefined
-  return url && !broken.value.has(url) ? url : undefined
-}
+const moneyName = (m: { money: number; name: string }) => m.name || t('common.currencyLabel', { key: m.money })
+const moneyIcon = (m: { icon: string; rune: boolean }) =>
+  names.iconsReady && m.icon ? iconUrl(m.rune ? 'rune' : 'item', m.icon) : undefined
 const money = computed(() =>
   wallet(records.value?.inventory, names.names.moneys ?? {}).filter((m) => !prefs.hiddenMoneys.includes(m.money)),
 )
@@ -121,11 +113,9 @@ const gearTip = (g: Gear) =>
               :data-name="s.slot"
               :data-empty="!s.gear || undefined"
             >
-              <span v-if="s.gear && gearIcon(s.gear)" relative shrink-0 w-10 h-10>
-                <img
+              <span v-if="s.gear && names.iconShown(gearIcon(s.gear))" relative shrink-0 w-10 h-10>
+                <IconOrSlot
                   :src="gearIcon(s.gear)"
-                  alt=""
-                  @error="failed(gearIcon(s.gear!))"
                   w-10
                   h-10
                   rounded-md
@@ -185,16 +175,55 @@ const gearTip = (g: Gear) =>
           py-2
           data-profile
         >
-          <span grid place-items-center w-24 h-24 rounded-full border border-line bg-bg overflow-hidden>
-            <img v-if="jobIcon" :src="jobIcon" alt="" w-16 h-16 object-contain />
-            <Icon v-else name="person" :size="40" />
-          </span>
-          <h2 text-lg font-semibold data-name>{{ c?.name ?? t('character.nameUnknown') }}</h2>
-          <p text-sm text-muted>
-            <span v-if="c?.level != null" tabular-nums data-level>Lv.{{ c.level }}</span>
-            <span v-if="c?.level != null && jobName"> · </span>
-            <span v-if="jobName" data-job>{{ jobName }}</span>
-          </p>
+          <!-- Like the game's own HUD: the round portrait (the job's emblem: the app has no picture of the
+               character), the level on a disc at its foot, the name beside it. Left out: the title the game shows
+               over the name (not in the contract yet, 1.22); the ring around the portrait (progress of points
+               other than experience: their maximum is not known); the bars (HP: its current value is not readable;
+               the job's skill resource).
+          -->
+          <div flex items-center gap-3 pb-2 text-left max-w-full data-hud>
+            <span relative shrink-0 w-20 h-20>
+              <span
+                grid
+                place-items-center
+                w-full
+                h-full
+                rounded-full
+                border-4
+                border-hud-frame
+                bg-bg
+                overflow-hidden
+                data-portrait
+              >
+                <img v-if="jobIcon" :src="jobIcon" alt="" w-14 h-14 object-contain />
+                <Icon v-else name="person" :size="36" />
+              </span>
+              <span
+                v-if="c?.level != null"
+                absolute
+                right--1
+                bottom--1
+                grid
+                place-items-center
+                min-w-8
+                h-8
+                px-1
+                rounded-full
+                bg-hud-level
+                text-hud-frame
+                font-bold
+                tabular-nums
+                data-level
+                >{{ c.level }}</span
+              >
+            </span>
+            <span grid gap-0.5 min-w-0>
+              <h2 text-lg font-bold text-strong text-shadow-sm break-words data-name>
+                {{ c?.name ?? t('character.nameUnknown') }}
+              </h2>
+              <span v-if="jobName" text-sm text-muted data-job>{{ jobName }}</span>
+            </span>
+          </div>
           <p v-if="c?.combatScore != null" data-combat-score>
             <span class="hint" block>{{ t('character.combatScore') }}</span>
             <span text-2xl font-semibold tabular-nums>{{ c.combatScore.toLocaleString() }}</span>
@@ -241,8 +270,9 @@ const gearTip = (g: Gear) =>
           data-money
           :data-key="m.money"
         >
-          <img v-if="moneyIcon(m)" :src="moneyIcon(m)" alt="" w-5 h-5 object-contain @error="failed(moneyIcon(m))" />
-          <span v-else class="hint">{{ moneyName(m) }}</span>
+          <IconOrSlot :src="moneyIcon(m)" w-5 h-5 object-contain>
+            <span class="hint">{{ moneyName(m) }}</span>
+          </IconOrSlot>
           <span tabular-nums>{{ m.amount.toLocaleString() }}</span>
         </span>
         <span v-if="!money.length" class="hint">—</span>

@@ -329,7 +329,7 @@ export const SAMPLE_RECORD_NAMES = {
   },
   npcs: { NpcA: '商人甲' },
   arbeitRenewMinutes: 720,
-  // Side_Test is a guide quest, Side_Open a repeating one (the client's QuestSideCategory); the others are not side quests.
+  // Side_Test is a guide quest, Side_Open a repeating one (by the client's side quest category); the others are not side quests.
   questCategories: { Side_Test: 'Guide', Side_Open: 'Repeat' },
   uiTerms: {},
   arbeits: {
@@ -532,3 +532,41 @@ export const SAMPLE_BARTER_SHOPS: BarterShop[] = SAMPLE_RAW.map((x, i) => ({
     priceMoney: 0,
   })),
 }))
+
+/** The moment the fake backend's `progress_now` is made at (src/dev/progress-now.json): moved to now when served. */
+export const RULES_AT = 1_800_000_000
+
+/** What the game's rules (src-tauri/src/rules.rs) take of the samples: the progress at `RULES_AT` and the names the
+ * fake backend's `game_names` gives them. Kept as src/dev/rules-input.json (`npm run fixture:rules`). */
+/** `?sameName`: the characters share the first one's name and records (they are told apart by their keys). */
+export function withSameName(p: Progress): Progress {
+  const first = p.characters[0]!
+  return {
+    ...p,
+    characters: p.characters.map((c) => ({ ...c, name: first.name, records: c.records ?? first.records })),
+  }
+}
+
+/** The fake backend's progress samples, by name: the plain one and each variant a page can be opened with. */
+export type SampleKind = 'plain' | 'sameName'
+
+export function rulesInput() {
+  const plain = sampleProgress(RULES_AT)
+  const progress: Record<SampleKind, Progress> = { plain, sameName: withSameName(plain) }
+  return {
+    at: RULES_AT,
+    progress,
+    names: {
+      missions: SAMPLE_MISSIONS,
+      barterShops: SAMPLE_BARTER_SHOPS,
+      npcs: SAMPLE_RECORD_NAMES.npcs,
+      questWords: {},
+      questCategories: SAMPLE_RECORD_NAMES.questCategories,
+      arbeits: SAMPLE_RECORD_NAMES.arbeits as GameNames['arbeits'],
+      arbeitRenewMinutes: SAMPLE_RECORD_NAMES.arbeitRenewMinutes,
+    } satisfies Pick<
+      GameNames,
+      'missions' | 'barterShops' | 'npcs' | 'questWords' | 'questCategories' | 'arbeits' | 'arbeitRenewMinutes'
+    >,
+  }
+}

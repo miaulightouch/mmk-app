@@ -76,24 +76,24 @@ pub(crate) fn get(url: &str, progress: &dyn Fn(u64, u64)) -> Result<Vec<u8>, Msg
     }
 }
 
-/// "x.y.z" as a comparable key ("1.0" and "1.0.0" are the same).
-pub(crate) fn version_key(v: &str) -> Vec<u64> {
-    let mut key: Vec<u64> = v
-        .trim()
-        .trim_start_matches('v')
-        .split('.')
-        .map(|p| p.parse().unwrap_or(0))
-        .collect();
-    while key.last() == Some(&0) {
-        key.pop();
-    }
-    key
+/// A release's version as every release file and file name writes it: `MAJOR.MINOR.PATCH` and nothing else (no `v`,
+/// no spaces, no pre-release or build part; CONTRIBUTING.md, Versioning). Anything else is None: it is refused, not
+/// read as some version close to it.
+pub(crate) fn version(v: &str) -> Option<semver::Version> {
+    semver::Version::parse(v)
+        .ok()
+        .filter(|x| x.pre.is_empty() && x.build.is_empty())
 }
 
-/// `latest` if it is newer than `current`.
-fn newer(latest: &str, current: &str) -> Option<String> {
-    (version_key(latest) > version_key(current))
-        .then(|| latest.trim().trim_start_matches('v').to_string())
+/// `latest` if it is newer than `current`; an error if either is not a release version.
+fn newer(latest: &str, current: &str) -> Result<Option<String>, Msg> {
+    let l = version(latest).ok_or(Msg::key("err.update.manifestInvalid"))?;
+    let c = version(current).ok_or_else(|| {
+        Msg::text(format!(
+            "this build's version {current:?} is not MAJOR.MINOR.PATCH"
+        ))
+    })?;
+    Ok((l > c).then(|| latest.to_string()))
 }
 
 /// Version of the latest release, if newer than this build.
@@ -105,7 +105,7 @@ fn check() -> Result<Option<String>, Msg> {
         .get("version")
         .and_then(|v| v.as_str())
         .ok_or(Msg::key("err.update.manifestInvalid"))?;
-    Ok(newer(latest, env!("CARGO_PKG_VERSION")))
+    newer(latest, env!("CARGO_PKG_VERSION"))
 }
 
 /// The version a signature was made for: `version:x.y.z` in its trusted comment
@@ -134,7 +134,8 @@ pub(crate) fn verify(data: &[u8], sig: &[u8], key: &str, version: &str) -> Resul
     pk.verify(data, &sig, true)
         .map_err(|e| Msg::with("err.update.signatureFailed", &[("e", &e)]))?;
     match signed_version(sig.trusted_comment()) {
-        Some(v) if version_key(v) == version_key(version) => Ok(()),
+        // Both are written MAJOR.MINOR.PATCH, so the same version is the same text.
+        Some(v) if v == version && self::version(v).is_some() => Ok(()),
         Some(v) => Err(Msg::with(
             "err.update.signatureVersion",
             &[("a", &v), ("b", &version)],
@@ -148,14 +149,21 @@ pub(crate) fn verify(data: &[u8], sig: &[u8], key: &str, version: &str) -> Resul
 fn swap(exe: &Path, new: &[u8]) -> Result<(), Msg> {
     let (tmp, old) = (exe.with_extension("exe.new"), exe.with_extension("exe.old"));
     fs::write(&tmp, new).map_err(|e| Msg::with("err.update.writeFailed", &[("e", &e)]))?;
-    let _ = fs::remove_file(&old);
+    crate::fs::remove("update", &old, false);
     if let Err(e) = fs::rename(exe, &old) {
-        let _ = fs::remove_file(&tmp);
+        crate::fs::remove("update", &tmp, false);
         return Err(Msg::with("err.update.replaceFailed", &[("e", &e)]));
     }
     if let Err(e) = fs::rename(&tmp, exe) {
-        let _ = fs::rename(&old, exe);
-        let _ = fs::remove_file(&tmp);
+        if let Err(back) = fs::rename(&old, exe) {
+            // The exe is not where it is started from: only `<exe>.old` is left. Said as loudly as the log can.
+            crate::log::error(format_args!(
+                "update: {} not put back from {} after the new one failed ({e}): {back}",
+                exe.display(),
+                old.display()
+            ));
+        }
+        crate::fs::remove("update", &tmp, false);
         return Err(Msg::with("err.update.replaceFailed", &[("e", &e)]));
     }
     Ok(())
@@ -187,7 +195,7 @@ pub fn after_start() {
         wait_exit(pid, Duration::from_secs(120));
     }
     if let Ok(exe) = std::env::current_exe() {
-        let _ = fs::remove_file(exe.with_extension("exe.old"));
+        crate::fs::remove("update", &exe.with_extension("exe.old"), false);
     }
 }
 
@@ -229,7 +237,7 @@ fn wait_exit(pid: u32, timeout: Duration) {
 #[derive(Clone, Default, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub struct UpdateState {
+pub struct UpdaterState {
     /// A newer version on offer.
     pub latest: Option<String>,
     /// Looked at least once, successfully.
@@ -239,7 +247,7 @@ pub struct UpdateState {
     pub error: Option<Msg>,
 }
 
-static STATE: Mutex<UpdateState> = Mutex::new(UpdateState {
+static STATE: Mutex<UpdaterState> = Mutex::new(UpdaterState {
     latest: None,
     checked: false,
     checking: false,
@@ -250,7 +258,7 @@ static STATE: Mutex<UpdateState> = Mutex::new(UpdateState {
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// Look for an update and keep what was found; the window hears of it as `update-state`.
-fn check_and_keep(app: &AppHandle) -> UpdateState {
+fn check_and_keep(app: &AppHandle) -> UpdaterState {
     {
         let mut s = STATE.lock();
         if s.checking {
@@ -289,13 +297,13 @@ pub fn watch(app: AppHandle) {
 
 /// What the last look for an update found.
 #[tauri::command]
-pub fn update_state() -> UpdateState {
+pub fn update_state() -> UpdaterState {
     STATE.lock().clone()
 }
 
 /// Look for an update now (asked for in the settings).
 #[tauri::command]
-pub async fn check_update(app: AppHandle) -> Result<UpdateState, Msg> {
+pub async fn check_update(app: AppHandle) -> Result<UpdaterState, Msg> {
     tauri::async_runtime::spawn_blocking(move || check_and_keep(&app))
         .await
         .map_err(Msg::text)
@@ -357,12 +365,35 @@ mod tests {
 
     #[test]
     fn newer_versions() {
-        assert_eq!(newer("0.2.0", "0.1.9"), Some("0.2.0".into()));
-        assert_eq!(newer("v0.10.0", "0.9.0"), Some("0.10.0".into()));
-        assert_eq!(newer("1.0.0", "1.0"), None);
-        assert_eq!(newer("1.0.1", "1.0"), Some("1.0.1".into()));
-        assert_eq!(newer("0.1.0", "0.1.0"), None);
-        assert_eq!(newer("0.0.9", "0.1.0"), None);
+        assert_eq!(newer("0.2.0", "0.1.9").unwrap(), Some("0.2.0".into()));
+        assert_eq!(newer("0.10.0", "0.9.0").unwrap(), Some("0.10.0".into()));
+        assert_eq!(newer("1.0.1", "1.0.0").unwrap(), Some("1.0.1".into()));
+        assert_eq!(newer("0.1.0", "0.1.0").unwrap(), None);
+        assert_eq!(newer("0.0.9", "0.1.0").unwrap(), None);
+    }
+
+    #[test]
+    fn only_major_minor_patch_is_a_version() {
+        assert_eq!(version("1.21.0"), Some(semver::Version::new(1, 21, 0)));
+        // Each of these was read before as a version close to it (an unreadable part as 0, "1.0" as "1.0.0").
+        for bad in [
+            "v1.2.3",
+            " 1.2.3",
+            "1.2",
+            "1.2.3.4",
+            "1.2.x",
+            "1.02.3",
+            "1.2.3-rc.1",
+            "1.2.3+b",
+            "",
+            "x",
+        ] {
+            assert_eq!(version(bad), None, "{bad:?}");
+        }
+        // An offered version that is not one is an error, not "not newer".
+        assert!(newer("1.2.x", "1.2.0").is_err());
+        assert!(newer("v9.0.0", "1.2.0").is_err());
+        assert!(newer("1.3.0", "1.2").is_err());
     }
 
     #[test]
@@ -389,7 +420,8 @@ mod tests {
     #[test]
     fn signatures() {
         verify(DATA, SIG, KEY, "1.2.3").unwrap();
-        verify(DATA, SIG, KEY, "v1.2.3").unwrap();
+        // The version is MAJOR.MINOR.PATCH only.
+        assert!(verify(DATA, SIG, KEY, "v1.2.3").is_err());
         assert!(verify(b"mmk update test!", SIG, KEY, "1.2.3").is_err());
         assert!(verify(DATA, b"not a signature", KEY, "1.2.3").is_err());
         assert!(verify(DATA, SIG, "bad key", "1.2.3").is_err());

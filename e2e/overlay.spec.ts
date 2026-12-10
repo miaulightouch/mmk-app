@@ -4,6 +4,7 @@
 // window (the game's drawing area), and those that show the game's view go while the game is not in front.
 import type { Page } from '@playwright/test'
 import { expect, test } from './lib'
+import { L } from './text'
 
 type W = {
   __fixtureEmit: (k: string, p: unknown) => void
@@ -27,6 +28,7 @@ const send = (page: Page, title: string) =>
       body: '冒險家・皮革加工',
       quiet: false,
       channels: ['overlay'],
+      failed: [],
     })
   }, title)
 
@@ -46,11 +48,11 @@ test('the notices panel: placed by its handle, pinned, then only the notices', a
   await ready(page)
 
   await send(page, '加工完成：皮革')
-  await send(page, '每日任務還沒完成')
+  await send(page, L('notice.daily.title'))
   const toasts = panel.locator('[data-overlay-toast]')
   await expect(toasts).toHaveCount(2)
   await expect(panel.locator('[data-overlay-sample]')).toHaveCount(0)
-  await toasts.first().getByRole('button', { name: '關閉' }).click()
+  await toasts.first().getByRole('button', { name: L('common.close') }).click()
   await expect(toasts).toHaveCount(1)
   // Not pinned: the whole panel takes the mouse.
   const box = (await panel.boundingBox())!

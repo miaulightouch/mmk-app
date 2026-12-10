@@ -13,7 +13,16 @@
 import { SAMPLE_DYE_UNKNOWN, SAMPLE_EQUIPMENT_ICONS, SAMPLE_EQUIPMENT_NAMES, sampleCharacter } from '@/dev/character'
 import { queryChat, sampleChat, sampleGuilds } from '@/dev/chat'
 import { deviceLang, sampleNotices, TRY_WORDS } from '@/dev/notify'
-import { SAMPLE_BARTER_SHOPS, SAMPLE_MISSIONS, SAMPLE_RECORD_NAMES, sampleProgress } from '@/dev/progress'
+import {
+  RULES_AT,
+  SAMPLE_BARTER_SHOPS,
+  SAMPLE_MISSIONS,
+  SAMPLE_RECORD_NAMES,
+  sampleProgress,
+  withSameName,
+  type SampleKind,
+} from '@/dev/progress'
+import PROGRESS_NOW from '@/dev/progress-now.json'
 import type { Backend } from '@/lib/backend'
 import { UI_COMMIT } from '@/lib/build'
 import { DEFAULT_CONFIG } from '@/types'
@@ -21,6 +30,7 @@ import type {
   AlteringState,
   BarterPurchaseState,
   BarterShop,
+  BarterTrack,
   Character,
   ChatGuilds,
   ChatLine,
@@ -35,7 +45,9 @@ import type {
   GameNames,
   HitLog,
   MeterView,
+  Prefs,
   Progress,
+  ProgressNow,
   ReplayFrame,
   Status,
   Subscription,
@@ -149,6 +161,9 @@ export async function createFixture(): Promise<Backend> {
     // the minimap with everything it can mark, or as it comes (`minimapOn`: chests and orbs off).
     overlay: overlayFixture(),
   }
+  // The display preferences and the barter list, kept apart from the settings as the app does.
+  let keptPrefs: Prefs | null = null
+  let keptBarter: BarterTrack | null = null
   const usage = { appCpu: 0.1, webviewCpu: 0.4, appMb: 9, webviewMb: 70, webviewProcs: 4 }
   let state: Status['state'] = liveId === null ? 'idle' : 'live'
   const status = (): Status => ({
@@ -167,6 +182,13 @@ export async function createFixture(): Promise<Backend> {
     // `?unidentified`: the game's traffic is read and whose account it is is not known yet.
     profile: { known: !params.has('unidentified'), name: params.has('unidentified') ? '' : 'Tester' },
     unidentified: params.has('unidentified'),
+    // `?warn`: what the bar shows when recording fails.
+    warnings: params.has('warn')
+      ? [{ kind: 'recording', detail: 'disk full' }]
+      : params.has('drift')
+        ? [{ kind: 'drifted', detail: '2' }]
+        : [],
+    unreadable: 0,
     usage,
   })
 
@@ -215,15 +237,18 @@ export async function createFixture(): Promise<Backend> {
         error: null,
       },
     ],
-    set_config: ({ config: c }) => {
-      config = c as Config
+    set_config: ({ changes }) => {
+      config = { ...config, ...(changes as Partial<Config>) }
+      return config
     },
+    get_prefs: () => keptPrefs,
+    get_barter: () => keptBarter,
     set_barter: ({ barter }) => {
-      config = { ...config, barter: barter as Config['barter'] }
+      keptBarter = barter as BarterTrack
       emit('barter', barter)
     },
     set_prefs: ({ prefs }) => {
-      config = { ...config, prefs: prefs as Config['prefs'] }
+      keptPrefs = prefs as Prefs
     },
     status,
     profile: () => status().profile,
@@ -256,12 +281,15 @@ export async function createFixture(): Promise<Backend> {
     dev_replay: () => {},
     list_devices: () => [{ name: 'fixture', description: 'Fixture' }],
     detect_devices: () => [{ name: 'fixture', description: 'Fixture' }],
-    start_live: () => {},
     ext_remove: () => {},
     ext_open_dir: () => {},
     open_captures_dir: () => {},
     has_captures: () => params.has('captures'),
-    place_spots: () => ({ spots: {}, at: null }),
+    // `?standing`: our character stands 5 m from the first sample job's giver (NpcA).
+    place_spots: () =>
+      params.has('standing')
+        ? { spots: { NpcA: { zone: 1, x: 3, y: 4 } }, at: { zone: 1, x: 0, y: 0 } }
+        : { spots: {}, at: null },
     game_names: () => ({
       ...names,
       missions: SAMPLE_MISSIONS,
@@ -272,10 +300,21 @@ export async function createFixture(): Promise<Backend> {
       ...LOCAL_ALTERING?.names,
       ...LOCAL_NAMES,
       // `?unreadStart`: some rows' opening times were not read (GameData.unread_start_rows).
-      ...(params.has('unreadStart') ? { unreadStartRows: { NPCShopProduct: 2, AbyssDungeonSchedule: 1 } } : {}),
+      ...(params.has('unreadStart') ? { unreadStartRows: { shop_product: 2, abyss_schedule: 1, some_new_kind: 3 } } : {}),
     }),
+    // What the app's own rules make of the samples (src/dev/progress-now.json, `npm run fixture:rules`), moved from
+    // when it was made to now. Not of the local copies (src/dev/local/): none is made of them.
+    progress_now: () => {
+      if (LOCAL_PROGRESS || LOCAL_BARTER || LOCAL_NAMES) {
+        console.warn('progress_now: not made of src/dev/local/; the pages that use it show nothing')
+        return null
+      }
+      const kind: SampleKind = params.has('sameName') ? 'sameName' : 'plain'
+      return movedTo(PROGRESS_NOW[kind] as unknown as ProgressNow, Date.now() / 1000 - RULES_AT)
+    },
     progress: () => {
       let p = LOCAL_PROGRESS ?? sampleProgress()
+      if (params.has('sameName')) p = withSameName(p)
       const b = LOCAL_BARTER
       if (b) {
         p = {
@@ -309,6 +348,8 @@ export async function createFixture(): Promise<Backend> {
     guild_chat_guilds: () => LOCAL_CHAT?.guilds ?? sampleGuilds(),
     character: () => LOCAL_CHARACTER ?? sampleCharacter(),
     icons_ready: () => true,
+    // Kept files the app found not to read before the page started; the e2e tests set them (__fixtureKept).
+    kept_problems: () => (window as unknown as { __fixtureKept?: unknown[] }).__fixtureKept ?? [],
     dye_unknown_icons: () => SAMPLE_DYE_UNKNOWN,
     region_info: () => ({ active: params.get('region') === 'jp' ? 'jp' : 'tw', setting: 'auto', running: [params.get('region') === 'jp' ? 'jp' : 'tw'] }),
     web_access: () => ({ running: false, error: null, urls: [] }),
@@ -316,7 +357,8 @@ export async function createFixture(): Promise<Backend> {
       version: '0.0.0-fixture',
       // A viewer page older than its host (`?oldui`): the host was updated since the page was loaded.
       commit: params.has('oldui') ? '0000000' : UI_COMMIT,
-      dev: false,
+      // It offers dev_recordings, as a dev build does.
+      dev: true,
       core: { version: '1.0.0' },
     }),
     update_state: () => ({ latest: null, checked: true, checking: false, error: null }),
@@ -364,8 +406,20 @@ export async function createFixture(): Promise<Backend> {
     // As the app: shown, not kept.
     notify_try: ({ channels }) => {
       const [title, body] = TRY_WORDS[deviceLang(undefined, navigator.language)]
-      const n: Notification = { id: 0, kind: 'altering', at: Date.now() / 1000, character: '', title, body, quiet: false, channels: channels as Channel[] }
+      const n: Notification = {
+        id: 0,
+        kind: 'altering',
+        at: Date.now() / 1000,
+        character: '',
+        title,
+        body,
+        quiet: false,
+        channels: channels as Channel[],
+        failed: [],
+      }
       ;(handlers.notify || []).forEach((h) => h(n))
+      // `?notifyFails=push,…`: those channels are not reached.
+      return (params.get('notifyFails') || '').split(',').filter((c) => (channels as Channel[]).includes(c as Channel))
     },
   }
   /** What each device said (notify_device). A notice comes as the app sends it: `__fixtureEmit('notify', …)`. */
@@ -378,6 +432,9 @@ export async function createFixture(): Promise<Backend> {
     invoke: async <T>(cmd: Command, args?: Record<string, unknown>) => {
       const c = commands[cmd]
       if (!c) throw `fixture: no command ${cmd}`
+      // For the UI's tests: a command made to fail, as the app's fails (an error string).
+      if ((window as unknown as { __fixtureFail?: string[] }).__fixtureFail?.includes(cmd))
+        throw `fixture: ${cmd} failed`
       return c(args || {}) as T
     },
     listen: async <T>(name: string, cb: (p: T) => void) => {
@@ -388,5 +445,28 @@ export async function createFixture(): Promise<Backend> {
     // Pages of extensions are not played in the dev server.
     ext: (id, path) => `/ext/${id}/${path}`,
     readOnly: params.has('viewer'),
+  }
+}
+
+/** `p` with every moment in it `by` seconds later (0 stays 0: not known). */
+function movedTo(p: ProgressNow, by: number): ProgressNow {
+  const at = (t: number) => (t > 0 ? t + by : t)
+  const list = (l: ProgressNow['characters'][number]['daily']) => ({ ...l, reset: at(l.reset) })
+  return {
+    ...p,
+    at: at(p.at),
+    memberships: p.memberships?.map((m) => ({ ...m, start: at(m.start), expire: at(m.expire) })) ?? null,
+    characters: p.characters.map((c) => ({
+      ...c,
+      daily: list(c.daily),
+      weekly: list(c.weekly),
+      quests: c.quests?.map((q) => ({ ...q, deadline: at(q.deadline) })) ?? null,
+      arbeit: c.arbeit && {
+        ...c.arbeit,
+        next: at(c.arbeit.next),
+        rows: c.arbeit.rows.map((j) => ({ ...j, deadline: at(j.deadline) })),
+      },
+      shops: c.shops.map((x) => ({ ...x, reset: at(x.reset) })),
+    })),
   }
 }

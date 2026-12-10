@@ -95,6 +95,9 @@ const { schedule } = useCanvas(canvas, ({ w, h, begin }) => {
   const ya = yaxis(h)
   const Y = ya.Y
   const plot = { left: PAD.l, right: w - PAD.r, top: PAD.t, height: ph }
+  // Where it drew, for tests to find a hit's dot with the chart's own geometry (e2e/lib.ts plotOf): the plot in CSS
+  // px of the canvas, as drawn at this size, and the seconds and damage at its edges.
+  canvas.value!.dataset.plot = JSON.stringify({ w, h, ...plot, from: ax.from, to: ax.to, lo: ya.lo, hi: ya.hi })
   drawYGrid(ctx, plot, ya.hi, 3, t, ya.lo)
   drawXLabels(ctx, ax.from, ax.to, Math.max(3, Math.floor(w / 70)), X, h - PAD.b + 6, t)
   ctx.save()
@@ -189,8 +192,8 @@ const gestures = useTimeGestures(canvas, {
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`
 const rank = computed(() => (picked.value ? 1 + hits.value.filter((h) => h.amount > picked.value!.amount).length : 0))
-const onTarget = computed(() => (picked.value ? effectsAt(props.log, picked.value.dst, picked.value, mine.value, names.buffName, names.hiddenBuffs) : []))
-const onSelf = computed(() => (picked.value ? effectsAt(props.log, picked.value.src, picked.value, mine.value, names.buffName, names.hiddenBuffs) : []))
+const onTarget = computed(() => (picked.value ? effectsAt(props.log, picked.value.dst, picked.value, mine.value, names.buffName) : []))
+const onSelf = computed(() => (picked.value ? effectsAt(props.log, picked.value.src, picked.value, mine.value, names.buffName) : []))
 /** Rows of effects shown before the rest is asked for (a field boss carries dozens). */
 const FEW = 6
 const all = ref(false)
@@ -255,7 +258,7 @@ function show(h: HitView) {
         </h3>
         <p flex flex-wrap gap-x-3 gap-y-0.5>
           <span v-for="[n, g] in usedBySkill(c)" :key="n" whitespace-nowrap>
-            {{ n }}<span text-muted font-mono> ×{{ g.hits }}{{ t('common.sep') }}{{ t('analysis.stacksN', { n: g.stacks }) }}</span>
+            {{ n }}<span ml-1 text-muted font-mono>{{ t('common.times', { n: g.hits }) }}{{ t('common.sep') }}{{ t('analysis.stacksN', { n: g.stacks }) }}</span>
           </span>
         </p>
         <ol flex flex-col gap-0.5 max-h-40 overflow-auto>
@@ -288,7 +291,7 @@ function show(h: HitView) {
               <span min-w-0 truncate :class="e.mine ? 'text-text' : 'text-muted'" :title="e.name">{{ e.name }}</span>
               <b v-if="e.stacks > 1" shrink-0 font-mono text-strong whitespace-nowrap>{{ t('analysis.stacksN', { n: e.stacks }) }}</b>
               <span v-if="skillOf.has(e.key)" shrink-0 text-muted whitespace-nowrap>← {{ names.skillName(skillOf.get(e.key)!) }}</span>
-              <span v-if="e.count > 1" shrink-0 font-mono text-muted whitespace-nowrap :title="t('analysis.sameNameEffects', { n: e.count })">×{{ e.count }}</span>
+              <span v-if="e.count > 1" shrink-0 font-mono text-muted whitespace-nowrap :title="t('analysis.sameNameEffects', { n: e.count })">{{ t('common.times', { n: e.count }) }}</span>
               <span v-if="!e.mine" shrink-0 text-muted whitespace-nowrap>{{ t('analysis.others') }}</span>
               <span v-if="e.endedBy" shrink-0 text-accent whitespace-nowrap>{{ t('analysis.goneAfterHit') }}</span>
             </li>
@@ -297,7 +300,7 @@ function show(h: HitView) {
             </li>
           </ul>
         </section>
-        <section min-w-0 flex-1 basis-64>
+        <section min-w-0 flex-1 basis-64 data-before>
           <h3 text-muted font-medium mb-0.5>{{ t('analysis.secondsBefore', { n: BEFORE_SECS }) }}</h3>
           <p v-if="!chain.length" text-muted>{{ t('analysis.noOtherActions') }}</p>
           <ol v-else flex flex-col gap-0.5>

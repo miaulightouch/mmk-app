@@ -5,12 +5,23 @@
 // skill, for how much, and who is who. What the app makes of them (fights, totals, timelines, the breakdown of
 // a hit) is the app's own.
 //
-// Versioning (CONTRACT_MAJOR / CONTRACT_MINOR in src/lib.rs): a minor version only adds fields, messages and
-// oneof cases, which an older reader skips. Anything else (removing, renumbering, changing a meaning) is a new
-// major version, and the app loads only a core of its own major version.
+// Versioning (CONTRACT_MAJOR / CONTRACT_MINOR in src/lib.rs, also mmk-proto's crate version):
+// - What is checked: the app loads only a core of its own major version (src-tauri/src/mmk_core.rs, the Hello
+//   answer; src-tauri/src/core_dl.rs, the download), and the core's release version has the contract's major. The
+//   minor is told in Hello and not checked by either side.
+// - What a minor version holds, before the first official release (now): every change of the contract since the
+//   last released core, adding and also removing fields (a removed number is `reserved`, never used again) or
+//   changing a meaning. Nothing is kept for an older reader or writer: an app and a core of the same minor are used
+//   together.
+// - After the first official release: not decided yet (to be set before that release).
 //
 // Times are packet times in Unix seconds. Entity ids are the game's, and hold only within one zone (a new
 // Zone event starts them over).
+//
+// Positions (Positions, PlaceSpot, PlaceSeen, MapObject): what is known and what is not, as the core's research
+// found it. Confirmed: a zone's coordinates are a flat plane (x, y) in the zone's own frame, and a heading is in
+// radians clockwise from +y. Inferred, not proven: the unit is the metre (from running speed), +y is north, and
+// MapObject.z is a height (one value read was π/2, so it may be a rotation).
 
 syntax = "proto3";
 
@@ -301,8 +312,8 @@ message GameData {
   // Words the game puts in a quest's text as `%kind,args%` markers, as it shows them: keyed `world,<area>` (a town's
   // or field's name) and `fakeitem,<id>` (a quest item's name). Since contract 1.20.
   map<string, string> quest_words = 43;
-  // The side quests' categories (the client's QuestSideCategory: Epic, Character, Guide, Field, Encounter, Event,
-  // Repeat, Hidden, Normal), by the quest's UniqueName (QuestState.name). Since contract 1.20.
+  // The side quests' categories (Epic, Character, Guide, Field, Encounter, Event, Repeat, Hidden, Normal), by the
+  // quest's name (QuestState.name). Since contract 1.20.
   map<string, string> quest_categories = 44;
   // The NPCs' portraits (icon names, `IconKind::Npc`) by the key the client gives an NPC: the key an internal name
   // makes (the same as of items; see the core), so a quest's or job's giver finds its portrait. Since contract 1.20.
@@ -335,12 +346,13 @@ message GameData {
   // Where the NPCs who give part-time jobs and the moon gates they send you to stand, by the internal name a job
   // names them with (ArbeitJob.npc, or `$moongate, <name>$` in its title). Since contract 1.21.
   map<string, PlaceSpot> place_spots = 55;
-  // The client's tables whose rows say when they open, where a row's start time could not be read: by table name,
-  // how many rows. An official build leaves those rows out (a row it cannot date is not shown); a local build keeps
-  // them. Empty: every row read. Since contract 1.21.
+  // The kinds of game data whose entries say when they open, where an entry's start time could not be read: by kind,
+  // how many. The kinds: abyss_schedule, abyss_season, altering, cash_shop, crafting_recipe, daily_mission,
+  // enchant_scroll, part_time_job, raid_schedule, rune, rune_season, shop_product, shop_tab, skill_slot. An official
+  // build leaves those entries out (one it cannot date is not shown); a local build keeps them. Empty: every one
+  // read. Since contract 1.21.
   map<string, uint32> unread_start_rows = 56;
-  // Status effects whose icon the game hides (the Buff sheet's IconHidden), by key: kept out of the lists of what
-  // was on a target. Since contract 1.21.
+  // Status effects whose icon the game hides, by key: shown without an icon. Since contract 1.21.
   repeated uint32 hidden_buffs = 57;
 }
 
@@ -348,7 +360,7 @@ message GameData {
 message PlaceSpot {
   // The zone it is in (Zone.zone, the field's own key).
   uint32 zone = 1;
-  // Metres on the zone's plane, as Positions tells ours.
+  // On the zone's plane, in the units Positions tells ours in (metres: inferred, see the top of this file).
   float x = 2;
   float y = 3;
 }
@@ -768,7 +780,7 @@ message Event {
 message PlaceSeen {
   double t = 1;
   string name = 2;
-  // Metres on the zone's plane, as Positions tells ours.
+  // On the zone's plane, in the units Positions tells ours in (metres: inferred, see the top of this file).
   float x = 3;
   float y = 4;
 }
@@ -788,8 +800,8 @@ message SelfIdentity {
 }
 
 // Where we and our party members are: told when it changed, in a batch at most every 150 ms of packet time.
-// Coordinates are metres on the zone's own plane (a new Zone starts them over); north is +y. Other players and
-// monsters are not told. Since contract 1.21.
+// Coordinates are on the zone's own plane (a new Zone starts them over); the unit (metres) and +y being north are
+// inferred (see the top of this file). Other players and monsters are not told. Since contract 1.21.
 message Positions {
   // Packet time.
   double t = 1;
@@ -803,7 +815,7 @@ message EntityPosition {
   bool is_self = 2;
   float x = 3;
   float y = 4;
-  // Radians clockwise from north (+y): 0 north, π/2 east. Absent when the message did not tell it.
+  // Radians clockwise from +y: 0 is +y, π/2 is +x (+y as north: inferred). Absent when the message did not tell it.
   optional float heading = 5;
 }
 
@@ -826,8 +838,8 @@ message PartyMembers {
   repeated uint64 members = 3;
 }
 
-// A prop of the map that came into view (told once; again if it changes). Only props within about 30 m of us are
-// ever told by the game, and none far away. Since contract 1.21.
+// A prop of the map that came into view (told once; again if it changes). Only props within about 30 units of us
+// (metres: inferred) are ever told by the game, and none far away. Since contract 1.21.
 message MapObject {
   // Packet time.
   double t = 1;
@@ -837,7 +849,8 @@ message MapObject {
   uint32 key = 4;
   float x = 5;
   float y = 6;
-  // Height; absent when not read.
+  // The prop's third value: a height (inferred; one value read was π/2, so it may be a rotation). Absent when not
+  // read.
   optional float z = 7;
 }
 
@@ -982,15 +995,15 @@ message GearEffect {
 enum GearEffectKind {
   // Not worked into damage: shown as words.
   GEAR_EFFECT_UNSPECIFIED = 0;
-  // Attack power ×(1 + value) (AttackPowerMultiplier).
+  // Attack power ×(1 + value).
   GEAR_EFFECT_ATTACK = 1;
-  // Attack power + value (AttackPower).
+  // Attack power + value.
   GEAR_EFFECT_ATTACK_FLAT = 2;
-  // Damage dealt + value (DamageMultiplier).
+  // Damage dealt + value.
   GEAR_EFFECT_DAMAGE = 3;
-  // Final damage ×(1 + value) (MultiplicativeDamageAmplification).
+  // Final damage ×(1 + value).
   GEAR_EFFECT_FINAL = 4;
-  // Critical rate + value, and the critical hit's extra (CriticalRate, CriticalDamageAmplification).
+  // Critical rate + value, and the critical hit's extra.
   GEAR_EFFECT_CRIT_RATE = 5;
   GEAR_EFFECT_CRIT_DAMAGE = 6;
   // Damage of Powerful and of Rapid hits + value.
@@ -1074,6 +1087,26 @@ message Status {
   double latency_max_ms = 8;
   // Messages of known kinds that could not be read: rising after a game update means the core needs one too.
   uint64 unreadable = 9;
+  // Kinds of message the core reads that look moved by a game update: any, and the core may need an update (the
+  // core infers it, see DriftWhy). Since contract 1.21.
+  repeated DriftedKind drifted_kinds = 10;
+}
+
+// A kind of message the core reads that looks moved by a game update. Since contract 1.21.
+message DriftedKind {
+  // The core's own name for the kind: for the log and a report, not for the user.
+  string kind = 1;
+  DriftWhy why = 2;
+}
+
+// Why a kind looks moved. Inferred by the core, not known: a session of an unusual sort can look the same.
+// Since contract 1.21.
+enum DriftWhy {
+  DRIFT_WHY_UNSPECIFIED = 0;
+  // A kind every session the core was measured on has came not once in a long run.
+  DRIFT_WHY_SILENT = 1;
+  // Every message of the kind that came (many of them) read as nothing.
+  DRIFT_WHY_EMPTY = 2;
 }
 
 // We entered a zone: entity ids start over. Told each time one is entered, also the one we were in (the same
@@ -1278,11 +1311,11 @@ message QuestBoard {
 }
 
 message QuestState {
-  // Its active quest (instance) and its quest (QuestStaticDataId).
+  // Its active quest (instance) and its quest.
   uint64 instance = 1;
   uint64 quest = 2;
   QuestKind kind = 3;
-  // The client's own name for it (UniqueName).
+  // The client's own name for it.
   string name = 4;
   // As the game told them (they may hold the game's own markers: %npc,...%, $world,...$, <color>).
   string title = 5;

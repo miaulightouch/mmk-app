@@ -3,12 +3,14 @@
 // would do to the damage of our latest fights (worked out hit by hit: lib/runePlan.ts).
 import { computed, onMounted, ref } from 'vue'
 import { iconUrl } from '@/lib/backend'
+import { fmt } from '@/lib/format'
 import { SLOT_NAMES } from '@/lib/character'
 import { N, t, type Key } from '@/lib/i18n'
 import { type Confidence, gearEffects, shownEffects, suggest, sumEffects } from '@/lib/runePlan'
 import { RECENT_FIGHTS, recentOwnHits } from '@/lib/recentHits'
 import { useNamesStore } from '@/stores/names'
 import type { Gear, GearEffect, GearEffectKind, HitView, Socketable, SocketableStockState } from '@/types'
+import { report } from '@/lib/report'
 
 const props = defineProps<{
   gear: Gear[]
@@ -69,6 +71,7 @@ const heldRows = computed(() => [...props.held].filter((h) => h.count > 0).sort(
 // Suggestions, from the latest saved fights.
 const hits = ref<HitView[] | null>(null)
 const fights = ref(0)
+const crit = ref<number | null>(null)
 const loading = ref(false)
 async function load() {
   if (loading.value) return
@@ -77,7 +80,10 @@ async function load() {
     const r = await recentOwnHits()
     hits.value = r.hits
     fights.value = r.fights
-  } catch {
+    crit.value = r.crit
+  } catch (e) {
+    // Shown as no suggestions; what failed is said in the status bar.
+    report('recentOwnHits', { show: true })(e)
     hits.value = []
   } finally {
     loading.value = false
@@ -87,7 +93,7 @@ onMounted(load)
 const CONF: Record<Confidence, Key> = { mid: N('character.confidenceMedium'), low: N('character.confidenceLow') }
 const tips = computed(() => {
   if (!hits.value) return []
-  return suggest(props.gear, sockets.value, props.held, hits.value)
+  return suggest(props.gear, sockets.value, props.held, hits.value, crit.value)
     .filter((s) => s.change > 0.0005)
     .slice(0, 5)
 })
@@ -154,7 +160,7 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
 
       <div v-if="total.length" data-total>
         <p class="hint">{{ t('character.gearTotal') }}</p>
-        <p text-sm break-words>{{ total.map((x) => x.text).join('　') }}</p>
+        <p text-sm break-words>{{ total.map((x) => x.text).join(t('character.gearTotalSeparator')) }}</p>
       </div>
 
       <div v-if="heldRows.length" data-held>
@@ -172,7 +178,7 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
               @error="failed(iconOf(h.key))"
             />
             <span min-w-0 break-words>
-              {{ label(h.key) }} ×{{ h.count }}
+              {{ t('common.countOf', { name: label(h.key), n: fmt(h.count) }) }}
               <span class="hint">{{ effectText(shownEffects(h.effects, h.key, sockets)) }}</span>
             </span>
           </li>
@@ -183,7 +189,8 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
         <p class="hint">
           {{ t('character.suggestions') }}
           <template v-if="hits && hits.length"
-            >{{ t('common.sep') }}{{
+            >{{ t('common.sep')
+            }}{{
               t('character.workedOutOver', { n: Math.min(fights, RECENT_FIGHTS), m: hits.length.toLocaleString() })
             }}</template
           >

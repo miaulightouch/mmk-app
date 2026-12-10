@@ -14,9 +14,9 @@ use std::collections::HashSet;
 /// Version of the encoding of snapshots and events (1 was the core's own records).
 /// (Format counter, not a release version: CONTRIBUTING.md.)
 pub const CODEC_VERSION: u16 = 2;
-/// Version of how events turn into numbers: bumped when the same record would give other numbers, so what
-/// was worked out from records before (summaries) is worked out again.
-pub const RULES_VERSION: u32 = 4;
+/// Version of how events turn into numbers: the fingerprint of the code that does it (build.rs), so what was worked
+/// out from records by other code (summaries) is worked out again. Compared for equality only: it has no order.
+pub const RULES_VERSION: u64 = include!(concat!(env!("OUT_DIR"), "/rules_version.rs"));
 
 /// What recording gives, in order.
 #[derive(Debug, PartialEq)]
@@ -193,13 +193,65 @@ impl Fights {
             Some(Kind::Actor(a)) => live(a.t) || ours(&a.id) || a.owner.is_some_and(|o| ours(&o)),
             Some(Kind::IdChanged(x)) => live(x.t) || ours(&x.old) || ours(&x.new),
             Some(Kind::SkillGrades(_)) => true,
-            // A zone change closes the fight; the rest is not about fights.
-            _ => false,
+            // A zone change closes the fight; the rest is not about fights. Every kind is named, so one added to the
+            // contract does not compile until it is decided whether fights keep it.
+            Some(
+                Kind::Zone(_)
+                | Kind::Status(_)
+                | Kind::RawPacket(_)
+                | Kind::Joined(_)
+                | Kind::SelfNamed(_)
+                | Kind::Missions(_)
+                | Kind::Records(_)
+                | Kind::CaptureEnded(_)
+                | Kind::GuildChat(_)
+                | Kind::Character(_)
+                | Kind::SelfIdentity(_)
+                | Kind::Positions(_)
+                | Kind::PartyMembers(_)
+                | Kind::MapObject(_)
+                | Kind::MapObjectGone(_)
+                | Kind::PlaceSeen(_)
+                | Kind::PositionGone(_),
+            )
+            | None => false,
         };
         if keep {
             self.rec.as_mut().unwrap().event(e);
         }
     }
+}
+
+/// When `e` happened (seconds, packet time); None for a kind that does not tell. Every kind is named, so one added to
+/// the contract does not compile until it is placed here.
+pub fn time(e: &v1::Event) -> Option<f64> {
+    Some(match e.kind.as_ref()? {
+        Kind::Zone(x) => x.t,
+        Kind::Actor(x) => x.t,
+        Kind::IdChanged(x) => x.t,
+        Kind::Hit(x) => x.t,
+        Kind::Cast(x) => x.t,
+        Kind::Effect(x) => x.t,
+        Kind::EffectEnd(x) => x.t,
+        Kind::SelfNamed(x) => x.t,
+        Kind::Missions(x) => x.t,
+        Kind::Records(x) => x.t,
+        Kind::GuildChat(x) => x.t,
+        Kind::Character(x) => x.t,
+        Kind::SelfIdentity(x) => x.t,
+        Kind::Positions(x) => x.t,
+        Kind::PartyMembers(x) => x.t,
+        Kind::MapObject(x) => x.t,
+        Kind::MapObjectGone(x) => x.t,
+        Kind::PlaceSeen(x) => x.t,
+        Kind::PositionGone(x) => x.t,
+        Kind::Status(_)
+        | Kind::HitCorrected(_)
+        | Kind::SkillGrades(_)
+        | Kind::RawPacket(_)
+        | Kind::Joined(_)
+        | Kind::CaptureEnded(_) => return None,
+    })
 }
 
 pub(crate) fn encode(events: &[v1::Event]) -> Vec<u8> {
@@ -312,4 +364,90 @@ pub fn trim(snapshot: &[u8], events: &[u8]) -> Result<Vec<u8>, String> {
         })
         .collect();
     Ok(encode(&kept))
+}
+
+#[cfg(test)]
+mod time_tests {
+    use super::*;
+
+    #[test]
+    fn an_event_tells_its_time_or_none() {
+        let ev = |k| v1::Event { kind: Some(k) };
+        assert_eq!(
+            time(&ev(Kind::Cast(v1::Cast {
+                t: 2.5,
+                ..Default::default()
+            }))),
+            Some(2.5)
+        );
+        assert_eq!(
+            time(&ev(Kind::Missions(v1::Missions {
+                t: 7.0,
+                ..Default::default()
+            }))),
+            Some(7.0)
+        );
+        assert_eq!(
+            time(&ev(Kind::HitCorrected(v1::HitCorrected::default()))),
+            None
+        );
+        assert_eq!(time(&v1::Event { kind: None }), None);
+    }
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+
+    include!("../fingerprint.rs");
+
+    #[test]
+    fn the_rules_version_is_the_fingerprint_of_the_code_that_makes_numbers() {
+        let files = rules_files(std::path::Path::new(env!("CARGO_MANIFEST_DIR")));
+        assert!(files.iter().any(|(n, _)| n == "src/calc.rs"));
+        assert!(files.iter().any(|(n, _)| n == "../proto/proto/mmk.proto"));
+        // What build.rs compiled in is what the files say now (it ran again when they changed).
+        assert_eq!(RULES_VERSION, fingerprint_of(&files));
+    }
+
+    #[test]
+    fn line_ends_do_not_count_and_any_other_byte_does() {
+        let one =
+            |name: &str, text: &str| fingerprint_of(&[(name.into(), text.as_bytes().to_vec())]);
+        assert_eq!(one("a", "x\r\ny\r\n"), one("a", "x\ny\n"));
+        assert_eq!(lf(b"\r\r\n\r"), b"\r\n\r");
+        assert_ne!(one("a", "x\ny"), one("a", "x\nz"));
+        assert_ne!(one("a", "x"), one("b", "x"));
+        // Text moved from one file to the next.
+        let two = |a: &str, b: &str| {
+            fingerprint_of(&[
+                ("a".into(), a.as_bytes().to_vec()),
+                ("b".into(), b.as_bytes().to_vec()),
+            ])
+        };
+        assert_ne!(two("xy", ""), two("x", "y"));
+    }
+
+    /// The bytes records are made of: a change of them (how events are framed, or how the contract encodes an event)
+    /// makes records of the old codec read wrongly, so it needs a new `CODEC_VERSION`.
+    #[test]
+    fn a_change_of_the_encoding_needs_a_new_codec_version() {
+        let e = v1::Event {
+            kind: Some(Kind::SkillGrades(v1::SkillGrades {
+                grades: [(7, 3)].into(),
+            })),
+        };
+        assert_eq!(
+            (
+                CODEC_VERSION,
+                mmk_proto::CONTRACT_MAJOR,
+                encode(&[e.clone(), e])
+            ),
+            (2, 1, ENCODED.to_vec()),
+            "the encoding or the contract's major version changed: raise CODEC_VERSION, then set this test's \
+             expected values to the new ones"
+        );
+    }
+    /// Two events, each its length then the event (`SkillGrades`: field 11, one map entry 7 → 3).
+    const ENCODED: &[u8] = &[8, 90, 6, 10, 4, 8, 7, 16, 3, 8, 90, 6, 10, 4, 8, 7, 16, 3];
 }

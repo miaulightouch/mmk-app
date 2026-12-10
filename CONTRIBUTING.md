@@ -43,7 +43,7 @@ Commit metadata is checked too: author, committer and trailer (`Co-authored-by` 
 
 The hook always runs the generic rules in `tools/public-scan.mjs`. Rules that name specific private things are not in this repository: point `MMK_SCAN_RULES` (or `git config --global mmk.scanRules <path>`) at a local `.mjs` that exports `RULES` in the same shape. Maintainers get it from the private side; without it, a push to this repository itself is refused, and a push elsewhere (a fork) runs only the generic rules with a warning. `git push --no-verify` skips the hook; CI still scans.
 
-Pull request bodies, review comments and issue comments are public too, and no hook sees them. Before posting one, save it to a file and run `node tools/public-scan.mjs --text <file>` (or pipe it in with `--text -`). It applies every rule, the pending ones included, with no path limits, and checks emails. It needs the local rules. Post only when it prints `public-scan: clean`. When you edit a body later, scan the new text again.
+Pull request titles and bodies, review comments and issue comments are public too, and git hooks don't see them. Post and edit them through `node tools/gh-public.mjs <gh arguments>` instead of `gh`. Examples: `node tools/gh-public.mjs api -X PATCH repos/miaulightouch/mmk-app/pulls/12 -F body=@body.md`, or `… pr create --title … --body-file body.md`. It scans everything the call would send to this repository with every rule (pending ones too, no path limits, emails checked), and only then runs `gh`. Without the local rules it sends nothing. To scan a text without posting it, use `node tools/public-scan.mjs --text <file|->`. For Claude Code sessions, `.claude/settings.json` adds a hook (`tools/gh-guard.mjs`) that refuses plain `gh api`/`gh pr`/`gh issue`/`curl` calls that would write text here. It reads the command line only, so it is a guard, not a sandbox.
 
 If something public still gets through, **archive the pull request** (right sidebar of the PR → *Archive pull request*; triage role or higher; it closes the PR and returns 404 to everyone else; undo with the `is:archived` search → *Unarchive pull request*) and delete the branch. Archiving hides the PR page; it is not documented to remove `refs/pull/N/head`, so treat anything with a secret in it as leaked and rotate it.
 
@@ -61,9 +61,13 @@ in git tags only.
   MINOR for features and any breaking change (saved-data format, a setting), PATCH for fixes. From
   `1.0.0`: MAJOR for what breaks users, MINOR for features, PATCH for fixes. `feat` → minor, `fix` → patch.
 
-Format counters are plain integers, not SemVer, and only go up: `CODEC_VERSION`, `RULES_VERSION` (`meter/src/record.rs`;
-raise `RULES_VERSION` when the same events would give other numbers, so saved fights are worked out again),
-`CONTAINER_VERSION` (`src-tauri/src/history.rs`). While there is no stable release
+- **The contract** (`mmk-proto`, `CONTRACT_MAJOR.CONTRACT_MINOR` in `proto/src/lib.rs`): what is checked and what a
+  minor version may change is at the top of `proto/proto/mmk.proto`.
+
+Format counters are plain integers, not SemVer, and only go up: `CODEC_VERSION` (`meter/src/record.rs`) and
+`CONTAINER_VERSION` (`src-tauri/src/history.rs`). A test next to each fails when the bytes it guards change, so a
+change of the format is not missed. `RULES_VERSION` is not a counter: `meter/build.rs` makes it from the code that turns
+records into numbers, and saved fights made by other code are worked out again. While there is no stable release
 these formats may break without a migration.
 
 ## Release
@@ -72,4 +76,4 @@ MMK ships as one portable `MMK.exe` that updates itself (Settings → About):
 
 1. Set `[workspace.package] version` in `Cargo.toml` and draft a GitHub release for tag `vX.Y.Z` with its notes.
 2. Push the tag. `.github/workflows/release.yml` builds, signs and uploads `MMK.exe`, `MMK.exe.sig` and `latest.json`,
-   then publishes the release. It refuses a tag that differs from `src-tauri/Cargo.toml`.
+   then publishes the release. It refuses a tag that differs from the root `Cargo.toml`'s `[workspace.package] version`.

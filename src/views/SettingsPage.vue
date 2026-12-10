@@ -1,11 +1,10 @@
 <script setup lang="ts">
 // Settings, one page in tabs so nothing scrolls. Saving stays on the page, in the same tab, and says so.
 // The form starts as a copy of the app's settings: their defaults live in the app only (src-tauri/src/lib.rs).
-import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
 import BuildRows from '@/components/BuildRows.vue'
 import ModeSwitch from '@/components/ModeSwitch.vue'
+import SettingsShell from '@/components/SettingsShell.vue'
 import Modal from '@/components/ui/Modal.vue'
 import MoneyChoices from '@/components/MoneyChoices.vue'
 import SettingRow from '@/components/SettingRow.vue'
@@ -17,16 +16,15 @@ import Toggle from '@/components/ui/Toggle.vue'
 import { api, readOnly } from '@/lib/backend'
 import type { DevReplayInfo, RegionInfo } from '@/types'
 import type { Units } from '@/lib/format'
-import { useNarrow, useWide } from '@/lib/media'
-import { useTabSwipe } from '@/lib/tabSwipe'
+import { useWide } from '@/lib/media'
+import { useQueryTab, type SettingsTab } from '@/lib/settingsTabs'
 import { useExtensions } from '@/lib/extensions'
 import ExtensionSettings from '@/components/ExtensionSettings.vue'
-import { useBack, useEscape } from '@/lib/nav'
 import { useAppStore } from '@/stores/app'
 import { useMeterStore } from '@/stores/meter'
 import { usePrefsStore } from '@/stores/prefs'
 import { useUpdateStore } from '@/stores/update'
-import { clockOf, deviceId, minutesOf } from '@/lib/notify'
+import { CHANNEL_NAMES, channelNames, clockOf, deviceId, minutesOf } from '@/lib/notify'
 import type { Channel, Config, DeviceInfo } from '@/types'
 import { host, N, t, type LangPref } from '@/lib/i18n'
 import { useLanguage } from '@/lib/language'
@@ -36,18 +34,14 @@ const app = useAppStore()
 const meter = useMeterStore()
 const prefs = usePrefsStore()
 const update = useUpdateStore()
-const back = useBack()
-useEscape(back)
-const narrow = useNarrow()
 // Room for the places' names beside their icons (else the icons alone, with the legend above the rows).
 const wide = useWide()
-const root = ref<HTMLElement | null>(null)
 /** Opened from another device, where the host allows it: the host's settings that are safe to change from there.
  * What could lock the viewer out is not shown, and the app refuses it too (`Config::for_remote`); the display
  * preferences are the viewer's own page's. */
 const remote = readOnly()
 
-const TABS = [
+const TABS: readonly SettingsTab[] = [
   { key: 'capture', text: N('settings.tab.capture'), title: N('settings.capture.title') },
   { key: 'display', text: N('common.display'), title: N('common.display') },
   { key: 'combat', text: N('common.combat'), title: N('common.combat') },
@@ -59,19 +53,12 @@ const TABS = [
   { key: 'ext', text: N('common.extensionComponents'), title: N('common.extensionComponents') },
   { key: 'dev', text: N('settings.general.dev'), title: N('settings.general.devOnly') },
   { key: 'about', text: N('common.about'), title: N('common.aboutMmk') },
-] as const
+]
 /** Tabs a viewer sees but cannot change: the app refuses it too (`Config::for_remote`). */
 const HOST_ONLY: string[] = ['web', 'ext', 'dev', 'about']
-const route = useRoute()
-// Opened at a tab (the bell's 通知設定: ?tab=notify).
-const tab = ref<string>(
-  typeof route.query.tab === 'string' && TABS.some((x) => x.key === route.query.tab) ? route.query.tab : 'capture',
-)
+const tab = useQueryTab(TABS, 'capture')
 /** The dev tab in dev builds (where `dev` is known), and in others while recordings are left to find. */
 const tabs = computed(() => TABS.filter((x) => (x.key !== 'dev' || dev.value || hasCaptures.value) && (x.key !== 'overlay' || !remote)))
-// On a phone the tabs are a row on top: swipe sideways over the page to the next.
-const pane = ref<HTMLElement | null>(null)
-useTabSwipe(root, () => tabs.value.map((x) => x.key), tab, narrow, pane)
 
 /** Tailscale is installed here, so its integration can be turned on; asked when the 遠端檢視 tab opens. */
 const tailscale = ref(false)
@@ -145,10 +132,18 @@ type Form = Config & {
   hideMembershipMissions: boolean
 }
 const form = ref<Form | null>(null)
+/** Said in place of the tabs: a viewer without the admin key may not change them; else the form until it is loaded. */
+const instead = computed(() => {
+  if (remote && app.config && !app.admin) return t('settings.general.adminOnly')
+  return form.value ? undefined : t('settings.general.loading')
+})
+/** The settings the form was filled from: what is saved is what differs from them (another page's changes stay). */
+let filledFrom: Config | null = null
 /** The extensions found at start (none while they were off). */
 const extensions = useExtensions()
 
 function fill(c: Config) {
+  filledFrom = JSON.parse(JSON.stringify(c)) as Config
   form.value = {
     ...(JSON.parse(JSON.stringify(c)) as Config),
     // Empty: detected each time the game starts.
@@ -200,29 +195,39 @@ async function save() {
   const c = app.config
   if (!f || !c) return
   const { showPets, smoothSecs, units, foldPets, hideSmall, hideMembershipMissions, ...cfg } = f
+  const base = filledFrom ?? c
+  const picked = cfg.device || null
   const chartActors = Math.min(32, atLeast1(cfg.chartActors, c.chartActors))
   const restep = cfg.chartStep !== c.chartStep || chartActors !== c.chartActors
   error.value = ''
   try {
     await prefs.setPrefs({ showPets, smoothSecs, units, foldPets, hideSmall, hideMembershipMissions })
-    await app.saveConfig({
-      ...cfg,
-      // Kept at once, not with the form (the side menu changes it too).
-      language: readOnly() ? cfg.language : c.language,
-      device: cfg.device || null,
-      deviceManual: !!cfg.device,
-      deviceDescription: devices.value.find((d) => d.name === cfg.device)?.description || null,
-      port: or(cfg.port, c.port),
-      idleSecs: or(cfg.idleSecs, c.idleSecs),
-      chartActors,
-      historyDays: atLeast1(cfg.historyDays, c.historyDays),
-      recordFields: !!cfg.recordFields,
-      captureDays: atLeast1(cfg.captureDays, c.captureDays),
-      captureCount: atLeast1(cfg.captureCount, c.captureCount),
-      captureDir: (cfg.captureDir ?? '').trim(),
-      webPort: Math.min(65535, Math.max(1024, Math.round(or(cfg.webPort, c.webPort)))),
-      prefs: c.prefs ?? null,
-    })
+    await app.saveConfig(
+      {
+        ...cfg,
+        // Kept at once, not with the form (the side menu changes it too).
+        language: readOnly() ? cfg.language : c.language,
+        // None picked: the adapter found last stays (detected again when the game starts); a viewer is not shown it
+        // and leaves it as it is.
+        device: picked ?? (base.deviceManual ? null : base.device),
+        deviceManual: readOnly() ? base.deviceManual : !!picked,
+        deviceDescription: picked
+          ? devices.value.find((d) => d.name === picked)?.description || null
+          : base.deviceManual
+            ? null
+            : base.deviceDescription,
+        port: or(cfg.port, c.port),
+        idleSecs: or(cfg.idleSecs, c.idleSecs),
+        chartActors,
+        historyDays: atLeast1(cfg.historyDays, c.historyDays),
+        recordFields: !!cfg.recordFields,
+        captureDays: atLeast1(cfg.captureDays, c.captureDays),
+        captureCount: atLeast1(cfg.captureCount, c.captureCount),
+        captureDir: (cfg.captureDir ?? '').trim(),
+        webPort: Math.min(65535, Math.max(1024, Math.round(or(cfg.webPort, c.webPort)))),
+      },
+      filledFrom,
+    )
     if (restep) await meter.refresh()
   } catch (e) {
     error.value = t('settings.general.saveFailed', { e: host(e) })
@@ -338,11 +343,11 @@ const quietTo = computed({
 })
 /** Where a notice can go; Web Push (to a phone, also with its page closed) is offered but not provided yet. */
 const CHANNELS = computed(() => [
-  { value: 'app' as Channel, text: t('settings.notify.channelApp'), icon: 'window' as const },
-  { value: 'remote' as Channel, text: t('settings.notify.channelRemote'), icon: 'globe' as const },
-  { value: 'native' as Channel, text: t('settings.notify.channelNative'), icon: 'desktop' as const },
-  { value: 'push' as Channel, text: t('settings.notify.channelPush'), icon: 'phone' as const, note: pushDevices.value ? undefined : t('settings.notify.noPhone') },
-  { value: 'overlay' as Channel, text: t('settings.notify.overlay'), icon: 'pin' as const },
+  { value: 'app' as Channel, text: t(CHANNEL_NAMES.app), icon: 'window' as const },
+  { value: 'remote' as Channel, text: t(CHANNEL_NAMES.remote), icon: 'globe' as const },
+  { value: 'native' as Channel, text: t(CHANNEL_NAMES.native), icon: 'desktop' as const },
+  { value: 'push' as Channel, text: t(CHANNEL_NAMES.push), icon: 'phone' as const, note: pushDevices.value ? undefined : t('settings.notify.noPhone') },
+  { value: 'overlay' as Channel, text: t(CHANNEL_NAMES.overlay), icon: 'pin' as const },
 ])
 /** Where the rules send notices now (as set here, saved or not): where a try goes. */
 const chosenChannels = computed(() => {
@@ -365,19 +370,26 @@ watch(
 )
 const tried = ref(false)
 async function tryNotice() {
-  await api.notifyTry(chosenChannels.value).catch(report('notifyTry', { show: true }))
+  try {
+    const failed = await api.notifyTry(chosenChannels.value)
+    // Not delivered everywhere: which, in the status bar (the app's log has why), and "sent" is not shown.
+    if (failed.length) throw new Error(t('notify.notDeliveredTo', { channels: channelNames(failed) }))
+  } catch (e) {
+    // Not sent: said in the status bar, and "sent" is not shown.
+    return report('notifyTry', { show: true })(e)
+  }
   tried.value = true
   setTimeout(() => (tried.value = false), 3000)
 }
 
-// Replaying a recording in place of capturing: dev builds only (devRecordings fails in others).
+// Replaying a recording in place of capturing: dev builds only.
 /** What can be replayed; null in release builds, where the section is left out. */
 const dev = ref<DevReplayInfo | null>(null)
 /** The recordings folder holds files (kept by a dev build or an earlier version). */
 const hasCaptures = ref(false)
 const recording = ref('')
 const speed = ref(1)
-const SPEEDS = [1, 2, 4, 8, 16].map((s) => ({ value: s, text: `×${s}` }))
+const SPEEDS = [1, 2, 4, 8, 16].map((s) => ({ value: s, text: t('common.times', { n: s }) }))
 // A name in both folders is marked with the one it is in.
 const recordingOptions = computed(() => {
   const list = dev.value?.recordings ?? []
@@ -414,13 +426,17 @@ onMounted(async () => {
     .hasCaptures()
     .then((h) => (hasCaptures.value = h))
     .catch(report('hasCaptures'))
-  api
-    .devRecordings()
-    .then((d) => {
-      dev.value = d
-      recording.value = d.recordings[0]?.path ?? ''
-    })
-    .catch(() => (dev.value = null))
+  // The command is in dev builds only (build info says which this is).
+  void update.loadBuild().then(() => {
+    if (!update.build?.dev) return
+    api
+      .devRecordings()
+      .then((d) => {
+        dev.value = d
+        recording.value = d.recordings[0]?.path ?? ''
+      })
+      .catch(report('devRecordings'))
+  })
   if (remote) return
   devices.value = await api.listDevices().catch((e) => {
     msg.value = () => host(e)
@@ -430,528 +446,477 @@ onMounted(async () => {
 </script>
 
 <template>
-  <!-- A side list of sections (a row of tabs on top when narrow), each a group of rows: text left, control right. -->
-  <TabsRoot
-    ref="root"
-    v-model="tab"
-    as="main"
-    :orientation="narrow ? 'horizontal' : 'vertical'"
-    class="page max-sm:flex-col"
-    min-h-0
-    flex
-    overflow-hidden
-  >
-    <TabsList
-      :aria-label="t('settings.general.sections')"
-      flex
-      flex-col
-      gap-0.5
-      w-32
-      shrink-0
-      px-2
-      py-3
-      bg-panel
-      border-r
-      border-line
-      class="max-sm:(flex-row w-auto px-2 py-0.5 overflow-x-auto border-r-0 border-b)"
-      :class="narrow ? 'bleed-app' : ''"
-    >
-      <TabsTrigger
-        v-for="tb in tabs"
-        :key="tb.key"
-        :value="tb.key"
-        relative
-        text-left
-        rounded-lg
-        px-3
-        py-2
-        text-muted
-        cursor-pointer
-        whitespace-nowrap
-        class="max-sm:(flex-1 text-center py-1) hover:(bg-raised text-text) data-[state=active]:(bg-raised text-text) before:(content-empty absolute left-0 inset-y-2 w-1 rounded-full) data-[state=active]:before:bg-accent max-sm:before:(inset-y-auto bottom-0 inset-x-3 w-auto h-0.5)"
-      >
-        {{ t(tb.text) }}
-      </TabsTrigger>
-    </TabsList>
-    <form flex-1 flex flex-col min-w-0 min-h-0 @submit.prevent="save">
-      <div ref="pane" flex-1 min-h-0 overflow-auto px-6 py-4 max-sm:p-3>
-        <p v-if="remote && app.config && !app.admin" class="empty">
-          {{ t('settings.general.adminOnly') }}
-        </p>
-        <p v-else-if="!form" class="empty">{{ t('settings.general.loading') }}</p>
-        <template v-else>
-          <TabsContent v-for="tb in tabs" :key="tb.key" :value="tb.key" max-w-2xl outline-none>
-            <h3 mb-3 text-base font-semibold>{{ t(tb.title) }}</h3>
-            <p v-if="remote && HOST_ONLY.includes(tb.key)" mb-2 text-xs text-muted>
-              {{ t('settings.general.hostOnly') }}
-            </p>
-            <div class="card" rounded-xl divide-y divide-line>
-              <template v-if="tb.key === 'capture'">
-                <SettingRow :title="t('settings.general.region')" :hint="regionHint">
-                  <Select v-model="form.region" :options="REGIONS" :label="t('settings.general.region')" w-40 />
-                </SettingRow>
-                <SettingRow :title="t('settings.capture.nic')" :hint="remote ? '' : deviceName" one-line>
-                  <button type="button" class="btn" :disabled="remote" @click="picking = true">
-                    {{ t('settings.capture.nicChoose') }}
-                  </button>
-                </SettingRow>
-                <SettingRow :title="t('settings.general.serverPort')">
-                  <input
-                    v-model.number="form.port"
-                    class="field"
-                    w-20
-                    text-right
-                    font-mono
-                    type="number"
-                    min="1"
-                    max="65535"
-                    :aria-label="t('settings.general.serverPort')"
-                  />
-                </SettingRow>
-              </template>
+  <SettingsShell v-model:tab="tab" :tabs="tabs" :form="form" :instead="instead" @submit="save">
+    <template #intro="{ tab: tb }">
+      <p v-if="remote && HOST_ONLY.includes(tb.key)" mb-2 text-xs text-muted>
+        {{ t('settings.general.hostOnly') }}
+      </p>
+    </template>
+    <template #default="{ tab: tb, form }">
+      <template v-if="tb.key === 'capture'">
+        <SettingRow :title="t('settings.general.region')" :hint="regionHint">
+          <Select v-model="form.region" :options="REGIONS" :label="t('settings.general.region')" w-40 />
+        </SettingRow>
+        <SettingRow :title="t('settings.capture.nic')" :hint="remote ? '' : deviceName" one-line>
+          <button type="button" class="btn" :disabled="remote" @click="picking = true">
+            {{ t('settings.capture.nicChoose') }}
+          </button>
+        </SettingRow>
+        <SettingRow :title="t('settings.general.serverPort')">
+          <input
+            v-model.number="form.port"
+            class="field"
+            w-20
+            text-right
+            font-mono
+            type="number"
+            min="1"
+            max="65535"
+            :aria-label="t('settings.general.serverPort')"
+          />
+        </SettingRow>
+      </template>
 
-              <template v-else-if="tb.key === 'display'">
-                <SettingRow :title="t('settings.general.language')" :hint="t('settings.general.languageHint')">
-                  <Select v-model="language" :options="LANG_OPTIONS" :label="t('settings.general.language')" min-w-40 w-max max-w-full />
-                </SettingRow>
-                <SettingRow :title="t('settings.general.units')">
-                  <Select v-model="form.units" :options="UNITS" :label="t('settings.general.units')" w-40 />
-                </SettingRow>
-                <SettingRow :title="t('settings.general.limitRate')" :hint="t('settings.general.limitRateHint')" toggle>
-                  <Toggle v-model="form.throttleUi" />
-                </SettingRow>
-                <SettingRow :title="t('settings.general.gpu')" :hint="t('settings.general.restartHint')" toggle>
-                  <Toggle v-model="form.gpuAcceleration" />
-                </SettingRow>
-                <SettingRow :title="t('settings.general.onClose')" :hint="t('settings.general.onCloseHint')">
-                  <Select v-model="form.closeAction" :options="CLOSE_ACTIONS" :label="t('settings.general.onClose')" w-40 />
-                </SettingRow>
-                <SettingRow :title="t('settings.general.startInTray')" toggle>
-                  <Toggle v-model="form.startInTray" />
-                </SettingRow>
-              </template>
+      <template v-else-if="tb.key === 'display'">
+        <SettingRow :title="t('settings.general.language')" :hint="t('settings.general.languageHint')">
+          <Select v-model="language" :options="LANG_OPTIONS" :label="t('settings.general.language')" min-w-40 w-max max-w-full />
+        </SettingRow>
+        <SettingRow :title="t('settings.general.units')">
+          <Select v-model="form.units" :options="UNITS" :label="t('settings.general.units')" w-40 />
+        </SettingRow>
+        <SettingRow :title="t('settings.general.limitRate')" :hint="t('settings.general.limitRateHint')" toggle>
+          <Toggle v-model="form.throttleUi" />
+        </SettingRow>
+        <SettingRow :title="t('settings.general.gpu')" :hint="t('settings.general.restartHint')" toggle>
+          <Toggle v-model="form.gpuAcceleration" />
+        </SettingRow>
+        <SettingRow :title="t('settings.general.onClose')" :hint="t('settings.general.onCloseHint')">
+          <Select v-model="form.closeAction" :options="CLOSE_ACTIONS" :label="t('settings.general.onClose')" w-40 />
+        </SettingRow>
+        <SettingRow :title="t('settings.general.startInTray')" toggle>
+          <Toggle v-model="form.startInTray" />
+        </SettingRow>
+      </template>
 
-              <template v-else-if="tb.key === 'combat'">
-                <SettingRow :title="t('settings.fights.split')" :hint="t('settings.fights.splitHint')">
-                  <NumberField v-model="form.idleSecs" :unit="t('settings.fights.unitSeconds')" :min="1" :max="600" :label="t('settings.fights.split')" />
-                </SettingRow>
-                <SettingRow :title="t('settings.fights.keep')">
-                  <NumberField
-                    v-model="form.historyDays"
-                    :unit="t('settings.fights.unitDays')"
-                    :min="1"
-                    :max="3650"
-                    :label="t('settings.fights.keep')"
-                  />
-                </SettingRow>
-                <SettingRow :title="t('settings.fights.recordField')" :hint="t('settings.fights.recordFieldHint')" toggle>
-                  <Toggle v-model="form.recordFields" />
-                </SettingRow>
-                <SettingRow :title="t('settings.fights.showPets')" toggle>
-                  <Toggle v-model="form.showPets" />
-                </SettingRow>
-                <SettingRow :title="t('settings.fights.mergeSummons')" toggle>
-                  <Toggle v-model="form.foldPets" />
-                </SettingRow>
-                <SettingRow :title="t('common.hideUnder1')" :hint="t('common.rosterHideNote')" toggle>
-                  <Toggle v-model="form.hideSmall" />
-                </SettingRow>
-                <SettingRow :title="t('settings.fights.chartActors')" :hint="t('settings.fights.chartActorsHint')">
-                  <NumberField
-                    v-model="form.chartActors"
-                    :unit="t('settings.fights.unitPlayers')"
-                    :min="1"
-                    :max="32"
-                    :label="t('settings.fights.chartActors')"
-                  />
-                </SettingRow>
-                <SettingRow :title="t('settings.fights.chartStep')" :hint="t('settings.fights.chartStepHint')">
-                  <Select v-model="form.chartStep" :options="STEPS" :label="t('settings.fights.chartStep')" w-40 />
-                </SettingRow>
-                <SettingRow :title="t('settings.fights.smoothing')" :hint="t('common.notFinerThanDps')">
-                  <Select v-model="form.smoothSecs" :options="SMOOTH" :label="t('settings.fights.smoothing')" w-40 />
-                </SettingRow>
-              </template>
+      <template v-else-if="tb.key === 'combat'">
+        <SettingRow :title="t('settings.fights.split')" :hint="t('settings.fights.splitHint')">
+          <NumberField v-model="form.idleSecs" :unit="t('settings.fights.unitSeconds')" :min="1" :max="600" :label="t('settings.fights.split')" />
+        </SettingRow>
+        <SettingRow :title="t('settings.fights.keep')">
+          <NumberField
+            v-model="form.historyDays"
+            :unit="t('settings.fights.unitDays')"
+            :min="1"
+            :max="3650"
+            :label="t('settings.fights.keep')"
+          />
+        </SettingRow>
+        <SettingRow :title="t('settings.fights.recordField')" :hint="t('settings.fights.recordFieldHint')" toggle>
+          <Toggle v-model="form.recordFields" />
+        </SettingRow>
+        <SettingRow :title="t('settings.fights.showPets')" toggle>
+          <Toggle v-model="form.showPets" />
+        </SettingRow>
+        <SettingRow :title="t('settings.fights.mergeSummons')" toggle>
+          <Toggle v-model="form.foldPets" />
+        </SettingRow>
+        <SettingRow :title="t('common.hideUnder1')" :hint="t('common.rosterHideNote')" toggle>
+          <Toggle v-model="form.hideSmall" />
+        </SettingRow>
+        <SettingRow :title="t('settings.fights.chartActors')" :hint="t('settings.fights.chartActorsHint')">
+          <NumberField
+            v-model="form.chartActors"
+            :unit="t('settings.fights.unitPlayers')"
+            :min="1"
+            :max="32"
+            :label="t('settings.fights.chartActors')"
+          />
+        </SettingRow>
+        <SettingRow :title="t('settings.fights.chartStep')" :hint="t('settings.fights.chartStepHint')">
+          <Select v-model="form.chartStep" :options="STEPS" :label="t('settings.fights.chartStep')" w-40 />
+        </SettingRow>
+        <SettingRow :title="t('settings.fights.smoothing')" :hint="t('common.notFinerThanDps')">
+          <Select v-model="form.smoothSecs" :options="SMOOTH" :label="t('settings.fights.smoothing')" w-40 />
+        </SettingRow>
+      </template>
 
-              <template v-else-if="tb.key === 'progress'">
-                <SettingRow :title="t('settings.progress.hideMembership')" toggle>
-                  <Toggle v-model="form.hideMembershipMissions" />
-                </SettingRow>
-              </template>
+      <template v-else-if="tb.key === 'progress'">
+        <SettingRow :title="t('settings.progress.hideMembership')" toggle>
+          <Toggle v-model="form.hideMembershipMissions" />
+        </SettingRow>
+      </template>
 
-              <template v-else-if="tb.key === 'character'">
-                <SettingRow :title="t('common.walletOnCharacterPage')" below>
-                  <MoneyChoices grow />
-                </SettingRow>
-              </template>
+      <template v-else-if="tb.key === 'character'">
+        <SettingRow :title="t('common.walletOnCharacterPage')" below>
+          <MoneyChoices grow />
+        </SettingRow>
+      </template>
 
-              <template v-else-if="tb.key === 'notify'">
-                <SettingRow :title="t('settings.notify.enable')" toggle>
-                  <Toggle v-model="form.notify.enabled" :label="t('settings.notify.enable')" />
-                </SettingRow>
-                <SettingRow v-if="!wide" :title="t('settings.notify.where')" :off="!form.notify.enabled" below>
-                  <span v-for="c in CHANNELS" :key="c.value" flex items-center gap-1.5 text-sm text-muted><Icon :name="c.icon" :size="16" />{{ c.text }}</span>
-                </SettingRow>
-                <SettingRow
-                  v-for="r in NOTICE_ROWS"
-                  :key="r.key"
-                  :title="t(r.title)"
-                                    :off="!form.notify.enabled"
-                  :below="wide"
-                  :keep="!wide"
-                >
-                  <NumberField
-                    v-if="r.key !== 'barter'"
-                    v-model="form.notify[r.key].leadMins"
-                    :unit="t('settings.notify.unitMinutes')"
-                    :min="0"
-                    :max="10080"
-                    :label="t('settings.notify.minutesAhead', { name: t(r.title) })"
-                    :disabled="!form.notify[r.key].channels.length"
-                  />
-                  <ChannelButtons
-                    v-model="form.notify[r.key].channels"
-                    :options="CHANNELS"
-                    :label="t('settings.notify.whereFor', { name: t(r.title) })"
-                    :text="wide"
-                    :disabled="!form.notify.enabled"
-                    :class="wide ? '' : 'ml-auto'"
-                  />
-                </SettingRow>
-                <SettingRow :title="t('settings.notify.channelPush')" :hint="t('settings.notify.pushHint', { n: pushDevices })" />
-                <SettingRow
-                  :title="t('settings.notify.quiet')"
-                  :hint="t('settings.notify.quietHint')"
-                  :off="!form.notify.enabled"
-                  wrap
-                >
-                  <input
-                    v-model="quietFrom"
-                    class="field"
-                    w-34
-                    font-mono
-                    type="time"
-                    :aria-label="t('settings.notify.quietStart')"
-                    :disabled="!form.notify.quiet.on"
-                  />
-                  <span text-muted>–</span>
-                  <input
-                    v-model="quietTo"
-                    class="field"
-                    w-34
-                    font-mono
-                    type="time"
-                    :aria-label="t('settings.notify.quietEnd')"
-                    :disabled="!form.notify.quiet.on"
-                  />
-                  <Toggle v-model="form.notify.quiet.on" :label="t('settings.notify.quiet')" />
-                </SettingRow>
-                <SettingRow
-                  :title="t('settings.notify.testTitle')"
-                  :off="!form.notify.enabled || !chosenChannels.length"
-                  wrap
-                >
-                  <span v-if="tried" text-xs text-muted role="status">{{ t('settings.notify.sent') }}</span>
-                  <button
-                    type="button"
-                    class="btn"
-                    :disabled="!form.notify.enabled || !chosenChannels.length"
-                    @click="tryNotice"
-                  >
-                    {{ t('settings.notify.test') }}
-                  </button>
-                </SettingRow>
-              </template>
-
-              <template v-else-if="tb.key === 'ext'">
-                <fieldset class="contents" :disabled="remote">
-                  <SettingRow
-                    :title="t('settings.extensions.load')"
-                    :hint="t('settings.extensions.loadHint')"
-                    toggle
-                  >
-                    <Toggle v-model="form.extensions" />
-                  </SettingRow>
-                  <SettingRow v-if="!remote" :title="t('settings.extensions.folder')">
-                    <button type="button" class="btn" @click="openExtensions">{{ t('settings.general.open') }}</button>
-                  </SettingRow>
-                  <ExtensionSettings
-                    v-if="extensions.length"
-                    v-model:off="form.extensionsOff"
-                    v-model:order="form.extensionOrder"
-                    :list="extensions"
-                    @removed="(id) => (extensions = extensions.filter((e) => e.id !== id))"
-                  />
-                  <p v-else-if="app.config?.extensions" class="empty">{{ t('settings.extensions.empty') }}</p>
-                </fieldset>
-              </template>
-
-              <template v-else-if="tb.key === 'overlay'">
-                <SettingRow :title="t('settings.overlay.noticePosition')">
-                  <button type="button" class="btn" @click="api.overlayEdit('notice')">{{ t('settings.notify.overlayAdjust') }}</button>
-                </SettingRow>
-                <SettingRow :title="t('settings.overlay.noticeDuration')">
-                  <NumberField v-model="form.overlay.noticeSecs" :unit="t('settings.fights.unitSeconds')" :min="0" :max="300" :label="t('settings.overlay.noticeDuration')" />
-                </SettingRow>
-                <SettingRow :title="t('settings.overlay.noticeSize')">
-                  <NumberField v-model="form.overlay.notice.scale" unit="%" :min="50" :max="300" :label="t('settings.overlay.noticeSize')" />
-                </SettingRow>
-                <SettingRow :title="t('settings.overlay.meter')" :hint="t('settings.overlay.meterHint')" toggle>
-                  <Toggle v-model="form.overlay.meter.on" :label="t('settings.overlay.meter')" />
-                </SettingRow>
-                <SettingRow :title="t('settings.overlay.meterPosition')" :off="!form.overlay.meter.on">
-                  <button type="button" class="btn" :disabled="!form.overlay.meter.on" @click="api.overlayEdit('meter')">{{ t('settings.notify.overlayAdjust') }}</button>
-                </SettingRow>
-                <SettingRow :title="t('settings.overlay.meterSize')" :off="!form.overlay.meter.on">
-                  <NumberField v-model="form.overlay.meter.frame.scale" unit="%" :min="50" :max="300" :label="t('settings.overlay.meterSize')" :disabled="!form.overlay.meter.on" />
-                </SettingRow>
-                <SettingRow :title="t('settings.overlay.meterRows')" :off="!form.overlay.meter.on">
-                  <NumberField v-model="form.overlay.meter.rows" unit="" :min="1" :max="10" :label="t('settings.overlay.meterRows')" :disabled="!form.overlay.meter.on" />
-                </SettingRow>
-                <SettingRow :title="t('settings.overlay.meterOpacity')" :off="!form.overlay.meter.on">
-                  <NumberField v-model="form.overlay.meter.opacity" unit="%" :min="30" :max="100" :label="t('settings.overlay.meterOpacity')" :disabled="!form.overlay.meter.on" />
-                </SettingRow>
-                <SettingRow :title="t('settings.overlay.altering')" :hint="t('settings.overlay.alteringHint')" toggle>
-                  <Toggle v-model="form.overlay.altering.on" :label="t('settings.overlay.altering')" />
-                </SettingRow>
-                <SettingRow :title="t('settings.overlay.alteringPosition')" :off="!form.overlay.altering.on">
-                  <button type="button" class="btn" :disabled="!form.overlay.altering.on" @click="api.overlayEdit('altering')">{{ t('settings.notify.overlayAdjust') }}</button>
-                </SettingRow>
-                <SettingRow :title="t('settings.overlay.alteringSize')" :off="!form.overlay.altering.on">
-                  <NumberField v-model="form.overlay.altering.frame.scale" unit="%" :min="50" :max="300" :label="t('settings.overlay.alteringSize')" :disabled="!form.overlay.altering.on" />
-                </SettingRow>
-                <SettingRow :title="t('settings.overlay.minimap')" :hint="t('settings.overlay.minimapHint')" toggle>
-                  <Toggle v-model="form.overlay.minimap.on" :label="t('settings.overlay.minimap')" />
-                </SettingRow>
-                <SettingRow :title="t('settings.overlay.minimapPosition')" :off="!form.overlay.minimap.on">
-                  <button type="button" class="btn" :disabled="!form.overlay.minimap.on" @click="api.overlayEdit('minimap')">{{ t('settings.notify.overlayAdjust') }}</button>
-                </SettingRow>
-                <SettingRow :title="t('settings.overlay.minimapSize')" :off="!form.overlay.minimap.on">
-                  <NumberField v-model="form.overlay.minimap.frame.scale" unit="%" :min="50" :max="300" :label="t('settings.overlay.minimapSize')" :disabled="!form.overlay.minimap.on" />
-                </SettingRow>
-                <SettingRow :title="t('settings.overlay.minimapRange')" :off="!form.overlay.minimap.on">
-                  <NumberField v-model="form.overlay.minimap.radius" unit="m" :min="10" :max="100" :label="t('settings.overlay.minimapRange')" :disabled="!form.overlay.minimap.on" />
-                </SettingRow>
-                <SettingRow :title="t('settings.overlay.markParty')" :off="!form.overlay.minimap.on" toggle>
-                  <Toggle v-model="form.overlay.minimap.party" :label="t('settings.overlay.markParty')" :disabled="!form.overlay.minimap.on" />
-                </SettingRow>
-                <SettingRow :title="t('settings.overlay.markChests')" :off="!form.overlay.minimap.on" toggle>
-                  <Toggle v-model="form.overlay.minimap.chests" :label="t('settings.overlay.markChests')" :disabled="!form.overlay.minimap.on" />
-                </SettingRow>
-                <SettingRow :title="t('settings.overlay.markQuestOrbs')" :off="!form.overlay.minimap.on" toggle>
-                  <Toggle v-model="form.overlay.minimap.orbs" :label="t('settings.overlay.markQuestOrbs')" :disabled="!form.overlay.minimap.on" />
-                </SettingRow>
-              </template>
-
-              <template v-else-if="tb.key === 'web'">
-                <fieldset class="contents" :disabled="remote">
-                  <SettingRow :title="t('settings.remote.enable')" :hint="t('settings.remote.enableHint')" toggle>
-                    <Toggle v-model="form.webEnabled" />
-                  </SettingRow>
-                  <SettingRow :title="t('settings.remote.port')" :hint="t('settings.remote.firewallHint')" :off="!form.webEnabled">
-                    <input
-                      v-model.number="form.webPort"
-                      class="field"
-                      w-20
-                      text-right
-                      font-mono
-                      type="number"
-                      min="1024"
-                      max="65535"
-                      :disabled="!form.webEnabled"
-                      :aria-label="t('settings.remote.port')"
-                    />
-                  </SettingRow>
-                  <SettingRow
-                    :title="t('settings.remote.admin')"
-                    :hint="t('settings.remote.adminHint')"
-                    :off="!form.webEnabled"
-                    toggle
-                  >
-                    <Toggle v-model="form.webAdmin" :disabled="!form.webEnabled" />
-                  </SettingRow>
-                  <SettingRow :title="t('settings.remote.view')" :hint="t('settings.remote.viewHint')" :off="!form.webEnabled">
-                    <code font-mono text-xs select-all>{{ form.webKey || '—' }}</code>
-                    <button type="button" class="btn" :disabled="!form.webEnabled" @click="newKey('webKey')">
-                      {{ t('settings.remote.regenerate') }}
-                    </button>
-                  </SettingRow>
-                  <SettingRow :title="t('settings.remote.admin')" :off="!form.webEnabled || !form.webAdmin">
-                    <code font-mono text-xs select-all>{{ form.webAdmin ? form.webAdminKey || '—' : '—' }}</code>
-                    <button
-                      type="button"
-                      class="btn"
-                      :disabled="!form.webEnabled || !form.webAdmin"
-                      @click="newKey('webAdminKey')"
-                    >
-                      {{ t('settings.remote.regenerate') }}
-                    </button>
-                  </SettingRow>
-                  <SettingRow :title="t('settings.remote.tailscale')" :hint="tailscaleHint" :off="!form.webEnabled">
-                    <button
-                      type="button"
-                      class="btn"
-                      :disabled="!form.webEnabled || (!tailscale && !form.webTailscale)"
-                      @click="form.webTailscale = !form.webTailscale"
-                    >
-                      {{ form.webTailscale ? t('settings.remote.disable') : t('settings.remote.enableTailscale') }}
-                    </button>
-                  </SettingRow>
-                </fieldset>
-              </template>
-
-              <template v-else-if="tb.key === 'dev'">
-                <fieldset class="contents" :disabled="remote">
-                  <!-- Raw packets are kept by dev builds only. -->
-                  <template v-if="dev">
-                    <SettingRow :title="t('settings.packets.save')" :hint="t('settings.packets.saveHint')" toggle>
-                      <Toggle v-model="form.saveCaptures" />
-                    </SettingRow>
-                    <SettingRow :title="t('settings.packets.keep')" :off="!form.saveCaptures">
-                      <Select
-                        v-model="form.captureLimitBy"
-                        :options="LIMIT_BY"
-                        :label="t('settings.packets.keepMode')"
-                        :disabled="!form.saveCaptures"
-                        w-32
-                      />
-                      <NumberField
-                        v-if="form.captureLimitBy === 'days'"
-                        v-model="form.captureDays"
-                        :unit="t('settings.fights.unitDays')"
-                        :min="1"
-                        :max="365"
-                        :label="t('settings.packets.days')"
-                        :disabled="!form.saveCaptures"
-                      />
-                      <NumberField
-                        v-else
-                        v-model="form.captureCount"
-                        :unit="t('settings.packets.unitFiles')"
-                        :min="1"
-                        :max="10000"
-                        :label="t('settings.packets.files')"
-                        :disabled="!form.saveCaptures"
-                      />
-                    </SettingRow>
-                    <SettingRow
-                      :title="t('settings.packets.location')"
-                      :hint="t('settings.packets.locationHint')"
-                      :off="!form.saveCaptures"
-                      below
-                    >
-                      <input
-                        v-model="form.captureDir"
-                        class="field"
-                        w-80
-                        max-sm:basis-full
-                        font-mono
-                        type="text"
-                        spellcheck="false"
-                        :placeholder="t('settings.packets.defaultPlaceholder')"
-                        :disabled="!form.saveCaptures"
-                        :aria-label="t('settings.packets.location')"
-                      />
-                    </SettingRow>
-                  </template>
-                  <SettingRow v-if="dev || hasCaptures" :title="t('settings.packets.folder')">
-                    <button type="button" class="btn" @click="openCaptures">{{ t('settings.general.open') }}</button>
-                  </SettingRow>
-                  <!-- Dev builds only. -->
-                  <SettingRow
-                    v-if="dev"
-                    :title="t('settings.packets.replay')"
-                    :hint="
-                      replayMsg ||
-                      (dev.dataDir
-                        ? t('settings.packets.dataDir', { dir: dev.dataDir })
-                        : t('settings.packets.replayNeedsDir'))
-                    "
-                    :error="replayFailed"
-                    below
-                  >
-                    <Select
-                      v-model="recording"
-                      :options="recordingOptions"
-                      :label="t('settings.packets.log')"
-                      :disabled="!recordingOptions.length"
-                      w-56
-                      max-sm:basis-full
-                    />
-                    <Select v-model="speed" :options="SPEEDS" :label="t('settings.packets.speed')" w-20 />
-                    <button type="button" class="btn" :disabled="!recording" @click="replay(recording)">
-                      <Icon name="play" :size="12" />{{ t('settings.packets.replayStart') }}
-                    </button>
-                    <button type="button" class="btn" @click="replay(null)">
-                      <Icon name="stop" :size="12" />{{ t('settings.packets.replayStop') }}
-                    </button>
-                  </SettingRow>
-                </fieldset>
-              </template>
-
-              <template v-else-if="tb.key === 'about'">
-                <BuildRows />
-                <fieldset class="contents" :disabled="remote">
-                  <SettingRow :title="t('settings.update.title')" :hint="updateText" live :error="!!update.error && !update.installing">
-                    <button
-                      v-if="update.latest"
-                      type="button"
-                      class="btn-primary"
-                      :disabled="update.installing || update.reopen"
-                      @click="update.install()"
-                    >
-                      {{ t('settings.update.install') }}
-                    </button>
-                    <button v-else type="button" class="btn" :disabled="update.checking" @click="update.check()">
-                      {{ t('settings.update.check') }}
-                    </button>
-                  </SettingRow>
-                </fieldset>
-              </template>
-            </div>
-          </TabsContent>
-        </template>
-      </div>
-
-      <footer flex items-center justify-end gap-2 px-6 py-2 bg-panel border-t border-line max-sm:px-3>
-        <!-- With the admin key: back to this device's own settings. -->
-        <ModeSwitch v-if="remote && app.admin" />
-        <p v-if="error" role="alert" flex-1 min-w-0 text-xs text-bad wrap-anywhere>{{ error }}</p>
-        <p v-else role="status" flex-1 min-w-0 text-xs text-good text-right>{{ saved ? t('settings.general.saved') : '' }}</p>
-        <button type="button" class="btn" min-w-20 @click="back">{{ t('common.close') }}</button>
-        <button type="submit" class="btn-primary" min-w-20 :disabled="!form || (remote && !app.admin)">
-          {{ t('settings.general.save') }}
-        </button>
-      </footer>
-    </form>
-    <Modal v-model:open="picking" :title="t('settings.capture.nicChoose')" :description="t('settings.capture.nicChooseHint')">
-      <p text-xs text-muted wrap-anywhere>{{ msg() }}</p>
-      <ul grid max-h-80 overflow-auto rounded-lg border border-line divide-y divide-line>
-        <li v-for="o in deviceOptions" :key="o.value">
+      <template v-else-if="tb.key === 'notify'">
+        <SettingRow :title="t('settings.notify.enable')" toggle>
+          <Toggle v-model="form.notify.enabled" :label="t('settings.notify.enable')" />
+        </SettingRow>
+        <SettingRow v-if="!wide" :title="t('settings.notify.where')" :off="!form.notify.enabled" below>
+          <span v-for="c in CHANNELS" :key="c.value" flex items-center gap-1.5 text-sm text-muted><Icon :name="c.icon" :size="16" />{{ c.text }}</span>
+        </SettingRow>
+        <SettingRow
+          v-for="r in NOTICE_ROWS"
+          :key="r.key"
+          :title="t(r.title)"
+                            :off="!form.notify.enabled"
+          :below="wide"
+          :keep="!wide"
+        >
+          <NumberField
+            v-if="r.key !== 'barter'"
+            v-model="form.notify[r.key].leadMins"
+            :unit="t('settings.notify.unitMinutes')"
+            :min="0"
+            :max="10080"
+            :label="t('settings.notify.minutesAhead', { name: t(r.title) })"
+            :disabled="!form.notify[r.key].channels.length"
+          />
+          <ChannelButtons
+            v-model="form.notify[r.key].channels"
+            :options="CHANNELS"
+            :label="t('settings.notify.whereFor', { name: t(r.title) })"
+            :text="wide"
+            :disabled="!form.notify.enabled"
+            :class="wide ? '' : 'ml-auto'"
+          />
+        </SettingRow>
+        <SettingRow :title="t('settings.notify.channelPush')" :hint="t('settings.notify.pushHint', { n: pushDevices })" />
+        <SettingRow
+          :title="t('settings.notify.quiet')"
+          :hint="t('settings.notify.quietHint')"
+          :off="!form.notify.enabled"
+          wrap
+        >
+          <input
+            v-model="quietFrom"
+            class="field"
+            w-34
+            font-mono
+            type="time"
+            :aria-label="t('settings.notify.quietStart')"
+            :disabled="!form.notify.quiet.on"
+          />
+          <span text-muted>–</span>
+          <input
+            v-model="quietTo"
+            class="field"
+            w-34
+            font-mono
+            type="time"
+            :aria-label="t('settings.notify.quietEnd')"
+            :disabled="!form.notify.quiet.on"
+          />
+          <Toggle v-model="form.notify.quiet.on" :label="t('settings.notify.quiet')" />
+        </SettingRow>
+        <SettingRow
+          :title="t('settings.notify.testTitle')"
+          :off="!form.notify.enabled || !chosenChannels.length"
+          wrap
+        >
+          <span v-if="tried" text-xs text-muted role="status">{{ t('settings.notify.sent') }}</span>
           <button
             type="button"
-            :aria-pressed="form?.device === o.value"
-            flex
-            items-center
-            gap-2
-            w-full
-            px-3
-            py-2
-            text-left
-            cursor-pointer
-            class="hover:bg-raised"
-            :class="form?.device === o.value ? 'text-accent' : ''"
-            @click="pick(o.value)"
+            class="btn"
+            :disabled="!form.notify.enabled || !chosenChannels.length"
+            @click="tryNotice"
           >
-            <span flex-1 min-w-0 wrap-anywhere>{{ o.text }}</span>
-            <Icon v-if="form?.device === o.value" name="check" :size="12" />
+            {{ t('settings.notify.test') }}
           </button>
-        </li>
-      </ul>
-      <template #actions>
-        <button type="button" class="btn" @click="detect">{{ t('settings.capture.nicTest') }}</button>
-        <button type="button" class="btn" @click="picking = false">{{ t('common.close') }}</button>
+        </SettingRow>
       </template>
-    </Modal>
-  </TabsRoot>
+
+      <template v-else-if="tb.key === 'ext'">
+        <fieldset class="contents" :disabled="remote">
+          <SettingRow
+            :title="t('settings.extensions.load')"
+            :hint="t('settings.extensions.loadHint')"
+            toggle
+          >
+            <Toggle v-model="form.extensions" />
+          </SettingRow>
+          <SettingRow v-if="!remote" :title="t('settings.extensions.folder')">
+            <button type="button" class="btn" @click="openExtensions">{{ t('settings.general.open') }}</button>
+          </SettingRow>
+          <ExtensionSettings
+            v-if="extensions.length"
+            v-model:off="form.extensionsOff"
+            v-model:order="form.extensionOrder"
+            :list="extensions"
+            @removed="(id) => (extensions = extensions.filter((e) => e.id !== id))"
+          />
+          <p v-else-if="app.config?.extensions" class="empty">{{ t('settings.extensions.empty') }}</p>
+        </fieldset>
+      </template>
+
+      <template v-else-if="tb.key === 'overlay'">
+        <SettingRow :title="t('settings.overlay.noticePosition')">
+          <button type="button" class="btn" @click="api.overlayEdit('notice')">{{ t('settings.notify.overlayAdjust') }}</button>
+        </SettingRow>
+        <SettingRow :title="t('settings.overlay.noticeDuration')">
+          <NumberField v-model="form.overlay.noticeSecs" :unit="t('settings.fights.unitSeconds')" :min="0" :max="300" :label="t('settings.overlay.noticeDuration')" />
+        </SettingRow>
+        <SettingRow :title="t('settings.overlay.noticeSize')">
+          <NumberField v-model="form.overlay.notice.scale" unit="%" :min="50" :max="300" :label="t('settings.overlay.noticeSize')" />
+        </SettingRow>
+        <SettingRow :title="t('settings.overlay.meter')" :hint="t('settings.overlay.meterHint')" toggle>
+          <Toggle v-model="form.overlay.meter.on" :label="t('settings.overlay.meter')" />
+        </SettingRow>
+        <SettingRow :title="t('settings.overlay.meterPosition')" :off="!form.overlay.meter.on">
+          <button type="button" class="btn" :disabled="!form.overlay.meter.on" @click="api.overlayEdit('meter')">{{ t('settings.notify.overlayAdjust') }}</button>
+        </SettingRow>
+        <SettingRow :title="t('settings.overlay.meterSize')" :off="!form.overlay.meter.on">
+          <NumberField v-model="form.overlay.meter.frame.scale" unit="%" :min="50" :max="300" :label="t('settings.overlay.meterSize')" :disabled="!form.overlay.meter.on" />
+        </SettingRow>
+        <SettingRow :title="t('settings.overlay.meterRows')" :off="!form.overlay.meter.on">
+          <NumberField v-model="form.overlay.meter.rows" unit="" :min="1" :max="10" :label="t('settings.overlay.meterRows')" :disabled="!form.overlay.meter.on" />
+        </SettingRow>
+        <SettingRow :title="t('settings.overlay.meterOpacity')" :off="!form.overlay.meter.on">
+          <NumberField v-model="form.overlay.meter.opacity" unit="%" :min="30" :max="100" :label="t('settings.overlay.meterOpacity')" :disabled="!form.overlay.meter.on" />
+        </SettingRow>
+        <SettingRow :title="t('settings.overlay.altering')" :hint="t('settings.overlay.alteringHint')" toggle>
+          <Toggle v-model="form.overlay.altering.on" :label="t('settings.overlay.altering')" />
+        </SettingRow>
+        <SettingRow :title="t('settings.overlay.alteringPosition')" :off="!form.overlay.altering.on">
+          <button type="button" class="btn" :disabled="!form.overlay.altering.on" @click="api.overlayEdit('altering')">{{ t('settings.notify.overlayAdjust') }}</button>
+        </SettingRow>
+        <SettingRow :title="t('settings.overlay.alteringSize')" :off="!form.overlay.altering.on">
+          <NumberField v-model="form.overlay.altering.frame.scale" unit="%" :min="50" :max="300" :label="t('settings.overlay.alteringSize')" :disabled="!form.overlay.altering.on" />
+        </SettingRow>
+        <SettingRow :title="t('settings.overlay.minimap')" :hint="t('settings.overlay.minimapHint')" toggle>
+          <Toggle v-model="form.overlay.minimap.on" :label="t('settings.overlay.minimap')" />
+        </SettingRow>
+        <SettingRow :title="t('settings.overlay.minimapPosition')" :off="!form.overlay.minimap.on">
+          <button type="button" class="btn" :disabled="!form.overlay.minimap.on" @click="api.overlayEdit('minimap')">{{ t('settings.notify.overlayAdjust') }}</button>
+        </SettingRow>
+        <SettingRow :title="t('settings.overlay.minimapSize')" :off="!form.overlay.minimap.on">
+          <NumberField v-model="form.overlay.minimap.frame.scale" unit="%" :min="50" :max="300" :label="t('settings.overlay.minimapSize')" :disabled="!form.overlay.minimap.on" />
+        </SettingRow>
+        <SettingRow :title="t('settings.overlay.minimapRange')" :off="!form.overlay.minimap.on">
+          <NumberField v-model="form.overlay.minimap.radius" unit="m" :min="10" :max="100" :label="t('settings.overlay.minimapRange')" :disabled="!form.overlay.minimap.on" />
+        </SettingRow>
+        <SettingRow :title="t('settings.overlay.markParty')" :off="!form.overlay.minimap.on" toggle>
+          <Toggle v-model="form.overlay.minimap.party" :label="t('settings.overlay.markParty')" :disabled="!form.overlay.minimap.on" />
+        </SettingRow>
+        <SettingRow :title="t('settings.overlay.markChests')" :off="!form.overlay.minimap.on" toggle>
+          <Toggle v-model="form.overlay.minimap.chests" :label="t('settings.overlay.markChests')" :disabled="!form.overlay.minimap.on" />
+        </SettingRow>
+        <SettingRow :title="t('settings.overlay.markQuestOrbs')" :off="!form.overlay.minimap.on" toggle>
+          <Toggle v-model="form.overlay.minimap.orbs" :label="t('settings.overlay.markQuestOrbs')" :disabled="!form.overlay.minimap.on" />
+        </SettingRow>
+      </template>
+
+      <template v-else-if="tb.key === 'web'">
+        <fieldset class="contents" :disabled="remote">
+          <SettingRow :title="t('settings.remote.enable')" :hint="t('settings.remote.enableHint')" toggle>
+            <Toggle v-model="form.webEnabled" />
+          </SettingRow>
+          <SettingRow :title="t('settings.remote.port')" :hint="t('settings.remote.firewallHint')" :off="!form.webEnabled">
+            <input
+              v-model.number="form.webPort"
+              class="field"
+              w-20
+              text-right
+              font-mono
+              type="number"
+              min="1024"
+              max="65535"
+              :disabled="!form.webEnabled"
+              :aria-label="t('settings.remote.port')"
+            />
+          </SettingRow>
+          <SettingRow
+            :title="t('settings.remote.admin')"
+            :hint="t('settings.remote.adminHint')"
+            :off="!form.webEnabled"
+            toggle
+          >
+            <Toggle v-model="form.webAdmin" :disabled="!form.webEnabled" />
+          </SettingRow>
+          <SettingRow :title="t('settings.remote.view')" :hint="t('settings.remote.viewHint')" :off="!form.webEnabled">
+            <code font-mono text-xs select-all>{{ form.webKey || '—' }}</code>
+            <button type="button" class="btn" :disabled="!form.webEnabled" @click="newKey('webKey')">
+              {{ t('settings.remote.regenerate') }}
+            </button>
+          </SettingRow>
+          <SettingRow :title="t('settings.remote.admin')" :off="!form.webEnabled || !form.webAdmin">
+            <code font-mono text-xs select-all>{{ form.webAdmin ? form.webAdminKey || '—' : '—' }}</code>
+            <button
+              type="button"
+              class="btn"
+              :disabled="!form.webEnabled || !form.webAdmin"
+              @click="newKey('webAdminKey')"
+            >
+              {{ t('settings.remote.regenerate') }}
+            </button>
+          </SettingRow>
+          <SettingRow :title="t('settings.remote.tailscale')" :hint="tailscaleHint" :off="!form.webEnabled">
+            <button
+              type="button"
+              class="btn"
+              :disabled="!form.webEnabled || (!tailscale && !form.webTailscale)"
+              @click="form.webTailscale = !form.webTailscale"
+            >
+              {{ form.webTailscale ? t('settings.remote.disable') : t('settings.remote.enableTailscale') }}
+            </button>
+          </SettingRow>
+        </fieldset>
+      </template>
+
+      <template v-else-if="tb.key === 'dev'">
+        <fieldset class="contents" :disabled="remote">
+          <!-- Raw packets are kept by dev builds only. -->
+          <template v-if="dev">
+            <SettingRow :title="t('settings.packets.save')" :hint="t('settings.packets.saveHint')" toggle>
+              <Toggle v-model="form.saveCaptures" />
+            </SettingRow>
+            <SettingRow :title="t('settings.packets.keep')" :off="!form.saveCaptures">
+              <Select
+                v-model="form.captureLimitBy"
+                :options="LIMIT_BY"
+                :label="t('settings.packets.keepMode')"
+                :disabled="!form.saveCaptures"
+                w-32
+              />
+              <NumberField
+                v-if="form.captureLimitBy === 'days'"
+                v-model="form.captureDays"
+                :unit="t('settings.fights.unitDays')"
+                :min="1"
+                :max="365"
+                :label="t('settings.packets.days')"
+                :disabled="!form.saveCaptures"
+              />
+              <NumberField
+                v-else
+                v-model="form.captureCount"
+                :unit="t('settings.packets.unitFiles')"
+                :min="1"
+                :max="10000"
+                :label="t('settings.packets.files')"
+                :disabled="!form.saveCaptures"
+              />
+            </SettingRow>
+            <SettingRow
+              :title="t('settings.packets.location')"
+              :hint="t('settings.packets.locationHint')"
+              :off="!form.saveCaptures"
+              below
+            >
+              <input
+                v-model="form.captureDir"
+                class="field"
+                w-80
+                max-sm:basis-full
+                font-mono
+                type="text"
+                spellcheck="false"
+                :placeholder="t('settings.packets.defaultPlaceholder')"
+                :disabled="!form.saveCaptures"
+                :aria-label="t('settings.packets.location')"
+              />
+            </SettingRow>
+          </template>
+          <SettingRow v-if="dev || hasCaptures" :title="t('settings.packets.folder')">
+            <button type="button" class="btn" @click="openCaptures">{{ t('settings.general.open') }}</button>
+          </SettingRow>
+          <!-- Dev builds only. -->
+          <SettingRow
+            v-if="dev"
+            :title="t('settings.packets.replay')"
+            :hint="
+              replayMsg ||
+              (dev.dataDir
+                ? t('settings.packets.dataDir', { dir: dev.dataDir })
+                : t('settings.packets.replayNeedsDir'))
+            "
+            :error="replayFailed"
+            below
+          >
+            <Select
+              v-model="recording"
+              :options="recordingOptions"
+              :label="t('settings.packets.log')"
+              :disabled="!recordingOptions.length"
+              w-56
+              max-sm:basis-full
+            />
+            <Select v-model="speed" :options="SPEEDS" :label="t('settings.packets.speed')" w-20 />
+            <button type="button" class="btn" :disabled="!recording" @click="replay(recording)">
+              <Icon name="play" :size="12" />{{ t('settings.packets.replayStart') }}
+            </button>
+            <button type="button" class="btn" @click="replay(null)">
+              <Icon name="stop" :size="12" />{{ t('settings.packets.replayStop') }}
+            </button>
+          </SettingRow>
+        </fieldset>
+      </template>
+
+      <template v-else-if="tb.key === 'about'">
+        <BuildRows />
+        <fieldset class="contents" :disabled="remote">
+          <SettingRow :title="t('settings.update.title')" :hint="updateText" live :error="!!update.error && !update.installing">
+            <button
+              v-if="update.latest"
+              type="button"
+              class="btn-primary"
+              :disabled="update.installing || update.reopen"
+              @click="update.install()"
+            >
+              {{ t('settings.update.install') }}
+            </button>
+            <button v-else type="button" class="btn" :disabled="update.checking" @click="update.check()">
+              {{ t('settings.update.check') }}
+            </button>
+          </SettingRow>
+        </fieldset>
+      </template>
+    </template>
+    <template #footer>
+      <!-- With the admin key: back to this device's own settings. -->
+      <ModeSwitch v-if="remote && app.admin" />
+      <p v-if="error" role="alert" flex-1 min-w-0 text-xs text-bad wrap-anywhere>{{ error }}</p>
+      <p v-else role="status" flex-1 min-w-0 text-xs text-good text-right>{{ saved ? t('settings.general.saved') : '' }}</p>
+    </template>
+    <template #actions>
+      <button type="submit" class="btn-primary" min-w-20 :disabled="!form || (remote && !app.admin)">
+        {{ t('settings.general.save') }}
+      </button>
+    </template>
+    <template #extra>
+      <Modal v-model:open="picking" :title="t('settings.capture.nicChoose')" :description="t('settings.capture.nicChooseHint')">
+        <p text-xs text-muted wrap-anywhere>{{ msg() }}</p>
+        <ul grid max-h-80 overflow-auto rounded-lg border border-line divide-y divide-line>
+          <li v-for="o in deviceOptions" :key="o.value">
+            <button
+              type="button"
+              :aria-pressed="form?.device === o.value"
+              flex
+              items-center
+              gap-2
+              w-full
+              px-3
+              py-2
+              text-left
+              cursor-pointer
+              class="hover:bg-raised"
+              :class="form?.device === o.value ? 'text-accent' : ''"
+              @click="pick(o.value)"
+            >
+              <span flex-1 min-w-0 wrap-anywhere>{{ o.text }}</span>
+              <Icon v-if="form?.device === o.value" name="check" :size="12" />
+            </button>
+          </li>
+        </ul>
+        <template #actions>
+          <button type="button" class="btn" @click="detect">{{ t('settings.capture.nicTest') }}</button>
+          <button type="button" class="btn" @click="picking = false">{{ t('common.close') }}</button>
+        </template>
+      </Modal>
+    </template>
+  </SettingsShell>
 </template>

@@ -6,8 +6,8 @@
 // whole in its tooltip. 20 px high, so a row with it is as high as the skill table's.
 import { useResizeObserver } from '@vueuse/core'
 import { ref, useTemplateRef, watch } from 'vue'
+import IconOrSlot from '@/components/IconOrSlot.vue'
 import Icon from '@/components/Icon.vue'
-import { hideBroken } from '@/lib/nav'
 import { useNamesStore } from '@/stores/names'
 import { usePrefsStore } from '@/stores/prefs'
 import { t } from '@/lib/i18n'
@@ -61,7 +61,7 @@ export const RANK_TD = 'px-1 py-0.5 border-b border-line/60 whitespace-nowrap'
   <div relative flex items-center justify-between h-5 rounded bg-raised :title="amountTitle">
     <i ref="fill" absolute inset-y-0 left-0 rounded class="bg-white/10" :style="covered ? { width, background: color, opacity: 0.5 } : { width }"></i>
     <span ref="who" relative flex items-center gap-0.5 min-w-0 pl-1 whitespace-nowrap text-sm text-strong text-shadow-sm :class="{ 'font-semibold': self }">
-      <img v-if="jobIcon" shrink-0 size-5 min-w-5 :src="jobIcon" :alt="job" :title="job" @error="hideBroken" />
+      <IconOrSlot v-if="names.iconShown(jobIcon)" shrink-0 size-5 min-w-5 :src="jobIcon" :alt="job" :title="job" />
       <Icon v-else-if="side === 'pet'" shrink-0 p-px text-chip name="pet" :size="18" :label="t('common.pet')" />
       <Icon v-else-if="side === 'companion'" shrink-0 p-px text-chip name="companion" :size="18" :label="t('common.npc')" />
       <i v-else-if="names.iconsReady" shrink-0 size-5 min-w-5></i>

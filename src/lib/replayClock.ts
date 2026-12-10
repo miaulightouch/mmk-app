@@ -4,6 +4,7 @@
 import { ref } from 'vue'
 import { asMsg } from '@/lib/i18n'
 import type { MeterView, Msg, ReplayFrame } from '@/types'
+import { report } from '@/lib/report'
 
 /** How often the fight is asked for while it plays. */
 export const REPLAY_EVERY_MS = 250
@@ -79,6 +80,9 @@ export function useReplayClock(
         r.error = asMsg(e)
         r.playing = false
         stopClock()
+      } else {
+        // An earlier replay's frame: not shown, still said.
+        report('replay frame')(e)
       }
     } finally {
       fetching = false

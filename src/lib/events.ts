@@ -11,7 +11,7 @@ import { useNotifyStore } from '@/stores/notify'
 import { usePrefsStore } from '@/stores/prefs'
 import { useProgressStore } from '@/stores/progress'
 import type { BarterTrack, Character, ChatHeard, FightSummary, MeterView, Notification, Prefs, Progress, Status } from '@/types'
-import { report } from '@/lib/report'
+import { problemGone, report, showProblem } from '@/lib/report'
 
 export async function connect() {
   const app = useAppStore()
@@ -75,26 +75,31 @@ export async function connect() {
     listen<BarterTrack>('barter', (b) => barter.apply(b)),
     // A notice, in this device's language; the list again after a reconnect (lib/web.ts).
     listen<Notification>('notify', (n) => notify.hear(n)),
+    listen<{ where: string; message: unknown }>('problem', showProblem),
+    listen<string>('problem-gone', problemGone),
     listen('notices', () => notify.load()),
     // Changed outside the settings page (`MMK.exe --web on|off`).
     listen('config', async () => (app.config = await api.getConfig())),
   ])
 
+  // Kept files found not to read or open before this page listened (later ones come as `problem` events).
+  for (const p of (await api.keptProblems().catch(report('keptProblems'))) ?? []) showProblem(p)
   app.config = await api.getConfig()
-  app.admin = await api.webRole().catch(() => false)
+  app.admin = (await api.webRole().catch(report('webRole'))) ?? false
   // Saved by the app; on its first run, what this window starts with is saved.
+  const kept = await api.getPrefs()
   if (readOnly()) {
     // A viewer keeps its own display preferences; only the host's own characters carry over.
-    if (app.config.prefs) prefs.selfNames = app.config.prefs.selfNames
-  } else if (app.config.prefs) prefs.applyPrefs(app.config.prefs)
+    if (kept) prefs.selfNames = kept.selfNames
+  } else if (kept) prefs.applyPrefs(kept)
   else void prefs.setPrefs({})
-  barter.start(app.config.barter)
+  barter.start(await api.getBarter())
   void notify.start()
   void names.load()
   names.iconsReady = await api.iconsReady()
   if (names.iconsReady) loadDyeUnknown()
   app.status = await api.status()
-  character.now = await api.character().catch(() => null)
+  character.now = (await api.character().catch(report('character'))) ?? null
   meter.history = await api.fights()
   const cur = meter.current
   if (cur) {

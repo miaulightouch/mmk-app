@@ -3,6 +3,7 @@
 // the runes, and the place for planning equipment, not made yet. On a phone it is one column, nothing wider than the page. A
 // change told by the app shows at once. What it carries is the items page (items.spec.ts).
 import { expect, expectLongNameWhole, open, test } from './lib'
+import { L } from './text'
 
 test('character: gear, who and where, the places not made yet', async ({ page }, info) => {
   await open(page)
@@ -21,13 +22,13 @@ test('character: gear, who and where, the places not made yet', async ({ page },
   )
   // A dyeable piece whose dye is not told: drawn in grey, and marked so; a dyed one and one not dyeable are not.
   await expect(page.locator('[data-slot][data-name=top] [data-dye-unknown]')).toHaveCount(1)
-  await expect(page.locator('[data-slot][data-name=top]')).toHaveAttribute('title', /染色未知/)
+  await expect(page.locator('[data-slot][data-name=top]')).toHaveAttribute('title', new RegExp(L('character.dyeUnknown').split(/[：:]/)[0]!))
   await expect(page.locator('[data-slot][data-name=head] [data-dye-unknown]')).toHaveCount(0)
   await expect(page.locator('[data-slot][data-name=weapon] [data-dye-unknown]')).toHaveCount(0)
   // Enhanced to +0: no badge.
   await expect(page.locator('[data-slot][data-name=emblem] [data-enhance]')).toHaveCount(0)
   await expect(page.locator('[data-name]').filter({ hasText: '角色甲' })).toHaveCount(1)
-  await expect(page.locator('[data-level]')).toHaveText('Lv.85')
+  await expect(page.locator('[data-level]')).toHaveText('85')
   await expect(page.locator('[data-job]')).toHaveText('職業 001')
   await expect(page.locator('[data-combat-score]')).toContainText((42367).toLocaleString('en-US'))
   // What it is doing and the quest it is on are not shown: the game tells neither (nothing is guessed).
@@ -41,24 +42,28 @@ test('character: gear, who and where, the places not made yet', async ({ page },
   await expect(page.locator('[data-enhance-plan] [data-enhance-row]')).toHaveCount(2)
   await expect(page.locator('[data-enhance-row]').first().locator('[data-step]')).toContainText('+9 → +10')
   await expect(page.locator('[data-enhance-row]').first().locator('[data-step]')).toContainText('3%')
-  await expect(page.locator('[data-enhance-row]').first().locator('[data-lacking]')).toContainText('缺 2')
+  await expect(page.locator('[data-enhance-row]').first().locator('[data-lacking]')).toContainText(L('character.lacking', { n: 2 }))
   await expect(page.locator('[data-enhance-row]').nth(1).locator('[data-lacking]')).toHaveCount(0)
   // What is held shows in its parts (bag and storages), and the bar says it is an estimate.
-  await expect(page.locator('[data-enhance-row]').first().locator('[data-need]').first()).toContainText('背包 3')
-  await expect(page.locator('[data-enhance-row]').first().locator('[data-need]').first()).toContainText('保管箱 0')
-  await expect(page.locator('[data-enhance-row]').first().locator('[data-estimate]')).toContainText('估計')
+  await expect(page.locator('[data-enhance-row]').first().locator('[data-need]').first()).toContainText(L('barter.bag', { n: 3 }))
+  await expect(page.locator('[data-enhance-row]').first().locator('[data-need]').first()).toContainText(L('barter.storage', { n: 0 }))
+  await expect(page.locator('[data-enhance-row]').first().locator('[data-estimate]')).toContainText(L('character.barEstimate'))
   // The catalyst is optional: the first piece lists it (none held), the second does not, and it is never a shortage.
-  await expect(page.locator('[data-enhance-row]').first().locator('[data-catalyst]')).toContainText('合金粉 ×5')
-  await expect(page.locator('[data-enhance-row]').first().locator('[data-catalyst]')).toContainText('選用')
+  await expect(page.locator('[data-enhance-row]').first().locator('[data-catalyst]')).toContainText(
+    L('common.countOf', { name: '合金粉', n: 5 }),
+  )
+  await expect(page.locator('[data-enhance-row]').first().locator('[data-catalyst]')).toContainText(L('character.optionalHeld', { held: '' }).replace(/\P{L}+$/u, ''))
   await expect(page.locator('[data-enhance-row]').nth(1).locator('[data-catalyst]')).toHaveCount(0)
   // The runes: what is set in each worn piece (src/dev/character.ts), the total, and the gems held.
   await expect(page.locator('[data-runes] [data-worn-gear]')).not.toHaveCount(0)
   await expect(page.locator('[data-worn-gear]').first().locator('[data-socket]')).toHaveCount(2)
   await expect(page.locator('[data-worn-gear]').first().locator('[data-socket]').first()).toContainText('樣本寶石甲')
   await expect(page.locator('[data-worn-gear]').first().locator('[data-carved]')).toContainText('樣本符文')
-  await expect(page.locator('[data-total]')).toContainText('攻擊力 +8%')
+  await expect(page.locator('[data-total]')).toContainText(`${L('character.attack')} +8%`)
   await expect(page.locator('[data-held-row]')).toHaveCount(3)
-  await expect(page.locator('[data-held-row]').first()).toContainText('樣本寶石甲 ×3')
+  await expect(page.locator('[data-held-row]').first()).toContainText(
+    L('common.countOf', { name: '樣本寶石甲', n: 3 }),
+  )
   await info.attach('character', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
 
   // The app tells of a change: shown as it comes.
@@ -79,7 +84,7 @@ test('character: gear, who and where, the places not made yet', async ({ page },
       equipmentKnown: false,
     })
   })
-  await expect(page.locator('[data-level]')).toHaveText('Lv.86')
+  await expect(page.locator('[data-level]')).toHaveText('86')
   await expect(page.locator('[data-gear-unknown]')).toBeVisible()
 })
 
@@ -134,7 +139,7 @@ test('character: the wallet, and the choice of moneys shown (from here or from t
   await expect(page.locator('[data-money]')).toHaveCount(0)
   // The settings page holds the same choice (the character's tab).
   await page.evaluate(() => (location.hash = '#/settings'))
-  await page.getByRole('tab', { name: '角色' }).click()
+  await page.getByRole('tab', { name: L('common.character') }).click()
   const setting = page.locator('[data-money-choice="99"]').getByRole('switch')
   await expect(setting).toHaveAttribute('aria-checked', 'false')
   await setting.click()

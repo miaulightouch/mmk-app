@@ -11,8 +11,9 @@ class FakeSource {
   static last: FakeSource
   readyState = 1
   private handlers = new Map<string, ((e: unknown) => void)[]>()
-  constructor() {
+  constructor(url: string) {
     FakeSource.last = this
+    requests.push({ url })
   }
   addEventListener(name: string, h: (e: unknown) => void) {
     this.handlers.set(name, [...(this.handlers.get(name) ?? []), h])
@@ -30,11 +31,15 @@ const answers: Record<string, unknown> = {
   icons_ready: true,
   progress: { characters: [] },
   fights: [],
+  kept_problems: [],
 }
 const asked: string[] = []
+/** Every address the page asked for, and the key header it gave, in order. */
+const requests: { url: string; key?: string }[] = []
 vi.stubGlobal(
   'fetch',
-  vi.fn(async (url: string) => {
+  vi.fn(async (url: string, init?: { headers?: Record<string, string> }) => {
+    requests.push({ url, key: init?.headers?.['x-mmk-key'] })
     const cmd = url.replace('/api/', '')
     asked.push(cmd)
     return { ok: true, json: async () => answers[cmd] ?? null, text: async () => '' }
@@ -45,7 +50,7 @@ const { createWeb } = await import('@/lib/web')
 
 describe('a viewer whose connection comes back', () => {
   it('reads names, icons and characters again: MMK may follow the other service now', async () => {
-    const web = createWeb()
+    const web = await createWeb()
     const got: string[] = []
     for (const name of ['names', 'icons', 'progress', 'history']) await web.listen(name, () => got.push(name))
     const s = FakeSource.last
@@ -56,9 +61,24 @@ describe('a viewer whose connection comes back', () => {
     expect(asked).toEqual(expect.arrayContaining(['icons_ready', 'progress', 'fights']))
   })
 
+  it('shows the kept files found not to read while it was away (MMK may have started again)', async () => {
+    const told = { where: 'kept:config.json', message: { key: 'err.kept.setAside', params: { file: 'config.json' } } }
+    answers.kept_problems = [told]
+    const web = await createWeb()
+    const got: unknown[] = []
+    await web.listen('problem', (p) => got.push(p))
+    await web.listen('history', () => got.push('history'))
+    const s = FakeSource.last
+    s.emit('error')
+    s.emit('open')
+    await vi.waitFor(() => expect(got).toContain('history'))
+    expect(got).toContainEqual(told)
+    answers.kept_problems = []
+  })
+
   it('does not say icons are ready when the app has none yet', async () => {
     answers.icons_ready = false
-    const web = createWeb()
+    const web = await createWeb()
     const got: string[] = []
     for (const name of ['names', 'icons', 'history']) await web.listen(name, () => got.push(name))
     const s = FakeSource.last
@@ -66,5 +86,19 @@ describe('a viewer whose connection comes back', () => {
     s.emit('open')
     await vi.waitFor(() => expect(got).toContain('history'))
     expect(got).not.toContain('icons')
+  })
+})
+
+describe('the key', () => {
+  it('is never in an address: commands send it in a header, and a cookie is asked for before events are opened', async () => {
+    requests.length = 0
+    const web = await createWeb()
+    await web.listen('status', () => {})
+    await web.invoke('status')
+    expect(requests[0]).toEqual({ url: '/api/session', key: 'key' })
+    expect(requests.find((r) => r.url.startsWith('/api/events'))).toBeDefined()
+    expect(requests.find((r) => r.url === '/api/status')?.key).toBe('key')
+    const addresses = [...requests.map((r) => r.url), web.icon('item', 'x'), web.ext('e', 'index.html')]
+    for (const a of addresses) expect(new URL(a, 'https://pc/').searchParams.has('k'), a).toBe(false)
   })
 })

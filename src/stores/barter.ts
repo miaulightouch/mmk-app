@@ -4,14 +4,15 @@ import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 import { api } from '@/lib/backend'
 import { usePersisted } from '@/lib/persisted'
-import type { BarterTrack } from '@/types'
+import { DEFAULT_BARTER, type BarterTrack } from '@/types'
+import { report } from '@/lib/report'
 
 export const useBarterStore = defineStore('barter', () => {
   /** Product keys followed, the shops' order (keys), how they are laid out, and the materials' order (ids). */
-  const tracked = usePersisted<number[]>('barter.tracked', [])
-  const order = usePersisted<number[]>('barter.order', [])
-  const byArea = usePersisted<boolean>('barter.byArea', true)
-  const needOrder = usePersisted<string[]>('barter.needOrder', [])
+  const tracked = usePersisted<number[]>('barter.tracked', [...DEFAULT_BARTER.tracked])
+  const order = usePersisted<number[]>('barter.order', [...DEFAULT_BARTER.order])
+  const byArea = usePersisted<boolean>('barter.byArea', DEFAULT_BARTER.byArea)
+  const needOrder = usePersisted<string[]>('barter.needOrder', [...DEFAULT_BARTER.needOrder])
   /** The materials are taken apart into base ones (kept on this device only). */
   const expand = usePersisted<boolean>('barter.expand', false)
   /**
@@ -49,8 +50,9 @@ export const useBarterStore = defineStore('barter', () => {
     known.value = json
     try {
       await api.setBarter(b)
-    } catch {
+    } catch (e) {
       // Kept on this device; sent with the next change.
+      report('setBarter')(e)
       known.value = ''
     }
   }

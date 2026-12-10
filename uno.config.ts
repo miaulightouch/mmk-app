@@ -64,9 +64,18 @@ const palette = {
   'on-warn': tw.yellow[950],
   // Errors, and targets broken.
   bad: tw.red[400],
+  // Text on bad (the status bar's failure line).
+  'on-bad': tw.red[950],
   // The minimap's marks: chests and quest orbs.
   chest: tw.amber[500],
   orb: tw.sky[400],
+  // The game's own character HUD (the round portrait at the top left of the screen). The level disc: the client's
+  // own color for it (66, 211, 255; TW client of 2026-11-25), used while points other than experience fill the
+  // ring around the portrait; while experience fills it the client uses an orange (255, 186, 0). Which one applies is decided in
+  // code we cannot read: the app shows the first (INFERRED from a level-85 character, the only one seen). The
+  // portrait frame: sampled from a TW screenshot (2026-12-10); it is an image, with no color value to read.
+  'hud-level': '#42d3ff',
+  'hud-frame': '#1d2229',
   // Series: actors in this order (our own character is `self`), and a fight's skills; `series-other` for the rest.
   series: {
     1: tw.amber[400],

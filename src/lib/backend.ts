@@ -2,6 +2,7 @@
 import { convertFileSrc, invoke as tauriInvoke } from '@tauri-apps/api/core'
 import type { Tail } from '@/lib/tail'
 import type {
+  ProgressNow,
   BarterTrack,
   BuildInfo,
   Character,
@@ -29,7 +30,7 @@ import type {
   Status,
   Subscription,
   TimelineDetail,
-  UpdateState,
+  UpdaterState,
   WebAccess,
   PlaceBook,
   StageView,
@@ -89,8 +90,14 @@ export const api = {
   getConfig: () => call<Config>('get_config'),
   /** The caller has the admin key (the app's own window always does). */
   webRole: () => call<boolean>('web_role'),
-  setConfig: (config: Config) => call<void>('set_config', { config }),
+  /** Change the settings named in `changes` only (the others stay as the app has them); returns them as kept. The app
+   * starts capture again itself when one it uses changed. */
+  setConfig: (changes: Partial<Config>) => call<Config>('set_config', { changes }),
+  /** The meter's display preferences; null until the UI first saves them. */
+  getPrefs: () => call<Prefs | null>('get_prefs'),
   setPrefs: (prefs: Prefs) => call<void>('set_prefs', { prefs }),
+  /** The barter page's list of the account in use; null until a device first saves it. */
+  getBarter: () => call<BarterTrack | null>('get_barter'),
   /** The barter page's list, from any device. */
   setBarter: (barter: BarterTrack) => call<void>('set_barter', { barter }),
   status: () => call<Status>('status'),
@@ -105,17 +112,20 @@ export const api = {
     call<TimelineDetail | null>('fight_detail', { id, from, have }),
   listDevices: () => call<DeviceInfo[]>('list_devices'),
   detectDevices: () => call<DeviceInfo[]>('detect_devices'),
-  startLive: () => call<void>('start_live'),
   openCapturesDir: () => call<void>('open_captures_dir'),
   /** The recordings folder holds files. */
   hasCaptures: () => call<boolean>('has_captures'),
   gameNames: () => call<GameNames | null>('game_names'),
   placeSpots: () => call<PlaceBook>('place_spots'),
   iconsReady: () => call<boolean>('icons_ready'),
+  /** Kept files found not to read or open since MMK started (the status bar shows them; later ones come as `problem` events). */
+  keptProblems: () => call<{ where: string; message: unknown }[]>('kept_problems'),
   /** Item icons drawn in grey with no dye though dyeable: their colours are not known. */
   dyeUnknownIcons: () => call<string[]>('dye_unknown_icons'),
   /** Our characters' daily and weekly missions as last heard (changes: `progress` events). */
   progress: () => call<Progress>('progress'),
+  /** How our characters' progress stands now, by the game's rules (null until the game's names are read). */
+  progressNow: () => call<ProgressNow | null>('progress_now'),
   /** Our character now (changes: `character` events). */
   character: () => call<Character>('character'),
   /** The guild channel's lines heard (new ones come as `guild-chat` events). */
@@ -129,7 +139,8 @@ export const api = {
   notifyDevice: (id: string, lang: Language, browser: string, prefs: DevicePrefs) =>
     call<void>('notify_device', { id, lang, browser, prefs }),
   /** Show what a notice looks like where `channels` say (the settings' 試發): not kept. */
-  notifyTry: (channels: Channel[]) => call<void>('notify_try', { channels }),
+  /** Where it could not be delivered (none: it went everywhere asked). */
+  notifyTry: (channels: Channel[]) => call<Channel[]>('notify_try', { channels }),
   /** A panel over the game (the app's own): what came before its part of the page listened. */
   overlayTake: (widget: OverlayWidget) => call<string[]>('overlay_take', { widget }),
   /** Show a panel to be placed: not pinned, with its handle. */
@@ -165,9 +176,9 @@ export const api = {
   /** What the host runs: the app's build and its core (a viewer gets the host's). */
   buildInfo: () => call<BuildInfo>('build_info'),
   /** What the app's last look for an update found (it looks at start and every few hours; changes come as `update-state` events). */
-  updateState: () => call<UpdateState>('update_state'),
+  updateState: () => call<UpdaterState>('update_state'),
   /** Look for an update now. */
-  checkUpdate: () => call<UpdateState>('check_update'),
+  checkUpdate: () => call<UpdaterState>('check_update'),
   /** Install the newer version and restart into it (progress: `update-progress` events). False: installed,
    * but it could not be started; MMK has to be opened again by hand. */
   installUpdate: () => call<boolean>('install_update'),

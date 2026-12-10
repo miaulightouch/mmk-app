@@ -6,10 +6,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Skill uses kept per entity and fight.
-const MAX_CASTS: usize = 4000;
+pub const MAX_CASTS: usize = 4000;
 /// Hits on a broken target closer than this (seconds) belong to one break.
 const BREAK_GAP: f64 = 3.0;
-const MAX_BREAKS: usize = 500;
+/// Breaks kept per fight.
+pub const MAX_BREAKS: usize = 500;
 
 /// Hit flag: critical.
 const CRITICAL: u64 = 1 << v1::HitFlag::Critical as u64;
@@ -203,9 +204,13 @@ pub struct Fight {
     /// Targets broken, as (seconds since start, target entity): the first of the hits on a broken target
     /// after BREAK_GAP without one.
     pub breaks: Vec<(f64, u64)>,
+    /// Breaks past [`MAX_BREAKS`], not in `breaks`, per target entity.
+    pub breaks_left_out: HashMap<u64, u32>,
     break_last: HashMap<u64, f64>,
     /// Skill uses per entity, as (time, skill id).
     pub casts: HashMap<u64, Vec<(f64, u32)>>,
+    /// Skill uses per entity past [`MAX_CASTS`], not in `casts`.
+    pub casts_left_out: HashMap<u64, u32>,
     /// Every hit, in order, when kept (`Fights::keep_hits`).
     pub hits: Option<Vec<Hit>>,
     /// Who was who, once closed; the current fight uses the zone's own (`Fights::roster`).
@@ -258,9 +263,13 @@ impl Fight {
         }
         if h.flags & ON_BREAK != 0 {
             let prev = self.break_last.insert(h.dst, h.t);
-            if prev.is_none_or(|p| h.t - p > BREAK_GAP) && self.breaks.len() < MAX_BREAKS {
-                self.breaks
-                    .push((((h.t - start) * 10.0).round() / 10.0, h.dst));
+            if prev.is_none_or(|p| h.t - p > BREAK_GAP) {
+                if self.breaks.len() < MAX_BREAKS {
+                    self.breaks
+                        .push((((h.t - start) * 10.0).round() / 10.0, h.dst));
+                } else {
+                    *self.breaks_left_out.entry(h.dst).or_default() += 1;
+                }
             }
         }
         let a = self.actors.entry(h.src).or_insert_with(|| ActorStats {
@@ -312,6 +321,8 @@ impl Fight {
         let v = self.casts.entry(src).or_default();
         if v.len() < MAX_CASTS {
             v.push((t, skill));
+        } else {
+            *self.casts_left_out.entry(src).or_default() += 1;
         }
     }
 
@@ -365,11 +376,21 @@ impl Fight {
         for b in &mut self.breaks {
             b.1 = re(b.1);
         }
+        if let Some(n) = self.breaks_left_out.remove(&old) {
+            *self.breaks_left_out.entry(new).or_default() += n;
+        }
         if let Some(mut v) = self.casts.remove(&old) {
             let n = self.casts.entry(new).or_default();
             n.append(&mut v);
             n.sort_by(|x, y| x.0.total_cmp(&y.0));
+            let over = n.len().saturating_sub(MAX_CASTS) as u32;
             n.truncate(MAX_CASTS);
+            if over > 0 {
+                *self.casts_left_out.entry(new).or_default() += over;
+            }
+        }
+        if let Some(n) = self.casts_left_out.remove(&old) {
+            *self.casts_left_out.entry(new).or_default() += n;
         }
         if let Some(log) = &mut self.hits {
             for h in log {

@@ -49,9 +49,9 @@ export type ActorView = {
   hits: number
   crits: number
   /**
-   * Hits with the 強擊, the 連擊 and the 追擊 flag. 追擊 is the DoubleHit flag: a character's DoubleHit points go
-   * with its rate of it (r ≈ 0.55 over about 630 characters, against ≈ 0.05 for AdditionalHit), and the
-   * game's 追擊 text shows beside a hit that carries it (2026-12-10; method and output in the core's hit notes).
+   * Hits with the 強擊, the 連擊 and the 追擊 flag. 追擊 is taken to be the DoubleHit flag (INFERRED: a
+   * character's DoubleHit points go with its rate of it, r ≈ 0.55 against ≈ 0.05 for AdditionalHit, but the game's
+   * 追擊 numbers are not yet matched to it hit by hit; the 追擊率 card says so; the core's hit notes say how to confirm).
    */
   powerful: number
   rapid: number
@@ -63,11 +63,22 @@ export type ActorView = {
    * Seconds between this actor's first and last hit.
    */
   active: number
+  /**
+   * Its skills by damage, the first [`MAX_SKILLS`].
+   */
   skills: Array<SkillView>
   /**
-   * (entity id, damage, monster table key).
+   * Skills past [`MAX_SKILLS`], not in `skills`.
+   */
+  skillsLeftOut: number
+  /**
+   * (entity id, damage, monster table key) by damage, the first [`MAX_TARGETS`].
    */
   targets: Array<[number, number, number | null]>
+  /**
+   * Targets past [`MAX_TARGETS`], not in `targets`.
+   */
+  targetsLeftOut: number
   /**
    * Damage per `MeterView::step`; empty unless the actor is among the top ones charted (`chart`).
    */
@@ -76,6 +87,11 @@ export type ActorView = {
    * (seconds since start, skill id) of each skill use; empty unless the timeline is sent.
    */
   casts: Array<[number, number]>
+  /**
+   * Skill uses past what a fight keeps of an actor ([`crate::fight::MAX_CASTS`]), not in `casts`; 0 unless the
+   * timeline is sent.
+   */
+  castsLeftOut: number
   /**
    * (hits, critical hits) per `MeterView::step`; our own character only.
    */
@@ -115,6 +131,10 @@ export type MeterView = {
    * (seconds since start, monster table key) of each target broken.
    */
   breaks: Array<[number, number | null]>
+  /**
+   * Breaks past what a fight keeps ([`crate::fight::MAX_BREAKS`]), not in `breaks`.
+   */
+  breaksLeftOut: number
   /**
    * The game hid the hit points of a target in this fight, so only our own numbers are known: `actors`
    * holds only our character and its pets.
@@ -176,6 +196,10 @@ export type Tail = {
    */
   breaks: Array<[number, number | null]>
   /**
+   * Breaks past what a fight keeps ([`crate::fight::MAX_BREAKS`]), not in `breaks`.
+   */
+  breaksLeftOut: number
+  /**
    * The game hid the hit points of a target in this fight, so only our own numbers are known: `actors`
    * holds only our character and its pets.
    */
@@ -216,7 +240,14 @@ export type TimelineDetail = {
    * Seconds per point.
    */
   step: number
+  /**
+   * Our side by damage, the first [`MAX_DETAIL_ACTORS`].
+   */
   actors: Array<ActorSeries>
+  /**
+   * Actors past [`MAX_DETAIL_ACTORS`], not in `actors`.
+   */
+  actorsLeftOut: number
   /**
    * Set when cut ([`cut_detail`]): the first point sent.
    */
@@ -311,10 +342,25 @@ export type HitCalc = {
    */
   rest: number
   /**
-   * Known gaps, in words.
+   * The game's own roll on every hit, ± this fraction of it (the tables' `variance`): a `rest` within it is the
+   * roll, beyond it something not worked out.
    */
-  missing: Array<string>
+  variance: number
+  /**
+   * Known gaps.
+   */
+  missing: Array<CalcGap>
 }
+
+/**
+ * A known gap in a hit's working out. The UI says it in its language (`analysis.gap*`); only the core's own notes
+ * come as text.
+ */
+export type CalcGap =
+  | { kind: 'manyCoefs' }
+  | { kind: 'gradeNotInTable'; grade: number }
+  | { kind: 'gradeUnknown' }
+  | { kind: 'note'; note: string }
 
 export type CalcStep = {
   kind: StepKind
@@ -404,17 +450,31 @@ export type EffectSpan = {
 
 export type HitLog = {
   /**
-   * Hits by those asked for, in order.
+   * Hits by those asked for, in order: the first [`MAX_HITS`].
    */
   hits: Array<HitView>
+  /**
+   * Their hits past [`MAX_HITS`], not in `hits`.
+   */
+  hitsLeftOut: number
   /**
    * Effects on them and on whom they hit.
    */
   effects: Array<EffectSpan>
   /**
+   * Effects put on anyone once [`MAX_EFFECTS`] were followed: not followed, so not in `effects` (whether they
+   * were on these is not known), and hits after them are worked out without them.
+   */
+  effectsLeftOut: number
+  /**
    * Whether the record has effects at all.
    */
   hasEffects: boolean
+  /**
+   * The multiplier of a critical hit the receipts are worked out with (the core's `CalcRules.crit`); `None`
+   * without the core's rules. Gear suggestions take it from here so that the app holds no number of its own.
+   */
+  crit: number | null
 }
 
 export type Usage = {
@@ -447,6 +507,14 @@ export type Status = {
   dropped: number
   gaps: number
   /**
+   * Messages of the game the core could not read.
+   */
+  unreadable: number
+  /**
+   * What is wrong, if anything (see [`WarnKind`]).
+   */
+  warnings: Array<Warning>
+  /**
    * Capture→decode latency over the last second, ms.
    */
   latencyAvgMs: number
@@ -466,16 +534,25 @@ export type Status = {
   usage: Usage
 }
 
+export type Warning = {
+  kind: WarningKind
+  /**
+   * What the system or the core said, or the numbers (shown as it is).
+   */
+  detail: string
+}
+
+/**
+ * Something that is wrong while capturing goes on, and that the bar shows until it stops.
+ */
+export type WarningKind = 'recording' | 'stalled' | 'unreadable' | 'drifted'
+
 export type Config = {
   /**
    * The game's service followed: "auto" (the client running), "tw" or "jp" (`region`). Read at start; changing
    * it starts MMK again.
    */
   region: string
-  /**
-   * The service followed last ("tw", "jp"): auto follows it while no client runs.
-   */
-  lastRegion: string
   /**
    * Npcap device name (\Device\NPF_{…}).
    */
@@ -542,7 +619,7 @@ export type Config = {
   webTailscale: boolean
   /**
    * Admin mode: a viewer opened with the admin key (`web_admin_key`, not the view key) can change the app's settings
-   * too (`for_remote` says which stay the host's). Turned on or off on this PC only.
+   * too ([`SETTINGS`] says which stay the host's). Turned on or off on this PC only.
    */
   webAdmin: boolean
   /**
@@ -574,14 +651,6 @@ export type Config = {
    * first, the others after in load order.
    */
   extensionOrder: HookOrder
-  /**
-   * How the meter is shown; None until the UI first saves them.
-   */
-  prefs: Prefs | null
-  /**
-   * The barter shops followed; None until the UI first saves it (then a device may bring what it remembered).
-   */
-  barter: BarterTrack | null
   /**
    * Which notifications are made, and when (src/notify.rs).
    */
@@ -625,7 +694,7 @@ export type ProfileInfo = {
 }
 
 /**
- * Display preferences. Kept here rather than in the window so web clients show the same.
+ * Display preferences (`prefs.json`). Kept by the app rather than in the window so web clients show the same.
  */
 export type Prefs = {
   showPets: boolean
@@ -657,7 +726,8 @@ export type Prefs = {
 }
 
 /**
- * The barter shop stock page's own choices, kept here so every device shows the same (any viewer may change them).
+ * The barter shop stock page's own choices, kept in each account's profile (`barter.json`) so every device shows the
+ * same (any viewer may change them).
  */
 export type BarterTrack = {
   /**
@@ -875,7 +945,7 @@ export type Spot = {
   x: number
   y: number
   /**
-   * Radians clockwise from north (0: north, π/2: east); none: not told.
+   * Radians clockwise from +y (0: +y, π/2: +x; +y as north is inferred); none: not told.
    */
   heading: number | null
 }
@@ -931,6 +1001,10 @@ export type Notification = {
    * Where it pops up (none for one to come).
    */
   channels: Array<Channel>
+  /**
+   * Where it could not be delivered (being tried again, or given up).
+   */
+  failed: Array<Channel>
 }
 
 /**
@@ -1041,7 +1115,7 @@ export type GameNames = {
    */
   buffs: { [key in number]: string }
   /**
-   * Status effects the game does not show (`GameData.hidden_buffs`), by key.
+   * Status effects whose icon the game hides (`GameData.hidden_buffs`), by key.
    */
   hiddenBuffs: Array<number>
   /**
@@ -1176,8 +1250,9 @@ export type GameNames = {
    */
   socketables: { [key in number]: Socketable }
   /**
-   * The client's tables whose rows' start times (when they open) were not all read, by table name: how many rows
-   * (`GameData.unread_start_rows`). An official build left those rows out, a local build kept them.
+   * The kinds of game data whose entries' start times (when they open) were not all read, by kind
+   * (`GameData.unread_start_rows`: `raid_schedule`, `shop_product`, …): how many. An official build left those
+   * entries out, a local build kept them.
    */
   unreadStartRows: { [key in string]: number }
 }
@@ -1898,6 +1973,266 @@ export type QuestKind = 'unknown' | 'main' | 'side' | 'lowMain' | 'event'
 export type QuestStatus = 'open' | 'accepted' | 'done'
 
 /**
+ * How every character's progress stands at a moment (`progress_now`), as the pages show it.
+ */
+export type ProgressNow = {
+  /**
+   * The moment (Unix seconds).
+   */
+  at: number
+  /**
+   * In the order of `Progress.characters`.
+   */
+  characters: Array<CharacterNow>
+  /**
+   * The account's memberships (None: not told).
+   */
+  memberships: Array<MembershipState> | null
+  /**
+   * The game's markers left unknown in the texts, by kind: how many (a new kind of marker, or a word the game
+   * data lacks).
+   */
+  unknownMarkers: { [key in string]: number }
+  /**
+   * The missions open whose goal the game data does not give, by key.
+   */
+  unknownMissions: Array<number>
+}
+
+/**
+ * How a character's progress stands at a moment.
+ */
+export type CharacterNow = {
+  /**
+   * `CharacterProgress.id`.
+   */
+  id: string
+  daily: MissionList
+  weekly: MissionList
+  /**
+   * The quest log, once told.
+   */
+  quests: Array<QuestRow> | null
+  /**
+   * The job board, once told.
+   */
+  arbeit: ArbeitBoard | null
+  /**
+   * Every barter shop's products on sale, with what is left (the page shows those followed).
+   */
+  shops: Array<ShopStock>
+}
+
+export type MissionKind = 'daily' | 'weekly'
+
+/**
+ * A character's missions of one kind as they stand.
+ */
+export type MissionList = {
+  /**
+   * The missions open then (the game shows only those), in the order told.
+   */
+  rows: Array<MissionRow>
+  /**
+   * When they start over next (Unix seconds; 0: not known).
+   */
+  reset: number
+  /**
+   * Started over since last told: counts are the new period's, not told yet.
+   */
+  stale: boolean
+}
+
+/**
+ * A mission as it stands.
+ */
+export type MissionRow = {
+  key: number
+  /**
+   * As far as it goes this period (0 once started over, till told again), up to its goal.
+   */
+  count: number
+  /**
+   * The count it takes (`MissionInfo.goal`); None when the game data does not give it (no such mission, or a goal
+   * of 0): not made up.
+   */
+  goal: number | null
+  /**
+   * Reached its goal (false while the goal is not known).
+   */
+  done: boolean
+  /**
+   * Its reward was taken (this period).
+   */
+  rewarded: boolean
+  /**
+   * The membership it needs (`MissionInfo.membership`; 0: none).
+   */
+  membership: number
+  /**
+   * It needs a membership the account does not hold then (false while the account's are not known).
+   */
+  locked: boolean
+}
+
+/**
+ * A shop's products on sale at a moment, with what is left of each.
+ */
+export type ShopStock = {
+  /**
+   * `BarterShop.key`.
+   */
+  shop: number
+  /**
+   * Its products on sale then, in the shop's order.
+   */
+  rows: Array<ProductLeft>
+  /**
+   * When the cycle ends (Unix seconds; 0: not known).
+   */
+  reset: number
+}
+
+/**
+ * What is left of a product in its shop's cycle.
+ */
+export type ProductLeft = {
+  /**
+   * `BarterProduct.key`.
+   */
+  key: number
+  /**
+   * Times it can still be bought this cycle: 1 when it has no limit (nothing to count); None when the shop's cycle
+   * is not known (a purchase cannot be told to be of this cycle or an earlier one).
+   */
+  left: number | null
+}
+
+/**
+ * A quest of the log as it stands.
+ */
+export type QuestRow = {
+  quest: number
+  instance: number
+  kind: QuestKind
+  status: QuestStatus
+  phase: QuestPhase
+  title: Array<Piece>
+  description: Array<Piece>
+  /**
+   * Who gives it, as the game shows it (empty: not known).
+   */
+  npc: string
+  stepTitle: Array<Piece>
+  objectives: Array<ObjectiveRow>
+  /**
+   * Its giver's portrait (`IconKind::Npc`; empty: none).
+   */
+  icon: string
+  /**
+   * When it must be done by (Unix seconds; 0: no limit or not accepted).
+   */
+  deadline: number
+  /**
+   * Past its deadline at the moment asked, still in progress.
+   */
+  expired: boolean
+  repeatable: boolean
+  rewarded: boolean
+  /**
+   * The filter it falls under; none for one that is not a side quest.
+   */
+  filter: QuestFilter | null
+}
+
+export type ObjectiveRow = {
+  text: Array<Piece>
+  count: number
+  /**
+   * What it takes (0: not known).
+   */
+  goal: number
+  done: boolean
+}
+
+/**
+ * Where a quest or a job is: `ready` (every objective met, not yet finished) is ours: the client's log has none.
+ */
+export type QuestPhase = 'open' | 'accepted' | 'ready' | 'done'
+
+/**
+ * The quest log's own filters by a side quest's category, as the client's (`Epic`, `Character`, `Guide`, `Repeat`,
+ * any other `etc`).
+ */
+export type QuestFilter = 'epic' | 'character' | 'guide' | 'repeat' | 'etc'
+
+/**
+ * The job board as it stands.
+ */
+export type ArbeitBoard = {
+  /**
+   * Taken first, then open, then done (each in the board's order).
+   */
+  rows: Array<ArbeitRow>
+  done: number
+  /**
+   * When it is renewed next (Unix seconds; 0: not known).
+   */
+  next: number
+  /**
+   * Renewed since it was told: what is here is of the board before.
+   */
+  stale: boolean
+}
+
+/**
+ * A part-time job on the board as it stands.
+ */
+export type ArbeitRow = {
+  quest: number
+  title: Array<Piece>
+  /**
+   * Who gives it, as the game shows it (empty: not known).
+   */
+  npc: string
+  /**
+   * Its giver's portrait (`IconKind::Npc`; empty: none).
+   */
+  npcIcon: string
+  /**
+   * Where it is, as the game's job list says (empty: not known).
+   */
+  place: string
+  /**
+   * The place it is at, by the name places are kept by (`PlaceBook.spots`): the moon gate its title names (where a
+   * scouting job sends you), else its giver's internal name.
+   */
+  spot: string
+  /**
+   * What it is about, as the game shows it (empty for some).
+   */
+  reward: string
+  kind: ArbeitKind
+  difficulty: ArbeitDifficulty
+  status: ArbeitStatus
+  rewarded: boolean
+  /**
+   * When it must be done by (Unix seconds; 0: no limit or not accepted).
+   */
+  deadline: number
+  /**
+   * Past its deadline at the moment asked, still taken.
+   */
+  expired: boolean
+}
+
+/**
+ * A piece of a game text as shown: text, or a marker of the game's that is not known (its kind, as the text has
+ * it): the page and the notices put their own word for it.
+ */
+export type Piece = { text: string } | { unknown: string }
+
+/**
  * One line said in a guild channel.
  */
 export type ChatLine = {
@@ -2149,7 +2484,7 @@ export type Character = {
  * What the last look for an update found. Kept here, so a window made again (from the tray) shows it
  * without looking again.
  */
-export type UpdateState = {
+export type UpdaterState = {
   /**
    * A newer version on offer.
    */
@@ -2314,9 +2649,10 @@ export type Command =
   | 'detect_devices'
   | 'get_config'
   | 'set_config'
+  | 'get_prefs'
   | 'set_prefs'
+  | 'get_barter'
   | 'set_barter'
-  | 'start_live'
   | 'dev_replay'
   | 'dev_recordings'
   | 'status'
@@ -2334,8 +2670,10 @@ export type Command =
   | 'game_names'
   | 'place_spots'
   | 'icons_ready'
+  | 'kept_problems'
   | 'dye_unknown_icons'
   | 'progress'
+  | 'progress_now'
   | 'character'
   | 'guild_chat'
   | 'guild_chat_guilds'
@@ -2383,7 +2721,6 @@ export const FULL_EVERY = 40
 /** The settings of a first start (`saveCaptures` as in a dev build; a release build starts with it off). */
 export const DEFAULT_CONFIG: Config = {
   region: 'auto',
-  lastRegion: '',
   device: null,
   deviceDescription: null,
   deviceManual: false,
@@ -2415,8 +2752,6 @@ export const DEFAULT_CONFIG: Config = {
     preprocessor: [],
     middleware: [],
   },
-  prefs: null,
-  barter: null,
   notify: {
     enabled: true,
     altering: {
@@ -2495,4 +2830,24 @@ export const DEFAULT_CONFIG: Config = {
       },
     },
   },
+}
+
+/** Display preferences until the app has some (`units` aside: until chosen, the UI follows the language's). */
+export const DEFAULT_PREFS: Prefs = {
+  showPets: true,
+  smoothSecs: 1.0,
+  units: 'cjk',
+  selfNames: [],
+  foldPets: true,
+  hideSmall: true,
+  hideMembershipMissions: false,
+  hiddenMoneys: [],
+}
+
+/** The barter page's choices until the account in use has some. */
+export const DEFAULT_BARTER: BarterTrack = {
+  tracked: [],
+  order: [],
+  byArea: true,
+  needOrder: [],
 }

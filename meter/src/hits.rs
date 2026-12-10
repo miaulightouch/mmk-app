@@ -5,7 +5,7 @@ use crate::calc::{self, CalcData, HitCalc, HitIn};
 use crate::{Fights, record};
 use mmk_proto::v1::{self, event::Kind};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Hits kept at most (a long fight of a strong player has a few thousand).
 pub const MAX_HITS: usize = 20_000;
@@ -51,7 +51,6 @@ pub struct EffectSpan {
     pub from_seq: u32,
     pub to_seq: Option<u32>,
     /// Already on as the fight started: on for its first event too (whose place, 0, is also `from_seq`).
-    #[serde(default)]
     pub before: bool,
     /// (seconds, stacks, place among the events) from then on, first when put on.
     pub stacks: Vec<(f64, u32, u32)>,
@@ -61,12 +60,20 @@ pub struct EffectSpan {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct HitLog {
-    /// Hits by those asked for, in order.
+    /// Hits by those asked for, in order: the first [`MAX_HITS`].
     pub hits: Vec<HitView>,
+    /// Their hits past [`MAX_HITS`], not in `hits`.
+    pub hits_left_out: u32,
     /// Effects on them and on whom they hit.
     pub effects: Vec<EffectSpan>,
+    /// Effects put on anyone once [`MAX_EFFECTS`] were followed: not followed, so not in `effects` (whether they
+    /// were on these is not known), and hits after them are worked out without them.
+    pub effects_left_out: u32,
     /// Whether the record has effects at all.
     pub has_effects: bool,
+    /// The multiplier of a critical hit the receipts are worked out with (the core's `CalcRules.crit`); `None`
+    /// without the core's rules. Gear suggestions take it from here so that the app holds no number of its own.
+    pub crit: Option<f64>,
 }
 
 struct Span {
@@ -104,6 +111,7 @@ pub fn hit_log(
     let mut open: HashMap<(u64, u64), usize> = HashMap::new();
     let mut spans: Vec<Span> = vec![];
     let mut has_effects = false;
+    let mut effects_left_out = 0u32;
     // Effects already on as the fight started (in the snapshot) count from its first event.
     let all = snapshot
         .iter()
@@ -133,7 +141,7 @@ pub fn hit_log(
                             key: x.key,
                         });
                     }
-                    None => {}
+                    None => effects_left_out += 1,
                 }
             }
             Some(Kind::EffectEnd(x)) => {
@@ -162,8 +170,10 @@ pub fn hit_log(
     let t0 = fight.start.unwrap_or(0.0);
     let log = fight.hits.as_deref().unwrap_or_default();
     let tables = game.and_then(|g| g.calc.as_ref()).map(CalcData::from);
-    let no_slots = HashMap::new();
+    let no_slots = BTreeMap::new();
     let slots = game.map_or(&no_slots, |g| &g.slots);
+    let theirs = log.iter().filter(|h| who.contains(&h.src)).count();
+    let hits_left_out = theirs.saturating_sub(MAX_HITS) as u32;
     let mut hits: Vec<HitView> = log
         .iter()
         .zip(&seqs)
@@ -183,7 +193,9 @@ pub fn hit_log(
                 absorbed: h.absorbed,
                 calc: None,
             };
-            if let Some(d) = &tables {
+            // A hit of 0 damage (on an immune target) has nothing to work out, and would pull the target factor
+            // (actual / predicted) to 0.
+            if let Some(d) = tables.as_ref().filter(|_| h.amount + h.absorbed > 0) {
                 let on = |e: u64| effects_at(&spans_of(&spans, e, d), seq);
                 let (on_self, on_target) = (on(h.src), on(h.dst));
                 // Effects this skill's measured cases want just put on by the dealer.
@@ -274,8 +286,11 @@ pub fn hit_log(
         .collect();
     Ok(HitLog {
         hits,
+        hits_left_out,
         effects,
+        effects_left_out,
         has_effects,
+        crit: tables.as_ref().map(|d| d.rules.crit).filter(|&c| c > 0.0),
     })
 }
 
@@ -493,6 +508,7 @@ mod tests {
             effect(10.5, 9, 2),
             hit(2, 11.0, 1, 5, 2400, 0, ice),
             hit(3, 11.5, 1, 6, 10, 0, ice),
+            hit(4, 12.0, 1, 5, 0, 0, ice),
         ];
         let log = hit_log(
             &snapshot,
@@ -516,12 +532,13 @@ mod tests {
                 })
             })
             .collect();
-        // The last: a skill with no coefficient known.
+        // The third: a skill with no coefficient known. The last: 0 damage (an immune target), nothing to work out.
         assert_eq!(
             calcs,
             vec![
                 Some((2000.0, 1.1, 1, 2200.0)),
                 Some((2000.0, 1.2, 2, 2400.0)),
+                None,
                 None
             ]
         );
@@ -541,6 +558,28 @@ mod tests {
             ),
             (None, 1.0)
         );
+    }
+
+    /// The crit multiplier the receipts use goes out with them, from the core's rules only.
+    #[test]
+    fn the_crit_multiplier_is_the_cores() {
+        let evs = bytes(&[hit(1, 10.0, 1, 5, 50, 0, 0)]);
+        let who = HashSet::from([1]);
+        let with = |rules: Option<v1::CalcRules>| v1::GameData {
+            calc: Some(v1::CalcTables {
+                rules,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let crit = |g: Option<&v1::GameData>| hit_log(&[], &evs, 20.0, &who, g).unwrap().crit;
+        let rules = v1::CalcRules {
+            crit: 2.33,
+            ..Default::default()
+        };
+        assert_eq!(crit(Some(&with(Some(rules)))), Some(2.33));
+        assert_eq!(crit(Some(&with(None))), None);
+        assert_eq!(crit(None), None);
     }
 
     /// The fight's first hit is its first event: effects from the snapshot are on for it too.
@@ -588,5 +627,27 @@ mod tests {
             .map(|h| h.calc.as_ref().unwrap().steps[0].factor)
             .collect();
         assert_eq!((log.hits[0].seq, factors), (0, vec![1.1, 1.1]));
+    }
+
+    #[test]
+    fn hits_and_effects_past_what_is_kept_are_counted() {
+        let mut evs: Vec<Event> = (0..MAX_EFFECTS as u64 + 2)
+            .map(|i| {
+                ev(Kind::Effect(v1::Effect {
+                    t: 1.0,
+                    entity: 9,
+                    instance: i,
+                    key: 77,
+                    stacks: 1,
+                    caster: 1,
+                }))
+            })
+            .collect();
+        evs.extend((0..MAX_HITS as u64 + 3).map(|i| hit(i + 1, 1.0, 1, 5, 1, 0, 0)));
+        // Hits of someone not asked for are not counted as left out.
+        evs.push(hit(MAX_HITS as u64 + 9, 1.0, 2, 5, 1, 0, 0));
+        let log = hit_log(&[], &bytes(&evs), 20.0, &HashSet::from([1]), None).unwrap();
+        assert_eq!((log.hits.len(), log.hits_left_out), (MAX_HITS, 3));
+        assert_eq!((log.effects.len(), log.effects_left_out), (MAX_EFFECTS, 2));
     }
 }

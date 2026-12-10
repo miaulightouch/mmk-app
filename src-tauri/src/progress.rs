@@ -619,12 +619,24 @@ impl Book {
     /// What another profile keeps, in place of what is kept (what is waiting for our character's key stays).
     pub fn replace(&mut self, kept: Kept) {
         self.unreadable = !kept.writable();
-        self.progress = kept.progress();
+        self.progress = kept.or_default();
     }
 
     /// Whether what is kept may be written to the file it was read from.
     pub fn writable(&self) -> bool {
         !self.unreadable
+    }
+
+    /// The file that could not be opened, read again: once it opens, what it holds is joined with what was told since
+    /// (each character from whichever told it last) and it may be written again. Returns what is kept now, when it may
+    /// be written.
+    pub fn reread(&mut self, kept: Kept) -> Option<Progress> {
+        if !kept.writable() {
+            return None;
+        }
+        self.unreadable = false;
+        self.progress = join(kept.or_default(), std::mem::take(&mut self.progress));
+        Some(self.progress.clone())
     }
 
     /// Write what is kept, unless the file it was read from could not be opened.
@@ -639,8 +651,15 @@ impl Book {
         self.name.as_deref()
     }
 
-    /// Take in an event; true if what is kept changed.
+    /// Take in an event; true if what is kept changed, or (while the file could not be opened) missions or records
+    /// were told at all: each is a chance to read the file again, since a snapshot told unchanged changes nothing.
     pub fn event(&mut self, e: &v1::Event) -> bool {
+        let told =
+            matches!(e.kind, Some(Kind::Missions(_) | Kind::Records(_))) && self.me.is_some();
+        self.take(e) || (self.unreadable && told)
+    }
+
+    fn take(&mut self, e: &v1::Event) -> bool {
         match e.kind.as_ref() {
             Some(Kind::SelfIdentity(i)) => self.identified(i.character_id),
             Some(Kind::Missions(m)) => match self.me {
@@ -762,61 +781,80 @@ impl Book {
     }
 }
 
-/// Files that could not be opened (locked for a while, no rights …) this run: their content is not known, so they are
-/// not written over (a later load that reads one takes it off).
-/// What reading the kept file found.
+/// What reading the kept file found ([`crate::fs::Kept`]).
+pub type Kept = crate::fs::Kept<Progress>;
+
+/// Read what an earlier run kept ([`crate::fs::load_json`]: a file that does not read is set aside, one that cannot be
+/// opened is left as it is; both logged).
+pub fn load(path: &Path, found: &crate::fs::Found) -> Kept {
+    crate::fs::load_json("progress", path, found)
+}
+
+/// Each character's progress (found by its key) from whichever told it last.
+pub fn join(a: Progress, b: Progress) -> Progress {
+    let mut all = a.characters;
+    for c in b.characters {
+        match all.iter().position(|x| x.id == c.id) {
+            Some(i) if all[i].updated >= c.updated => {}
+            Some(i) => all[i] = c,
+            None => all.push(c),
+        }
+    }
+    all.sort_by(|x, y| y.updated.total_cmp(&x.updated));
+    Progress { characters: all }
+}
+
+/// What became of what was kept when it was to be saved.
 #[derive(Debug, PartialEq)]
-pub enum Kept {
-    Read(Progress),
-    /// No file: nothing kept yet.
-    Missing,
-    /// Its content did not read (damaged, or of a build that kept characters by name); moved here, if it could be.
-    SetAside(Option<std::path::PathBuf>),
-    /// It is there but could not be opened: left as it is, and not to be written over.
+pub enum Saved {
+    Written,
+    /// Writing it failed (disk full, no rights …): logged.
+    Unwritable,
+    /// The file still does not open: not written.
     Unreadable,
+    /// The file opens again: what it holds was joined with what is kept, and written.
+    Reopened,
 }
 
-impl Kept {
-    /// Whether what is kept may be written in its place.
-    pub fn writable(&self) -> bool {
-        !matches!(self, Kept::Unreadable)
+/// Save `p` to `path`; when the file could not be opened (`writable` false), read it again first and hand what was
+/// found to `reread` (the book's [`Book::reread`]), which gives what is kept once it opens. Returns what is kept now.
+pub fn keep(
+    path: &Path,
+    p: Progress,
+    writable: bool,
+    found: &crate::fs::Found,
+    reread: impl FnOnce(Kept) -> Option<Progress>,
+) -> (Progress, Saved) {
+    if writable {
+        return match try_save(path, &p) {
+            Ok(()) => (p, Saved::Written),
+            Err(_) => (p, Saved::Unwritable),
+        };
     }
-
-    /// What it holds (nothing, but when read).
-    pub fn progress(self) -> Progress {
-        match self {
-            Kept::Read(p) => p,
-            _ => Progress::default(),
-        }
-    }
-}
-
-/// Read what an earlier run kept. A file whose content does not read is set aside as `<name>.bad` and logged; one
-/// that cannot be opened at all is left as it is and logged ([`Kept::Unreadable`]: the caller does not write it).
-pub fn load(path: &Path) -> Kept {
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Kept::Missing,
-        Err(e) => {
-            crate::log::warn(format_args!(
-                "progress: {}: {e}; left as it is and not written over",
-                path.display()
-            ));
-            return Kept::Unreadable;
-        }
-    };
-    match serde_json::from_slice(&bytes) {
-        Ok(p) => Kept::Read(p),
-        Err(e) => Kept::SetAside(crate::fs::set_aside(path, "progress", &e)),
+    crate::log::info(format_args!("progress: reading {} again", path.display()));
+    match reread(load(path, found)) {
+        Some(joined) => match try_save(path, &joined) {
+            Ok(()) => (joined, Saved::Reopened),
+            Err(_) => (joined, Saved::Unwritable),
+        },
+        None => (p, Saved::Unreadable),
     }
 }
 
 /// Write what is kept (see [`Book::save`] for a book read from a file).
 pub fn save(path: &Path, p: &Progress) {
-    let Ok(b) = serde_json::to_vec(p) else { return };
-    if let Err(e) = crate::fs::write_atomic(path, &b) {
-        crate::log::warn(format_args!("progress: {e}"));
+    let _ = try_save(path, p);
+}
+
+/// Write what is kept; a failure is logged and returned.
+pub fn try_save(path: &Path, p: &Progress) -> std::io::Result<()> {
+    let r = serde_json::to_vec(p)
+        .map_err(std::io::Error::other)
+        .and_then(|b| crate::fs::write_atomic(path, &b));
+    if let Err(e) = &r {
+        crate::log::warn(format_args!("progress: {}: {e}", path.display()));
     }
+    r
 }
 
 #[cfg(test)]
@@ -972,8 +1010,14 @@ mod tests {
         b.event(&id(10));
         b.event(&missions(1.0, true, 3));
         save(&p, &b.progress);
-        assert_eq!(load(&p), Kept::Read(b.progress));
-        assert_eq!(load(&dir.join("none.json")), Kept::Missing);
+        assert_eq!(
+            load(&p, &crate::fs::Found::default()),
+            Kept::Read(b.progress)
+        );
+        assert_eq!(
+            load(&dir.join("none.json"), &crate::fs::Found::default()),
+            Kept::Missing
+        );
         assert!(!dir.join("none.json.bad").exists());
     }
 
@@ -985,8 +1029,8 @@ mod tests {
         let old = br#"{"characters":[{"name":"x","updated":1,"daily":[],"weekly":[],"dailyMilestones":[],"weeklyMilestones":[],"dailyReset":0,"weeklyReset":0}]}"#;
         std::fs::write(&p, old).unwrap();
         assert_eq!(
-            load(&p),
-            Kept::SetAside(Some(tmp.path().join("progress.json.bad")))
+            load(&p, &crate::fs::Found::default()),
+            Kept::SetAside(tmp.path().join("progress.json.bad"))
         );
         assert_eq!(
             std::fs::read(tmp.path().join("progress.json.bad")).unwrap(),
@@ -1000,17 +1044,108 @@ mod tests {
         // A folder in its place: it is there, but does not open as a file.
         let p = tmp.path().join("progress.json");
         std::fs::create_dir(&p).unwrap();
-        let b = Book::new(load(&p));
+        let b = Book::new(load(&p, &crate::fs::Found::default()));
         assert!(!b.writable());
         b.save(&p);
         assert!(p.is_dir());
         assert!(!tmp.path().join("progress.json.bad").exists());
         // Once it reads (here: gone), it is written again.
         std::fs::remove_dir(&p).unwrap();
-        let b = Book::new(load(&p));
+        let b = Book::new(load(&p, &crate::fs::Found::default()));
         b.save(&p);
         assert!(p.is_file());
     }
+    #[test]
+    fn once_the_file_opens_again_what_it_holds_is_joined_with_what_came_since() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("progress.json");
+        let mut kept = Book::default();
+        kept.event(&id(20));
+        kept.event(&missions(1.0, true, 3));
+        std::fs::create_dir(&p).unwrap();
+        let mut b = Book::new(load(&p, &crate::fs::Found::default()));
+        assert!(!b.writable());
+        b.event(&id(10));
+        b.event(&missions(2.0, true, 1));
+        // Still not open: nothing to write.
+        assert_eq!(b.reread(load(&p, &crate::fs::Found::default())), None);
+        std::fs::remove_dir(&p).unwrap();
+        save(&p, &kept.progress);
+        let now = b.reread(load(&p, &crate::fs::Found::default())).unwrap();
+        assert!(b.writable());
+        let mut ids: Vec<_> = now.characters.iter().map(|c| c.id.as_str()).collect();
+        ids.sort();
+        assert_eq!(ids, ["10", "20"]);
+    }
+
+    #[test]
+    fn missions_told_while_the_file_cannot_be_opened_still_count_as_a_change() {
+        let mut b = Book::new(Kept::Unreadable);
+        b.event(&id(10));
+        assert!(b.event(&missions(2.0, true, 1)));
+        assert!(!b.writable());
+    }
+
+    #[test]
+    fn kept_is_not_written_while_the_file_does_not_open_then_joined_and_written() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("progress.json");
+        let mut on_disk = Book::default();
+        on_disk.event(&id(20));
+        on_disk.event(&missions(1.0, true, 3));
+        std::fs::create_dir(&p).unwrap();
+        let mut b = Book::new(load(&p, &crate::fs::Found::default()));
+        b.event(&id(10));
+        assert!(b.event(&missions(2.0, true, 1)));
+        let (_, now) = keep(
+            &p,
+            b.progress.clone(),
+            b.writable(),
+            &crate::fs::Found::default(),
+            |k| b.reread(k),
+        );
+        assert_eq!(now, Saved::Unreadable);
+        assert!(p.is_dir());
+        std::fs::remove_dir(&p).unwrap();
+        save(&p, &on_disk.progress);
+        let (kept, now) = keep(
+            &p,
+            b.progress.clone(),
+            b.writable(),
+            &crate::fs::Found::default(),
+            |k| b.reread(k),
+        );
+        assert_eq!(now, Saved::Reopened);
+        assert_eq!(
+            load(&p, &crate::fs::Found::default()),
+            Kept::Read(kept.clone())
+        );
+        assert_eq!(kept.characters.len(), 2);
+        let (kept, now) = keep(&p, kept, b.writable(), &crate::fs::Found::default(), |k| {
+            b.reread(k)
+        });
+        assert_eq!(now, Saved::Written);
+        // A file where its folder should be: it cannot be written, and says so.
+        std::fs::write(tmp.path().join("blocker"), b"").unwrap();
+        let blocked = tmp.path().join("blocker").join("progress.json");
+        let (_, now) = keep(&blocked, kept, true, &crate::fs::Found::default(), |k| {
+            b.reread(k)
+        });
+        assert_eq!(now, Saved::Unwritable);
+    }
+
+    #[test]
+    fn while_the_file_does_not_open_a_snapshot_told_again_unchanged_is_a_chance_to_read_it() {
+        let mut b = Book::new(Kept::Unreadable);
+        b.event(&id(10));
+        assert!(b.event(&missions(2.0, true, 1)));
+        // The same again: nothing changed, but the file is to be tried again.
+        assert!(b.event(&missions(2.0, true, 1)));
+        // Once it may be written, unchanged is unchanged.
+        b.reread(Kept::Missing);
+        assert!(!b.event(&missions(2.0, true, 1)));
+    }
+
     #[test]
     fn equipment_held_is_kept_with_its_place() {
         let held = |id, place: v1::ItemPlace, equipped| v1::HeldEquipment {

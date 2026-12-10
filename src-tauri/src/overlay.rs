@@ -10,7 +10,7 @@
 //! `FOLLOW_EVERY`. With no game window the window covers the main screen, for the notices.
 //!
 //! The window is there while the settings ask for a panel, or while a notice has something to show.
-use crate::notify::{Channel, Device, Notice, Sink};
+use crate::notify::{Channel, Device, Notice, Sink, Undelivered};
 use crate::{App, save_config};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -55,7 +55,7 @@ impl Widget {
 /// Where a panel is and how it is held.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct OverlayFrame {
     /// No handle; the mouse goes through it but for what it marks as clickable.
     pub pinned: bool,
@@ -93,7 +93,7 @@ impl OverlayFrame {
 /// The floating windows' settings.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct OverlayConfig {
     pub notice: OverlayFrame,
     /// Seconds a notice stays (0: until closed).
@@ -170,7 +170,7 @@ impl OverlayConfig {
 /// What the altering (加工) facilities are making.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct AlteringConfig {
     pub on: bool,
     pub frame: OverlayFrame,
@@ -179,7 +179,7 @@ pub struct AlteringConfig {
 /// The damage ranking of the fight going on.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct MeterConfig {
     pub on: bool,
     pub frame: OverlayFrame,
@@ -203,7 +203,7 @@ impl Default for MeterConfig {
 /// The minimap drawn over the game's own.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct MinimapConfig {
     pub on: bool,
     pub frame: OverlayFrame,
@@ -603,18 +603,17 @@ fn build(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// A notice (`shown`: as the page takes it) goes to its panel, making the window first if it is not there.
-pub fn show(app: &AppHandle, shown: String) {
+pub fn show(app: &AppHandle, shown: String) -> Result<(), String> {
     let st = app.state::<Overlay>();
     st.notice_on.store(true, Ordering::SeqCst);
     let slot = st.of(Widget::Notice);
     if app.get_webview_window(STAGE).is_some() && slot.ready.load(Ordering::SeqCst) {
-        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&shown) {
-            let _ = app.emit_to(STAGE, "notify", v);
-        }
-        return;
+        let v = serde_json::from_str::<serde_json::Value>(&shown).map_err(|e| e.to_string())?;
+        return app.emit_to(STAGE, "notify", v).map_err(|e| e.to_string());
     }
     slot.pending.lock().push(shown);
     open(app);
+    Ok(())
 }
 
 /// The latest of what a panel shows (not a series of them), to the page if the panel listens, else kept for it.
@@ -710,8 +709,8 @@ pub fn ranking(v: &mmk_meter::view::MeterView, rows: usize, pets: bool, own: &[S
 pub fn meter(app: &AppHandle, v: &mmk_meter::view::MeterView) {
     let (on, rows, pets, own) = {
         let st = app.state::<App>();
+        let p = st.prefs.lock().clone().unwrap_or_default();
         let c = st.config.lock();
-        let p = c.prefs.clone().unwrap_or_default();
         (
             c.overlay.meter.on,
             c.overlay.meter.rows as usize,
@@ -748,14 +747,21 @@ pub fn meter(app: &AppHandle, v: &mmk_meter::view::MeterView) {
 pub struct Notices(pub AppHandle);
 
 impl Sink for Notices {
-    fn deliver(&self, n: &Notice, _devices: &HashMap<String, Device>) {
+    fn channel(&self) -> Channel {
+        Channel::Overlay
+    }
+
+    fn deliver(
+        &self,
+        n: &Notice,
+        _devices: &HashMap<String, Device>,
+        _targets: Option<&[String]>,
+    ) -> Result<(), Undelivered> {
         if n.quiet || !n.channels.contains(&Channel::Overlay) {
-            return;
+            return Ok(());
         }
-        let Ok(json) = serde_json::to_string(n) else {
-            return;
-        };
-        show(&self.0, crate::notice_for(&self.0, None, &json));
+        let json = serde_json::to_string(n).map_err(Undelivered::whole)?;
+        show(&self.0, crate::notice_for(&self.0, None, &json)).map_err(Undelivered::whole)
     }
 }
 
@@ -1053,9 +1059,12 @@ mod tests {
             share: 0.0,
             active: 0.0,
             skills: vec![],
+            skills_left_out: 0,
             targets: vec![],
+            targets_left_out: 0,
             timeline: vec![],
             casts: vec![],
+            casts_left_out: 0,
             hit_timeline: vec![],
         }
     }
@@ -1076,6 +1085,7 @@ mod tests {
             actors,
             zone: None,
             breaks: vec![],
+            breaks_left_out: 0,
             personal_only: false,
         }
     }
