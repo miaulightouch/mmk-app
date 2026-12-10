@@ -70,6 +70,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run type-check
+      # ESLint (eslint.config.js), warning mode: what it finds is listed, the step passes (audit #19).
+      - run: npx eslint .
       # All of them: the whole unit suite takes about a second.
       - run: npm run test:ui
       # Also the frontend the Rust app embeds (tauri.conf.json frontendDist).
@@ -171,6 +173,31 @@ jobs:
       # src/types.ts is made from the Rust types.
       - run: npm run types:check
       - run: npm run locales:check
+
+  # Clippy on the whole workspace, warning mode (`--cap-lints warn`: its deny-by-default lints warn too): it lists what
+  # it finds and fails only when the code does not compile, which the rust job fails on as well. Not among ci-ok's
+  # needs while in warning mode, so it never holds a merge; it runs beside the rust job (audit #19).
+  clippy:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # The app embeds the built frontend (tauri.conf.json frontendDist); it has to be there to compile.
+      - run: npm run build-only
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+          key: clippy
+      - run: cargo clippy --workspace --all-targets --locked -- --cap-lints warn
 
   crates:
     needs: changes
