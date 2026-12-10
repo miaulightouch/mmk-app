@@ -692,12 +692,27 @@ impl Book {
     }
 }
 
-/// Read what an earlier run kept (nothing if there is none or it does not read).
+/// Read what an earlier run kept (nothing if there is none). A file that does not read is logged and put aside as
+/// `<name>.bad` (the next save would write over it), not taken for empty without a word.
 pub fn load(path: &Path) -> Progress {
-    std::fs::read(path)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
+    let Ok(b) = std::fs::read(path) else {
+        return Progress::default();
+    };
+    match serde_json::from_slice(&b) {
+        Ok(p) => p,
+        Err(e) => {
+            let bad = path.with_extension("bad");
+            crate::log::warn(format_args!(
+                "progress: {} does not read ({e}); kept as {}",
+                path.display(),
+                bad.display()
+            ));
+            if let Err(e) = std::fs::rename(path, &bad) {
+                crate::log::warn(format_args!("progress: could not put it aside: {e}"));
+            }
+            Progress::default()
+        }
+    }
 }
 
 /// Write `p` whole or not at all.
@@ -711,6 +726,23 @@ pub fn save(path: &Path, p: &Progress) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_that_does_not_read_is_put_aside_not_taken_for_empty() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("progress.json");
+        // No file: empty, nothing put aside.
+        assert!(load(&path).characters.is_empty());
+        assert!(!path.with_extension("bad").exists());
+        // A file that is not progress: empty, and kept as `.bad`.
+        std::fs::write(&path, b"{ not json").unwrap();
+        assert!(load(&path).characters.is_empty());
+        assert!(!path.exists());
+        assert_eq!(
+            std::fs::read(path.with_extension("bad")).unwrap(),
+            b"{ not json"
+        );
+    }
 
     fn ev(k: Kind) -> v1::Event {
         v1::Event { kind: Some(k) }

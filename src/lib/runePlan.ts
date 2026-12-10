@@ -31,6 +31,21 @@ export function sumEffects(effects: readonly GearEffect[]): Sum {
   return s
 }
 
+/**
+ * The effects to show for a gem or a rune in a socket or held: its own as the core tells them (a gem's rolls are in
+ * them); where there are none, a rune's as the game's table has them. A gem with none shows none (not the table's,
+ * which lack its rolls). INFERRED: that a rune carries no rolls of its own (no sample of one that does).
+ */
+export function shownEffects(
+  own: readonly GearEffect[] | undefined,
+  key: number,
+  sockets: Record<number, Socketable | undefined>,
+): readonly GearEffect[] {
+  if (own?.length) return own
+  const x = sockets[key]
+  return x?.rune ? x.effects : []
+}
+
 /** Every effect a piece of gear gives through its sockets, its carved rune and its enchantment. */
 export function gearEffects(g: Gear, sockets: Record<number, Socketable | undefined>): GearEffect[] {
   const out: GearEffect[] = []
