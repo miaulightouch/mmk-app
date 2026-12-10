@@ -88,10 +88,12 @@ jobs:
     # agree): its browsers and the system libraries they need are in the image, so nothing is installed from the
     # runner's apt. `playwright install --with-deps` did that, and failed whenever the runner's apt could not give it
     # what it asked for (2026-12-10: a runner without the Ubuntu archive in its apt sources, `Unable to locate package
-    # fonts-unifont`). --ipc=host: Chromium runs out of shared memory in Docker's default 64 MB.
+    # fonts-unifont`). --ipc=host: Chromium runs out of shared memory in Docker's default 64 MB. --init: a process that
+    # reaps the ones that end. The container's own first process does not, so the smoke step's Vite stayed a zombie, and
+    # the next step's Vite took it for a dev server still running (`Found another Vite dev process for this project`).
     container:
       image: mcr.microsoft.com/playwright:v1.65.2-noble
-      options: --ipc=host
+      options: --ipc=host --init
     defaults:
       run:
         shell: bash
@@ -279,12 +281,12 @@ jobs:
           grep -E '^(B6|P3) |^shortcut-lint' "$RUNNER_TEMP/lint-pr.txt" || true
           [ "$code" = 0 ] || { echo "shortcut-lint failed (exit $code)"; exit 1; }
 
-  # The required check: every job above passed or had nothing to do. A run cancelled as a whole (a newer commit of
-  # the branch replaced it) skips it, rather than failing it: the newer run gives the answer, and a failure here would
-  # mail a failure for a run nobody needs.
+  # The required check: every job above passed or had nothing to do. always(), also when the run is cancelled: a
+  # required check that is skipped counts as passed, so a run cancelled before its jobs finished would let the pull
+  # request merge untested. A run that a newer commit of the branch cancels fails here, and mails that failure.
   ci-ok:
     needs: [changes, ui, e2e, rust, crates, public-scan, shortcut-lint]
-    if: ${{ !cancelled() }}
+    if: always()
     runs-on: ubuntu-latest
     steps:
       - run: |
