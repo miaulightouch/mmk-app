@@ -22,7 +22,7 @@ const names = useNamesStore()
 const unreadStart = computed(() =>
   Object.entries(names.names.unreadStartRows ?? {})
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([table, n]) => `${table} ×${fmt(n)}`)
+    .map(([table, n]) => t('common.counted', { name: table, n: fmt(n) }))
     .join(t('common.listSeparator')),
 )
 

@@ -97,7 +97,7 @@ const barTone = (s: number | null) =>
               grid
               gap-0.5
               min-w-0
-              :title="`${itemName(x)} ×${x.count.toLocaleString()}`"
+              :title="t('common.counted', { name: itemName(x), n: x.count.toLocaleString() })"
               data-item
               :data-key="x.key"
             >

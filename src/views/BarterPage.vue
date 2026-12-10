@@ -56,14 +56,14 @@ useTabSwipe(page, ['shops', 'needs'] as const, tab, () => !wide.value)
 /** Shops differ in height, so they flow down columns (up to three, each at least 16rem: with the materials' column, four in all) and fill each other's gaps. */
 const FLOW = { columns: '16rem 3', columnGap: '0.5rem' }
 
-const title = (r: BarterRow) => (r.item || t('common.nameUnknown')) + (r.amount > 1 ? ` ×${r.amount}` : '')
+const title = (r: BarterRow) => (r.item || t('common.nameUnknown')) + (r.amount > 1 ? t('common.timesAfter', { n: r.amount }) : '')
 function hint(r: BarterRow) {
   const limit = !r.limit
     ? t('barter.noLimit')
     : r.scope === 'account'
       ? t('barter.limitPerAccount', { n: r.limit })
       : t('barter.limitPerCharacter', { n: r.limit })
-  return [`${r.priceItem} ×${r.price}`, limit, r.conditional ? t('barter.conditionNote') : ''].filter(Boolean).join(t('common.sep'))
+  return [t('common.counted', { name: r.priceItem, n: r.price }), limit, r.conditional ? t('barter.conditionNote') : ''].filter(Boolean).join(t('common.sep'))
 }
 const cycle = (x: ShopStock) => (x.shop.cycle === 'weekly' ? t('common.weekly') : t('common.daily'))
 const untrack = (key: number) => (tracked.value = tracked.value.filter((k) => k !== key))
@@ -304,7 +304,7 @@ function step(shown: number[], i: number, by: -1 | 1) {
                           <Tag v-if="r.conditional">{{ t('barter.condition') }}</Tag>
                         </span>
                         <span flex items-center gap-1 class="hint"
-                          ><GameIcon kind="item" :name="r.priceIcon" :size="14" />{{ r.priceItem }} ×{{ r.price }}</span
+                          ><GameIcon kind="item" :name="r.priceIcon" :size="14" />{{ t('common.counted', { name: r.priceItem, n: r.price }) }}</span
                         >
                       </span>
                       <span

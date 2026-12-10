@@ -83,7 +83,7 @@ function up() {
       >
         <GameIcon kind="item" :name="n.icon" :size="32" />
         <span flex-1 min-w-0>
-          <span block break-words text-sm>{{ n.name }} ×{{ n.need }}</span>
+          <span block break-words text-sm>{{ t('common.counted', { name: n.name, n: n.need }) }}</span>
           <span block break-words class="hint"
             >{{ t('barter.bag', { n: n.bag ?? 0 }) }}{{ t('common.sep') }}{{ t('barter.storage', { n: n.storage ?? 0 }) }}</span
           >
@@ -112,7 +112,7 @@ function up() {
       <ul flex flex-col gap-1>
         <li v-for="m in made" :key="m.key" flex items-center gap-2 min-w-0>
           <GameIcon kind="item" :name="m.icon" :size="24" />
-          <span flex-1 min-w-0 break-words text-sm>{{ m.name }} ×{{ m.amount }}</span>
+          <span flex-1 min-w-0 break-words text-sm>{{ t('common.counted', { name: m.name, n: m.amount }) }}</span>
           <button
             v-if="m.ways > 1"
             type="button"
