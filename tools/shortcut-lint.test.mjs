@@ -113,3 +113,16 @@ test('A2 in e2e: a literal that is part of a UI text hits; a name from the test 
   // No locale files (another repository): nothing to compare with.
   assert.deepEqual(checkE2eTexts('e2e/a.spec.ts', "getByText('已重置')\n", []), [])
 })
+
+test('A2 in e2e: a UI text with its values filled in hits, written out or as a template literal', () => {
+  const texts = ['另有 {n} 次破防未標出', 'ほか {n} 回のブレイクは未表示', '{name} 共 {n|次|次}']
+  const hits = (text) => checkE2eTexts('e2e/a.spec.ts', text, texts).filter((h) => !h.waived).map((h) => h.line)
+  assert.deepEqual(hits("getByText('另有 3 次破防未標出')\n"), [1])
+  assert.deepEqual(hits("getByText('ほか 3 回のブレイクは未表示')\n"), [1])
+  assert.deepEqual(hits("getByText(`另有 ${n} 次破防`)\n"), [1])
+  assert.deepEqual(hits("getByText('3 次破防未標出')\n"), [1])
+  // Pieces of two different texts are not one text; one character of a text is not a hit; test data is not.
+  assert.deepEqual(hits("getByText(`另有 ${n} 回のブレイク`)\n"), [])
+  assert.deepEqual(hits("getByText('角色甲 共 3 次')\n"), [])
+  assert.deepEqual(hits("getByText('另有一位玩家')\n"), [])
+})
