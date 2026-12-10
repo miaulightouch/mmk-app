@@ -165,6 +165,12 @@ fn trailer(summary: &FightSummary, count: u32) -> Vec<u8> {
 }
 
 /// A whole record file.
+/// A record file of `meta` and `summary`, with no events: for the e2e data generator's tests (records to read).
+#[cfg(all(test, feature = "fixture-gen"))]
+pub(crate) fn encoded(meta: &Meta, summary: &FightSummary) -> Vec<u8> {
+    encode(meta, &[], &[], 0, summary)
+}
+
 fn encode(
     meta: &Meta,
     snapshot: &[u8],

@@ -22,7 +22,9 @@
 //!   fight's id is only its place in one history, so the same fight recorded again keeps the id the e2e tests know
 //!   it by.
 //!
-//! Every record in MMK_FIXTURE_IN must be read, and each id named there must be among them, or nothing is written.
+//! Every record in MMK_FIXTURE_IN must be read and made in MMK_FIXTURE_REGION, and each id named there must be among
+//! them, or nothing is written. The records are read from a copy in the system's temporary folder (opening a history
+//! writes to it), removed when the run ends, also when it stops on the way.
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -81,47 +83,23 @@ fn write_e2e_fixtures() {
     // Seconds per point of the charts, and charted actors: as the app starts with.
     let defaults = crate::config::Config::default();
     let (step, chart) = (defaults.chart_step, defaults.chart_actors as usize);
-    // A copy: opening a history writes its index and prunes old fights.
-    let dir = std::env::temp_dir().join(format!("mmk-e2e-fixtures-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let mut records = 0;
-    for e in std::fs::read_dir(&input).unwrap() {
-        let p = e.unwrap().path();
-        if p.extension().is_some_and(|x| x == "mmkr") {
-            std::fs::copy(&p, dir.join(p.file_name().unwrap())).unwrap();
-            records += 1;
-        }
-    }
-    let found = crate::fs::Found::default();
-    let h = History::open(dir.clone(), 100_000, region, &found);
-    // A record not read would be a fight missing from the fixtures, not one to leave out quietly: History::open only
-    // logs a record it cannot read, so count them.
-    let problems = found.told();
-    assert!(problems.is_empty(), "kept files not read: {problems:?}");
-    let saved = h.summaries(vec![]);
-    assert_eq!(
-        saved.len(),
-        records,
-        "records read, of those in MMK_FIXTURE_IN (see the log for the others)"
-    );
+    // The game's tables, read by the core named (MMK_CORE_DLL): hits are worked out with them.
+    // SAFETY: named by whoever runs this.
+    let dec = std::env::var_os("MMK_CORE_DLL")
+        .map(|p| unsafe { crate::mmk_core::Core::load(&PathBuf::from(p)) }.unwrap());
+    let fights = read_input(&input, region, dec.as_ref(), &std::env::temp_dir());
+    let (h, game) = (&fights.history, &fights.game);
     let ids = written_as(&std::env::var("MMK_FIXTURE_IDS").unwrap_or_default());
+    let saved = h.summaries(vec![]);
     for id in ids.keys() {
         assert!(
             saved.iter().any(|s| s.id == *id),
             "MMK_FIXTURE_IDS names fight {id}, not in MMK_FIXTURE_IN"
         );
     }
-    // The game's tables, read by the core named (MMK_CORE_DLL): hits are worked out with them.
-    // SAFETY: named by whoever runs this.
-    let dec = std::env::var_os("MMK_CORE_DLL")
-        .map(|p| unsafe { crate::mmk_core::Core::load(&PathBuf::from(p)) }.unwrap());
-    let game = dec
-        .as_ref()
-        .map(|d| game_data(d, &dir.join("game"), region));
     // The game's names as the UI gets them (`game_names`), for e2e-fixtures.mjs to cut down to those the
     // fights use.
-    match &game {
+    match game {
         Some(g) => std::fs::write(
             out.join("names.json"),
             serde_json::to_vec(&crate::game::GameNames::from(g)).unwrap(),
@@ -198,7 +176,66 @@ fn write_e2e_fixtures() {
             hits.len()
         );
     }
-    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The fights to write and the game data to work their hits out with: a copy of the records, removed when this is
+/// dropped (also when the run stops on the way: the copy holds real names).
+struct Fights {
+    history: std::sync::Arc<History>,
+    game: Option<mmk_proto::v1::GameData>,
+    _copy: tempfile::TempDir,
+}
+
+/// The records in `input`, made in `region`, opened as a history in a copy under `tmp` (opening one writes its index
+/// and prunes old fights), and `region`'s game data as `dec` reads it. Every record must be read and made in
+/// `region`, and game data asked of `dec` must load: otherwise the run stops, and the copy goes.
+fn read_input(
+    input: &std::path::Path,
+    region: &str,
+    dec: Option<&impl crate::mmk_core::Requests>,
+    tmp: &std::path::Path,
+) -> Fights {
+    let copy = tempfile::Builder::new()
+        .prefix("mmk-e2e-fixtures-")
+        .tempdir_in(tmp)
+        .unwrap();
+    let dir = copy.path();
+    let mut records = 0;
+    for e in std::fs::read_dir(input).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().is_some_and(|x| x == "mmkr") {
+            let b = std::fs::read(&p).unwrap();
+            // One that does not parse is counted below, as History::open does not read it.
+            if let Ok(r) = history::parse(&b) {
+                assert_eq!(
+                    r.meta.region,
+                    region,
+                    "{}: made in another service than MMK_FIXTURE_REGION",
+                    p.display()
+                );
+            }
+            std::fs::write(dir.join(p.file_name().unwrap()), b).unwrap();
+            records += 1;
+        }
+    }
+    let found = crate::fs::Found::default();
+    // Its service only marks fights it records, and it records none: the records' own is checked above.
+    let history = History::open(dir.to_path_buf(), 100_000, region, &found);
+    // A record not read would be a fight missing from the fixtures, not one to leave out quietly: History::open only
+    // logs a record it cannot read, so count them.
+    let problems = found.told();
+    assert!(problems.is_empty(), "kept files not read: {problems:?}");
+    assert_eq!(
+        history.summaries(vec![]).len(),
+        records,
+        "records read, of those in MMK_FIXTURE_IN (see the log for the others)"
+    );
+    let game = dec.map(|d| game_data(d, &dir.join("game"), region));
+    Fights {
+        history,
+        game,
+        _copy: copy,
+    }
 }
 
 /// MMK_FIXTURE_REGION: one of the services (`region::REGIONS`); none or another is refused.
@@ -323,5 +360,135 @@ fn game_data_of_the_service_is_used() {
     assert_eq!(
         game_data(&Answers(Ok(tw)), dir.path(), "tw").service,
         crate::region::to_v1("tw") as i32
+    );
+}
+
+#[test]
+fn game_data_of_another_service_than_tw_is_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let jp = mmk_proto::v1::GameData {
+        service: crate::region::to_v1("jp") as i32,
+        ..Default::default()
+    };
+    assert_eq!(
+        game_data(&Answers(Ok(jp)), dir.path(), "jp").service,
+        crate::region::to_v1("jp") as i32
+    );
+}
+
+/// A record of fight `id`, made in `region`, in `dir`.
+fn record(dir: &std::path::Path, id: u32, region: &str) {
+    let start = mmk_meter::view::unix_now().floor();
+    let meta = history::Meta {
+        app: "0".into(),
+        rules: mmk_meter::record::RULES_VERSION,
+        id,
+        start,
+        zone: None,
+        idle: 20.0,
+        record_fields: false,
+        anonymized: false,
+        region: region.into(),
+    };
+    let summary = mmk_meter::view::FightSummary {
+        id,
+        start,
+        duration: 1.0,
+        total: 10,
+        hits: 1,
+        actors: 1,
+        zone: None,
+        top_actor: None,
+        top_name: None,
+        player: None,
+        current: false,
+        personal_only: false,
+    };
+    std::fs::write(
+        dir.join(format!("{}_{id}.mmkr", start as u64)),
+        history::encoded(&meta, &summary),
+    )
+    .unwrap();
+}
+
+/// The game data of `region`, as a core answers with it.
+fn of(region: &str) -> Answers {
+    Answers(Ok(mmk_proto::v1::GameData {
+        service: crate::region::to_v1(region) as i32,
+        ..Default::default()
+    }))
+}
+
+#[test]
+fn the_records_and_game_data_of_the_service_are_read() {
+    let (input, tmp) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    record(input.path(), 1, "jp");
+    record(input.path(), 2, "jp");
+    let fights = read_input(input.path(), "jp", Some(&of("jp")), tmp.path());
+    let ids: Vec<u32> = fights
+        .history
+        .summaries(vec![])
+        .iter()
+        .map(|s| s.id)
+        .collect();
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    assert_eq!(
+        fights.game.as_ref().map(|g| g.service),
+        Some(crate::region::to_v1("jp") as i32)
+    );
+    drop(fights);
+    assert_eq!(
+        std::fs::read_dir(tmp.path()).unwrap().count(),
+        0,
+        "the copy stays"
+    );
+}
+
+#[test]
+fn without_a_core_no_game_data_is_read() {
+    let (input, tmp) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    record(input.path(), 1, "tw");
+    let fights = read_input(input.path(), "tw", None::<&Answers>, tmp.path());
+    assert!(fights.game.is_none());
+}
+
+#[test]
+#[should_panic(expected = "made in another service than MMK_FIXTURE_REGION")]
+fn records_of_another_service_are_refused() {
+    let (input, tmp) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    record(input.path(), 1, "jp");
+    read_input(input.path(), "tw", Some(&of("tw")), tmp.path());
+}
+
+#[test]
+#[should_panic(expected = "records read, of those in MMK_FIXTURE_IN")]
+fn a_record_not_read_stops_the_run() {
+    let (input, tmp) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    record(input.path(), 1, "tw");
+    std::fs::write(input.path().join("2_2.mmkr"), b"not a record").unwrap();
+    read_input(input.path(), "tw", None::<&Answers>, tmp.path());
+}
+
+/// Game data asked of the core named that does not load stops the run, and the copy of the records (real names)
+/// goes with it.
+#[test]
+fn game_data_that_does_not_load_stops_reading_and_the_copy_goes() {
+    let (input, tmp) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    record(input.path(), 1, "tw");
+    let stopped = std::panic::catch_unwind(|| {
+        read_input(
+            input.path(),
+            "tw",
+            Some(&Answers(Err("no client".into()))),
+            tmp.path(),
+        )
+    });
+    let why = stopped.err().expect("read on");
+    let why = why.downcast_ref::<String>().cloned().unwrap_or_default();
+    assert!(why.contains("the game data did not load"), "{why}");
+    assert_eq!(
+        std::fs::read_dir(tmp.path()).unwrap().count(),
+        0,
+        "the copy stays"
     );
 }
