@@ -207,6 +207,7 @@ jobs:
       - run: node --test tools/public-scan-emails.test.mjs
       - run: node --test tools/public-scan-paths.test.mjs
       - run: node --test tools/diff-added.test.mjs
+      - run: node --test tools/gh-public.test.mjs
 
   # The project's "no shortcut" rules a machine can check (tools/shortcut-lint.mjs; the same script runs on the core's
   # repository). Warning mode: the hits are listed and the job passes, while the script's own tests must pass. A
