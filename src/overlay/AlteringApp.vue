@@ -5,6 +5,7 @@
 // pinned: a handle and a pin button; pinned: only the facilities, and the mouse goes through them.
 import { useIntervalFn } from '@vueuse/core'
 import { computed, onMounted, ref, useTemplateRef } from 'vue'
+import IconImg from '@/components/IconImg.vue'
 import { clock, facilities, facilityIconName, facilityName, percent } from '@/lib/altering'
 import { iconUrl } from '@/lib/backend'
 import { t } from '@/lib/i18n'
@@ -73,7 +74,7 @@ const icon = (f: (typeof busy.value)[number]['facility']) => {
       shadow-xl
     >
       <div flex items-center gap-1.5 text-xs>
-        <img v-if="icon(f.facility)" :src="icon(f.facility)" alt="" size-5 shrink-0 object-contain />
+        <IconImg :src="icon(f.facility)" size-5 shrink-0 object-contain />
         <b min-w-0 flex-1 font-medium text-text wrap-anywhere>{{ facilityName(names.names, f.facility) }}</b>
         <span shrink-0 tabular-nums :class="f.left ? 'text-accent' : 'text-good'" data-total>{{
           f.left ? t('altering.allDoneIn', { time: clock(f.left) }) : t('altering.allDone')

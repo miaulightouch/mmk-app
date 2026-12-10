@@ -6,6 +6,7 @@ import { type Ref, computed, ref, watch } from 'vue'
 import { type Need, type ShopStock, heldIn, itemIndex, needs, shopStock, sortShops } from '@/lib/barter'
 import { defaultPicks, expand, keptPicks, recipeId, recipeIndex } from '@/lib/recipes'
 import { useBarterStore } from '@/stores/barter'
+import { t } from '@/lib/i18n'
 import { useNamesStore } from '@/stores/names'
 import type { CharacterProgress } from '@/types'
 
@@ -62,7 +63,7 @@ export function useBarterNeeds(char: Ref<CharacterProgress | undefined>, chars: 
       id: `item:${key}`,
       kind: 'item',
       key,
-      name: info?.name || `#${key}`,
+      name: info?.name || t('items.itemLabel', { key }),
       icon: info?.icon ?? '',
       need,
       bag: held.bag,
@@ -107,7 +108,7 @@ export function useBarterNeeds(char: Ref<CharacterProgress | undefined>, chars: 
       const ways = recipes.value[key]?.length ?? 1
       return {
         key,
-        name: info?.name || `#${key}`,
+        name: info?.name || t('items.itemLabel', { key }),
         icon: info?.icon ?? '',
         ...m,
         ways,
