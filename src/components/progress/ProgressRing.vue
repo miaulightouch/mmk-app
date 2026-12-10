@@ -194,14 +194,14 @@ const ring = () => (props.color ? '' : props.rewarded ? 'stroke-muted' : done() 
           >{{ label ?? `${count}/${goal}` }}</span
         >
       </div>
-      <span v-fit block w-full text-xs leading-[0.9375rem] whitespace-nowrap overflow-hidden>{{ title }}</span>
+      <span v-fit class="leading-[0.9375rem]" block w-full text-xs whitespace-nowrap overflow-hidden>{{ title }}</span>
       <span
         v-if="sub"
         v-fit
         block
         w-full
         text-xs
-        leading-[0.9375rem]
+        class="leading-[0.9375rem]"
         whitespace-nowrap
         overflow-hidden
         text-muted
@@ -215,7 +215,7 @@ const ring = () => (props.color ? '' : props.rewarded ? 'stroke-muted' : done() 
         w-full
         text-sm
         font-semibold
-        leading-[1.09375rem]
+        class="leading-[1.09375rem]"
         whitespace-nowrap
         overflow-hidden
         tabular-nums

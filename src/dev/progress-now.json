@@ -328,7 +328,7 @@
           {
             "quest": 1104,
             "instance": 14,
-            "kind": "lowMain",
+            "kind": "subMain",
             "status": "done",
             "phase": "done",
             "title": [
@@ -1050,7 +1050,7 @@
           {
             "quest": 1104,
             "instance": 14,
-            "kind": "lowMain",
+            "kind": "subMain",
             "status": "done",
             "phase": "done",
             "title": [
@@ -1505,7 +1505,7 @@
           {
             "quest": 1104,
             "instance": 14,
-            "kind": "lowMain",
+            "kind": "subMain",
             "status": "done",
             "phase": "done",
             "title": [

@@ -196,7 +196,9 @@ mod tests {
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(
                 dir.join("manifest.json"),
-                format!(r#"{{"id":"{id}","name":"x","version":"{version}","contract":{CONTRACT_MAJOR},"ui":{{"entry":"i.js","pages":[{{"id":"p","title":"T"}}]}}}}"#),
+                format!(
+                    r#"{{"id":"{id}","name":"n","version":"{version}","contract":{CONTRACT_MAJOR},"ui":{{"entry":"i.js","pages":[{{"id":"p","title":"t"}}]}},"locales":{{"en":{{"n":"x","t":"T"}}}}}}"#
+                ),
             )
             .unwrap();
             let zip = tmp.path().join(format!("{id}.zip"));
