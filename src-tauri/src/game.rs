@@ -9,7 +9,7 @@ use crate::{log, tracker, web};
 use mmk_proto::Message;
 use mmk_proto::v1::{self, request, response};
 use parking_lot::Mutex;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -843,7 +843,7 @@ pub struct MissionInfo {
 
 impl From<&v1::GameData> for GameNames {
     fn from(g: &v1::GameData) -> Self {
-        let m = |m: &HashMap<u32, String>| m.clone();
+        let m = |m: &BTreeMap<u32, String>| unordered(m);
         Self {
             skills: m(&g.skills),
             monsters: m(&g.monsters),
@@ -976,7 +976,7 @@ impl From<&v1::GameData> for GameNames {
                 .map(|(k, a)| (*k, ArbeitInfo::from(a)))
                 .collect(),
             arbeit_renew_minutes: g.arbeit_renew_minutes,
-            npcs: g.npcs.clone(),
+            npcs: unordered(&g.npcs),
             place_spots: g
                 .place_spots
                 .iter()
@@ -1067,9 +1067,9 @@ impl From<&v1::GameData> for GameNames {
                 .collect(),
             altering_facilities: by_facility(&g.altering_facilities),
             altering_facility_icons: by_facility(&g.altering_facility_icons),
-            quest_words: g.quest_words.clone(),
-            quest_categories: g.quest_categories.clone(),
-            ui_terms: g.ui_terms.clone(),
+            quest_words: unordered(&g.quest_words),
+            quest_categories: unordered(&g.quest_categories),
+            ui_terms: unordered(&g.ui_terms),
             recipes: g
                 .recipes
                 .iter()
@@ -1094,13 +1094,18 @@ impl From<&v1::GameData> for GameNames {
                     (*k, list)
                 })
                 .collect(),
-            unread_start_rows: g.unread_start_rows.clone(),
+            unread_start_rows: unordered(&g.unread_start_rows),
         }
     }
 }
 
-/// A map by 1::AlteringFacility number as one by AlteringFacility, those not known left out.
-fn by_facility(m: &HashMap<u32, String>) -> HashMap<AlteringFacility, String> {
+/// The contract's maps are ordered (mmk-proto writes BTreeMap); the app's own are not, and need not be.
+fn unordered<K: Clone + Eq + std::hash::Hash, V: Clone>(m: &BTreeMap<K, V>) -> HashMap<K, V> {
+    m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+}
+
+/// A map by v1::AlteringFacility number as one by AlteringFacility, those not known left out.
+fn by_facility(m: &BTreeMap<u32, String>) -> HashMap<AlteringFacility, String> {
     m.iter()
         .filter_map(|(k, v)| {
             Some((
