@@ -23,7 +23,6 @@ struct Learned {
     /// Sightings at that place.
     seen: u32,
     /// Sightings elsewhere since; at [`MOVED_AFTER`] the place is no longer used.
-    #[serde(default)]
     elsewhere: u32,
 }
 

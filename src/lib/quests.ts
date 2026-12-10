@@ -188,7 +188,7 @@ export function questProgress(q: QuestRow): number {
  * (`accepted`, with the time it must be done by) or done; what it is about is its one objective, which the game
  * tells no progress of.
  */
-export function arbeitLog(b: ArbeitBoard, now: number, here = '', at: Standing | null = null): QuestGroup[] {
+export function arbeitLog(b: ArbeitBoard, now: number, at: Standing | null = null): QuestGroup[] {
   const row = (j: ArbeitRow): QuestRow => ({
     quest: j.quest,
     instance: 0,
@@ -208,32 +208,15 @@ export function arbeitLog(b: ArbeitBoard, now: number, here = '', at: Standing |
     rewarded: j.rewarded,
     filter: null,
   })
-  // Those whose place is known in the zone the character is in come first, the nearest first. One whose place is
-  // known to be in another zone goes after them whatever its text says (by key, not by name); only those with no
-  // known place are placed by the text, in the same town first; the rest keep the board's order (stable sort).
-  const rank = (j: ArbeitRow) => {
-    if (distance(j, at) != null) return 0
-    if (j.spot && at) return 2
-    return inTown(j.place, here) ? 1 : 2
-  }
+  // Those whose place is known in the zone the character is in come first, the nearest first; the rest keep the
+  // board's order (stable sort). No ranking by the place's text: the client gives a job's place as text only.
+  const rank = (j: ArbeitRow) => (distance(j, at) != null ? 0 : 1)
   const rows = [...b.rows]
     .sort((a, c) => rank(a) - rank(c) || (distance(a, at) ?? 0) - (distance(c, at) ?? 0))
     .map(row)
   return ORDER.map((key) => ({ key, title: GROUP[key], rows: rows.filter((x) => x.status === key) })).filter(
     (g) => g.rows.length,
   )
-}
-
-/**
- * Whether a job's place (the client's text: the town, then a building or spot: `堤爾克那食品店`) is in the zone the
- * character is in (its name: `堤爾克那`). INFERRED from the texts alone: the client's tables hold no coordinates for
- * places, so this is by name (they share their first two characters or more), not by distance.
- */
-export function inTown(place: string, zone: string): boolean {
-  if (!place || !zone) return false
-  let n = 0
-  while (n < place.length && n < zone.length && place[n] === zone[n]) n++
-  return n >= 2
 }
 
 /** Where our character stands (`Character`): the zone's key and the metres on its plane. */

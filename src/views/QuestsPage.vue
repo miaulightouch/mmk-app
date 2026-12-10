@@ -78,17 +78,12 @@ const arbeit = computed(() => {
 const arbeitCount = computed(() => (arbeit.value ? `${arbeit.value.done}/${arbeit.value.rows.length}` : ''))
 const tabCount = (key: string) => (key === 'arbeit' ? arbeitCount.value : questCount.value)
 
-/** The zone the picked character is in now (only while the game's told character is it). */
-const here = computed(() => {
-  const l = live.now
-  return l && l.name === char.value?.name ? (names.zoneName(l.zone) ?? '') : ''
-})
 /** Where it stands in that zone (told once it moved; none for another character's). */
 const at = computed(() => {
   const l = live.now
   return l && l.name === char.value?.name ? names.standing : null
 })
-const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, now.value, here.value, at.value) : null))
+const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, now.value, at.value) : null))
 </script>
 
 <template>
