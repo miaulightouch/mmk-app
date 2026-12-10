@@ -89,3 +89,14 @@ test('pre-push: a new binary file is checked by its path (a binary diff has no "
   assert.equal(r.status, 1, r.stdout)
   assert.match(r.stdout, /\(path\) do.s\/p\.png/)
 })
+
+test('pre-push to this repository with no local rules is refused; to a fork it only warns', () => {
+  const { repo, base, tip } = repoWith({ 'ok.txt': 'fine\n' })
+  const input = `refs/heads/t ${tip} refs/heads/t ${base}\n`
+  const own = spawnSync('node', [script, '--pre-push', 'https://github.com/miaulightouch/mmk-app.git'], { cwd: repo, input, encoding: 'utf8', env })
+  assert.equal(own.status, 1)
+  assert.match(own.stderr, /a push to this repository needs them/)
+  const fork = spawnSync('node', [script, '--pre-push', 'git@github.com:someone/mmk-app-fork.git'], { cwd: repo, input, encoding: 'utf8', env })
+  assert.equal(fork.status, 0, fork.stdout)
+  assert.match(fork.stderr, /warning: no local rules/)
+})

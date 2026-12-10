@@ -58,7 +58,8 @@ const gitQuiet = (...a) => {
   }
 }
 
-// Optional local rules (names of private things), kept outside this repository.
+// Local rules (names of private things), kept outside this repository. Required for a push to this repository itself.
+const PUBLIC_REMOTE = /[/:]miaulightouch\/mmk-app(\.git)?\/?$/i
 const extraPath = process.env.MMK_SCAN_RULES || gitQuiet('config', '--get', 'mmk.scanRules')
 if (extraPath) {
   try {
@@ -69,6 +70,15 @@ if (extraPath) {
     process.exit(2)
   }
 } else if (prePush) {
+  // The hook passes the remote's URL: a push to this public repository itself needs the private rules, elsewhere (a fork)
+  // the generic rules are enough.
+  const url = process.argv[process.argv.indexOf('--pre-push') + 1] ?? ''
+  if (PUBLIC_REMOTE.test(url)) {
+    console.error(
+      'public-scan: no local rules (MMK_SCAN_RULES / git config mmk.scanRules): a push to this repository needs them. See CONTRIBUTING.md.',
+    )
+    process.exit(1)
+  }
   console.error(
     'public-scan: warning: no local rules (MMK_SCAN_RULES / git config mmk.scanRules); only the generic rules ran. See CONTRIBUTING.md.',
   )
