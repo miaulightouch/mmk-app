@@ -1,5 +1,5 @@
 //! Research tool, not part of the app: measures four small floating windows against one window over the whole game
-//! with the cursor polled to switch pass-through. Run by tools/overlay-bench/run.ps1 on Windows; prints one JSON line.
+//! with the cursor polled to switch pass-through. Run by bench/overlay_bench/run.ps1 on Windows; prints one JSON line.
 //!
 //! overlay_bench --mode small|big --task res|move|click [--secs N] [--follow-ms N] [--poll-ms N] [--gpu]
 //!               [--target game|dummy] [--rect x,y,w,h] [--clicks N] [--out file]

@@ -90,13 +90,16 @@ function Fps([string]$csv) {
 function Run-Bench([string]$name, [string[]]$a, [switch]$Fps, [switch]$Sampled) {
   $json = Join-Path $Out "$name.json"
   Remove-Item $json -ErrorAction SilentlyContinue
-  $pm = $null; $csv = Join-Path $Out "$name.presentmon.csv"
+  $pm = $null; $csv = Join-Path $Out "$name.presentmon.csv"; $pmLog = Join-Path $Out "$name.presentmon.log"
+  # A file left by an earlier run must not be read as this one's.
+  Remove-Item $csv, $pmLog, "$pmLog.err" -ErrorAction SilentlyContinue
   $proc = $null
   if ($a.Count -gt 0) { $proc = Start-Process -FilePath $Exe -ArgumentList ($a + $gpuArg + @('--out', $json)) -PassThru }
   if ($Fps -and $PresentMon) {
     Start-Sleep -Seconds 6
     $pm = Start-Process -FilePath $PresentMon -ArgumentList @('--process_name', 'MabinogiMobile.exe', '--output_file', $csv,
-        '--timed', [string]($Secs - 5), '--terminate_after_timed', '--stop_existing_session') -PassThru -WindowStyle Hidden
+        '--timed', [string]($Secs - 5), '--terminate_after_timed', '--stop_existing_session') -PassThru -WindowStyle Hidden `
+        -RedirectStandardOutput $pmLog -RedirectStandardError "$pmLog.err"
   }
   $rows = @()
   if ($Sampled -and $proc) { $rows = Sample $proc 5 }
@@ -110,7 +113,10 @@ function Run-Bench([string]$name, [string[]]$a, [switch]$Fps, [switch]$Sampled) 
       $res[$f] = Summary $rows $f
     }
   }
-  if ($pm) { $res.fps = Fps $csv; $res.presentmon_exit = $pm.ExitCode }
+  if ($pm) {
+    $res.fps = Fps $csv; $res.presentmon_exit = $pm.ExitCode; $res.presentmon_csv = (Test-Path $csv)
+    $res.presentmon_out = ((Get-Content $pmLog, "$pmLog.err" -ErrorAction SilentlyContinue) | Select-Object -Last 20) -join "`n"
+  }
   return $res
 }
 
