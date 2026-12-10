@@ -135,10 +135,7 @@ impl Push {
     /// Read `path`; with no usable key there, make one (the subscriptions made against another key are of no use).
     pub fn load(path: PathBuf) -> Self {
         let rng = SystemRandom::new();
-        let mut file: File = std::fs::read(&path)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
+        let mut file: File = crate::fs::read_json("push", &path).unwrap_or_default();
         let mut made = false;
         let pair = B64
             .decode(&file.vapid)
@@ -492,7 +489,6 @@ pub fn try_device(app: &AppHandle, id: &str) -> Result<(), Msg> {
         }
         Sent::Failed(e) => {
             crate::log::warn(format_args!("push: test to {}: {e}", sub.service()));
-            let _ = e;
             Err(Msg::key("err.push.rejected"))
         }
     }

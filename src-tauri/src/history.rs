@@ -424,9 +424,7 @@ pub struct History {
 
 impl History {
     pub fn open(dir: PathBuf, keep_days: u32, region: &str) -> Arc<Self> {
-        let index: Option<Vec<Saved>> = std::fs::read(dir.join(INDEX))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok());
+        let index: Option<Vec<Saved>> = crate::fs::read_json("history", &dir.join(INDEX));
         let mut saved: Vec<Saved> = index
             .unwrap_or_default()
             .into_iter()
@@ -554,9 +552,7 @@ impl History {
                         part: Some(part),
                     });
                 }
-                Ok(_) => {
-                    let _ = std::fs::remove_file(&part);
-                }
+                Ok(_) => crate::fs::remove("history", &part, false),
                 Err(e) => {
                     crate::fs::set_aside(&part, "history", &e);
                 }
@@ -575,9 +571,7 @@ impl History {
             .collect();
         let mut done = 0;
         for (id, file) in old {
-            let Some(p) = std::fs::read(self.dir.join(&file))
-                .ok()
-                .and_then(|b| parse(&b).ok())
+            let Some(p) = crate::fs::read_with("history", &self.dir.join(&file), |b| parse(b))
             else {
                 continue;
             };
@@ -621,14 +615,22 @@ impl History {
     }
 
     fn send(&self, job: Job) {
-        let _ = self.jobs.lock().send(job);
+        if self.jobs.lock().send(job).is_err() {
+            crate::log::error(format_args!(
+                "history: the writer has stopped; a save is dropped"
+            ));
+        }
     }
 
     /// Wait until every save asked for so far is written.
     pub fn wait(&self) {
         let (tx, rx) = mpsc::channel();
         self.send(Job::Barrier(tx));
-        let _ = rx.recv_timeout(Duration::from_secs(30));
+        if let Err(e) = rx.recv_timeout(Duration::from_secs(30)) {
+            crate::log::error(format_args!(
+                "history: saves not written after waiting: {e}"
+            ));
+        }
     }
 
     /// What recording produced (`Fights::take_records`), with what it needs of `fights` (which has the
@@ -720,7 +722,7 @@ impl History {
                 Step::Discard { id } => {
                     if let Some(r) = live.remove(&id) {
                         drop(r.file);
-                        let _ = std::fs::remove_file(&r.part);
+                        crate::fs::remove("history", &r.part, false);
                     }
                     // Also what `save_current` saved of it meanwhile, written or still to be.
                     self.delete(&[id]);
@@ -741,7 +743,7 @@ impl History {
         } = r;
         drop(file);
         if empty(&summary) {
-            let _ = std::fs::remove_file(&part);
+            crate::fs::remove("history", &part, false);
             return;
         }
         self.send(Job::Write {
@@ -809,7 +811,7 @@ impl History {
                 Some(e) => self.finish(r, summary_of(fights, e)),
                 None => {
                     drop(r.file);
-                    let _ = std::fs::remove_file(&r.part);
+                    crate::fs::remove("history", &r.part, false);
                 }
             }
         }
@@ -839,7 +841,7 @@ impl History {
                     return;
                 }
                 if let Some(p) = part {
-                    let _ = std::fs::remove_file(p);
+                    crate::fs::remove("history", &p, false);
                 }
             }
         }
@@ -864,13 +866,13 @@ impl History {
         let mut saved = self.saved.lock();
         if self.deleted.lock().contains(&summary.id) {
             // Deleted while it was being written.
-            let _ = std::fs::remove_file(self.dir.join(&file));
+            crate::fs::remove("history", &self.dir.join(&file), false);
             return Ok(());
         }
         if let Some(i) = saved.iter().position(|s| s.summary.id == summary.id) {
             let old = saved.remove(i);
             if old.file != file {
-                let _ = std::fs::remove_file(self.dir.join(old.file));
+                crate::fs::remove("history", &self.dir.join(old.file), false);
             }
         }
         let mut last = self.last.lock();
@@ -933,7 +935,7 @@ impl History {
         saved.retain(|s| {
             let gone = doomed(&s.summary);
             if gone {
-                let _ = std::fs::remove_file(self.dir.join(&s.file));
+                crate::fs::remove("history", &self.dir.join(&s.file), false);
             }
             !gone
         });
@@ -993,7 +995,10 @@ impl History {
 
     /// A saved fight's record, read.
     pub fn parsed(&self, id: u32) -> Option<Parsed> {
-        let p = parse(&std::fs::read(self.path(id)?).ok()?).ok()?;
+        let path = self.path(id)?;
+        let p = parse(&crate::fs::read("history", &path)?)
+            .map_err(|e| crate::log::warn(format_args!("history: {}: {e}", path.display())))
+            .ok()?;
         if p.damaged {
             crate::log::warn(format_args!(
                 "history: fight {id}: damaged part of the file left out"
@@ -1065,18 +1070,21 @@ pub fn playable(path: &Path) -> Result<Playable, Msg> {
 /// Delete those of `files` last written longer than `keep` ago; how many are left.
 fn drop_old(files: &[PathBuf], keep: Duration) -> usize {
     let old = |p: &PathBuf| {
-        std::fs::metadata(p)
-            .and_then(|m| m.modified())
-            .is_ok_and(|t| t.elapsed().is_ok_and(|a| a > keep))
+        crate::fs::modified("history", p).is_some_and(|t| t.elapsed().is_ok_and(|a| a > keep))
     };
     files
         .iter()
-        .filter(|p| !(old(p) && std::fs::remove_file(p).is_ok()))
+        .filter(|p| {
+            !(old(p)
+                && std::fs::remove_file(p)
+                    .map_err(|e| crate::log::warn(format_args!("history: {}: {e}", p.display())))
+                    .is_ok())
+        })
         .count()
 }
 
 fn files_with(dir: &Path, suffix: &str) -> Vec<PathBuf> {
-    let Ok(rd) = std::fs::read_dir(dir) else {
+    let Some(rd) = crate::fs::read_dir("history", &dir) else {
         return vec![];
     };
     let mut v: Vec<PathBuf> = rd

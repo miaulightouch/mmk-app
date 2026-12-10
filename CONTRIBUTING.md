@@ -61,6 +61,9 @@ in git tags only.
   MINOR for features and any breaking change (saved-data format, a setting), PATCH for fixes. From
   `1.0.0`: MAJOR for what breaks users, MINOR for features, PATCH for fixes. `feat` → minor, `fix` → patch.
 
+- **The contract** (`mmk-proto`, `CONTRACT_MAJOR.CONTRACT_MINOR` in `proto/src/lib.rs`): what is checked and what a
+  minor version may change is at the top of `proto/proto/mmk.proto`.
+
 Format counters are plain integers, not SemVer, and only go up: `CODEC_VERSION`, `RULES_VERSION` (`meter/src/record.rs`;
 raise `RULES_VERSION` when the same events would give other numbers, so saved fights are worked out again),
 `CONTAINER_VERSION` (`src-tauri/src/history.rs`). While there is no stable release
@@ -72,4 +75,4 @@ MMK ships as one portable `MMK.exe` that updates itself (Settings → About):
 
 1. Set `[workspace.package] version` in `Cargo.toml` and draft a GitHub release for tag `vX.Y.Z` with its notes.
 2. Push the tag. `.github/workflows/release.yml` builds, signs and uploads `MMK.exe`, `MMK.exe.sig` and `latest.json`,
-   then publishes the release. It refuses a tag that differs from `src-tauri/Cargo.toml`.
+   then publishes the release. It refuses a tag that differs from the root `Cargo.toml`'s `[workspace.package] version`.

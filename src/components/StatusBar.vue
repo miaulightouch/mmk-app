@@ -21,6 +21,7 @@ const WARN_TEXT: Record<WarningKind, Key> = {
   recording: N('status.warnRecording'),
   stalled: N('status.warnStalled'),
   unreadable: N('status.warnUnreadable'),
+  drifted: N('status.warnDrifted'),
 }
 /** What is wrong while capturing goes on, in words. */
 const warnings = computed(() => (s.value.warnings ?? []).map((w) => t(WARN_TEXT[w.kind], { detail: w.detail })))

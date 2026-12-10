@@ -148,14 +148,21 @@ pub(crate) fn verify(data: &[u8], sig: &[u8], key: &str, version: &str) -> Resul
 fn swap(exe: &Path, new: &[u8]) -> Result<(), Msg> {
     let (tmp, old) = (exe.with_extension("exe.new"), exe.with_extension("exe.old"));
     fs::write(&tmp, new).map_err(|e| Msg::with("err.update.writeFailed", &[("e", &e)]))?;
-    let _ = fs::remove_file(&old);
+    crate::fs::remove("update", &old, false);
     if let Err(e) = fs::rename(exe, &old) {
-        let _ = fs::remove_file(&tmp);
+        crate::fs::remove("update", &tmp, false);
         return Err(Msg::with("err.update.replaceFailed", &[("e", &e)]));
     }
     if let Err(e) = fs::rename(&tmp, exe) {
-        let _ = fs::rename(&old, exe);
-        let _ = fs::remove_file(&tmp);
+        if let Err(back) = fs::rename(&old, exe) {
+            // The exe is not where it is started from: only `<exe>.old` is left. Said as loudly as the log can.
+            crate::log::error(format_args!(
+                "update: {} not put back from {} after the new one failed ({e}): {back}",
+                exe.display(),
+                old.display()
+            ));
+        }
+        crate::fs::remove("update", &tmp, false);
         return Err(Msg::with("err.update.replaceFailed", &[("e", &e)]));
     }
     Ok(())
@@ -187,7 +194,7 @@ pub fn after_start() {
         wait_exit(pid, Duration::from_secs(120));
     }
     if let Ok(exe) = std::env::current_exe() {
-        let _ = fs::remove_file(exe.with_extension("exe.old"));
+        crate::fs::remove("update", &exe.with_extension("exe.old"), false);
     }
 }
 

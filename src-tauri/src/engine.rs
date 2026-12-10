@@ -92,6 +92,8 @@ pub enum WarnKind {
     Stalled,
     /// Some of the core's messages could not be read (a changed game, a damaged stream).
     Unreadable,
+    /// Kinds of message the core reads look moved by a game update (`Status.drifted_kinds`): the core needs one.
+    Drifted,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -170,11 +172,7 @@ pub(crate) const WORLD_MAX_AGE: Duration = Duration::from_secs(12 * 3600);
 /// seen again, `try_resume`).
 fn resume_of(root: &Path, region: &str) -> Option<v1::Resume> {
     let recent = |t: &SystemTime| t.elapsed().is_ok_and(|a| a < WORLD_MAX_AGE);
-    let read = |p: &Path| {
-        std::fs::read(p)
-            .ok()
-            .and_then(|b| v1::Resume::decode(&b[..]).ok())
-    };
+    let read = |p: &Path| crate::fs::read_with("world", p, |b| v1::Resume::decode(b));
     let worlds = crate::profile::worlds(root, region);
     let (first, rest) = worlds.split_first().filter(|(f, _)| recent(&f.0))?;
     let mut resume = read(&first.1)?;
@@ -261,7 +259,9 @@ impl Engine {
     pub fn stop(&self) {
         if let Some((stop, h)) = self.running.lock().take() {
             stop.store(true, Ordering::Relaxed);
-            let _ = h.join();
+            if h.join().is_err() {
+                crate::log::error(format_args!("capture: the capture thread ended by a panic"));
+            }
             self.save_current();
         }
     }
@@ -276,7 +276,9 @@ impl Engine {
     pub fn shutdown(&self) {
         if let Some((stop, h)) = self.running.lock().take() {
             stop.store(true, Ordering::Relaxed);
-            let _ = h.join();
+            if h.join().is_err() {
+                crate::log::error(format_args!("capture: the capture thread ended by a panic"));
+            }
         }
         let history = self.history();
         history.finish_all(&self.tracker.lock().fights);
@@ -321,7 +323,9 @@ impl Engine {
         let mut running = self.running.lock();
         if let Some((stop, h)) = running.take() {
             stop.store(true, Ordering::Relaxed);
-            let _ = h.join();
+            if h.join().is_err() {
+                crate::log::error(format_args!("capture: the capture thread ended by a panic"));
+            }
             self.save_current();
         }
         let stop = Arc::new(AtomicBool::new(false));
@@ -475,7 +479,7 @@ impl Replay {
 
 /// Delete recordings beyond `keep`, leaving room for one more when keeping by count.
 fn prune(dir: &Path, keep: Keep, now: SystemTime) {
-    let Ok(rd) = std::fs::read_dir(dir) else {
+    let Some(rd) = crate::fs::read_dir("recordings", &dir) else {
         return;
     };
     let mut old: Vec<(SystemTime, PathBuf)> = rd
@@ -506,7 +510,7 @@ fn prune(dir: &Path, keep: Keep, now: SystemTime) {
             .collect(),
     };
     for p in doomed {
-        let _ = std::fs::remove_file(p);
+        crate::fs::remove("recordings", p, false);
     }
 }
 
@@ -690,8 +694,11 @@ impl Ctx {
             }
         }
         Tracker::disconnect(dec);
-        if let Packets::Live(Some(w)) = &mut src {
-            let _ = w.flush();
+        if let Packets::Live(Some(w)) = &mut src
+            && let Err(e) = w.flush()
+        {
+            // The last second of the recording is lost; this run's recording stops here anyway.
+            self.recording_failed("flush", &e.to_string());
         }
     }
 
@@ -701,6 +708,10 @@ impl Ctx {
         let mut history_dirty = true;
         let mut last_emit = Instant::now() - EMIT_MIN;
         let mut last_status = Instant::now();
+        // The kinds the core last said look moved (`Status.drifted_kinds`).
+        let mut drifted: Vec<v1::DriftedKind> = vec![];
+        // The status log (`status_log`) could not be written last time: said once until it works again.
+        let mut status_log_failed = false;
         let (mut lat_sum, mut lat_n, mut lat_max) = (0.0f64, 0u32, 0.0f64);
         let mut core = v1::Status::default();
         #[cfg(feature = "dev")]
@@ -935,6 +946,16 @@ impl Ctx {
                 s.unreadable = core.unreadable;
                 let warn = unreadable_warning(core.unreadable, core.messages);
                 set_warning(&mut s.warnings, WarnKind::Unreadable, warn);
+                if core.drifted_kinds != drifted {
+                    // Which kinds, for whoever reads the log (B6): said each time the list changes.
+                    drifted = core.drifted_kinds.clone();
+                    crate::log::warn(format_args!(
+                        "core: drifted kinds: {}",
+                        drift_list(&drifted)
+                    ));
+                }
+                let drift = drift_warning(drifted.len());
+                set_warning(&mut s.warnings, WarnKind::Drifted, drift);
                 s.latency_avg_ms = if lat_n > 0 {
                     lat_sum / lat_n as f64
                 } else {
@@ -950,12 +971,22 @@ impl Ctx {
                 crate::web::emit(&self.app, "status", s.clone());
                 if let Some(p) = status_log() {
                     use std::io::Write;
-                    if let Ok(mut f) = std::fs::OpenOptions::new()
+                    let written = std::fs::OpenOptions::new()
                         .create(true)
                         .append(true)
                         .open(p)
-                    {
-                        let _ = writeln!(f, "{}", serde_json::to_string(&*s).unwrap_or_default());
+                        .and_then(|mut f| {
+                            let line = serde_json::to_string(&*s).map_err(std::io::Error::other)?;
+                            writeln!(f, "{line}")
+                        });
+                    // Said once a run, then again only after it worked: it is tried each second.
+                    match written {
+                        Err(e) if !status_log_failed => {
+                            status_log_failed = true;
+                            crate::log::warn(format_args!("status log: {}: {e}", p.display()));
+                        }
+                        Err(_) => {}
+                        Ok(()) => status_log_failed = false,
                     }
                 }
                 (lat_sum, lat_n, lat_max) = (0.0, 0, 0.0);
@@ -977,6 +1008,30 @@ impl Ctx {
 /// how many unreadable messages a recording of a game this build understands has is unknown (listed in the PR).
 pub(crate) const UNREADABLE_SHARE: u64 = 100;
 
+/// The bar's words for `drifted` kinds of message that look moved (the number), when there are any: the core
+/// judges it (contract `Status.drifted_kinds`), so any is told.
+fn drift_warning(drifted: usize) -> Option<String> {
+    (drifted > 0).then(|| drifted.to_string())
+}
+
+/// The kinds for the log, each with why ("<kind> silent", "<kind> empty"); "none" when the list is empty (the
+/// drift is over).
+fn drift_list(kinds: &[v1::DriftedKind]) -> String {
+    if kinds.is_empty() {
+        return "none".into();
+    }
+    let why = |w: i32| match v1::DriftWhy::try_from(w) {
+        Ok(v1::DriftWhy::Silent) => "silent",
+        Ok(v1::DriftWhy::Empty) => "empty",
+        _ => "unspecified",
+    };
+    kinds
+        .iter()
+        .map(|k| format!("{} {}", k.kind, why(k.why)))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// The bar's words for `unreadable` of `messages` unread ("n / m"), when that is at least 1 in [`UNREADABLE_SHARE`].
 fn unreadable_warning(unreadable: u64, messages: u64) -> Option<String> {
     (unreadable > 0 && unreadable * UNREADABLE_SHARE >= messages.max(1))
@@ -996,6 +1051,17 @@ mod tests {
 
     #[test]
     fn unread_messages_are_warned_of_from_one_in_a_hundred() {
+        assert_eq!(super::drift_warning(0), None);
+        assert_eq!(super::drift_warning(3), Some("3".into()));
+        assert_eq!(super::drift_list(&[]), "none");
+        let k = |kind: &str, why: v1::DriftWhy| v1::DriftedKind {
+            kind: kind.into(),
+            why: why as i32,
+        };
+        assert_eq!(
+            super::drift_list(&[k("A", v1::DriftWhy::Silent), k("B", v1::DriftWhy::Empty)]),
+            "A silent, B empty"
+        );
         assert_eq!(super::unreadable_warning(0, 0), None);
         assert_eq!(super::unreadable_warning(0, 500), None);
         assert_eq!(super::unreadable_warning(4, 500), None);

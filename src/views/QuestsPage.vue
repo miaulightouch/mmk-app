@@ -18,6 +18,7 @@ import { useProgressStore } from '@/stores/progress'
 import { useProgressNow } from '@/stores/progressNow'
 import CharacterPicker from '@/components/CharacterPicker.vue'
 import { usePickedCharacter } from '@/lib/pickedCharacter'
+import { isCharacter } from '@/lib/character'
 
 const store = useProgressStore()
 const names = useNamesStore()
@@ -76,7 +77,7 @@ const tabCount = (key: string) => (key === 'arbeit' ? arbeitCount.value : questC
 /** Where it stands in that zone (told once it moved; none for another character's). */
 const at = computed(() => {
   const l = live.now
-  return l && l.name === char.value?.name ? names.standing : null
+  return isCharacter(l, char.value) ? names.standing : null
 })
 const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, names.names.placeSpots, at.value) : null))
 </script>

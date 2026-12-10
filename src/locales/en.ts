@@ -476,6 +476,8 @@ export default {
   'items.characterStorage': 'Character storage',
   'items.empty': 'Nothing here.',
   'items.itemLabel': 'Item {key}',
+  'items.load': '{weight} / {capacity}',
+  'items.loadUnknown': '?',
   'items.noWallet': 'No wallet seen yet: it is listed once the character is online.',
   'items.weight': 'Weight',
 
@@ -830,6 +832,7 @@ export default {
   'status.waitingGame': 'Waiting for game',
   'status.warnRecording': 'Packets are not being recorded: {detail}',
   'status.warnStalled': 'Capture is stuck for {detail}; restart MMK and report it',
+  'status.warnDrifted': '{detail} kinds of game message may have changed with a game update; MMK may need an update',
   'status.warnUnreadable': 'Some game messages cannot be read ({detail})',
   'status.unreadable': 'Unreadable messages',
 

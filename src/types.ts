@@ -415,6 +415,11 @@ export type HitLog = {
    * Whether the record has effects at all.
    */
   hasEffects: boolean
+  /**
+   * The multiplier of a critical hit the receipts are worked out with (the core's `CalcRules.crit`); `None`
+   * without the core's rules. Gear suggestions take it from here so that the app holds no number of its own.
+   */
+  crit: number | null
 }
 
 export type Usage = {
@@ -485,7 +490,7 @@ export type Warning = {
 /**
  * Something that is wrong while capturing goes on, and that the bar shows until it stops.
  */
-export type WarningKind = 'recording' | 'stalled' | 'unreadable'
+export type WarningKind = 'recording' | 'stalled' | 'unreadable' | 'drifted'
 
 export type Config = {
   /**
@@ -882,7 +887,7 @@ export type Spot = {
   x: number
   y: number
   /**
-   * Radians clockwise from north (0: north, π/2: east); none: not told.
+   * Radians clockwise from +y (0: +y, π/2: +x; +y as north is inferred); none: not told.
    */
   heading: number | null
 }

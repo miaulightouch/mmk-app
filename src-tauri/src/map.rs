@@ -1,5 +1,5 @@
 //! Where we and our party are on the map, and the props near us (chests, quest orbs): what the minimap overlay draws
-//! (src/overlay/MinimapApp.vue). Coordinates are metres on the zone's own plane, north is +y; a new zone starts them over.
+//! (src/overlay/MinimapApp.vue). Coordinates are on the zone's own plane, a new zone starts them over (units and north: see mmk.proto's top).
 //! Other players and monsters are not told by the game, so only our party is here.
 use mmk_proto::v1::{self, ActorKind, event::Kind};
 use serde::Serialize;
@@ -12,7 +12,7 @@ use std::collections::HashMap;
 pub struct Spot {
     pub x: f32,
     pub y: f32,
-    /// Radians clockwise from north (0: north, π/2: east); none: not told.
+    /// Radians clockwise from +y (0: +y, π/2: +x; +y as north is inferred); none: not told.
     pub heading: Option<f32>,
 }
 
