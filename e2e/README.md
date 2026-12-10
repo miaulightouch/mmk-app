@@ -17,6 +17,10 @@ the backend (`/?fixture=102,123`, `&live=106&speed=6` plays a fight live). The f
 | 86       | 16 players                                        |
 | 88       | 8 players                                         |
 
+The hit-kind counts (強擊, 連擊, 追擊; per player and per skill) are filled in from the tags of each fight's own hit log by
+`node tools/e2e-fixture-counts.mjs`. Only a player whose hits are in the log has counts (the leading players of a big
+fight); 3, 123 and 200 have one player each, so their rates are the real ones (fight 3: 58.7 % / 57.4 % / 12.3 %).
+
 ```sh
 npm run e2e                                   # all of them
 npx playwright test e2e/meter.spec.ts --project=webkit-375

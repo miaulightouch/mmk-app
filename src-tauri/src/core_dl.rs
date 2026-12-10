@@ -12,6 +12,7 @@
 //! signing key (`MMK_UPDATER_PUBKEY`) also loads an `mmk_core.dll` beside its exe, unchecked, as it would its own
 //! code.
 use crate::mmk_core::{self, Core};
+use crate::msg::Msg;
 use crate::update;
 use mmk_proto::CONTRACT_MAJOR;
 use std::path::{Path, PathBuf};
@@ -78,18 +79,20 @@ fn prune(dir: &Path) {
 
 /// The core to load at start: named by `MMK_CORE_DLL`, beside the exe (builds without the signing key), or the
 /// newest kept one whose signature holds.
-pub(crate) fn local(dir: &Path) -> Result<Option<Core>, String> {
+pub(crate) fn local(dir: &Path) -> Result<Option<Core>, Msg> {
     if let Some(p) = std::env::var_os("MMK_CORE_DLL") {
         // SAFETY: named by whoever runs the app.
-        return unsafe { Core::load(Path::new(&p)) }.map(Some);
+        return unsafe { Core::load(Path::new(&p)) }
+            .map(Some)
+            .map_err(Msg::from);
     }
     let Some(key) = pubkey() else {
         let beside = std::env::current_exe()
-            .map_err(|e| e.to_string())?
+            .map_err(Msg::text)?
             .with_file_name(DLL);
         // SAFETY: a build of one's own; the core beside it is as trusted as the exe.
         return if beside.is_file() {
-            unsafe { Core::load(&beside) }.map(Some)
+            unsafe { Core::load(&beside) }.map(Some).map_err(Msg::from)
         } else {
             Ok(None)
         };
@@ -98,11 +101,11 @@ pub(crate) fn local(dir: &Path) -> Result<Option<Core>, String> {
     for (v, path) in kept(dir) {
         let ok = std::fs::read(&path)
             .and_then(|d| std::fs::read(path.with_extension("dll.sig")).map(|s| (d, s)))
-            .map_err(|e| e.to_string())
+            .map_err(Msg::text)
             .and_then(|(d, s)| update::verify(&d, &s, key, &v));
         match ok {
             // SAFETY: signed by the app's release key, for this version.
-            Ok(()) => return unsafe { Core::load(&path) }.map(Some),
+            Ok(()) => return unsafe { Core::load(&path) }.map(Some).map_err(Msg::from),
             Err(e) => crate::log::warn(format_args!("core: {}: {e}", path.display())),
         }
     }
@@ -110,17 +113,17 @@ pub(crate) fn local(dir: &Path) -> Result<Option<Core>, String> {
 }
 
 /// The newest core of this major version on offer, if newer than `have`.
-fn newer_offered(have: Option<&str>) -> Result<Option<String>, String> {
+fn newer_offered(have: Option<&str>) -> Result<Option<String>, Msg> {
     let body = update::get(
         &format!("{}/core-latest/core-v{CONTRACT_MAJOR}.json", base()),
         &|_, _| {},
     )?;
     let v: serde_json::Value =
-        serde_json::from_slice(&body).map_err(|_| "err.core.manifestInvalid")?;
+        serde_json::from_slice(&body).map_err(|_| Msg::key("err.core.manifestInvalid"))?;
     let latest = v
         .get("version")
         .and_then(|v| v.as_str())
-        .ok_or("err.core.manifestInvalid")?
+        .ok_or(Msg::key("err.core.manifestInvalid"))?
         .trim_start_matches('v')
         .to_string();
     if major(&latest) != Some(CONTRACT_MAJOR) {
@@ -133,22 +136,22 @@ fn newer_offered(have: Option<&str>) -> Result<Option<String>, String> {
 }
 
 /// Download core `version`, check it, and keep it in `dir`. Returns its path.
-fn download(dir: &Path, version: &str, key: &str) -> Result<PathBuf, String> {
+fn download(dir: &Path, version: &str, key: &str) -> Result<PathBuf, Msg> {
     let at = format!("{}/core-v{version}", base());
     let sig = update::get(&format!("{at}/{DLL}.sig"), &|_, _| {})?;
     let dll = update::get(&format!("{at}/{DLL}"), &|_, _| {})?;
     update::verify(&dll, &sig, key, version)?;
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(dir).map_err(Msg::text)?;
     let path = dir.join(format!("mmk_core-{version}.dll"));
     let tmp = path.with_extension("dll.part");
-    std::fs::write(&tmp, &dll).map_err(|e| e.to_string())?;
-    std::fs::write(path.with_extension("dll.sig"), &sig).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+    std::fs::write(&tmp, &dll).map_err(Msg::text)?;
+    std::fs::write(path.with_extension("dll.sig"), &sig).map_err(Msg::text)?;
+    std::fs::rename(&tmp, &path).map_err(Msg::text)?;
     Ok(path)
 }
 
 /// Look for a newer core once; load it when there was none. Returns whether a core was loaded now.
-fn check(dir: &Path) -> Result<bool, String> {
+fn check(dir: &Path) -> Result<bool, Msg> {
     let Some(key) = pubkey() else {
         return Ok(false);
     };

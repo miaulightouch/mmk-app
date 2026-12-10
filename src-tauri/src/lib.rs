@@ -37,6 +37,7 @@ mod update;
 mod watchdog;
 mod web;
 
+use crate::msg::Msg;
 use engine::{Engine, Recording, Source, Status};
 use mmk_meter::view::{self, FightSummary};
 use mmk_proto::v1::{self, request};
@@ -142,15 +143,14 @@ impl App {
     }
 }
 
-fn save_config(app: &App) -> Result<(), String> {
+fn save_config(app: &App) -> Result<(), Msg> {
     let mut c = app.config.lock().clone();
     // Each account's own are in its profile (`barter.json`), not in the settings.
     c.barter = None;
     if let Some(dir) = app.config_path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(dir).map_err(Msg::text)?;
     }
-    fs::write_atomic(&app.config_path, &serde_json::to_vec_pretty(&c).unwrap())
-        .map_err(|e| e.to_string())
+    fs::write_atomic(&app.config_path, &serde_json::to_vec_pretty(&c).unwrap()).map_err(Msg::text)
 }
 
 #[derive(Serialize)]
@@ -162,9 +162,9 @@ struct DeviceInfo {
 }
 
 #[tauri::command]
-fn list_devices() -> Result<Vec<DeviceInfo>, String> {
+fn list_devices() -> Result<Vec<DeviceInfo>, Msg> {
     let d = mmk_core::get()
-        .ok_or(mmk_core::MISSING)?
+        .ok_or_else(mmk_core::missing)?
         .devices(request::Kind::ListDevices(v1::ListDevices {}))?;
     Ok(d.into_iter()
         .map(|d| DeviceInfo {
@@ -175,22 +175,23 @@ fn list_devices() -> Result<Vec<DeviceInfo>, String> {
 }
 
 /// Physical adapters that see game traffic within ~2.5 s (the core probes them).
-fn find_devices(port: u16) -> Result<Vec<v1::Device>, String> {
+fn find_devices(port: u16) -> Result<Vec<v1::Device>, Msg> {
     mmk_core::get()
-        .ok_or(mmk_core::MISSING)?
+        .ok_or_else(mmk_core::missing)?
         .devices(request::Kind::DetectDevices(v1::DetectDevices {
             wait_ms: 2500,
             port: port as u32,
         }))
+        .map_err(Msg::from)
 }
 
 /// Probe all physical adapters for ~2.5 s and return those carrying game traffic.
 #[tauri::command]
-async fn detect_devices(state: State<'_, App>) -> Result<Vec<DeviceInfo>, String> {
+async fn detect_devices(state: State<'_, App>) -> Result<Vec<DeviceInfo>, Msg> {
     let port = state.config.lock().port;
     let found = tauri::async_runtime::spawn_blocking(move || find_devices(port))
         .await
-        .map_err(|e| e.to_string())??;
+        .map_err(Msg::text)??;
     Ok(found
         .into_iter()
         .map(|d| DeviceInfo {
@@ -202,13 +203,13 @@ async fn detect_devices(state: State<'_, App>) -> Result<Vec<DeviceInfo>, String
 
 /// Open the folder recordings are saved to.
 #[tauri::command]
-fn open_captures_dir(state: State<'_, App>) -> Result<(), String> {
+fn open_captures_dir(state: State<'_, App>) -> Result<(), Msg> {
     let dir = state.captures_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(Msg::text)?;
     std::process::Command::new("explorer")
         .arg(&dir)
         .spawn()
-        .map_err(|e| e.to_string())?;
+        .map_err(Msg::text)?;
     Ok(())
 }
 
@@ -225,7 +226,7 @@ fn get_config(state: State<'_, App>) -> Config {
 }
 
 #[tauri::command]
-fn set_config(app: AppHandle, state: State<'_, App>, config: Config) -> Result<(), String> {
+fn set_config(app: AppHandle, state: State<'_, App>, config: Config) -> Result<(), Msg> {
     let mut config = config.clamped();
     // Kept by MMK, not the page.
     config.last_region = state.config.lock().last_region.clone();
@@ -272,9 +273,9 @@ fn admin_only(args: &commands::Args) -> Result<(), commands::Refused> {
     if args.admin() {
         return Ok(());
     }
-    Err(commands::Refused::Forbidden(
-        "err.web.adminKeyNeeded".into(),
-    ))
+    Err(commands::Refused::Forbidden(Msg::key(
+        "err.web.adminKeyNeeded",
+    )))
 }
 
 /// `set_config` for a viewer.
@@ -288,7 +289,7 @@ fn set_config_remote(app: AppHandle, mut args: commands::Args) -> commands::Answ
 }
 
 #[tauri::command]
-fn set_prefs(app: AppHandle, state: State<'_, App>, prefs: Prefs) -> Result<(), String> {
+fn set_prefs(app: AppHandle, state: State<'_, App>, prefs: Prefs) -> Result<(), Msg> {
     let mut c = state.config.lock();
     if c.prefs.as_ref() == Some(&prefs) {
         return Ok(());
@@ -302,7 +303,7 @@ fn set_prefs(app: AppHandle, state: State<'_, App>, prefs: Prefs) -> Result<(), 
 
 /// The barter page's choices, changed from any device (a viewer too: it is a list on a page, not a setting of the PC).
 #[tauri::command]
-fn set_barter(app: AppHandle, state: State<'_, App>, barter: BarterTrack) -> Result<(), String> {
+fn set_barter(app: AppHandle, state: State<'_, App>, barter: BarterTrack) -> Result<(), Msg> {
     if state.config.lock().barter.as_ref() == Some(&barter) {
         return Ok(());
     }
@@ -311,9 +312,9 @@ fn set_barter(app: AppHandle, state: State<'_, App>, barter: BarterTrack) -> Res
         let s = state.engine.store().lock();
         s.known().then(|| s.dir().to_path_buf())
     };
-    let dir = dir.ok_or("err.config.accountUnknown")?;
-    let b = serde_json::to_vec_pretty(&barter).map_err(|e| e.to_string())?;
-    fs::write_atomic(&profile::barter(&dir), &b).map_err(|e| e.to_string())?;
+    let dir = dir.ok_or(Msg::key("err.config.accountUnknown"))?;
+    let b = serde_json::to_vec_pretty(&barter).map_err(Msg::text)?;
+    fs::write_atomic(&profile::barter(&dir), &b).map_err(Msg::text)?;
     state.config.lock().barter = Some(barter.clone());
     web::emit(&app, "barter", barter);
     Ok(())
@@ -337,11 +338,9 @@ pub(crate) fn profile_changed(app: &AppHandle) {
         web::emit(app, "barter", barter.unwrap_or_default());
     }
     web::emit(app, "profile", info);
-    web::emit(
-        app,
-        "progress",
-        st.engine.tracker.lock().progress.progress.clone(),
-    );
+    let progress = st.engine.tracker.lock().progress.progress.clone();
+    overlay::progress(app, &progress);
+    web::emit(app, "progress", progress);
     web::emit(app, "history", fights(app.state()));
 }
 
@@ -353,17 +352,17 @@ fn profile(state: State<'_, App>) -> profile::ProfileInfo {
 
 /// Start capturing again (after the settings changed, or to retry after an error).
 #[tauri::command]
-async fn start_live(app: AppHandle) -> Result<(), String> {
+async fn start_live(app: AppHandle) -> Result<(), Msg> {
     let a = app.clone();
     tauri::async_runtime::spawn_blocking(move || begin(&a))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(Msg::text)?
         .map(|_| ())
 }
 
 /// Start capturing if the game runs, detecting the adapter unless one was picked by hand.
 /// Ok(false): not started yet (no game, or no game traffic seen); worth retrying.
-fn begin(app: &AppHandle) -> Result<bool, String> {
+fn begin(app: &AppHandle) -> Result<bool, Msg> {
     let st = app.state::<App>();
     let port = st.config.lock().port;
     #[cfg(feature = "dev")]
@@ -375,22 +374,23 @@ fn begin(app: &AppHandle) -> Result<bool, String> {
     #[cfg(not(feature = "dev"))]
     let _ = port;
     if mmk_core::get().is_none() {
-        st.engine.wait_for_game(app, mmk_core::MISSING);
+        st.engine.wait_for_game(app, mmk_core::missing());
         return Ok(false);
     }
     let running = region::running();
     if !running.contains(&st.region.region) {
         let msg = match running.first() {
-            None => "status.waitingForGameStart".to_string(),
-            Some(&"jp") => "status.regionJpRunning".to_string(),
-            Some(_) => "status.regionTwRunning".to_string(),
+            None => Msg::key("status.waitingForGameStart"),
+            Some(&"jp") => Msg::key("status.regionJpRunning"),
+            Some(_) => Msg::key("status.regionTwRunning"),
         };
-        st.engine.wait_for_game(app, &msg);
+        st.engine.wait_for_game(app, msg);
         return Ok(false);
     }
     let mut c = st.config.lock().clone();
     if !(c.device_manual && c.device.is_some()) {
-        st.engine.wait_for_game(app, "status.detectingNic");
+        st.engine
+            .wait_for_game(app, Msg::key("status.detectingNic"));
         let Some(d) = find_devices(c.port)?.into_iter().next() else {
             return Ok(false);
         };
@@ -401,7 +401,7 @@ fn begin(app: &AppHandle) -> Result<bool, String> {
         (cfg.device, cfg.device_description) = (Some(d.name), Some(d.description));
         c = cfg.clone();
     }
-    let device = c.device.clone().ok_or("err.capture.noNic")?;
+    let device = c.device.clone().ok_or(Msg::key("err.capture.noNic"))?;
     let description = c
         .device_description
         .clone()
@@ -479,13 +479,13 @@ fn delete_fights(app: AppHandle, state: State<'_, App>, ids: Vec<u32>) -> usize 
 
 /// Save a saved fight as plain JSON in the Downloads folder and show it there; returns the file's path.
 #[tauri::command]
-fn export_fight(app: AppHandle, state: State<'_, App>, id: u32) -> Result<String, String> {
+fn export_fight(app: AppHandle, state: State<'_, App>, id: u32) -> Result<String, Msg> {
     let json = state
         .engine
         .history()
         .export(id)
-        .ok_or("err.fight.notFound")?;
-    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+        .ok_or(Msg::key("err.fight.notFound"))?;
+    let dir = app.path().download_dir().map_err(Msg::text)?;
     let start = state
         .engine
         .history()
@@ -494,7 +494,7 @@ fn export_fight(app: AppHandle, state: State<'_, App>, id: u32) -> Result<String
         .find(|s| s.id == id)
         .map_or(0.0, |s| s.start);
     let path = dir.join(format!("MMK-{}-{id}.json", engine::local_stamp(start)));
-    std::fs::write(&path, json).map_err(|e| e.to_string())?;
+    std::fs::write(&path, json).map_err(Msg::text)?;
     let _ = std::process::Command::new("explorer")
         .arg(format!("/select,{}", path.display()))
         .spawn();
@@ -503,26 +503,29 @@ fn export_fight(app: AppHandle, state: State<'_, App>, id: u32) -> Result<String
 
 /// Open the folder the fights' record files are in.
 #[tauri::command]
-fn open_records_dir(state: State<'_, App>) -> Result<(), String> {
+fn open_records_dir(state: State<'_, App>) -> Result<(), Msg> {
     let dir = state.engine.history().dir().to_path_buf();
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(Msg::text)?;
     std::process::Command::new("explorer")
         .arg(&dir)
         .spawn()
-        .map_err(|e| e.to_string())?;
+        .map_err(Msg::text)?;
     Ok(())
 }
 
 /// A saved fight as it stood `at` seconds in, for a viewer playing it again (each keeps its own clock).
 #[tauri::command]
-fn replay_view(state: State<'_, App>, id: u32, at: f64) -> Result<replay::ReplayFrame, String> {
+fn replay_view(state: State<'_, App>, id: u32, at: f64) -> Result<replay::ReplayFrame, Msg> {
     let path = state
         .engine
         .history()
         .path(id)
-        .ok_or("err.fight.notFound")?;
+        .ok_or(Msg::key("err.fight.notFound"))?;
     let (step, chart) = state.engine.chart();
-    state.replays.view(id, &path, at, step, chart)
+    state
+        .replays
+        .view(id, &path, at, step, chart)
+        .map_err(Msg::from)
 }
 
 /// A saved fight's per-skill damage over time as it stood `at` seconds in.
@@ -531,14 +534,14 @@ fn replay_detail(
     state: State<'_, App>,
     id: u32,
     at: f64,
-) -> Result<mmk_meter::view::TimelineDetail, String> {
+) -> Result<mmk_meter::view::TimelineDetail, Msg> {
     let path = state
         .engine
         .history()
         .path(id)
-        .ok_or("err.fight.notFound")?;
+        .ok_or(Msg::key("err.fight.notFound"))?;
     let (step, _) = state.engine.chart();
-    state.replays.detail(id, &path, at, step)
+    state.replays.detail(id, &path, at, step).map_err(Msg::from)
 }
 /// A saved fight's hits by `who` (a player and their pets), and the status effects on them and on whom they hit.
 #[tauri::command]
@@ -546,12 +549,12 @@ async fn fight_hits(
     state: State<'_, App>,
     id: u32,
     who: Vec<u64>,
-) -> Result<mmk_meter::hits::HitLog, String> {
+) -> Result<mmk_meter::hits::HitLog, Msg> {
     let path = state
         .engine
         .history()
         .path(id)
-        .ok_or("err.fight.noHitData")?;
+        .ok_or(Msg::key("err.fight.noHitData"))?;
     let who: std::collections::HashSet<u64> = who.into_iter().collect();
     // Hits are worked out once the game's tables are read.
     let game = state.game.get().cloned();
@@ -564,9 +567,10 @@ async fn fight_hits(
             &who,
             game.as_ref().map(|g| &g.data),
         )
+        .map_err(Msg::from)
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(Msg::text)?
 }
 
 /// Per-skill damage over time of a fight, at the chart resolution.
@@ -700,7 +704,7 @@ fn notify_device(
     lang: Language,
     browser: String,
     prefs: notify::DevicePrefs,
-) -> Result<(), String> {
+) -> Result<(), Msg> {
     let d = notify::Device {
         lang,
         browser,
@@ -713,7 +717,7 @@ fn notify_device(
     {
         Ok(())
     } else {
-        Err("err.push.badDevice".into())
+        Err(Msg::key("err.push.badDevice"))
     }
 }
 
@@ -726,18 +730,14 @@ fn push_key(app: AppHandle) -> String {
 /// A phone's subscription to Web Push, kept by the id of the device (as `notify_device`: about that device alone, so any
 /// viewer may).
 #[tauri::command]
-fn push_subscribe(
-    app: AppHandle,
-    id: String,
-    subscription: push::Subscription,
-) -> Result<(), String> {
+fn push_subscribe(app: AppHandle, id: String, subscription: push::Subscription) -> Result<(), Msg> {
     if app
         .state::<push::Push>()
         .subscribe(&id, subscription, notify::unix_now())
     {
         Ok(())
     } else {
-        Err("err.push.badSubscription".into())
+        Err(Msg::key("err.push.badSubscription"))
     }
 }
 
@@ -754,7 +754,7 @@ fn push_status(app: AppHandle, id: String) -> push::PushStatus {
 
 /// A test message to device `id`, as it is subscribed.
 #[tauri::command]
-fn push_test(app: AppHandle, id: String) -> Result<(), String> {
+fn push_test(app: AppHandle, id: String) -> Result<(), Msg> {
     push::try_device(&app, &id)
 }
 
@@ -1048,7 +1048,8 @@ fn watch_game(app: AppHandle) {
             if was != Some(up) {
                 was = Some(up);
                 if !up {
-                    st.engine.wait_for_game(&app, "status.waitingForGameStart");
+                    st.engine
+                        .wait_for_game(&app, Msg::key("status.waitingForGameStart"));
                 }
             }
             let failed = st.engine.status.lock().state == engine::State::Error;

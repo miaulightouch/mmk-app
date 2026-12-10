@@ -336,6 +336,9 @@ message GameData {
   // how many rows. An official build leaves those rows out (a row it cannot date is not shown); a local build keeps
   // them. Empty: every row read. Since contract 1.21.
   map<string, uint32> unread_start_rows = 56;
+  // Status effects whose icon the game hides (the Buff sheet's IconHidden), by key: kept out of the lists of what
+  // was on a target. Since contract 1.21.
+  repeated uint32 hidden_buffs = 57;
 }
 
 // A fixed place in a field zone. Since contract 1.21.
@@ -953,6 +956,9 @@ message RuneEnhanceStep {
   // What one try costs: gold, and items (GameData.items key and amount).
   uint64 gold = 4;
   repeated RecipeIngredient materials = 5;
+  // What a try may also use (the game's choice for each try: not part of what a try costs), and how many it takes;
+  // absent: this step cannot use one. Since contract 1.21.
+  optional RecipeIngredient catalyst = 6;
 }
 
 // Effects listed together. Since contract 1.21.

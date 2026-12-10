@@ -8,6 +8,7 @@
 //!   at most every `EMIT_MIN`, so a burst of hits is coalesced into one repaint.
 
 use crate::mmk_core::{self, Core};
+use crate::msg::Msg;
 use crate::pcap::{self as pcapfile, LINKTYPE_ETHERNET};
 use mmk_meter::view::{meter_view, summaries, unix_now};
 use mmk_proto::Message;
@@ -115,8 +116,8 @@ pub(crate) fn set_warning(warnings: &mut Vec<Warn>, kind: WarnKind, detail: Opti
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub state: State,
-    pub source: String,
-    pub error: Option<String>,
+    pub source: Msg,
+    pub error: Option<Msg>,
     pub packets: u64,
     pub frames: u64,
     pub messages: u64,
@@ -302,12 +303,12 @@ impl Engine {
     }
 
     /// Stop capturing and wait (for the game, or for its traffic); `note` says what for.
-    pub fn wait_for_game(&self, app: &AppHandle, note: &str) {
+    pub fn wait_for_game(&self, app: &AppHandle, note: Msg) {
         self.stop();
         let mut s = self.status.lock();
         *s = Status {
             state: State::Waiting,
-            source: note.into(),
+            source: note,
             ..Default::default()
         };
         crate::web::emit(app, "status", s.clone());
@@ -411,7 +412,7 @@ const MAX_GAP_SECS: f64 = 2.0;
 #[cfg(feature = "dev")]
 impl Replay {
     /// `files` one after another, at `speed` times their pace (0 = as fast as it can).
-    fn new(files: impl IntoIterator<Item = PathBuf>, speed: f64) -> Result<Replay, String> {
+    fn new(files: impl IntoIterator<Item = PathBuf>, speed: f64) -> Result<Replay, Msg> {
         Ok(Replay {
             files: pcapfile::Files::new(files)?,
             speed,
@@ -425,7 +426,7 @@ impl Replay {
         })
     }
 
-    fn next(&mut self) -> Result<Option<(f64, &[u8])>, String> {
+    fn next(&mut self) -> Result<Option<(f64, &[u8])>, Msg> {
         if self.next.is_none() {
             match self.files.next_packet()? {
                 Some((ts, data, first)) => {
@@ -582,7 +583,7 @@ impl Ctx {
         crate::web::emit(&self.app, "status", s.clone());
     }
 
-    fn set_error(&self, e: String) {
+    fn set_error(&self, e: Msg) {
         crate::log::error(format_args!("capture: {e}"));
         let mut s = self.status.lock();
         s.state = State::Error;
@@ -592,14 +593,14 @@ impl Ctx {
 
     fn run(self, source: Source) {
         let name = match &source {
-            Source::Live { description, .. } => description.clone(),
+            Source::Live { description, .. } => Msg::text(description),
             #[cfg(feature = "dev")]
             Source::Replay { path, .. } => {
-                crate::msg::with("status.replaying", &[("path", &path.display())])
+                Msg::with("status.replaying", &[("path", &path.display())])
             }
         };
         let Some(dec) = mmk_core::get() else {
-            return self.set_error(mmk_core::MISSING.into());
+            return self.set_error(mmk_core::missing());
         };
         {
             let mut s = self.status.lock();
@@ -654,7 +655,7 @@ impl Ctx {
                 };
                 match Replay::new(files, speed) {
                     Ok(r) => self.pump(&dec, Packets::Replay(r), None),
-                    Err(e) => self.set_error(e),
+                    Err(e) => self.set_error(Msg::text(e)),
                 }
             }
         }
@@ -674,7 +675,7 @@ impl Ctx {
         });
         match started {
             Ok(rx) => self.count(dec, &mut src, &rx),
-            Err(e) => self.set_error(e),
+            Err(e) => self.set_error(Msg::text(e)),
         }
         // `count` also ends by an early return: the loop is not running, whichever way it ended.
         self.heartbeat.pause();
@@ -715,7 +716,7 @@ impl Ctx {
                         if let Err(e) =
                             dec.feed(ts, data.to_vec(), std::mem::take(&mut first), self.port)
                         {
-                            return self.set_error(e);
+                            return self.set_error(Msg::text(e));
                         }
                     }
                     Ok(None) => {}
@@ -809,6 +810,7 @@ impl Ctx {
                     if applied.progress_writable {
                         crate::progress::save(&self.store.lock().progress(), &p);
                     }
+                    crate::overlay::progress(&self.app, &p);
                     crate::web::emit(&self.app, "progress", p);
                 }
                 if let Some(c) = applied.character.take() {
@@ -824,7 +826,7 @@ impl Ctx {
                 lat_max = lat_max.max(lat);
             }
             if let Some(e) = ended {
-                return self.set_error(e);
+                return self.set_error(Msg::text(e));
             }
             if stopping {
                 break;

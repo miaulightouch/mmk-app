@@ -28,8 +28,8 @@ import { theme } from '@/lib/theme'
 import { useMeterStore } from '@/stores/meter'
 import { useNamesStore } from '@/stores/names'
 import { usePrefsStore } from '@/stores/prefs'
-import type { HitLog, TimelineDetail } from '@/types'
-import { host, N, t, type Key } from '@/lib/i18n'
+import type { HitLog, Msg, TimelineDetail } from '@/types'
+import { host, N, own, t, type Key } from '@/lib/i18n'
 
 const meter = useMeterStore()
 const names = useNamesStore()
@@ -159,7 +159,7 @@ const skills = computed(() => (fight.value && who.value ? skillRows(fight.value,
 /** Hits one by one of the player in view (with their pets), from the fight's record (saved fights only: the
  * backend says so for others). */
 const hitLog = shallowRef<HitLog | null>(null)
-const hitNote = ref('')
+const hitNote = ref<Msg | ''>('')
 let hitsFor = ''
 watch(
   () => [meter.view?.id, who.value?.id, (who.value?.parts ?? []).length] as const,
@@ -172,15 +172,15 @@ watch(
     hitLog.value = null
     hitNote.value = ''
     if (!v || !w) return
-    hitNote.value = N('common.loading')
+    hitNote.value = own('common.loading')
     try {
       const log = await api.fightHits(v.id, (w.parts ?? [w]).map((p) => p.id))
       if (hitsFor !== key) return
       hitLog.value = log
-      hitNote.value = log.hits.length ? '' : N('analysis.noHitData')
+      hitNote.value = log.hits.length ? '' : own('analysis.noHitData')
     } catch (e) {
-      // The backend's own words (a web page's call throws an Error with them; the app's, the string).
-      if (hitsFor === key) hitNote.value = e instanceof Error ? e.message : String(e)
+      // What the backend said (the app's call and a web page's both throw it).
+      if (hitsFor === key) hitNote.value = e instanceof Error ? e.message : (e as Msg)
     }
   },
   { immediate: true },

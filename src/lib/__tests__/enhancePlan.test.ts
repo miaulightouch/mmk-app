@@ -24,7 +24,14 @@ const gear = (key: number, runeEnhance: RuneEnhance | null): Gear => ({
   socketEffects: [],
   runeEnhance,
 })
-const step = { step: 15, success: 0.03, points: 200, gold: 386145, materials: [{ key: 7, amount: 1207 }] }
+const step = {
+  step: 15,
+  success: 0.03,
+  points: 200,
+  gold: 386145,
+  materials: [{ key: 7, amount: 1207 }],
+  catalyst: { key: 8, amount: 5 },
+}
 const inv: InventoryState = {
   items: [{ key: 7, bag: 1000, accountStorage: 100, characterStorage: 50 }],
   wallet: [],
@@ -40,8 +47,10 @@ describe('plans', () => {
     )
     expect(r).toHaveLength(1)
     expect(r[0]!.progress).toBeCloseTo(0.4)
-    expect(r[0]!.needs).toEqual([{ key: 7, amount: 1207, held: 1150, lacking: 57 }])
+    expect(r[0]!.needs).toEqual([{ key: 7, amount: 1207, held: 1150, bag: 1000, storage: 150, lacking: 57 }])
     expect(r[0]!.gold).toBe(386145)
+    // The catalyst is a choice: listed with what is held, and never in what is lacking.
+    expect(r[0]!.catalyst).toEqual({ key: 8, amount: 5, held: 0, bag: 0, storage: 0, lacking: 5 })
   })
   it('counts nothing held when the inventory is not known', () => {
     const r = plans([gear(1, { points: 0, base: 0, steps: [step] })], null)
