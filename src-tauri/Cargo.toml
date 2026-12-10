@@ -49,6 +49,8 @@ getrandom = "0.3"
 # TLS by Windows (SChannel) and its root certificates.
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
 minisign-verify = "0.3"
+# Release versions (update.rs `version`): already in the lock through tauri.
+semver = "1"
 base64 = "0.22"
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
