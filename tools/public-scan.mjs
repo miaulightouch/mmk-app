@@ -75,15 +75,18 @@ if (extraPath) {
 
 // Emails in commit metadata (author, committer, trailers such as Co-authored-by): only placeholder, GitHub-noreply
 // and bot addresses may appear; a personal address in a commit is public once pushed (a squash merge copies trailers).
-const EMAIL_RULE = { id: 'email', tier: 'block', re: /(?!)/, why: 'personal email in commit metadata (allowed: example.com, users.noreply.github.com, noreply@github.com, noreply@anthropic.com)' }
+const EMAIL_RULE = { id: 'email', tier: 'block', re: /(?!)/, why: 'personal email in commit metadata (allowed: users.noreply.github.com, noreply@github.com, noreply@anthropic.com)' }
 RULES.push(EMAIL_RULE)
-const EMAIL_OK = /@(example\.com|users\.noreply\.github\.com)$|^(noreply@github\.com|noreply@anthropic\.com)$/i
+const EMAIL_OK = /@users\.noreply\.github\.com$|^(noreply@github\.com|noreply@anthropic\.com)$/i
 const EMAIL_RE = /[^\s<>@,;]+@[^\s<>@,;]+/g
 /** Check the identities and trailer emails of the commits `git log <revs>` lists. */
+const BASELINE = 'tools/commit-email-baseline.txt' // full hashes already public before the rule existed (history mode only)
+const baseline = new Set(readFileSync(BASELINE, 'utf8').split('\n').map((l) => l.trim()).filter((l) => /^[0-9a-f]{40}$/.test(l)))
 const scanCommitEmails = (revs, tag) => {
-  for (const c of git('log', '--format=%h%x1f%ae%x1f%ce%x1f%B%x1e', ...revs).split('\x1e')) {
-    const [h, ae, ce, body = ''] = c.trim().split('\x1f')
-    if (!h) continue
+  for (const c of git('log', '--format=%H%x1f%ae%x1f%ce%x1f%B%x1e', ...revs).split('\x1e')) {
+    const [full, ae, ce, body = ''] = c.trim().split('\x1f')
+    if (!full || (tag === 'history' && baseline.has(full))) continue
+    const h = full.slice(0, 7)
     const found = [ae, ce]
     for (const l of body.split('\n')) if (/^[A-Za-z][\w-]*:\s/.test(l)) found.push(...(l.match(EMAIL_RE) ?? []))
     for (const e of new Set(found)) if (e && !EMAIL_OK.test(e)) add(EMAIL_RULE, `${tag}:${h}`, 0, e)
