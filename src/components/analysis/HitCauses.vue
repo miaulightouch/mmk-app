@@ -297,7 +297,7 @@ function show(h: HitView) {
             </li>
           </ul>
         </section>
-        <section min-w-0 flex-1 basis-64>
+        <section min-w-0 flex-1 basis-64 data-before>
           <h3 text-muted font-medium mb-0.5>{{ t('analysis.secondsBefore', { n: BEFORE_SECS }) }}</h3>
           <p v-if="!chain.length" text-muted>{{ t('analysis.noOtherActions') }}</p>
           <ol v-else flex flex-col gap-0.5>

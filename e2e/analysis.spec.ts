@@ -21,8 +21,9 @@ import {
   toAnalysis,
   unknown,
 } from './lib'
+import { L } from './text'
 
-const ROSTER = { head: ['角色'], who: 'td div[h-5] > span' }
+const ROSTER = { head: [L('common.character')], who: 'td div[h-5] > span' }
 
 async function checkPage(page: import('@playwright/test').Page, what: string) {
   const p = await page.evaluate(measurePage)
@@ -60,7 +61,7 @@ for (const id of [BOSS, EFFECTS]) {
     const who = players(id).find((p) => p.hits)!
     await pick(page, who.name)
     // A name picked opens the trend, with the numbers.
-    await expect(page.getByRole('tab', { name: '走勢' })).toHaveAttribute('data-state', 'active')
+    await expect(page.getByRole('tab', { name: L('analysis.trend') })).toHaveAttribute('data-state', 'active')
     const cards = await page.evaluate(measureCards)
     expect(cards.length, 'number cards').toBeGreaterThan(0)
     for (const g of cards) {
@@ -72,15 +73,15 @@ for (const id of [BOSS, EFFECTS]) {
     }
     await checkPage(page, 'trend')
 
-    for (const t of ['技能', '時間軸']) {
+    for (const t of [L('common.skill'), L('analysis.timeline')]) {
       await tab(page, t)
       await checkPage(page, t)
-      if (t === '技能') await checkSkills(page, t)
+      if (t === L('common.skill')) await checkSkills(page, t)
     }
-    await tab(page, '單擊')
-    await checkPage(page, '單擊')
+    await tab(page, L('analysis.hitsTab'))
+    await checkPage(page, L('analysis.hitsTab'))
     // The biggest hit is picked at first, and what came before it listed.
-    await page.locator('main h3', { hasText: /^前 \d+ 秒$/ }).waitFor()
+    await page.locator('main [data-before]').waitFor()
     const before = await page.evaluate(measureBefore)
     expect(before?.rows, '「前 N 秒」rows').toBeGreaterThan(0)
     if (before) {
@@ -90,25 +91,25 @@ for (const id of [BOSS, EFFECTS]) {
     }
 
     // A skill row opens its hits.
-    await tab(page, '技能')
+    await tab(page, L('common.skill'))
     const skill = page.locator('main [role=tabpanel][data-state=active] table tbody tr').first()
     if (await skill.count()) {
       await skill.click()
-      await expect(page.getByRole('tab', { name: '單擊' })).toHaveAttribute('data-state', 'active')
+      await expect(page.getByRole('tab', { name: L('analysis.hitsTab') })).toHaveAttribute('data-state', 'active')
     }
 
     // On a phone the name in the title opens the list; the one picked there comes back to the tab.
-    if (isPhone(page) && (await page.locator('main h2 button[title="換人"]').count())) {
-      await tab(page, '技能')
-      await page.locator('main h2 button[title="換人"]').click()
-      await expect(page.getByRole('tab', { name: '名單' })).toHaveAttribute('data-state', 'active')
+    if (isPhone(page) && (await page.locator('main h2 button[data-change-player]').count())) {
+      await tab(page, L('common.skill'))
+      await page.locator('main h2 button[data-change-player]').click()
+      await expect(page.getByRole('tab', { name: L('analysis.roster') })).toHaveAttribute('data-state', 'active')
       const other = players(id).find((p) => p.id !== who.id) ?? who
       await pick(page, other.name)
-      await expect(page.getByRole('tab', { name: '技能' })).toHaveAttribute('data-state', 'active')
+      await expect(page.getByRole('tab', { name: L('common.skill') })).toHaveAttribute('data-state', 'active')
     }
 
-    await page.getByRole('button', { name: '✕ 全隊' }).click()
-    for (const t of ['走勢', '技能']) {
+    await page.getByRole('button', { name: L('analysis.clearTeam') }).click()
+    for (const t of [L('analysis.trend'), L('common.skill')]) {
       await tab(page, t)
       await checkPage(page, `party ${t}`)
     }
@@ -123,7 +124,7 @@ test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the c
   await toAnalysis(page)
   const who = players(EFFECTS).find((p) => p.hits)!
   await pick(page, who.name)
-  await tab(page, '單擊')
+  await tab(page, L('analysis.hitsTab'))
   const f = fixture(EFFECTS)
   const log = f.hits.find((h) => h.who[0] === who.id)!.log
   const end = f.frames.at(-1)!.view.duration
@@ -168,9 +169,9 @@ test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the c
   })
   if (isPhone(page)) await page.touchscreen.tap(p.x, p.y)
   else await page.mouse.click(p.x, p.y)
-  const used = page.locator('main section', { hasText: '用掉' }).first()
+  const used = page.locator('main section', { hasText: L('analysis.consumed') }).first()
   try {
-    await expect(used).toContainText('25 層')
+    await expect(used).toContainText(L('analysis.stacksN', { n: 25 }))
   } catch (e) {
     const seen = await page.evaluate(() => (window as unknown as { __taps: string[] }).__taps)
     const box = await c.boundingBox()
@@ -178,7 +179,7 @@ test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the c
       `${(e as Error).message}\naimed at (${p.x.toFixed(1)}, ${p.y.toFixed(1)}), canvas measured at (${b.x}, ${b.y}) ${b.width}×${b.height}, now ${JSON.stringify(box)}\nreceived: ${seen.join(' | ') || 'nothing'}`,
     )
   }
-  await expect(used).toContainText('來自 14 擊')
+  await expect(used).toContainText(L('analysis.fromHits', { n: 14 }).replace(/^\P{L}+/u, ''))
   await checkPage(page, 'shatter')
 
   // Zoom: two fingers apart on a phone, the wheel with a mouse; then the button zooms back out.
@@ -209,7 +210,7 @@ test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the c
     await page.mouse.move(p.x, p.y)
     for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -100)
   }
-  const reset = page.getByRole('button', { name: '還原縮放' })
+  const reset = page.getByRole('button', { name: L('analysis.resetZoom') })
   await expect(reset).toBeVisible()
   await checkPage(page, 'zoomed hits')
   // The damage too: two fingers apart up and down on a phone, the wheel over the value axis with a mouse.
@@ -247,11 +248,11 @@ test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the c
   await expect.poll(async () => Buffer.compare(await c.screenshot(), before)).not.toBe(0)
   await checkPage(page, 'hits zoomed up and down')
   // The same stretch on the other time charts; the button zooms all back out, the damage too.
-  await tab(page, '時間軸')
+  await tab(page, L('analysis.timeline'))
   await expect(reset).toBeVisible()
   await reset.click()
   await expect(reset).toHaveCount(0)
-  await tab(page, '單擊')
+  await tab(page, L('analysis.hitsTab'))
   await expect(reset).toHaveCount(0)
 })
 
@@ -263,7 +264,7 @@ test(`fight ${CALC}: a hit's damage as a receipt, whole, with the tabs still the
   await toAnalysis(page)
   const who = players(CALC).find((p) => p.hits)!
   await pick(page, who.name)
-  await tab(page, '單擊')
+  await tab(page, L('analysis.hitsTab'))
   const f = fixture(CALC)
   const log = f.hits.find((h) => h.who[0] === who.id)!.log
   const end = f.frames.at(-1)!.view.duration
@@ -275,11 +276,11 @@ test(`fight ${CALC}: a hit's damage as a receipt, whole, with the tabs still the
     y = b.y + 10 + (b.height - 32) * (1 - boom.amount / ymax)
   if (isPhone(page)) await page.touchscreen.tap(x, y)
   else await page.mouse.click(x, y)
-  const receipt = page.locator('main section', { hasText: '傷害明細' })
-  await expect(receipt).toContainText('基礎傷害')
+  const receipt = page.locator('main section', { hasText: L('analysis.damageBreakdown') })
+  await expect(receipt).toContainText(L('analysis.baseDamage'))
   await expect(receipt).toContainText('1,008,425')
-  await expect(receipt).toContainText('目標防禦')
-  await expect(page.locator('main section', { hasText: '用掉' }).first()).toContainText('25 層')
+  await expect(receipt).toContainText(L('analysis.targetDefenceLabel'))
+  await expect(page.locator('main section', { hasText: L('analysis.consumed') }).first()).toContainText(L('analysis.stacksN', { n: 25 }))
   // Each line starts with its icon: the skill's on the base, an effect's (a rune's own for a rune's) on its sources;
   // a source with none keeps the room, so the column stays straight.
   await expect(receipt.locator('img[data-icon=skill]')).toHaveAttribute('src', /\/skill\//)

@@ -1,6 +1,7 @@
 // The chart's curve smoothing: windows under a second (0.25 and 0.5) draw curves of their own, from a fight whose
 // chart points are a quarter second wide (the saved fights' are a second, which no window under it can tell apart).
 import { BOSS, expect, fixture, open, settle, show, test } from './lib'
+import { L } from './text'
 
 const WIN = [0.25, 0.5, 1] as const
 /** One point split in four, unevenly, so the shorter the window the more the curve shows of it. */
@@ -56,10 +57,10 @@ test('windows under a second smooth the chart differently', async ({ page }, inf
 test('the viewer offers 0.25 and 0.5 seconds and keeps the choice', async ({ page }) => {
   await open(page, { viewer: true })
   await page.evaluate(() => (location.hash = '#/settings'))
-  await page.getByRole('tab', { name: '戰鬥' }).click()
-  await page.getByRole('combobox', { name: '曲線平滑' }).click()
-  for (const n of ['0.25 秒', '0.5 秒', '1 秒', '3 秒', '5 秒'])
+  await page.getByRole('tab', { name: L('common.combat') }).click()
+  await page.getByRole('combobox', { name: L('settings.fights.smoothing') }).click()
+  for (const n of [0.25, 0.5, 1, 3, 5].map((n) => L('common.secondsN', { n })))
     await expect(page.getByRole('option', { name: n, exact: true })).toBeVisible()
-  await page.getByRole('option', { name: '0.25 秒', exact: true }).click()
+  await page.getByRole('option', { name: L('common.secondsN', { n: 0.25 }), exact: true }).click()
   expect(await page.evaluate(() => localStorage.getItem('mmk.smoothSecs'))).toBe('0.25')
 })

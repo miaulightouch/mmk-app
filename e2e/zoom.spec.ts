@@ -1,12 +1,13 @@
 // Page zoom in the side menu: "− 100% +" (a magnifier with a slider in the icons-only column), steps from 50% to 250%, kept on the
 // device, and the page still fits at both ends.
 import { expect, measurePage, open, test } from './lib'
+import { L, pattern } from './text'
 
 test('page zoom steps, resets, is kept, and the page still fits @smoke', async ({ page }) => {
   await open(page, { viewer: true })
-  const group = page.getByRole('group', { name: '頁面縮放' })
-  const magnifier = page.getByRole('button', { name: '頁面縮放', exact: true })
-  const slider = page.getByRole('slider', { name: '頁面縮放' })
+  const group = page.getByRole('group', { name: L('zoom.label') })
+  const magnifier = page.getByRole('button', { name: L('zoom.label'), exact: true })
+  const slider = page.getByRole('slider', { name: L('zoom.label') })
   const zoomNow = () => page.evaluate(() => Number(document.documentElement.dataset.zoom))
   const size = () => page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
   const stored = () => page.evaluate(() => localStorage.getItem('mmk.zoom'))
@@ -20,13 +21,13 @@ test('page zoom steps, resets, is kept, and the page still fits @smoke', async (
       await expect(slider).toBeVisible()
       return 'slider'
     }
-    await page.getByRole('button', { name: '選單' }).click()
+    await page.getByRole('button', { name: L('nav.menu') }).click()
     await expect(group).toBeVisible()
     return 'row'
   }
   const step = async (more: boolean) => {
     const was = await zoomNow()
-    if ((await reach()) === 'row') await group.getByRole('button', { name: more ? '放大頁面' : '縮小頁面' }).click()
+    if ((await reach()) === 'row') await group.getByRole('button', { name: more ? L('zoom.in') : L('zoom.out') }).click()
     else {
       await slider.focus()
       await page.keyboard.press(more ? 'ArrowRight' : 'ArrowLeft')
@@ -34,8 +35,8 @@ test('page zoom steps, resets, is kept, and the page still fits @smoke', async (
     await expect.poll(zoomNow).not.toBe(was)
   }
   const reset = async () => {
-    if ((await reach()) === 'row') await group.getByRole('button', { name: /^頁面縮放 / }).click()
-    else await page.getByRole('button', { name: '回到 100%' }).click()
+    if ((await reach()) === 'row') await group.getByRole('button', { name: pattern('zoom.title') }).click()
+    else await page.getByRole('button', { name: L('zoom.reset') }).click()
     await expect.poll(zoomNow).toBe(100)
   }
 
@@ -64,7 +65,7 @@ test('page zoom steps, resets, is kept, and the page still fits @smoke', async (
   const top = STEPS.filter((z) => z <= (w / 320) * 100).at(-1)!
   for (let i = 0; i < 11 && (await zoomNow()) < top; i++) await step(true)
   expect(await zoomNow()).toBe(top)
-  if ((await reach()) === 'row') await expect(group.getByRole('button', { name: '放大頁面' })).toBeDisabled()
+  if ((await reach()) === 'row') await expect(group.getByRole('button', { name: L('zoom.in') })).toBeDisabled()
   else {
     // The slider ends at the window's top, and rests there.
     await expect(slider).toHaveAttribute('max', String(STEPS.indexOf(top)))
@@ -103,23 +104,23 @@ test('the layout follows the window over the zoom, not the window alone', async 
   // 1280 px at 250% is 512 px: narrow (no column beside the page, a drawer instead); at 100% it is wide.
   test.skip(w < 1000, 'the wide window only')
   expect(await bp()).toContain('lg')
-  await expect(page.locator('nav[aria-label="頁面"]')).toBeVisible()
+  await expect(page.getByRole('navigation', { name: L('nav.pages') })).toBeVisible()
   await zoom(250)
   expect(await bp()).toBe('')
-  await expect(page.locator('nav[aria-label="頁面"]')).toHaveCount(0)
-  await page.getByRole('button', { name: '選單' }).click()
-  const group = page.getByRole('group', { name: '頁面縮放' })
+  await expect(page.getByRole('navigation', { name: L('nav.pages') })).toHaveCount(0)
+  await page.getByRole('button', { name: L('nav.menu') }).click()
+  const group = page.getByRole('group', { name: L('zoom.label') })
   await expect(group).toBeVisible()
-  await group.getByRole('button', { name: '縮小頁面' }).click()
-  await expect(group.getByRole('button', { name: /^頁面縮放 / })).toHaveText('225%')
+  await group.getByRole('button', { name: L('zoom.out') }).click()
+  await expect(group.getByRole('button', { name: pattern('zoom.title') })).toHaveText('225%')
   // 150%: 853 px: the column is back (medium), and the zoom is still in reach at the foot.
   await page.keyboard.press('Escape')
   await zoom(150)
   expect(await bp()).toContain('sm')
   expect(await bp()).toContain('md')
-  await expect(page.locator('nav[aria-label="頁面"]')).toBeVisible()
-  await expect(page.getByRole('button', { name: '頁面縮放', exact: true })).toBeInViewport()
-  await expect(page.getByRole('link', { name: '設定' })).toBeInViewport()
+  await expect(page.getByRole('navigation', { name: L('nav.pages') })).toBeVisible()
+  await expect(page.getByRole('button', { name: L('zoom.label'), exact: true })).toBeInViewport()
+  await expect(page.getByRole('link', { name: L('nav.settings') })).toBeInViewport()
 })
 
 test('a window that gets narrower lowers the zoom to what it takes, and back', async ({ page }) => {

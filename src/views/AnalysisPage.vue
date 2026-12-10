@@ -190,9 +190,9 @@ const nameOf = computed(() => {
   const m = new Map<number, string>()
   for (const a of meter.view?.actors ?? []) {
     m.set(a.id, names.actorName(a))
-    for (const [id, , kind] of a.targets) if (!m.has(id)) m.set(id, names.monsterName(kind) ?? `#${id}`)
+    for (const [id, , kind] of a.targets) if (!m.has(id)) m.set(id, names.targetName(id, kind))
   }
-  return (id: number) => m.get(id) ?? `#${id}`
+  return (id: number) => m.get(id) ?? names.targetName(id, null)
 })
 const lanes = computed(() => (who.value ? rotation(who.value) : []))
 // Tabs. Wide (as the @4xl container query), the list is beside them and has none of its own.
@@ -262,7 +262,7 @@ const empty = computed(() => (!meter.view?.hits ? t('common.noFights') : detail.
           <h2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-1 min-w-0 text-sm>
             <i v-if="who" shrink-0 size-2.5 rounded-full :style="{ background: who.color }"></i>
             <!-- On a phone the name opens the list, and a name picked there brings you back. -->
-            <button v-if="!wide" type="button" flex items-center gap-0.5 min-w-0 cursor-pointer :title="t('analysis.changePlayer')" @click="openRoster">
+            <button v-if="!wide" type="button" flex items-center gap-0.5 min-w-0 cursor-pointer :title="t('analysis.changePlayer')" data-change-player @click="openRoster">
               <b font-semibold text-strong truncate>{{ who ? who.name : t('analysis.team') }}</b><span shrink-0 text-muted text-xs>▾</span>
             </button>
             <b v-else font-semibold text-strong truncate :title="who?.name">{{ who ? who.name : t('analysis.team') }}</b>

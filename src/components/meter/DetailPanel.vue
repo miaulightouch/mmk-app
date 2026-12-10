@@ -1,10 +1,10 @@
 <script setup lang="ts">
 // Damage by skill, or by target, of the actor selected in the ranking (or of everyone in it).
 import { computed, ref } from 'vue'
+import IconImg from '@/components/IconImg.vue'
 import Icon from '@/components/Icon.vue'
 import LabelSwitch from '@/components/LabelSwitch.vue'
 import { compact, fmt, pct } from '@/lib/format'
-import { hideBroken } from '@/lib/nav'
 import { mix } from '@/lib/theme'
 import { useMeterStore } from '@/stores/meter'
 import { useNamesStore } from '@/stores/names'
@@ -55,7 +55,7 @@ function rowsOf(kind: Tab): Row[] {
       }
     return [...t]
       .sort((x, y) => y[1].total - x[1].total)
-      .map(([id, g]) => ({ key: id, name: names.monsterName(g.kind) || `#${id}`, color: actor.value ? meter.colorOf(actor.value) : undefined, total: g.total, extra: [] }))
+      .map(([id, g]) => ({ key: id, name: names.targetName(id, g.kind), color: actor.value ? meter.colorOf(actor.value) : undefined, total: g.total, extra: [] }))
   }
   // Variants of one skill share its name; show them as one row.
   const m = new Map<string, { name: string; color: string; owner: string; total: number; hits: number; crits: number; powerful: number; rapid: number; double: number; max: number; slot?: string; icon?: string }>()
@@ -128,7 +128,7 @@ const views = computed(() => {
     <div v-for="v in views" :key="v.kind" overflow-auto min-h-0 class="max-sm:max-h-96 short:max-h-60">
       <!-- Columns fit their content; the damage bar takes the rest. Header cells stick on their own (a sticky
            header row leaves a gap on iOS); the line under them is drawn inside, so it moves with them. -->
-      <table w-full text-xs class="border-separate border-spacing-0">
+      <table w-full text-xs class="border-separate border-spacing-0" data-detail-table>
         <thead>
           <tr text-muted>
             <th v-for="(h, i) in HEADS[v.kind]" :key="h" :class="[TH, i === 0 ? 'w-px' : i === 1 ? '' : EXTRA]">{{ t(h) }}</th>
@@ -145,7 +145,7 @@ const views = computed(() => {
                   :title="r.owner"
                 >{{ r.slot }}</b>
                 <b v-else shrink-0 size-3 min-w-3 mx-0.5 rounded border-2 :style="{ borderColor: r.color }" :title="r.owner"></b>
-                <img v-if="r.icon" :class="ICON" rounded-full :src="r.icon" alt="" @error="hideBroken" />
+                <IconImg v-if="names.iconShown(r.icon)" :class="ICON" rounded-full :src="r.icon" />
                 <i v-else-if="names.iconsReady" :class="ICON"></i>
                 <span :class="WRAP" :title="r.name">{{ r.name }}</span>
               </span>

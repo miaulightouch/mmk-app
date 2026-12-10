@@ -17,6 +17,3 @@ export function useEscape(cb: () => void) {
     cb()
   })
 }
-
-/** An icon missing from the cache leaves a blank space, not a broken image. */
-export const hideBroken = (e: Event) => ((e.target as HTMLElement).style.visibility = 'hidden')

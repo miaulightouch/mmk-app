@@ -17,8 +17,9 @@ import {
   test,
   unknown,
 } from './lib'
+import { L } from './text'
 
-const RANK = { head: ['占比', '角色'], who: 'td div[h-5] > span' }
+const RANK = { head: [L('common.share'), L('common.character')], who: 'td div[h-5] > span' }
 
 /** The rules for a table of rows (e2e/README.md): every row 25 px; number columns as wide as their widest
  * text, never cut, 8 px of padding; a name on one line, cut only when its row has no room left. */
@@ -95,21 +96,21 @@ test('the rates of the hit kinds come from the fight\'s hits, not zero', async (
   await show(page, DUNGEON)
   const card = (label: string) => page.getByText(label, { exact: true }).first().locator('..')
   for (const [label, text] of [
-    ['強擊率', '58.7%'],
-    ['連擊率', '57.4%'],
-    ['追擊率', '12.3%'],
+    [L('meter.strongRate'), '58.7%'],
+    [L('meter.rapidRate'), '57.4%'],
+    [L('meter.doubleRate'), '12.3%'],
   ] as const)
     await expect(card(label), label).toContainText(text)
   // 追擊 = DoubleHit is inferred: the card says so (under the value where there is room, always in its popover).
-  await card('追擊率').click()
-  await expect(page.getByText('以命中旗標 DoubleHit 計算', { exact: false })).toBeVisible()
+  await card(L('meter.doubleRate')).click()
+  await expect(page.getByText(L('meter.doubleRateNote'))).toBeVisible()
 })
 
 test('the replay bar is one row', async ({ page }) => {
   await open(page, { fights: [BOSS] })
   await show(page, BOSS)
   for (const speed of ['×1', '×16']) {
-    await page.getByRole('combobox', { name: '重播速度' }).click()
+    await page.getByRole('combobox', { name: L('replay.replaySpeed') }).click()
     await page.getByRole('option', { name: speed, exact: true }).click()
     await settle(page)
     const b = await page.evaluate(measureReplayBar)
