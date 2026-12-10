@@ -94,6 +94,32 @@ const scanCommitEmails = (revs, tag) => {
   }
 }
 
+/** git C-quotes a path with unusual bytes ("b/\346\270\254.txt"); returns the plain UTF-8 path. */
+const unquotePath = (raw) => {
+  const s = raw.replace(/\t$/, '') // git ends a name holding a space with a tab, quoted or not
+  if (!s.startsWith('"')) return s
+  const bytes = []
+  for (let i = 1; i < s.length - 1; i++) {
+    if (s[i] !== '\\') {
+      bytes.push(...Buffer.from(s[i]))
+      continue
+    }
+    const n = s[++i]
+    if (/[0-7]/.test(n)) {
+      bytes.push(parseInt(s.slice(i, i + 3), 8))
+      i += 2
+    } else bytes.push({ a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13 }[n] ?? n.charCodeAt(0))
+  }
+  return Buffer.from(bytes).toString('utf8')
+}
+/** The file a `+++ ` diff header names ('' for /dev/null), or null when the line is not a header (a header follows a `--- ` line;
+ * an added line that starts with "++ " does not). */
+const plusPath = (l, prev) => {
+  if (!l.startsWith('+++ ') || !prev.startsWith('--- ')) return null
+  const p = unquotePath(l.slice(4))
+  return p.startsWith('b/') ? p.slice(2) : ''
+}
+
 const SKIP = /\.(png|ico|mp4|ttf|woff2?)$/i
 const git = (...a) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 1 << 30 })
 
@@ -128,11 +154,14 @@ const scanPush = () => {
   scanCommitEmails(revs, 'push')
   for (const m of git('log', '--format=%B%x00', ...revs).split('\0')) scan('commit-message', m, () => 0)
   let file = ''
-  for (const l of git('log', '-p', '-U0', '--no-color', '--format=@@commit %h', ...revs).split('\n')) {
-    if (l.startsWith('+++ b/')) {
-      file = l.slice(6)
-      for (const r of RULES) if (r.tier === 'block' && r.re.test(file)) add(r, `push:${file}`, 0, `(path) ${file}`)
-    } else if (l.startsWith('+') && !l.startsWith('+++') && file && !SKIP.test(file)) scan(`push:${file}`, l.slice(1), () => 0)
+  const lines = git('log', '-p', '-U0', '--no-color', '--format=@@commit %h', ...revs).split('\n')
+  for (const [i, l] of lines.entries()) {
+    const prev = lines[i - 1] ?? ''
+    const header = plusPath(l, prev)
+    if (header !== null) {
+      file = header
+      if (file) for (const r of RULES) if (r.tier === 'block' && r.re.test(file)) add(r, `push:${file}`, 0, `(path) ${file}`)
+    } else if (l.startsWith('+') && file && !SKIP.test(file)) scan(`push:${file}`, l.slice(1), () => 0)
   }
 }
 
@@ -148,9 +177,12 @@ if (history) {
   scanCommitEmails(['HEAD'], 'history') // this checkout's own history: a PR is checked for its commits, other branches by their own PRs
   // Every line ever added on any ref, with the file it went into.
   let file = ''
-  for (const l of git('log', '--all', '-p', '-U0', '--no-color', '--format=@@commit %h').split('\n')) {
-    if (l.startsWith('+++ b/')) file = l.slice(6)
-    else if (l.startsWith('+') && !l.startsWith('+++') && file && !SKIP.test(file))
+  const lines = git('log', '--all', '-p', '-U0', '--no-color', '--format=@@commit %h').split('\n')
+  for (const [i, l] of lines.entries()) {
+    const prev = lines[i - 1] ?? ''
+    const header = plusPath(l, prev)
+    if (header !== null) file = header
+    else if (l.startsWith('+') && file && !SKIP.test(file))
       scan(`history:${file}`, l.slice(1), () => 0)
   }
 }
