@@ -22,6 +22,7 @@ const cards = computed(() => {
   if (has) for (const a of me ? [me] : v.actors) max = Math.max(max, a.maxHit)
   const kinds = has ? hitKindRates(me ? [me] : v.actors) : null
   const rate = (k: 'powerful' | 'rapid' | 'double') => (kinds ? pct(kinds[k]) : '—')
+  const immune = t('meter.immuneHitsNote')
   const big = (n: number) => (has ? { text: compact(n), full: fmt(n) } : { text: '—' })
   return {
     totals: [
@@ -31,10 +32,10 @@ const cards = computed(() => {
       { label: 'DPS', ...big(s?.dps ?? 0), accent: true, spark: 'dps' },
     ] as StatCard[],
     rates: [
-      { label: t('common.critRate'), text: has ? pct(s.crits / s.hits) : '—', spark: 'crit' },
-      { label: t('meter.strongRate'), text: rate('powerful') },
-      { label: t('meter.rapidRate'), text: rate('rapid') },
-      { label: t('meter.doubleRate'), text: rate('double'), sub: t('analysis.inferred'), note: t('meter.doubleRateNote') },
+      { label: t('common.critRate'), text: has ? pct(s.crits / s.hits) : '—', spark: 'crit', note: immune },
+      { label: t('meter.strongRate'), text: rate('powerful'), note: immune },
+      { label: t('meter.rapidRate'), text: rate('rapid'), note: immune },
+      { label: t('meter.doubleRate'), text: rate('double'), sub: t('analysis.inferred'), note: `${t('meter.doubleRateNote')} ${immune}` },
     ] as StatCard[],
   }
 })
