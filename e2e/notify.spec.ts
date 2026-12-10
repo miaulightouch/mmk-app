@@ -162,15 +162,19 @@ test('a notice not delivered somewhere says where, in the list', async ({ page }
   await bell(page).click()
   const list = page.locator('[data-notify-list]')
   await expect(list.locator('[data-undelivered]')).toHaveCount(1)
-  await expect(list.locator('[data-undelivered]')).toHaveText('未送達：手機推播')
+  await expect(list.locator('[data-undelivered]')).toHaveText(
+    L('notify.notDeliveredTo', { channels: L('settings.notify.channelPush') }),
+  )
 })
 
 test('a try that does not reach every channel says which, not as sent', async ({ page }) => {
   await open(page, { viewer: false, notifyFails: ['app'] })
   test.skip(await page.evaluate(() => new URLSearchParams(location.search).has('viewer')), 'the host’s window')
   await page.evaluate(() => (location.hash = '#/settings?tab=notify'))
-  await expect(page.getByRole('heading', { name: '通知' })).toBeVisible()
-  await page.getByRole('button', { name: '試發' }).click()
-  await expect(page.locator('[data-problem]')).toHaveText(/未送達：APP 通知/)
-  await expect(page.getByText('已發出')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: L('common.notifications') })).toBeVisible()
+  await page.getByRole('button', { name: L('settings.notify.test') }).click()
+  await expect(page.locator('[data-problem]')).toContainText(
+    L('notify.notDeliveredTo', { channels: L('settings.notify.channelApp') }),
+  )
+  await expect(page.getByText(L('settings.notify.sent'))).toHaveCount(0)
 })
