@@ -28,6 +28,7 @@ mod rebuild;
 mod region;
 mod replay;
 mod rules;
+mod starter;
 mod sysstat;
 mod tailscale;
 mod texts;
@@ -139,12 +140,18 @@ struct App {
     ext_ui: std::collections::HashMap<String, PathBuf>,
     /// What the game's rules could not work out so far, logged once each (`rules::Drift`).
     drift: Mutex<rules::Drift>,
+    /// Capture is started one start at a time (`start_capture`).
+    starter: starter::Starter,
 }
 
 impl App {
     /// The folder recordings are saved to now.
     fn captures_dir(&self) -> PathBuf {
-        let c = self.config.lock();
+        self.captures_dir_of(&self.config.lock())
+    }
+
+    /// The folder recordings are saved to with the settings `c`.
+    fn captures_dir_of(&self, c: &Config) -> PathBuf {
         if c.capture_dir.is_empty() {
             self.default_captures_dir.clone()
         } else {
@@ -306,9 +313,16 @@ fn change_config(
     if follow != state.region.region {
         log::info(format_args!("service: {} set; starting again", follow));
         update::restart(app);
-    } else if before.restarts_capture(&config)
-        || state.engine.status.lock().state != engine::State::Live
-    {
+    } else {
+        // The recording follows its settings without capture starting again.
+        state.engine.set_recording(recording(state, &config));
+        let restart = before.restarts_capture(&config);
+        if restart {
+            state.starter.changed();
+        }
+        if !restart && state.engine.status.lock().state == engine::State::Live {
+            return Ok(config);
+        }
         let a = app.clone();
         tauri::async_runtime::spawn(async move {
             if let Err(e) = start_live(a.clone()).await {
@@ -425,10 +439,35 @@ fn profile(state: State<'_, App>) -> profile::ProfileInfo {
 /// Start capturing again (after the settings changed: `change_config`).
 async fn start_live(app: AppHandle) -> Result<(), Msg> {
     let a = app.clone();
-    tauri::async_runtime::spawn_blocking(move || begin(&a))
+    tauri::async_runtime::spawn_blocking(move || start_capture(&a))
         .await
         .map_err(Msg::text)?
         .map(|_| ())
+}
+
+/// Where packets are recorded with the settings `c` (`None`: not recorded). Raw packets are kept in dev builds only.
+fn recording(st: &App, c: &Config) -> Option<Recording> {
+    (cfg!(feature = "dev") && c.save_captures).then(|| Recording {
+        dir: st.captures_dir_of(c),
+        keep: c.keep(),
+    })
+}
+
+/// [`begin`], one at a time ([`starter`]): asked while another start runs, it runs once more after that one if the
+/// settings capture uses changed meanwhile, else not at all. Ok(true): capture runs with the settings as they are.
+fn start_capture(app: &AppHandle) -> Result<bool, Msg> {
+    let st = app.state::<App>();
+    match st.starter.run(
+        || st.engine.is_running(),
+        || {
+            let r = begin(app);
+            (matches!(r, Ok(true)), r)
+        },
+    ) {
+        starter::Asked::Ran(r) => r,
+        starter::Asked::Current => Ok(true),
+        starter::Asked::Queued => Ok(false),
+    }
 }
 
 /// Start capturing if the game runs, detecting the adapter unless one was picked by hand.
@@ -477,17 +516,12 @@ fn begin(app: &AppHandle) -> Result<bool, Msg> {
         .device_description
         .clone()
         .unwrap_or_else(|| device.clone());
-    // Raw packets are kept in dev builds only.
-    let record = (cfg!(feature = "dev") && c.save_captures).then(|| Recording {
-        dir: st.captures_dir(),
-        keep: c.keep(),
-    });
+    st.engine.set_recording(recording(&st, &c));
     st.engine.start(
         app.clone(),
         Source::Live {
             device,
             description,
-            record,
         },
         c.port,
     );
@@ -1162,7 +1196,7 @@ fn watch_game(app: AppHandle) {
                 let st = app.state::<App>();
                 if !st.engine.is_running() && st.engine.status.lock().state != engine::State::Error
                 {
-                    if let Err(e) = begin(&app) {
+                    if let Err(e) = start_capture(&app) {
                         crate::log::error(format_args!("replay: cannot start: {e:?}"));
                     }
                 }
@@ -1185,7 +1219,7 @@ fn watch_game(app: AppHandle) {
             }
             let failed = st.engine.status.lock().state == engine::State::Error;
             if up && (started || !failed) && !st.engine.is_running() {
-                if let Err(e) = begin(&app) {
+                if let Err(e) = start_capture(&app) {
                     crate::log::warn(format_args!("capture: {e}"));
                 }
             }
@@ -1451,6 +1485,7 @@ pub fn run() {
                 replays: Default::default(),
                 ext_ui,
                 drift: Default::default(),
+                starter: Default::default(),
             };
             app.manage(st);
             // Only now: requests from pages left open (the app restarting) use the state above.
@@ -1506,6 +1541,33 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every start of capture goes through the starter (`start_capture`), so two never run at once: the game watch
+    /// and a save each starting it was capture starting twice after every save. Whatever calls `begin` by itself,
+    /// or starts the engine outside `begin`, fails here.
+    #[test]
+    fn capture_is_started_only_through_the_starter() {
+        // The code of every file that may start capture, comments and spaces left out.
+        let code = |src: &str| -> String {
+            // Not the tests (these lines name what they look for).
+            let src = src.split("#[cfg(test)]\nmod tests {").next().unwrap_or(src);
+            src.lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .flat_map(|l| l.chars().filter(|c| !c.is_whitespace()))
+                .collect()
+        };
+        let (lib, dev) = (code(include_str!("lib.rs")), code(include_str!("dev.rs")));
+        let n = |needle: &str| lib.matches(needle).count() + dev.matches(needle).count();
+        // `begin(app)` in `start_capture`, the one place it is called.
+        assert_eq!(
+            n("begin("),
+            2,
+            "`fn begin(` and the call in `start_capture`"
+        );
+        assert_eq!(n("letr=begin(app);"), 1);
+        // The engine is started in `begin` only (live, and the dev replay).
+        assert_eq!(n("engine.start("), 2);
+    }
 
     #[test]
     fn the_build_says_its_core_version() {

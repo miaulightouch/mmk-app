@@ -658,6 +658,7 @@ export default {
   'settings.capture.nicDetectHint': 'Detects the network adapter with game traffic.',
   'settings.capture.nicTest': 'Test',
   'settings.capture.noTraffic': 'No game traffic. Enter the game world first.',
+  'settings.capture.restartsOnSave': 'Saving starts capture again: no packets for a few seconds.',
   'settings.capture.title': 'Network capture',
   'settings.capture.traffic': 'Game traffic on: {names}',
   'settings.extensions.empty': 'No extension components.',

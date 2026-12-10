@@ -657,6 +657,7 @@ export default {
   'settings.capture.nicDetectHint': 'ゲームの通信があるネットワークアダプターを自動検出します。',
   'settings.capture.nicTest': 'テスト',
   'settings.capture.noTraffic': 'ゲームの通信がありません。先にゲーム内のワールドに入ってください。',
+  'settings.capture.restartsOnSave': '保存するとパケットの取得をやり直します（数秒止まります）。',
   'settings.capture.title': 'ネットワークキャプチャ',
   'settings.capture.traffic': 'ゲームの通信あり：{names}',
   'settings.extensions.empty': '拡張コンポーネントはありません。',

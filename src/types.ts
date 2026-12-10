@@ -2830,6 +2830,9 @@ export const DEFAULT_CONFIG: Config = {
   },
 }
 
+/** The settings whose change starts capture again when saved (`config::Setting::restarts_capture`). */
+export const RESTARTS_CAPTURE: readonly (keyof Config)[] = ['device', 'deviceManual', 'port']
+
 /** Display preferences until the app has some (`units` aside: until chosen, the UI follows the language's). */
 export const DEFAULT_PREFS: Prefs = {
   showPets: true,

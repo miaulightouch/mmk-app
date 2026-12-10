@@ -14,7 +14,7 @@ import ChannelButtons from '@/components/ChannelButtons.vue'
 import Select from '@/components/ui/Select.vue'
 import Toggle from '@/components/ui/Toggle.vue'
 import { api, readOnly } from '@/lib/backend'
-import type { DevReplayInfo, RegionInfo } from '@/types'
+import { RESTARTS_CAPTURE, type DevReplayInfo, type RegionInfo } from '@/types'
 import type { Units } from '@/lib/format'
 import { useWide } from '@/lib/media'
 import { useQueryTab, type SettingsTab } from '@/lib/settingsTabs'
@@ -29,6 +29,7 @@ import type { Channel, Config, DeviceInfo } from '@/types'
 import { host, N, t, type LangPref } from '@/lib/i18n'
 import { useLanguage } from '@/lib/language'
 import { report } from '@/lib/report'
+import { changed } from '@/lib/changed'
 
 const app = useAppStore()
 const meter = useMeterStore()
@@ -190,44 +191,56 @@ async function detect() {
 const or = (v: unknown, prev: number) => Number(v) || prev
 const atLeast1 = (v: unknown, prev: number) => Math.max(1, Math.round(or(v, prev)))
 
+/** The app's settings as saving the form `f` keeps them (the app's settings now: `c`). */
+function toSave(f: Form, c: Config): Config {
+  const { showPets, smoothSecs, units, foldPets, hideSmall, hideMembershipMissions, ...cfg } = f
+  const base = filledFrom ?? c
+  const picked = cfg.device || null
+  return {
+    ...cfg,
+    // Kept at once, not with the form (the side menu changes it too).
+    language: readOnly() ? cfg.language : c.language,
+    // None picked: the adapter found last stays (detected again when the game starts); a viewer is not shown it
+    // and leaves it as it is.
+    device: picked ?? (base.deviceManual ? null : base.device),
+    deviceManual: readOnly() ? base.deviceManual : !!picked,
+    deviceDescription: picked
+      ? devices.value.find((d) => d.name === picked)?.description || null
+      : base.deviceManual
+        ? null
+        : base.deviceDescription,
+    port: or(cfg.port, c.port),
+    idleSecs: or(cfg.idleSecs, c.idleSecs),
+    chartActors: Math.min(32, atLeast1(cfg.chartActors, c.chartActors)),
+    historyDays: atLeast1(cfg.historyDays, c.historyDays),
+    recordFields: !!cfg.recordFields,
+    captureDays: atLeast1(cfg.captureDays, c.captureDays),
+    captureCount: atLeast1(cfg.captureCount, c.captureCount),
+    captureDir: (cfg.captureDir ?? '').trim(),
+    webPort: Math.min(65535, Math.max(1024, Math.round(or(cfg.webPort, c.webPort)))),
+  }
+}
+
+/** Saving now starts capture again (a setting of what is captured changed): said beside the button before saving. */
+const restartsCapture = computed(() => {
+  const f = form.value
+  const c = app.config
+  if (!f || !c || !filledFrom) return false
+  const sent = changed(filledFrom, toSave(f, c))
+  return RESTARTS_CAPTURE.some((k) => k in sent)
+})
+
 async function save() {
   const f = form.value
   const c = app.config
   if (!f || !c) return
-  const { showPets, smoothSecs, units, foldPets, hideSmall, hideMembershipMissions, ...cfg } = f
-  const base = filledFrom ?? c
-  const picked = cfg.device || null
-  const chartActors = Math.min(32, atLeast1(cfg.chartActors, c.chartActors))
-  const restep = cfg.chartStep !== c.chartStep || chartActors !== c.chartActors
+  const { showPets, smoothSecs, units, foldPets, hideSmall, hideMembershipMissions } = f
+  const next = toSave(f, c)
+  const restep = f.chartStep !== c.chartStep || next.chartActors !== c.chartActors
   error.value = ''
   try {
     await prefs.setPrefs({ showPets, smoothSecs, units, foldPets, hideSmall, hideMembershipMissions })
-    await app.saveConfig(
-      {
-        ...cfg,
-        // Kept at once, not with the form (the side menu changes it too).
-        language: readOnly() ? cfg.language : c.language,
-        // None picked: the adapter found last stays (detected again when the game starts); a viewer is not shown it
-        // and leaves it as it is.
-        device: picked ?? (base.deviceManual ? null : base.device),
-        deviceManual: readOnly() ? base.deviceManual : !!picked,
-        deviceDescription: picked
-          ? devices.value.find((d) => d.name === picked)?.description || null
-          : base.deviceManual
-            ? null
-            : base.deviceDescription,
-        port: or(cfg.port, c.port),
-        idleSecs: or(cfg.idleSecs, c.idleSecs),
-        chartActors,
-        historyDays: atLeast1(cfg.historyDays, c.historyDays),
-        recordFields: !!cfg.recordFields,
-        captureDays: atLeast1(cfg.captureDays, c.captureDays),
-        captureCount: atLeast1(cfg.captureCount, c.captureCount),
-        captureDir: (cfg.captureDir ?? '').trim(),
-        webPort: Math.min(65535, Math.max(1024, Math.round(or(cfg.webPort, c.webPort)))),
-      },
-      filledFrom,
-    )
+    await app.saveConfig(next, filledFrom)
     if (restep) await meter.refresh()
   } catch (e) {
     error.value = t('settings.general.saveFailed', { e: host(e) })
@@ -880,6 +893,9 @@ onMounted(async () => {
       <!-- With the admin key: back to this device's own settings. -->
       <ModeSwitch v-if="remote && app.admin" />
       <p v-if="error" role="alert" flex-1 min-w-0 text-xs text-bad wrap-anywhere>{{ error }}</p>
+      <p v-else-if="restartsCapture" role="status" flex-1 min-w-0 text-xs text-muted text-right>
+        {{ t('settings.capture.restartsOnSave') }}
+      </p>
       <p v-else role="status" flex-1 min-w-0 text-xs text-good text-right>{{ saved ? t('settings.general.saved') : '' }}</p>
     </template>
     <template #actions>

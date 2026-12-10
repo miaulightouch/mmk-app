@@ -654,6 +654,7 @@ const zhTW = {
   'settings.capture.nicDetectHint': '自動偵測有遊戲流量的網路卡。',
   'settings.capture.nicTest': '測試',
   'settings.capture.noTraffic': '沒有遊戲流量，請先進入遊戲世界。',
+  'settings.capture.restartsOnSave': '儲存後會重新開始擷取封包，中間停幾秒。',
   'settings.capture.title': '網路擷取',
   'settings.capture.traffic': '有遊戲流量：{names}',
   'settings.extensions.empty': '沒有擴充元件。',
