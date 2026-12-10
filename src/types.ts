@@ -1027,7 +1027,7 @@ export type GameNames = {
    */
   buffs: { [key in number]: string }
   /**
-   * Status effects the game does not show (`GameData.hidden_buffs`), by key.
+   * Status effects whose icon the game hides (`GameData.hidden_buffs`), by key.
    */
   hiddenBuffs: Array<number>
   /**
