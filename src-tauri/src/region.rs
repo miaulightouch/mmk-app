@@ -27,7 +27,7 @@ const APP_IDS: [(&str, &str); 2] = [("tw", "59826"), ("jp", "2943")];
 /// (`59826-obd-manifest`, `obd-manifest-2943`).
 pub fn of_folder(dir: &Path) -> Option<&'static str> {
     for d in [Some(dir), dir.parent()].into_iter().flatten() {
-        let Some(rd) = crate::fs::read_dir("region", &d) else {
+        let Some(rd) = crate::fs::read_dir("region", d) else {
             continue;
         };
         for e in rd.flatten() {

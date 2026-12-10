@@ -511,7 +511,9 @@ mod records {
         live.keep_hits();
         live.set_recording(true);
         run(&mut live, &session());
-        let mut files: Vec<(u32, f64, Vec<u8>, Vec<u8>, bool)> = vec![];
+        // Each recording as it is written: id, start, snapshot, events, closed.
+        type File = (u32, f64, Vec<u8>, Vec<u8>, bool);
+        let mut files: Vec<File> = vec![];
         for o in live.take_records() {
             match o {
                 Out::Open {

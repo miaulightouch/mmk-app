@@ -973,27 +973,28 @@ mod tests {
     use crate::progress::{ArbeitBoardState, ArbeitJobState, QuestObjectiveState};
 
     fn names() -> GameNames {
-        let mut n = GameNames::default();
-        n.npcs = [
-            ("Duncan", "鄧肯"),
-            ("Cat_Black", "黑貓"),
-            ("Bird_A", "小鳥"),
-            ("Bird_B", "小鳥"),
-            ("Twin_A", "甲"),
-            ("Twin_B", "乙"),
-        ]
-        .into_iter()
-        .map(|(a, b)| (a.to_string(), b.to_string()))
-        .collect();
-        n.quest_words = [
-            ("world,Tir", "堤爾"),
-            ("fakeitem,Q_Gem", "小珠子"),
-            ("item,Rune_X", "符文：%RuneTier, Season01, 8% 碎片"),
-        ]
-        .into_iter()
-        .map(|(a, b)| (a.to_string(), b.to_string()))
-        .collect();
-        n
+        GameNames {
+            npcs: [
+                ("Duncan", "鄧肯"),
+                ("Cat_Black", "黑貓"),
+                ("Bird_A", "小鳥"),
+                ("Bird_B", "小鳥"),
+                ("Twin_A", "甲"),
+                ("Twin_B", "乙"),
+            ]
+            .into_iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect(),
+            quest_words: [
+                ("world,Tir", "堤爾"),
+                ("fakeitem,Q_Gem", "小珠子"),
+                ("item,Rune_X", "符文：%RuneTier, Season01, 8% 碎片"),
+            ]
+            .into_iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect(),
+            ..GameNames::default()
+        }
     }
 
     fn t(s: &str) -> Piece {
