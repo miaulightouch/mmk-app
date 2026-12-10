@@ -97,32 +97,35 @@ export function useBarterNeeds(char: Ref<CharacterProgress | undefined>) {
       pickOf,
       (r) => r.start <= nowSec,
     )
-    const baseNeeds = [...out.total].map(([k, total]) => {
-      const n = itemNeed(k, total, heldIn(byKey.value, k))
-      n.missing = out.base.get(k) ?? 0
+    // One flat list, like the materials as they are: each item to make (short by what of it is not held) and each
+    // base material, in the order the products ask for them, then the ones met on the way down.
+    // An item both made and taken as it is (a loop leads back to it) counts both.
+    const row = (k: number): Need | undefined => {
+      const m = out.made.get(k)
+      const total = out.total.get(k)
+      if (!m && total === undefined) return undefined
+      const n = itemNeed(k, (m?.need ?? 0) + (total ?? 0), heldIn(byKey.value, k))
+      n.missing = (m?.short ?? 0) + (out.base.get(k) ?? 0)
       return n
-    })
-    return { out, baseNeeds }
+    }
+    const keys = [...new Set([...want.keys(), ...out.made.keys(), ...out.total.keys()])]
+    const rows = keys.flatMap((k) => row(k) ?? [])
+    return { out, rows }
   })
   const wanted = computed<Need[]>(() => {
     const t = taken.value
     if (!t) return direct.value
-    return [...direct.value.filter((n) => n.kind !== 'item'), ...t.baseNeeds]
+    return [...direct.value.filter((n) => n.kind !== 'item'), ...t.rows]
   })
-  /** The items made on the way (when taken apart): how many times, what it comes to, and how many ways there are. */
-  const made = computed(() =>
-    [...(taken.value?.out.made ?? [])].map(([key, m]) => {
-      const info = names.names.items[key]
-      const ways = recipes.value[key]?.length ?? 1
-      return {
-        key,
-        name: info?.name || t('items.itemLabel', { key }),
-        icon: info?.icon ?? '',
-        ...m,
-        ways,
-        pick: Math.min(pickOf(key), ways - 1),
-      }
-    }),
+  /** The items to make (when taken apart), by key: how many ways there are and which is used. */
+  const made = computed(
+    () =>
+      new Map(
+        [...(taken.value?.out.made.keys() ?? [])].map((key) => {
+          const ways = recipes.value[key]?.length ?? 1
+          return [key, { ways, pick: Math.min(pickOf(key), ways - 1) }] as const
+        }),
+      ),
   )
   /** Take the next recipe of an item made in more than one way (kept by what it is, not by its place). */
   function nextRecipe(key: number) {

@@ -15,6 +15,14 @@ fn tables() -> &'static HashMap<String, Table> {
     })
 }
 
+/// The languages the UI is shown in (their codes: `zh-TW`, `ja`, `en`), as the locale files have them. An extension's
+/// texts must be in each (mmk_ext::host::Host::load).
+pub fn languages() -> Vec<String> {
+    let mut l: Vec<String> = tables().keys().cloned().collect();
+    l.sort();
+    l
+}
+
 /// A key with no text is a bug (the tests keep it out), but it must not break a notice or the tray: the key shows in
 /// its place, and the log says so once per key.
 fn missing(key: &str, code: &str) {

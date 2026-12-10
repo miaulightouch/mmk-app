@@ -1,5 +1,5 @@
 // Made-up daily and weekly missions for the dev server and the e2e tests (src/dev/fixture.ts) (titles are not the game's).
-import type { BarterProduct, BarterShop, GameNames, MissionInfo, Progress } from '@/types'
+import type { BarterProduct, BarterShop, GameNames, MissionEntry, Progress } from '@/types'
 
 const DAILY = [
   '擊敗怪物',
@@ -28,7 +28,7 @@ const WEEKLY = [
   '升級',
 ]
 
-export const SAMPLE_MISSIONS: Record<number, MissionInfo> = Object.fromEntries(
+export const SAMPLE_MISSIONS: Record<number, MissionEntry> = Object.fromEntries(
   [
     ...DAILY.map((t, i) => [101 + i, t, 1 + (i % 4) * 2] as const),
     ...WEEKLY.map((t, i) => [201 + i, t, 3 + (i % 3) * 5] as const),
@@ -200,8 +200,8 @@ export function sampleProgress(now = Date.now() / 1000): Progress {
             {
               instance: 14,
               quest: 1104,
-              kind: 'lowMain',
-              name: 'LowMain_Done',
+              kind: 'subMain',
+              name: 'SubMain_Done',
               title: '每週目標丁',
               description: '',
               npc: '',
@@ -290,21 +290,21 @@ export const SAMPLE_SOCKETABLES: GameNames['socketables'] = {
     name: '樣本寶石甲',
     icon: '',
     rune: false,
-    rarity: null,
+    rarity: 'unknown',
     effects: [{ text: '傷害 +2%', kind: 'damage', value: 0.02 }],
   },
   900102: {
     name: '樣本寶石乙',
     icon: '',
     rune: false,
-    rarity: null,
+    rarity: 'unknown',
     effects: [{ text: '傷害 +5%', kind: 'damage', value: 0.05 }],
   },
   900103: {
     name: '樣本寶石丙',
     icon: '',
     rune: false,
-    rarity: null,
+    rarity: 'unknown',
     effects: [
       { text: '暴擊率 +10%', kind: 'critRate', value: 0.1 },
       { text: '冷卻時間 −3%', kind: 'text', value: 0 },
@@ -314,7 +314,7 @@ export const SAMPLE_SOCKETABLES: GameNames['socketables'] = {
     name: '樣本符文',
     icon: '',
     rune: true,
-    rarity: null,
+    rarity: 'unknown',
     effects: [{ text: '攻擊力 +4%', kind: 'attack', value: 0.04 }],
   },
 }
@@ -560,13 +560,12 @@ export function rulesInput() {
       missions: SAMPLE_MISSIONS,
       barterShops: SAMPLE_BARTER_SHOPS,
       npcs: SAMPLE_RECORD_NAMES.npcs,
-      questWords: {},
       questCategories: SAMPLE_RECORD_NAMES.questCategories,
       arbeits: SAMPLE_RECORD_NAMES.arbeits as GameNames['arbeits'],
       arbeitRenewMinutes: SAMPLE_RECORD_NAMES.arbeitRenewMinutes,
     } satisfies Pick<
       GameNames,
-      'missions' | 'barterShops' | 'npcs' | 'questWords' | 'questCategories' | 'arbeits' | 'arbeitRenewMinutes'
+      'missions' | 'barterShops' | 'npcs' | 'questCategories' | 'arbeits' | 'arbeitRenewMinutes'
     >,
   }
 }

@@ -16,7 +16,7 @@ import type {
   QuestStatus,
 } from '@/types'
 
-export type QuestObjective = { text: string; count: number; goal: number; done: boolean }
+export type QuestGoal = { text: string; count: number; goal: number; done: boolean }
 
 export type { QuestPhase }
 /** Where a quest or a job is, in the words of the client's quest log (`ready` is ours: the client's has none). */
@@ -45,7 +45,7 @@ export type QuestRow = {
   /** The line under the title: who gives it, and where it is at. */
   sub: string
   status: QuestStatus
-  objectives: QuestObjective[]
+  objectives: QuestGoal[]
   /** When it must be done by (Unix seconds; 0: no limit or not accepted). */
   deadline: number
   /** Past its deadline, as of now. */
@@ -74,7 +74,7 @@ export type QuestSection = { key: QuestStatus; title: Key; rows: QuestRow[] }
 const GROUP: Record<QuestStatus, Key> = { accepted: N('quests.progress'), open: N('quests.notAccepted'), done: N('common.done') }
 const ORDER: QuestStatus[] = ['accepted', 'open', 'done']
 /** The game's own order of the kinds: the main story first. */
-const KIND: Record<QuestKind, number> = { main: 0, lowMain: 1, side: 2, event: 3, unknown: 4 }
+const KIND: Record<QuestKind, number> = { main: 0, subMain: 1, side: 2, event: 3, unknown: 4 }
 
 function row(q: QuestNow): QuestRow {
   return {

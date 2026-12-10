@@ -29,6 +29,15 @@ pub struct Roster {
 }
 
 impl Roster {
+    /// `id` is our own character, or a pet of it.
+    pub fn is_ours(&self, id: u64) -> bool {
+        self.self_ids.contains(&id)
+            || self
+                .pets
+                .get(&id)
+                .is_some_and(|(owner, _)| self.self_ids.contains(owner))
+    }
+
     /// What the core now knows about an entity: all it knows, so what it leaves out is not known.
     pub(crate) fn learn(&mut self, a: &v1::Actor) {
         if a.kind == ActorKind::Self_ as i32 {

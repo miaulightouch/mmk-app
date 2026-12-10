@@ -169,7 +169,7 @@ impl Fights {
         if !self.rec.as_ref().is_some_and(|r| r.is_open(f.id)) {
             return;
         }
-        let live = |t: f64| !f.is_empty() && t - f.last <= self.idle;
+        let live = |t: f64| !f.is_empty() && t - f.active <= self.idle;
         let in_fight = |id: &u64| {
             f.actors.contains_key(id) || f.actors.values().any(|a| a.targets.contains_key(id))
         };
@@ -208,11 +208,12 @@ impl Fights {
                 | Kind::Character(_)
                 | Kind::SelfIdentity(_)
                 | Kind::Positions(_)
-                | Kind::PartyMembers(_)
+                | Kind::PartyRoster(_)
                 | Kind::MapObject(_)
                 | Kind::MapObjectGone(_)
                 | Kind::PlaceSeen(_)
-                | Kind::PositionGone(_),
+                | Kind::PositionGone(_)
+                | Kind::CoreReset(_),
             )
             | None => false,
         };
@@ -240,11 +241,12 @@ pub fn time(e: &v1::Event) -> Option<f64> {
         Kind::Character(x) => x.t,
         Kind::SelfIdentity(x) => x.t,
         Kind::Positions(x) => x.t,
-        Kind::PartyMembers(x) => x.t,
+        Kind::PartyRoster(x) => x.t,
         Kind::MapObject(x) => x.t,
         Kind::MapObjectGone(x) => x.t,
         Kind::PlaceSeen(x) => x.t,
         Kind::PositionGone(x) => x.t,
+        Kind::CoreReset(x) => x.t,
         Kind::Status(_)
         | Kind::HitCorrected(_)
         | Kind::SkillGrades(_)
