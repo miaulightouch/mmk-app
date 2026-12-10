@@ -7,7 +7,7 @@ import { computed, onMounted, ref } from 'vue'
 import AlteringSlot from '@/components/altering/AlteringSlot.vue'
 import PageMeta from '@/components/PageMeta.vue'
 import Icon from '@/components/Icon.vue'
-import IconImg from '@/components/IconImg.vue'
+import IconOrSlot from '@/components/IconOrSlot.vue'
 import { clock, facilities, facilityIconName, facilityName as nameOf } from '@/lib/altering'
 import { iconUrl } from '@/lib/backend'
 import { t } from '@/lib/i18n'
@@ -29,7 +29,7 @@ const altering = computed(() => char.value?.records?.altering ?? null)
 const board = computed(() => altering.value && facilities(altering.value, names.names, now.value))
 
 const facilityName = (f: AlteringFacility) => nameOf(names.names, f)
-// The facility's own icon, where the game data names one and it loads (`IconImg`); none else (no stand-in).
+// The facility's own icon, where the game data names one and it loads (`IconOrSlot`); none else (no stand-in).
 const facilityIcon = (f: AlteringFacility) => {
   const n = facilityIconName(names.names, f)
   return names.iconsReady && n ? iconUrl('facility', n) : ''
@@ -82,7 +82,7 @@ const updated = computed(() => {
             :data-idle="f.works.length ? undefined : true"
           >
             <header flex items-center gap-2 px-3 pt-2 pb-1>
-              <IconImg
+              <IconOrSlot
                 :src="facilityIcon(f.facility)"
                 size-6
                 shrink-0

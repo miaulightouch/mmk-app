@@ -7,7 +7,7 @@
 
 use mmk_proto::v1;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// What a status effect changes about a hit ([v1::BuffParam]).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -265,6 +265,22 @@ pub struct CalcStep {
     pub sources: Vec<CalcSource>,
 }
 
+/// A known gap in a hit's working out. The UI says it in its language (`analysis.gap*`); only the core's own notes
+/// come as text.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum CalcGap {
+    /// The skill has more than one coefficient; the first is taken.
+    ManyCoefs,
+    /// The skill's enhancement grade is not in its table: ×1 taken.
+    GradeNotInTable { grade: u32 },
+    /// The skill's enhancement grade is not known: ×1 taken.
+    GradeUnknown,
+    /// A note of the core's rules (a skill's, a hit flag's or a measured case's), as the core gives it.
+    Note { note: String },
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -288,8 +304,8 @@ pub struct HitCalc {
     pub target: Option<f64>,
     /// actual / (predicted × target): what is left, the game's ±variance included.
     pub rest: f64,
-    /// Known gaps, in words.
-    pub missing: Vec<String>,
+    /// Known gaps.
+    pub missing: Vec<CalcGap>,
     /// The measured case the hit fits, (skill, case, scale): it learns a target factor of its own. Its kind's
     /// factor counts it as actual / (predicted / scale), what it would come to without the case (its factor, and
     /// the defence step it skips).
@@ -334,8 +350,8 @@ pub(crate) struct HitIn<'a> {
     /// Defence power of the target.
     pub defence: Option<u64>,
     /// Enhancement grades of our skills, and the skill buttons (by skill key) to find a grade by.
-    pub grades: &'a HashMap<u32, u32>,
-    pub slots: &'a HashMap<u32, String>,
+    pub grades: &'a BTreeMap<u32, u32>,
+    pub slots: &'a BTreeMap<u32, String>,
     /// Effects on the attacker and on the target: (status effect key, stacks), each key once.
     pub on_self: &'a [(u32, u32)],
     pub on_target: &'a [(u32, u32)],
@@ -347,7 +363,7 @@ pub(crate) struct HitIn<'a> {
 /// something it needs is not known (attack power, skill coefficient).
 pub(crate) fn work_out(d: &CalcData, h: &HitIn, actual: u64) -> Option<HitCalc> {
     let attack = h.attack? as f64;
-    let mut missing: Vec<String> = vec![];
+    let mut missing: Vec<CalcGap> = vec![];
     let execute = h.flags & flag::KILLED != 0 && d.rules.ignores_defence_on_kill.contains(&h.skill);
     // The coefficient as the core resolved it (it may combine rows of the tables).
     let by_flags = d
@@ -360,7 +376,7 @@ pub(crate) fn work_out(d: &CalcData, h: &HitIn, actual: u64) -> Option<HitCalc> 
         None => {
             let coefs = d.coefs.get(&h.skill)?;
             if coefs.len() > 1 {
-                missing.push("技能有多個係數，取第一個".into());
+                missing.push(CalcGap::ManyCoefs);
             }
             *coefs.first()?
         }
@@ -368,7 +384,8 @@ pub(crate) fn work_out(d: &CalcData, h: &HitIn, actual: u64) -> Option<HitCalc> 
     if coef <= 0.0 {
         return None;
     }
-    missing.extend(d.rules.skill_notes.get(&h.skill).cloned());
+    let note = |note: &String| CalcGap::Note { note: note.clone() };
+    missing.extend(d.rules.skill_notes.get(&h.skill).map(note));
     missing.extend(
         d.rules
             .flag_notes
@@ -376,7 +393,7 @@ pub(crate) fn work_out(d: &CalcData, h: &HitIn, actual: u64) -> Option<HitCalc> 
             .filter(|(bit, _)| {
                 *bit < 64 && h.flags >> bit & 1 != 0 && !(execute && 1 << bit == flag::KILLED)
             })
-            .map(|(_, note)| note.clone()),
+            .map(|(_, n)| note(n)),
     );
     let root = d.rules.enhance_as.get(&h.skill).copied().unwrap_or(h.skill);
     let enhance = match d.enhance.get(&root) {
@@ -387,12 +404,12 @@ pub(crate) fn work_out(d: &CalcData, h: &HitIn, actual: u64) -> Option<HitCalc> 
             Some(g) => match by.get(&g) {
                 Some(&m) => m,
                 None => {
-                    missing.push(format!("強化等級 {g} 不在表中，以 ×1 計"));
+                    missing.push(CalcGap::GradeNotInTable { grade: g });
                     1.0
                 }
             },
             None => {
-                missing.push("強化等級未知，以 ×1 計".into());
+                missing.push(CalcGap::GradeUnknown);
                 1.0
             }
         },
@@ -532,7 +549,7 @@ pub(crate) fn work_out(d: &CalcData, h: &HitIn, actual: u64) -> Option<HitCalc> 
             sources,
         });
         if !m.note.is_empty() {
-            missing.push(m.note.clone());
+            missing.push(note(&m.note));
         }
         own = Some((h.skill, i, m.factor));
     }
@@ -827,8 +844,8 @@ mod tests {
     #[test]
     fn a_hit_as_a_receipt() {
         let d = data();
-        let grades = HashMap::from([(9, 20)]);
-        let slots = HashMap::from([(7, "4".to_string()), (9, "4".to_string())]);
+        let grades = BTreeMap::from([(9, 20)]);
+        let slots = BTreeMap::from([(7, "4".to_string()), (9, "4".to_string())]);
         let h = HitIn {
             skill: 7,
             flags: flag::CRITICAL,
@@ -882,7 +899,7 @@ mod tests {
         d.rules.ignores_defence_on_kill.insert(KILLER);
         d.rules.skill_notes.insert(KILLER, "note A".into());
         d.rules.flag_notes = vec![(flag::KILLED.trailing_zeros(), "note K".into())];
-        let (none, no_slots) = (HashMap::new(), HashMap::new());
+        let (none, no_slots) = (BTreeMap::new(), BTreeMap::new());
         let hit = |skill, flags| HitIn {
             skill,
             flags,
@@ -898,7 +915,12 @@ mod tests {
         let plain = work_out(&d, &hit(KILLER, 0), 9000).unwrap();
         assert_eq!(
             (plain.coef, plain.missing.as_slice()),
-            (0.75, &["note A".to_string()][..])
+            (
+                0.75,
+                &[CalcGap::Note {
+                    note: "note A".into()
+                }][..]
+            )
         );
         // A killing hit of a listed skill: the standard defence factor is taken back out; the killing flag's note
         // is not for it.
@@ -907,7 +929,12 @@ mod tests {
             kill.steps.last().map(|s| (s.kind, s.factor)),
             Some((StepKind::Execute, 2.0))
         );
-        assert_eq!(kill.missing, vec!["note A".to_string()]);
+        assert_eq!(
+            kill.missing,
+            vec![CalcGap::Note {
+                note: "note A".into()
+            }]
+        );
         let (a, n) = (flag::RAPID, flag::COUNTER);
         // A coefficient by kind of hit: the first case whose flags the hit all has, else the skill's own.
         d.rules
@@ -921,7 +948,12 @@ mod tests {
         // Another skill's killing hit is an ordinary hit (with the flag's note).
         let other = work_out(&d, &hit(8, flag::KILLED), 9000).unwrap();
         assert!(other.steps.iter().all(|s| s.kind != StepKind::Execute));
-        assert_eq!(other.missing, vec!["note K".to_string()]);
+        assert_eq!(
+            other.missing,
+            vec![CalcGap::Note {
+                note: "note K".into()
+            }]
+        );
         // With the target's defence known: no execute step and no defence step for the killing hit.
         let d = with_armor(d);
         let def = |skill, flags| HitIn {
@@ -942,7 +974,7 @@ mod tests {
     fn without_the_cores_rules_no_rule_applies() {
         let mut d = data();
         d.rules = Rules::default();
-        let (none, no_slots) = (HashMap::new(), HashMap::new());
+        let (none, no_slots) = (BTreeMap::new(), BTreeMap::new());
         let h = HitIn {
             skill: 7,
             flags: flag::CRITICAL | flag::RAPID | flag::KILLED,
@@ -1005,7 +1037,7 @@ mod tests {
                 largest_only: false,
             }],
         );
-        let (g, sl) = (HashMap::new(), HashMap::new());
+        let (g, sl) = (BTreeMap::new(), BTreeMap::new());
         let h = HitIn {
             skill: 7,
             flags: flag::RAPID,
@@ -1047,8 +1079,8 @@ mod tests {
         d.coefs.insert(field, vec![1.0]);
         d.enhance.insert(parent, HashMap::from([(20, 1.5)]));
         d.rules.enhance_as.insert(field, parent);
-        let grades = HashMap::from([(parent, 20)]);
-        let sl = HashMap::new();
+        let grades = BTreeMap::from([(parent, 20)]);
+        let sl = BTreeMap::new();
         let h = HitIn {
             skill: field,
             flags: 0,
@@ -1067,7 +1099,7 @@ mod tests {
     fn a_skills_own_bonus() {
         let mut d = data();
         d.coefs.insert(40, vec![6.0]);
-        let (none, no_slots) = (HashMap::new(), HashMap::new());
+        let (none, no_slots) = (BTreeMap::new(), BTreeMap::new());
         let hit = |flags| HitIn {
             skill: 40,
             flags,
@@ -1096,8 +1128,8 @@ mod tests {
     #[test]
     fn grade_by_button_and_unknown() {
         let d = data();
-        let grades = HashMap::from([(9, 20)]);
-        let slots = HashMap::from([(7, "4".to_string()), (9, "4".to_string())]);
+        let grades = BTreeMap::from([(9, 20)]);
+        let slots = BTreeMap::from([(7, "4".to_string()), (9, "4".to_string())]);
         let h = HitIn {
             skill: 7,
             flags: 0,
@@ -1110,10 +1142,27 @@ mod tests {
             fresh: &[],
         };
         assert_eq!(work_out(&d, &h, 1).unwrap().enhance, 1.5);
-        let none = HashMap::new();
+        let none = BTreeMap::new();
         let c = work_out(&d, &HitIn { grades: &none, ..h }, 1).unwrap();
         assert_eq!(c.enhance, 1.0);
-        assert_eq!(c.missing, vec!["強化等級未知，以 ×1 計".to_string()]);
+        assert_eq!(c.missing, vec![CalcGap::GradeUnknown]);
+        // A grade its table does not have; a skill with two coefficients.
+        let g5 = BTreeMap::from([(9, 5)]);
+        let c = work_out(&d, &HitIn { grades: &g5, ..h }, 1).unwrap();
+        assert_eq!(
+            (c.enhance, c.missing),
+            (1.0, vec![CalcGap::GradeNotInTable { grade: 5 }])
+        );
+        let mut two = data();
+        two.coefs.insert(7, vec![2.0, 3.0]);
+        let c = work_out(&two, &h, 1).unwrap();
+        assert_eq!((c.coef, c.missing), (2.0, vec![CalcGap::ManyCoefs]));
+        // As the UI gets them.
+        assert_eq!(
+            serde_json::to_string(&[CalcGap::GradeNotInTable { grade: 5 }, CalcGap::ManyCoefs])
+                .unwrap(),
+            r#"[{"kind":"gradeNotInTable","grade":5},{"kind":"manyCoefs"}]"#
+        );
     }
 
     #[test]
@@ -1203,7 +1252,7 @@ mod tests {
             ..Default::default()
         };
         d.rules.measured.insert(7, vec![marked, plain]);
-        let (none, no_slots) = (HashMap::new(), HashMap::new());
+        let (none, no_slots) = (BTreeMap::new(), BTreeMap::new());
         let hit = |flags, on_target| HitIn {
             skill: 7,
             flags,
@@ -1231,7 +1280,9 @@ mod tests {
         );
         let c = work_out(&d, &hit(flag::MULTI_HIT, &under), 1).unwrap();
         assert_eq!(case(&c), (Some((1.2, true, 0)), Some((7, 1, 1.2))));
-        assert!(c.missing.contains(&"實測".to_string()));
+        assert!(c.missing.contains(&CalcGap::Note {
+            note: "實測".into()
+        }));
         assert_eq!(
             case(&work_out(&data(), &hit(0, &under), 1).unwrap()),
             (None, None)
