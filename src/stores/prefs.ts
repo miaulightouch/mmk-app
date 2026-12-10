@@ -51,12 +51,12 @@ export const usePrefsStore = defineStore('prefs', () => {
   })
   function applyPrefs(p: Prefs) {
     showPets.value = p.showPets
-    smoothSecs.value = Math.max(MIN_SMOOTH, p.smoothSecs || 1)
+    smoothSecs.value = Math.max(MIN_SMOOTH, p.smoothSecs)
     selfNames.value = p.selfNames
     foldPets.value = p.foldPets
     hideSmall.value = p.hideSmall
-    hideMembershipMissions.value = !!p.hideMembershipMissions
-    hiddenMoneys.value = p.hiddenMoneys ?? []
+    hideMembershipMissions.value = p.hideMembershipMissions
+    hiddenMoneys.value = p.hiddenMoneys
     // A change of units is a choice; carrying the language's own along is not.
     const next = p.units === 'en' ? 'en' : 'cjk'
     if (chosen() || next !== units.value) storedUnits.value = next
