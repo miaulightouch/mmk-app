@@ -3,6 +3,7 @@
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { loadPage, makeHost, useExtensions } from '@/lib/extensions'
 import { host as hostText, t } from '@/lib/i18n'
+import { report } from '@/lib/report'
 
 const props = defineProps<{ id: string; page: string }>()
 const list = useExtensions()
@@ -15,7 +16,7 @@ function close() {
   try {
     cleanup?.()
   } catch (e) {
-    console.error(e)
+    report('extension cleanup')(e)
   }
   cleanup = null
   if (el.value) el.value.replaceChildren()

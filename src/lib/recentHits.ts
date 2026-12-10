@@ -2,6 +2,7 @@
 // a change of gear would have done to them. Read when asked, once per set of fights.
 import { api } from '@/lib/backend'
 import type { HitView } from '@/types'
+import { report } from '@/lib/report'
 
 /** How many of the latest saved fights are read. */
 export const RECENT_FIGHTS = 10
@@ -22,8 +23,9 @@ export async function recentOwnHits(limit = RECENT_FIGHTS): Promise<{ hits: HitV
       const log = await api.fightHits(f.id, who)
       hits.push(...log.hits.filter((h) => who.includes(h.src)))
       fights++
-    } catch {
-      // A fight whose record has no hits of ours (or is gone): left out.
+    } catch (e) {
+      // A fight whose record cannot be read (gone, or broken): left out, and said.
+      report(`recentOwnHits ${f.id}`)(e)
     }
   }
   return { hits, fights }

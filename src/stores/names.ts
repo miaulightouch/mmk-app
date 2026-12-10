@@ -97,16 +97,17 @@ export const useNamesStore = defineStore('names', () => {
   const jobName = (a: ActorView) =>
     a.job != null ? names.value.jobs[a.job] || undefined : a.companion != null ? t('common.npc') : a.pet ? t('common.pet') : undefined
   const buffName = (key: number) => names.value.buffs[key] || t('common.effectLabel', { key })
-  /** Status effects the game does not show, as a set (kept out of what was on a target). */
+  /** Status effects whose icon the game hides, as a set (shown without one). */
   const hiddenBuffs = computed(() => new Set(names.value.hiddenBuffs))
   const skillSlot = (id: number) => names.value.slots[id]
   const skillIcon = (id: number) => {
     const n = iconsReady.value ? names.value.skillIcons[id] : undefined
     return n ? iconUrl('skill', n) : undefined
   }
-  /** A status effect's icon: a rune's own for the effects a rune puts on, else the one the game shows it with. */
+  /** A status effect's icon: a rune's own for the effects a rune puts on, else the one the game shows it with; none
+   * for one whose icon the game hides. */
   const effectIcon = (key: number) => {
-    const i = iconsReady.value ? iconOfEffect(names.value, key) : null
+    const i = iconsReady.value ? iconOfEffect(names.value, key, hiddenBuffs.value) : null
     return i ? iconUrl(i.kind, i.name) : undefined
   }
   const jobIcon = (a: ActorView) => {

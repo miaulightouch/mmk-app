@@ -10,6 +10,7 @@ import { type Confidence, gearEffects, shownEffects, suggest, sumEffects } from 
 import { RECENT_FIGHTS, recentOwnHits } from '@/lib/recentHits'
 import { useNamesStore } from '@/stores/names'
 import type { Gear, GearEffect, GearEffectKind, HitView, Socketable, SocketableStockState } from '@/types'
+import { report } from '@/lib/report'
 
 const props = defineProps<{
   gear: Gear[]
@@ -78,7 +79,9 @@ async function load() {
     const r = await recentOwnHits()
     hits.value = r.hits
     fights.value = r.fights
-  } catch {
+  } catch (e) {
+    // Shown as no suggestions; what failed is said in the status bar.
+    report('recentOwnHits', { show: true })(e)
     hits.value = []
   } finally {
     loading.value = false

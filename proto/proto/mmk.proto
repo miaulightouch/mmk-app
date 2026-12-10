@@ -341,8 +341,7 @@ message GameData {
   // build leaves those entries out (one it cannot date is not shown); a local build keeps them. Empty: every one
   // read. Since contract 1.21.
   map<string, uint32> unread_start_rows = 56;
-  // Status effects whose icon the game hides (the Buff sheet's IconHidden), by key: kept out of the lists of what
-  // was on a target. Since contract 1.21.
+  // Status effects whose icon the game hides, by key: shown without an icon. Since contract 1.21.
   repeated uint32 hidden_buffs = 57;
 }
 

@@ -318,6 +318,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
                 let got = tracker.lock().restart();
                 keep(&mut store, &tracker, got);
                 Tracker::disconnect(&dec);
+                lost(&dec, say);
                 // SAFETY: the core loaded above, again.
                 let next = unsafe { Core::load(&dec.path) }?;
                 rx = ready(&next, world)?;
@@ -325,7 +326,9 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
             }
         }
         last = Some(last.map_or(ts, |l| l.max(ts)));
-        dec.feed(ts, data, start, port)?;
+        let fed = dec.feed(ts, data, start, port);
+        lost(&dec, say);
+        fed?;
         let got = tracker.lock().apply(rx.try_iter(), &mut news);
         keep(&mut store, &tracker, got);
         if let Some(e) = news.ended.take() {
@@ -335,6 +338,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
     let got = tracker.lock().finish();
     keep(&mut store, &tracker, got);
     Tracker::disconnect(&dec);
+    lost(&dec, say);
     store.history().wait();
     store.finish();
     // Each profile made, by its fights (the folders' names carry the accounts' numbers: not written here).
@@ -386,6 +390,13 @@ fn own_data(out: &Path, data_dir: &Path) -> bool {
 
 /// When the app started, as its logs tell, as local times YYYYMMDD-HHMMSS (`engine::local_stamp`), sorted. A log
 /// not there is left out (mmk.old.log is there only once mmk.log grew past its size).
+/// What the core's callbacks could not pass on since last told, said (rebuild.log and stderr).
+fn lost(dec: &Core, say: &mut dyn FnMut(&str)) {
+    for l in dec.lost_news() {
+        say(&format!("core callback: {l}"));
+    }
+}
+
 fn app_starts(logs: Vec<PathBuf>, say: &mut dyn FnMut(&str)) -> Vec<String> {
     let mut v = vec![];
     for p in logs {

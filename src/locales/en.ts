@@ -785,6 +785,7 @@ export default {
 
   // status
   'status.account': 'Account',
+  'status.actionFailed': 'Failed: {message}',
   'status.barTitle': 'Status bar; tap for details',
   'status.captureLatency': 'Capture latency',
   'status.capturing': 'Capturing',
