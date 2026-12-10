@@ -106,3 +106,21 @@ test('a capture problem is shown in the bar, with its reason', async ({ page }) 
   // The usual bar stays: the capture goes on.
   await expect(page.locator('footer.statusbar')).toContainText('CPU')
 })
+
+// The game data's rows whose opening times were not read are told: in the bar, in the warning colour, and their
+// tables and counts in the details. None: nothing of it.
+test('the status bar tells of game data rows whose opening times were not read', async ({ page }) => {
+  await open(page, { fights: [BOSS], unreadStart: true })
+  const bar = page.locator('footer.statusbar')
+  const mark = bar.locator('[data-unread-start]')
+  await expect(mark).toBeVisible()
+  await expect(mark).toHaveClass(/text-warn/)
+  await bar.click()
+  await expect(page.locator('.pop')).toContainText('AbyssDungeonSchedule ×1、NPCShopProduct ×2')
+})
+
+test('no word of unread rows when every opening time was read', async ({ page }) => {
+  await open(page, { fights: [BOSS] })
+  await expect(page.locator('footer.statusbar')).toBeVisible()
+  await expect(page.locator('[data-unread-start]')).toHaveCount(0)
+})

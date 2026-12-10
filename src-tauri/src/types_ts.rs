@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 use ts_rs::{Config, TS};
 
-use crate::character::{Character, EquipSlot, Gear, Load};
+use crate::character::{
+    Character, EnhanceMaterial, EquipSlot, Gear, Load, RuneEnhance, RuneEnhanceStep,
+};
 use crate::chat::{ChatGuild, ChatGuilds, ChatHeard, ChatLine, ChatPage, ChatQuery, ChatRegion};
 use crate::dev::{DevRecording, DevReplayInfo};
 use crate::engine::{State, Status, Warn, WarnKind};
@@ -11,8 +13,8 @@ use crate::ext::ExtEvent;
 use crate::game::{
     AbyssDifficulty, AbyssGroupInfo, AbyssSchedule, AbyssStageInfo, AlteringItem, ArbeitDifficulty,
     ArbeitInfo, ArbeitKind, BarterCycle, BarterProduct, BarterScope, BarterShop,
-    DimensionHoleLimits, GameNames, GearEffect, GearEffectKind, ItemInfo, MissionInfo, PlaceSpot,
-    RaidGroupInfo, RaidInfo, RaidSchedule, Rarity, Recipe, RecipeIngredient, Socketable,
+    DimensionHoleLimits, GameNames, GearEffect, GearEffectKind, ItemInfo, MissionInfo, PlaceBook,
+    PlaceSpot, RaidGroupInfo, RaidInfo, RaidSchedule, Rarity, Recipe, RecipeIngredient, Socketable,
 };
 use crate::map::{MapView, Mate, Prop, PropKind, Spot};
 use crate::notify::{
@@ -24,9 +26,10 @@ use crate::profile::ProfileInfo;
 use crate::progress::{
     AbyssSeasonState, AbyssStageState, AlteringFacility, AlteringQueueState, AlteringState,
     AlteringWorkState, ArbeitBoardState, ArbeitJobState, ArbeitStatus, BarterPurchaseState,
-    CharacterProgress, DimensionState, InventoryState, ItemStockState, MembershipState,
-    MissionState, MoneyStockState, Progress, QuestKind, QuestObjectiveState, QuestState,
-    QuestStatus, RaidGroupState, RaidState, Records, SocketableStockState,
+    CharacterProgress, DimensionState, HeldEquipmentState, InventoryState, ItemPlace,
+    ItemStockState, MembershipState, MissionState, MoneyStockState, Progress, QuestKind,
+    QuestObjectiveState, QuestState, QuestStatus, RaidGroupState, RaidState, Records,
+    SocketableStockState,
 };
 use crate::push::{PushStatus, SubKeys, Subscription};
 use crate::replay::ReplayFrame;
@@ -132,6 +135,7 @@ fn generate() -> String {
         ArbeitKind,
         ArbeitDifficulty,
         PlaceSpot,
+        PlaceBook,
         BarterShop,
         BarterCycle,
         BarterScope,
@@ -162,6 +166,8 @@ fn generate() -> String {
         InventoryState,
         ItemStockState,
         SocketableStockState,
+        HeldEquipmentState,
+        ItemPlace,
         GearEffect,
         GearEffectKind,
         Socketable,
@@ -180,6 +186,9 @@ fn generate() -> String {
         EquipSlot,
         Load,
         Gear,
+        RuneEnhance,
+        RuneEnhanceStep,
+        EnhanceMaterial,
         Character,
         UpdateState,
         BuildInfo,

@@ -5,14 +5,14 @@ import { computed, onMounted, ref } from 'vue'
 import { iconUrl } from '@/lib/backend'
 import { SLOT_NAMES } from '@/lib/character'
 import { N, t, type Key } from '@/lib/i18n'
-import { type Confidence, gearEffects, suggest, sumEffects } from '@/lib/runePlan'
+import { type Confidence, gearEffects, shownEffects, suggest, sumEffects } from '@/lib/runePlan'
 import { RECENT_FIGHTS, recentOwnHits } from '@/lib/recentHits'
 import { useNamesStore } from '@/stores/names'
 import type { Gear, GearEffect, GearEffectKind, HitView, Socketable, SocketableStockState } from '@/types'
 
 const props = defineProps<{
   gear: Gear[]
-  held: (Pick<SocketableStockState, 'key' | 'count'> & Partial<SocketableStockState>)[]
+  held: SocketableStockState[]
 }>()
 const names = useNamesStore()
 
@@ -38,7 +38,7 @@ const effectText = (effects: readonly GearEffect[] | undefined) =>
   (effects ?? [])
     .map((e) => e.text)
     .filter(Boolean)
-    .join('、')
+    .join(t('common.listSeparator'))
 const gearName = (g: Gear) => names.names.equipment[g.key] || t('character.equipment', { key: g.key })
 
 const KIND_NAME: Record<GearEffectKind, Key | ''> = {
@@ -123,9 +123,7 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
               <span min-w-0 break-words>
                 <template v-if="k">
                   {{ label(k) }}
-                  <span class="hint">{{
-                    effectText(g.socketEffects[i]?.length ? g.socketEffects[i] : info(k)?.effects)
-                  }}</span>
+                  <span class="hint">{{ effectText(shownEffects(g.socketEffects[i], k, sockets)) }}</span>
                 </template>
                 <span v-else class="hint">{{ t('character.slotEmpty') }}</span>
               </span>
@@ -144,21 +142,11 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
               <span v-else w-6 shrink-0 text-center class="hint" aria-hidden="true">✦</span>
               <span min-w-0 break-words>
                 {{ label(g.runeKey) }}<template v-if="g.enhance"> +{{ g.enhance }}</template>
-                <span class="hint">{{
-                  g.runeEffects
-                    .map((e) => e.text)
-                    .filter(Boolean)
-                    .join('、')
-                }}</span>
+                <span class="hint">{{ effectText(g.runeEffects) }}</span>
               </span>
             </li>
             <li v-if="g.enchantEffects.length" text-sm class="hint" break-words data-enchant>
-              {{ t('character.enchantment') }}：{{
-                g.enchantEffects
-                  .map((e) => e.text)
-                  .filter(Boolean)
-                  .join('、')
-              }}
+              {{ t('character.enchantmentIs', { effects: effectText(g.enchantEffects) }) }}
             </li>
           </ul>
         </li>
@@ -185,7 +173,7 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
             />
             <span min-w-0 break-words>
               {{ label(h.key) }} ×{{ h.count }}
-              <span class="hint">{{ effectText(h.effects?.length ? h.effects : info(h.key)?.effects) }}</span>
+              <span class="hint">{{ effectText(shownEffects(h.effects, h.key, sockets)) }}</span>
             </span>
           </li>
         </ul>
@@ -195,7 +183,7 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
         <p class="hint">
           {{ t('character.suggestions') }}
           <template v-if="hits && hits.length"
-            >・{{
+            >{{ t('common.sep') }}{{
               t('character.workedOutOver', { n: Math.min(fights, RECENT_FIGHTS), m: hits.length.toLocaleString() })
             }}</template
           >
@@ -207,10 +195,13 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
           <li v-for="(s, i) in tips" :key="i" flex items-start justify-between gap-2 text-sm data-tip>
             <span min-w-0 break-words>
               {{ gearOfKey(s.gearKey) ? gearName(gearOfKey(s.gearKey)!) : '' }}
-              {{ t('character.socket', { n: s.socket + 1 }) }}：{{
-                s.from ? label(s.from) : t('character.slotEmpty')
+              {{
+                t('character.tipSwap', {
+                  n: s.socket + 1,
+                  from: s.from ? label(s.from) : t('character.slotEmpty'),
+                  to: label(s.to),
+                })
               }}
-              → {{ label(s.to) }}
             </span>
             <span shrink-0 text-right>
               <b class="text-green-400" tabular-nums>{{ pct(s.change) }}</b>

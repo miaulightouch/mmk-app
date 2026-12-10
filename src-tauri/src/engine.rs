@@ -806,7 +806,9 @@ impl Ctx {
                     save_world(&self.store.lock().world(), &w);
                 }
                 if let Some(p) = applied.progress.take() {
-                    crate::progress::save(&self.store.lock().progress(), &p);
+                    if applied.progress_writable {
+                        crate::progress::save(&self.store.lock().progress(), &p);
+                    }
                     crate::web::emit(&self.app, "progress", p);
                 }
                 if let Some(c) = applied.character.take() {
@@ -829,9 +831,10 @@ impl Ctx {
             }
             let history = self.store.lock().history();
             history.tick();
-            // The meter is made only for someone to show it (in the tray with no web clients, nobody does); it
+            // The meter is made only for someone to show it (the window, web clients, the ranking window); it
             // waits until then. Saved fights played again are asked for by each viewer, not sent from here.
-            let show = dirty && crate::web::meter_wanted();
+            let show =
+                dirty && (crate::web::meter_wanted() || crate::overlay::meter_wanted(&self.app));
             if (show || history_dirty)
                 && (!self.throttle.load(Ordering::Relaxed) || last_emit.elapsed() >= EMIT_MIN)
             {

@@ -96,6 +96,49 @@ pub struct Gear {
     pub enchant_effects: Vec<GearEffect>,
     /// What each socket gives (one list for each of `socket_keys`): the gem's own effects and its own rolls.
     pub socket_effects: Vec<Vec<GearEffect>>,
+    /// What raising its rune further takes (missing: no rune, or no table for it).
+    pub rune_enhance: Option<RuneEnhance>,
+}
+
+/// Where a carved rune's enhancement stands and what the steps after it take.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct RuneEnhance {
+    /// The enhancement points collected.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub points: i64,
+    /// The steps still to go, in order.
+    pub steps: Vec<RuneEnhanceStep>,
+    /// The points its current "+N" began at.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub base: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct RuneEnhanceStep {
+    /// The "+N" it raises the rune to.
+    pub step: u32,
+    /// The chance it succeeds (0 to 1).
+    pub success: f64,
+    /// The points the rune has to have collected for this step.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub points: i64,
+    /// What one try costs.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub gold: u64,
+    pub materials: Vec<EnhanceMaterial>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct EnhanceMaterial {
+    /// The item's key (`GameNames.items`).
+    pub key: u32,
+    pub amount: u32,
 }
 
 impl From<&v1::EquippedItem> for Gear {
@@ -123,6 +166,28 @@ impl From<&v1::EquippedItem> for Gear {
                 .iter()
                 .map(|s| s.effects.iter().map(GearEffect::from).collect())
                 .collect(),
+            rune_enhance: i.rune_enhance.as_ref().map(|r| RuneEnhance {
+                points: r.points,
+                base: r.base,
+                steps: r
+                    .steps
+                    .iter()
+                    .map(|x| RuneEnhanceStep {
+                        step: x.step,
+                        success: x.success,
+                        points: x.points,
+                        gold: x.gold,
+                        materials: x
+                            .materials
+                            .iter()
+                            .map(|m| EnhanceMaterial {
+                                key: m.key,
+                                amount: m.amount,
+                            })
+                            .collect(),
+                    })
+                    .collect(),
+            }),
         }
     }
 }
@@ -154,14 +219,13 @@ pub fn dye_of(name: &str) -> Option<Vec<u32>> {
         .flatten()
 }
 
-/// The grid our position is told on (metres).
-const GRID: f32 = 2.0;
-
 /// Our character now (`character` command, `character` web event).
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct Character {
+    /// Its key (`SelfIdentity.character_id`, in decimal; `CharacterProgress.id`), once told.
+    pub id: Option<String>,
     pub name: Option<String>,
     /// Job key (`GameNames.jobs`).
     pub job: Option<u32>,
@@ -169,10 +233,6 @@ pub struct Character {
     pub combat_score: Option<u32>,
     /// Zone key (`GameNames.zones`; 0: in a zone not known).
     pub zone: Option<u32>,
-    /// Where it stands in that zone, in metres on the zone's plane, on a 2 m grid (so a walk tells little: what it
-    /// is for, a part-time job's distance, needs no more); none until the zone tells it.
-    pub x: Option<f32>,
-    pub y: Option<f32>,
     pub bag: Option<Load>,
     pub account_storage: Option<Load>,
     pub character_storage: Option<Load>,
@@ -186,6 +246,8 @@ pub struct Book {
     pub now: Character,
     /// The fixed places the core saw (places.rs).
     pub places: crate::places::Places,
+    /// Where we stand in the zone (metres), asked for apart from `now`: a walk must not re-send the character.
+    pub at: Option<(f32, f32)>,
 }
 
 impl Book {
@@ -197,8 +259,7 @@ impl Book {
             Some(Kind::Zone(z)) => {
                 c.zone = Some(z.zone);
                 // The plane starts over with the zone.
-                c.x = None;
-                c.y = None;
+                self.at = None;
             }
             Some(Kind::PlaceSeen(p)) => {
                 // Kept, not shown: the character page does not change with it.
@@ -211,8 +272,8 @@ impl Book {
                 let Some(me) = p.positions.iter().rev().find(|e| e.is_self) else {
                     return false;
                 };
-                c.x = Some((me.x / GRID).round() * GRID);
-                c.y = Some((me.y / GRID).round() * GRID);
+                self.at = Some((me.x, me.y));
+                return false;
             }
             Some(Kind::Actor(a)) if a.kind == ActorKind::Self_ as i32 => {
                 if let Some(n) = &a.name {
@@ -221,6 +282,14 @@ impl Book {
                 if a.job.is_some() {
                     self.now.job = a.job;
                 }
+            }
+            Some(Kind::SelfIdentity(i)) => {
+                let id = i.character_id.to_string();
+                if c.id.as_ref().is_some_and(|x| *x != id) {
+                    // Another character: who it is is told anew.
+                    (c.name, c.job, c.level, c.combat_score) = (None, None, None, None);
+                }
+                c.id = Some(id);
             }
             Some(Kind::SelfNamed(n)) => {
                 self.rename(&n.name);
@@ -318,6 +387,31 @@ mod tests {
         }))
     }
 
+    fn identity(character_id: u64) -> v1::Event {
+        ev(Kind::SelfIdentity(v1::SelfIdentity {
+            t: 0.0,
+            character_id,
+            realm: 0,
+        }))
+    }
+
+    #[test]
+    fn its_key_is_told_and_another_key_is_another_character() {
+        let mut b = Book::default();
+        assert!(b.event(&identity(10)));
+        assert!(b.event(&me("甲", 3)));
+        assert!(!b.event(&identity(10)));
+        assert_eq!(
+            (b.now.id.as_deref(), b.now.name.as_deref()),
+            (Some("10"), Some("甲"))
+        );
+        assert!(b.event(&identity(11)));
+        assert_eq!(
+            (b.now.id.as_deref(), b.now.name.as_deref(), b.now.job),
+            (Some("11"), None, None)
+        );
+    }
+
     #[test]
     fn position_is_ours_on_a_grid_and_starts_over_with_a_zone() {
         let at = |x, y, is_self| {
@@ -334,12 +428,11 @@ mod tests {
         };
         let mut b = Book::default();
         assert!(!b.event(&at(12.0, 9.0, false)));
-        assert!(b.event(&at(12.4, -9.0, true)));
-        assert_eq!((b.now.x, b.now.y), (Some(12.0), Some(-10.0)));
-        // A step within the grid tells nothing new.
-        assert!(!b.event(&at(12.8, -9.5, true)));
+        // A walk does not change what is shown (the character is not sent again), only where we stand.
+        assert!(!b.event(&at(12.4, -9.0, true)));
+        assert_eq!(b.at, Some((12.4, -9.0)));
         assert!(b.event(&ev(Kind::Zone(v1::Zone { t: 0.0, zone: 7 }))));
-        assert_eq!((b.now.x, b.now.y), (None, None));
+        assert_eq!(b.at, None);
     }
 
     #[test]

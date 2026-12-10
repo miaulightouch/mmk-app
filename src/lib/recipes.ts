@@ -3,10 +3,34 @@
 // and counted once, from the top layer down.
 import type { Recipe } from '@/types'
 
-/** Layers taken apart at most (the game has none that loops; this only keeps a bad table from running away). */
-const MAX_LAYERS = 12
-
+/** The index, in the item's list, of the recipe to use (always one that is in the list). */
 export type Pick = (key: number) => number
+
+/**
+ * What tells a recipe apart from the item's others, kept across game data updates (an index is not: the list may be
+ * reordered or grow): where it is made, how many it gives, and what it takes (by key, sorted).
+ *
+ * When it opens (`start`) is left out: a judgement from the game data as it is now (2026-12-10, TW and JP clients
+ * read by core), where no item has two recipes alike in all of these (so none that differ only in `start`). Should one
+ * appear, the two would share an id and a pick would land on the first of them.
+ */
+export function recipeId(r: Recipe): string {
+  const ing = r.ingredients
+    .map((i) => `${i.key}x${i.amount}`)
+    .sort()
+    .join(',')
+  return `${r.facility}/${r.amount}/${ing}`
+}
+
+/** What one base material (an item with no recipe) counts for. */
+const BASE_COST = 1
+
+/**
+ * What an item met again while its own cost is being worked out (a loop) costs: more than any real way, however
+ * large. Costs multiply down the layers, so no finite number is sure to be more (a real rune shard recipe already
+ * comes to 1207); a recipe that leads back to what it makes is only picked when every recipe does.
+ */
+const LOOP_COST = Infinity
 
 /** What an expansion comes to. */
 export type Expansion = {
@@ -18,51 +42,92 @@ export type Expansion = {
   made: Map<number, { times: number; amount: number }>
 }
 
-/** The recipe of `key` to use now: the one picked (when it is there), else the first. */
+/** The recipe of `key` to use now (`pick` gives an index in the list). */
 export function chosen(recipes: Record<number, Recipe[]>, key: number, pick: Pick): Recipe | undefined {
   const list = recipes[key]
   if (!list?.length) return undefined
-  return list[pick(key)] ?? list[0]
+  return list[pick(key)]
+}
+
+/** The index of the recipe of `key` that `id` (a `recipeId`) names; -1: none of them (the game data changed). */
+export function recipeIndex(recipes: Record<number, Recipe[]>, key: number, id: string): number {
+  return recipes[key]?.findIndex((r) => recipeId(r) === id) ?? -1
+}
+
+/** `picks` (item key → `recipeId`) without the ones the game data no longer has; the same object when none goes. */
+export function keptPicks(recipes: Record<number, Recipe[]>, picks: Record<number, string>): Record<number, string> {
+  const stale = Object.entries(picks).filter(([k, id]) => recipeIndex(recipes, Number(k), id) < 0)
+  if (!stale.length) return picks
+  const next = { ...picks }
+  for (const [k] of stale) delete next[Number(k)]
+  return next
 }
 
 /**
- * The cheapest recipe to start with for each item made in more than one way: the one with the fewest base materials
- * in all, those with an item not known by name (`known` says) after the others, then the first listed.
+ * The recipe to start with for each item made in more than one way: the one with the fewest base materials in all
+ * (every item with no recipe counts 1 each, whatever it is), then the first listed. Whether a base material can be got
+ * at all is not known here: no field of the game data says it. A recipe that leads back to the item it makes (a
+ * loop) is never cheaper than one that does not, however many base materials that one takes.
  */
-export function defaultPicks(recipes: Record<number, Recipe[]>, known: (key: number) => boolean): Map<number, number> {
+export function defaultPicks(recipes: Record<number, Recipe[]>): Map<number, number> {
+  // A cost and how far up it leans on items still being worked out (`open`, by depth; Infinity: on none). A cost
+  // that met an item further up came out without that item's loop in it, which is right only below that item: it is
+  // not kept as the item's own (`memo` keeps only costs that met no open item above them).
+  type Cost = { cost: number; low: number }
   const memo = new Map<number, number>()
-  const cost = (key: number, via?: Recipe): number => {
-    const r = via ?? recipes[key]?.[0]
-    if (!r) return known(key) ? 1 : 1000
+  const open = new Map<number, number>()
+  const cost = (r: Recipe): Cost => {
     let sum = r.amount > 0 ? 0 : 1
-    for (const i of r.ingredients) sum += (i.amount * itemCost(i.key)) / Math.max(r.amount, 1)
-    return sum
+    let low = Infinity
+    for (const i of r.ingredients) {
+      if (i.amount === 0) continue // takes none: whatever it costs (a loop's Infinity too) adds nothing
+      const c = itemCost(i.key)
+      sum += (i.amount * c.cost) / Math.max(r.amount, 1)
+      low = Math.min(low, c.low)
+    }
+    return { cost: sum, low }
   }
-  const itemCost = (key: number): number => {
+  // The costs of each of `key`'s recipes, with `key` open while they are worked out.
+  const costs = (key: number, list: Recipe[]): { each: number[]; low: number } => {
+    const depth = open.size
+    open.set(key, depth)
+    const each: number[] = []
+    let low = Infinity
+    for (const r of list) {
+      const c = cost(r)
+      each.push(c.cost)
+      low = Math.min(low, c.low)
+    }
+    open.delete(key)
+    return { each, low: low >= depth ? Infinity : low }
+  }
+  const itemCost = (key: number): Cost => {
     const hit = memo.get(key)
-    if (hit !== undefined) return hit
-    memo.set(key, 1000) // met again while it is being worked out: a loop, the dearest
+    if (hit !== undefined) return { cost: hit, low: Infinity }
+    const depth = open.get(key)
+    if (depth !== undefined) return { cost: LOOP_COST, low: depth } // met again while it is being worked out
     const list = recipes[key]
-    let best: number
-    if (!list?.length) best = known(key) ? 1 : 1000
-    else best = Math.min(...list.map((r) => cost(key, r)))
-    memo.set(key, best)
-    return best
+    if (!list?.length) {
+      memo.set(key, BASE_COST)
+      return { cost: BASE_COST, low: Infinity }
+    }
+    const { each, low } = costs(key, list)
+    const best = Math.min(...each)
+    if (low === Infinity) memo.set(key, best)
+    return { cost: best, low }
   }
   const out = new Map<number, number>()
   for (const [k, list] of Object.entries(recipes)) {
     if (list.length < 2) continue
-    const key = Number(k)
     let at = 0
     let low = Infinity
-    list.forEach((r, i) => {
-      const c = cost(key, r)
+    costs(Number(k), list).each.forEach((c, i) => {
       if (c < low) {
         low = c
         at = i
       }
     })
-    out.set(key, at)
+    out.set(Number(k), at)
   }
   return out
 }

@@ -5,7 +5,9 @@ import { computed } from 'vue'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import { fmt } from '@/lib/format'
 import { host, N, t, type Key } from '@/lib/i18n'
+import { problems } from '@/lib/report'
 import { useAppStore } from '@/stores/app'
+import { useNamesStore } from '@/stores/names'
 import type { EngineState, WarningKind } from '@/types'
 
 const app = useAppStore()
@@ -22,6 +24,14 @@ const WARN_TEXT: Record<WarningKind, Key> = {
 }
 /** What is wrong while capturing goes on, in words. */
 const warnings = computed(() => (s.value.warnings ?? []).map((w) => t(WARN_TEXT[w.kind], { detail: w.detail })))
+const names = useNamesStore()
+/** The game data's tables whose rows' opening times were not all read ("table ×rows"); empty: all read. */
+const unreadStart = computed(() =>
+  Object.entries(names.names.unreadStartRows ?? {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([table, n]) => `${table} ×${fmt(n)}`)
+    .join(t('common.listSeparator')),
+)
 
 const STATE_TEXT: Record<EngineState, Key> = { idle: N('status.notStarted'), waiting: N('status.waitingGame'), live: N('status.capturing'), error: N('status.error') }
 const stateText = computed(() =>
@@ -45,6 +55,7 @@ const rows = computed(() => {
   if (loss.value) out.push([t('status.packetLoss'), LOSS_TEXT.value])
   if (s.value.unreadable) out.push([t('status.unreadable'), String(s.value.unreadable)])
   out.push([t('status.captureLatency'), `${LATENCY_TEXT.value}：${latency.value}`])
+  if (unreadStart.value) out.push([t('status.gameData'), t('status.unreadStart', { tables: unreadStart.value })])
   if (u.value) out.push(['CPU', cpuText.value!], ['RAM', ramText.value!])
   return out
 })
@@ -77,6 +88,7 @@ const rows = computed(() => {
         <span v-if="profileName" min-w-0 truncate text-text data-account>{{ profileName }}</span>
         <span v-if="s.state === 'error' && s.error" min-w-0 truncate text-bad>{{ host(s.error) }}</span>
         <span v-for="w in warnings" :key="w" min-w-0 truncate text-warn font-bold data-warning :title="w">⚠ {{ w }}</span>
+        <span v-if="unreadStart" class="text-warn" shrink-0 data-unread-start :title="t('status.unreadStart', { tables: unreadStart })">⚠ {{ t('status.unreadStartShort') }}</span>
         <span v-if="loss" :title="LOSS_TEXT">
           {{ t('status.packetLoss') }} <b font-mono font-medium text-text>{{ fmt(s.dropped || 0) }} / {{ fmt(s.gaps || 0) }}</b>
         </span>

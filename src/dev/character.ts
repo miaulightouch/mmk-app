@@ -55,15 +55,32 @@ export function sampleCharacter(): Character {
             [],
           ]
         : [],
+    // The first two pieces' runes can be enhanced further.
+    runeEnhance:
+      i < 2
+        ? {
+            points: 61915,
+            base: 42067,
+            steps: [
+              {
+                step: [9, 7][i]! + 1,
+                success: 0.03,
+                points: 90534,
+                gold: 386145,
+                // The first needs more of item 2 than is held (3), the second no more than is held of item 1 (2).
+                materials: [i === 0 ? { key: 2, amount: 5 } : { key: 1, amount: 2 }],
+              },
+            ],
+          }
+        : null,
   }))
   return {
     // The first sample character's (src/dev/progress.ts), so that its quests and items show.
+    id: '81604378624',
     name: '角色甲',
     job: 100005,
     level: 85,
     combatScore: 42367,
-    x: null,
-    y: null,
     zone: 100002,
     bag: { weight: 869.7, capacity: 1230 },
     accountStorage: { weight: 3120.5, capacity: 5000 },

@@ -125,6 +125,8 @@ export async function open(
     unidentified?: boolean
     /** The capture reports a problem (the packets are not being recorded). */
     warn?: boolean
+    /** The game data says some tables' rows' opening times were not read (GameData.unread_start_rows). */
+    unreadStart?: boolean
   } = {},
 ) {
   const q = new URLSearchParams({ fixture: (opts.fights ?? [BOSS]).join(',') })
@@ -136,6 +138,7 @@ export async function open(
   if (opts.region) q.set('region', opts.region)
   if (opts.unidentified) q.set('unidentified', '')
   if (opts.warn) q.set('warn', '')
+  if (opts.unreadStart) q.set('unreadStart', '')
   if (opts.font) await useFont(page, opts.font)
   // Icons arrive after the page is laid out, as from the app over the network.
   await page.route('**/__e2e_icon/**', async (route) => {
@@ -150,7 +153,8 @@ export async function open(
         .replace('hostSettings=', 'hostSettings')
         .replace('oldui=', 'oldui')
         .replace('unidentified=', 'unidentified')
-        .replace('warn=', 'warn'),
+        .replace('warn=', 'warn')
+        .replace('unreadStart=', 'unreadStart'),
   )
   // The dev server's first page waits for Vite to bundle the dependencies (and may reload once).
   await page.waitForFunction(() => !!document.querySelector('#app')?.children.length, null, { timeout: 45_000 })

@@ -18,6 +18,7 @@ import { adopt, KeyRejected } from '@/lib/scanLink'
 import { useZoom } from '@/lib/zoom'
 import { useAppStore } from '@/stores/app'
 import { useUpdateStore } from '@/stores/update'
+import { report } from '@/lib/report'
 
 const web = useTemplateRef('web')
 const history = useTemplateRef('history')
@@ -36,7 +37,7 @@ const askingAwake = computed({
 
 onMounted(async () => {
   // In the app only: other devices just view it. The app looks for updates itself; this reads what it found.
-  if (inTauri) void update.follow().catch(() => {})
+  if (inTauri) void update.follow().catch(report('update.follow'))
   try {
     await connect()
   } catch (e) {

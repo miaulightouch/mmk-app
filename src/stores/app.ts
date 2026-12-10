@@ -4,6 +4,7 @@ import { ref, shallowRef, watch } from 'vue'
 import { api, listen, readOnly } from '@/lib/backend'
 import { setGameRegion, setLangPref } from '@/lib/i18n'
 import type { Config, Status } from '@/types'
+import { report } from '@/lib/report'
 
 /** The engine's status; only its state until the app first sends one, or when the app cannot be reached. */
 export type ShownStatus = Partial<Status> & Pick<Status, 'state'>
@@ -23,7 +24,7 @@ export const useAppStore = defineStore('app', () => {
     api
       .regionInfo()
       .then((r) => setGameRegion(r.active))
-      .catch(() => {})
+      .catch(report('region'))
   void loadRegion()
   void listen<{ active: string }>('region', (r) => setGameRegion(r.active))
 
@@ -34,7 +35,7 @@ export const useAppStore = defineStore('app', () => {
     const restart = live && keys.some((k) => next[k] !== prev?.[k])
     await api.setConfig(next)
     config.value = next
-    if (restart || !live) await api.startLive().catch(() => {})
+    if (restart || !live) await api.startLive().catch(report('startLive', { show: true }))
   }
 
   /** The app's language, kept at once (the settings page's form holds the rest until saved). */

@@ -3,8 +3,8 @@
 //! a status is sent as a key instead: see `msg`.)
 
 use crate::config::Language;
-use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Mutex, OnceLock};
 
 type Table = HashMap<String, String>;
 
@@ -13,6 +13,21 @@ fn tables() -> &'static HashMap<String, Table> {
     T.get_or_init(|| {
         serde_json::from_str(include_str!("locales.json")).expect("locales.json is valid")
     })
+}
+
+/// A key with no text is a bug (the tests keep it out), but it must not break a notice or the tray: the key shows in
+/// its place, and the log says so once per key.
+fn missing(key: &str, code: &str) {
+    static SEEN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    let first = SEEN
+        .get_or_init(Default::default)
+        .lock()
+        .map(|mut seen| seen.insert(format!("{code}/{key}")))
+        .unwrap_or(false);
+    if first {
+        crate::log::warn(format_args!("texts: no text for {key} in {code}"));
+    }
+    debug_assert!(false, "no text for {key} in {code}");
 }
 
 /// The text of `key` in `lang` (`Auto` and `Region` must be resolved first: they read as 正體中文), with the
@@ -24,7 +39,7 @@ pub fn text(lang: Language, key: &str, params: &[(&str, &str)]) -> String {
         _ => "zh-TW",
     };
     let Some(mut out) = tables().get(code).and_then(|t| t.get(key)).cloned() else {
-        debug_assert!(false, "no text for {key} in {code}");
+        missing(key, code);
         return key.to_string();
     };
     for (name, value) in params {
@@ -67,6 +82,37 @@ mod tests {
             a.sort();
             b.sort();
             assert_eq!(a, b, "{code}");
+        }
+    }
+
+    /// The keys the backend's sources ask `text` for exist in every language.
+    #[test]
+    fn has_every_key_the_sources_use() {
+        let mut used = std::collections::BTreeSet::new();
+        for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            let src = std::fs::read_to_string(&path).unwrap();
+            for start in ["\"notice.", "\"tray."] {
+                for (at, _) in src.match_indices(start) {
+                    let key: String = src[at + 1..]
+                        .chars()
+                        .take_while(|c| c.is_ascii_alphanumeric() || *c == '.')
+                        .collect();
+                    // `"notice.` alone is the prefix this test looks for, not a key.
+                    if !key.ends_with('.') {
+                        used.insert(key);
+                    }
+                }
+            }
+        }
+        assert!(used.len() > 10, "found only {used:?}");
+        let t = tables();
+        for code in ["zh-TW", "ja", "en"] {
+            let missing: Vec<_> = used.iter().filter(|k| !t[code].contains_key(*k)).collect();
+            assert!(missing.is_empty(), "{code}: {missing:?}");
         }
     }
 }

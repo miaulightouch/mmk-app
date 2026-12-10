@@ -44,6 +44,20 @@ describe('readStored', () => {
     store.set('a', '{"a":1}')
     expect(readStored<string[]>('a', [])).toEqual([])
   })
+
+  it('says which stored value it could not use, and does not take a list for a record', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    store.set('o', '[1]')
+    expect(readStored<Record<number, string>>('o', {})).toEqual({})
+    store.set('o', '{bad')
+    expect(readStored<Record<number, string>>('o', {})).toEqual({})
+    expect(warn).toHaveBeenCalledTimes(2)
+    expect(String(warn.mock.calls[0]?.[0])).toContain('\"o\"')
+    store.set('o', '{"3":"x"}')
+    expect(readStored<Record<number, string>>('o', {})).toEqual({ 3: 'x' })
+    expect(warn, 'a usable value is not reported').toHaveBeenCalledTimes(2)
+    warn.mockRestore()
+  })
 })
 
 describe('usePersisted', () => {
