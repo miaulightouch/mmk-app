@@ -34,20 +34,18 @@ const pct = (v: number) => `${(Math.round(v * 1000) / 10).toString()}%`
             {{ gearName(p.gear) }} <span class="hint" font-normal>{{ t(SLOT_NAMES[p.gear.slot]) }}</span>
           </p>
           <p text-sm data-step>
-            +{{ p.gear.enhance }} → +{{ p.step.step }}・{{ t('character.successRate') }}
-            <b tabular-nums>{{ pct(p.step.success) }}</b>
+            {{ t('character.enhanceStep', { from: p.gear.enhance, to: p.step.step, n: pct(p.step.success) }) }}
           </p>
-          <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-black" data-bar>
-            <div class="h-full bg-sky-400" :style="{ width: `${Math.round(p.progress * 100)}%` }" />
+          <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-bg" data-bar>
+            <div class="h-full bg-self" :style="{ width: `${Math.round(p.progress * 100)}%` }" />
           </div>
-          <p class="hint" text-xs>{{ t('character.enhancePoints', { n: Math.round(p.progress * 1000) / 10 }) }}</p>
           <ul class="grid gap-1" mt-1>
             <li v-for="n in p.needs" :key="n.key" flex items-start gap-2 text-sm data-need>
               <img v-if="itemIcon(n.key)" :src="itemIcon(n.key)" alt="" w-6 h-6 shrink-0 object-contain />
               <span min-w-0 break-words>
                 {{ itemName(n.key) }} ×{{ n.amount.toLocaleString() }}
                 <span class="hint">{{ t('character.heldCount', { n: n.held.toLocaleString() }) }}</span>
-                <b v-if="n.lacking" class="text-red-400" ml-1 data-lacking>
+                <b v-if="n.lacking" class="text-bad" ml-1 data-lacking>
                   {{ t('character.lacking', { n: n.lacking.toLocaleString() }) }}
                 </b>
               </span>

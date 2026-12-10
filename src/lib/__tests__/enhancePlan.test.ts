@@ -1,29 +1,40 @@
 import { describe, expect, it } from 'vitest'
 import { plans } from '../enhancePlan'
-import type { Gear, InventoryState } from '@/types'
+import type { Gear, InventoryState, RuneEnhance } from '@/types'
 
-const gear = (key: number, runeEnhance: Gear['runeEnhance']): Gear =>
-  ({
-    slot: 'weapon',
-    key,
-    enhance: 14,
-    socketKeys: [],
-    runeEffects: [],
-    enchantEffects: [],
-    socketEffects: [],
-    runeEnhance,
-  }) as unknown as Gear
-const step = { step: 15, success: 0.03, points: 100, gold: 386145, materials: [{ key: 7, amount: 1207 }] }
-const inv = { items: [{ key: 7, bag: 1000, accountStorage: 100, characterStorage: 50 }] } as unknown as InventoryState
+/** A piece worn with every field of the contract (a field added to `Gear` breaks this at compile time). */
+const gear = (key: number, runeEnhance: RuneEnhance | null): Gear => ({
+  slot: 'weapon',
+  key,
+  enhance: 14,
+  attribute: 0,
+  baseAttribute: 0,
+  durability: null,
+  rune: true,
+  sockets: 0,
+  socketed: 0,
+  amplify: 0,
+  slotBonus: 0,
+  enchanted: false,
+  dye: '',
+  socketKeys: [],
+  runeKey: 0,
+  runeEffects: [],
+  enchantEffects: [],
+  socketEffects: [],
+  runeEnhance,
+})
+const step = { step: 15, success: 0.03, points: 200, gold: 386145, materials: [{ key: 7, amount: 1207 }] }
+const inv: InventoryState = {
+  items: [{ key: 7, bag: 1000, accountStorage: 100, characterStorage: 50 }],
+  wallet: [],
+  socketables: [],
+}
 
 describe('plans', () => {
   it('takes the next step of each piece that can go further, and what is short of it', () => {
     const r = plans(
-      [
-        gear(1, { points: 140, base: 100, steps: [{ ...step, points: 200 }] }),
-        gear(2, null),
-        gear(3, { points: 0, base: 0, steps: [] }),
-      ],
+      [gear(1, { points: 140, base: 100, steps: [step] }), gear(2, null), gear(3, { points: 0, base: 0, steps: [] })],
       inv,
     )
     expect(r).toHaveLength(1)
