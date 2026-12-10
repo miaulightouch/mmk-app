@@ -57,6 +57,13 @@ export const useNamesStore = defineStore('names', () => {
   const names = shallowRef<GameNames>(EMPTY)
   /** The app has the icons ready to serve. */
   const iconsReady = ref(false)
+  /** Item icons drawn in grey with no dye though dyeable (their colours are not known), by icon name. */
+  const dyeUnknown = shallowRef(new Set<string>())
+
+  /** Which item icons have unknown colours: asked once the icons are ready. */
+  async function loadDyeUnknown() {
+    dyeUnknown.value = new Set(await api.dyeUnknownIcons())
+  }
 
   async function load() {
     const n = await api.gameNames()
@@ -79,9 +86,19 @@ export const useNamesStore = defineStore('names', () => {
     a.name || companionName(a.companion) || petName(a) || monsterName(a.npc) || `#${a.id}`
   const zoneName = (key: number | null | undefined) => (key != null ? names.value.zones[key] || undefined : undefined)
   const skillName = (id: number) =>
-    id === 0 ? t('common.dotOrOther') : id === EXTRA_SKILL ? t('common.extraDamage') : names.value.skills[id] || t('common.skillId', { id })
+    id === 0
+      ? t('common.dotOrOther')
+      : id === EXTRA_SKILL
+        ? t('common.extraDamage')
+        : names.value.skills[id] || t('common.skillId', { id })
   const jobName = (a: ActorView) =>
-    a.job != null ? names.value.jobs[a.job] || undefined : a.companion != null ? t('common.npc') : a.pet ? t('common.pet') : undefined
+    a.job != null
+      ? names.value.jobs[a.job] || undefined
+      : a.companion != null
+        ? t('common.npc')
+        : a.pet
+          ? t('common.pet')
+          : undefined
   const buffName = (key: number) => names.value.buffs[key] || t('common.effectLabel', { key })
   const skillSlot = (id: number) => names.value.slots[id]
   const skillIcon = (id: number) => {
@@ -101,6 +118,8 @@ export const useNamesStore = defineStore('names', () => {
   return {
     names,
     iconsReady,
+    dyeUnknown,
+    loadDyeUnknown,
     load,
     loadSpots,
     monsterName,

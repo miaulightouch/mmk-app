@@ -41,7 +41,10 @@ export interface Backend {
   invoke<T>(cmd: Command, args?: Record<string, unknown>): Promise<T>
   listen<T>(event: string, cb: (payload: T) => void): Promise<() => void>
   /** URL of a cached game icon. */
-  icon(kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field' | 'item' | 'npc' | 'buff' | 'rune' | 'facility', name: string): string
+  icon(
+    kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field' | 'item' | 'npc' | 'buff' | 'rune' | 'facility',
+    name: string,
+  ): string
   /** URL of a file of an extension's page (lib/extensions.ts). */
   ext(id: string, path: string): string
   /** Viewing only: no settings, no starting or stopping the capture. */
@@ -77,7 +80,10 @@ export function useIconsVersion(v: string) {
 }
 // Icons are kept a day: another client (the other service, or this one updated) may hold another image under the
 // same name, so its URLs differ.
-export const iconUrl = (kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field' | 'item' | 'npc' | 'buff' | 'rune' | 'facility', name: string) => {
+export const iconUrl = (
+  kind: 'skill' | 'job' | 'abyss' | 'raid' | 'field' | 'item' | 'npc' | 'buff' | 'rune' | 'facility',
+  name: string,
+) => {
   const url = backend.icon(kind, name)
   return iconsVersion ? `${url}${url.includes('?') ? '&' : '?'}v=${encodeURIComponent(iconsVersion)}` : url
 }
@@ -111,13 +117,17 @@ export const api = {
   gameNames: () => call<GameNames | null>('game_names'),
   placeSpots: () => call<{ [key in string]: PlaceSpot }>('place_spots'),
   iconsReady: () => call<boolean>('icons_ready'),
+  /** Item icons drawn in grey with no dye though dyeable: their colours are not known. */
+  dyeUnknownIcons: () => call<string[]>('dye_unknown_icons'),
   /** Our characters' daily and weekly missions as last heard (changes: `progress` events). */
   progress: () => call<Progress>('progress'),
   /** Our character now (changes: `character` events). */
   character: () => call<Character>('character'),
   /** The guild channel's lines heard (new ones come as `guild-chat` events). */
   guildChat: (q: Partial<ChatQuery>) =>
-    call<ChatPage>('guild_chat', { q: { region: null, guild: null, limit: null, before: null, search: null, fromMs: null, toMs: null, ...q } }),
+    call<ChatPage>('guild_chat', {
+      q: { region: null, guild: null, limit: null, before: null, search: null, fromMs: null, toMs: null, ...q },
+    }),
   /** The guilds whose lines are kept, by game service. */
   guildChatGuilds: () => call<ChatGuilds>('guild_chat_guilds'),
   /** The notices sent and to come, in the language of this device (`device`: the id it keeps; new ones come as `notify` events). */
@@ -134,7 +144,8 @@ export const api = {
   /** Pin it where it is (the mouse goes through it), or let it be moved. */
   overlayPin: (widget: OverlayWidget, pinned: boolean) => call<void>('overlay_pin', { widget, pinned }),
   /** The page needs this much room (css pixels, before the scale). */
-  overlayFit: (widget: OverlayWidget, width: number, height: number) => call<void>('overlay_fit', { widget, width, height }),
+  overlayFit: (widget: OverlayWidget, width: number, height: number) =>
+    call<void>('overlay_fit', { widget, width, height }),
   /** Pinned with nothing to show: the window goes until the next notice. */
   overlayIdle: () => call<void>('overlay_idle'),
   /** The key this phone subscribes to Web Push against (the host's own). */

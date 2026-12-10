@@ -2,6 +2,7 @@
 // What the character carries, as last told: the bag and the two storages (a tab each, with how full the one shown is),
 // and what is in each, the game's way (the icon with its count, the name under it). The page keeps its own height: the tabs stay where they are and the items scroll.
 import { computed, ref } from 'vue'
+import DyeUnknownMark from '@/components/character/DyeUnknownMark.vue'
 import { iconUrl } from '@/lib/backend'
 import { type Place, heldItems, known, loadShare, loadText } from '@/lib/character'
 import { useCurrentCharacter } from '@/lib/currentCharacter'
@@ -121,6 +122,7 @@ const barTone = (s: number | null) =>
                   object-contain
                   @error="failed(itemIcon(x))"
                 />
+                <DyeUnknownMark v-if="itemIcon(x) && names.dyeUnknown.has(x.icon)" />
                 <span v-else text-xs text-muted truncate px-0.5>{{ itemName(x).slice(0, 2) }}</span>
                 <b
                   absolute

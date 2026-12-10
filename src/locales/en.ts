@@ -228,6 +228,7 @@ export default {
   'character.critDamage': 'Crit damage',
   'character.currencies': 'Currencies',
   'character.durability': 'Durability {n}',
+  'character.dyeUnknown': 'Dye unknown: the shape in grey, not the colours in the game',
   'character.emblem': 'Emblem',
   'character.enchanted': 'Enchanted',
   'character.enchantment': 'Enchantment',

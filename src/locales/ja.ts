@@ -68,7 +68,8 @@ export default {
   'analysis.hitCount': 'ヒット {n}',
   'analysis.hitDotsHint': '点が1ヒットです。タップでその前後を表示',
   'analysis.hitKindRates': '強打 {a}・連打 {b}・ダブルヒット {c}',
-  'analysis.hitRatesNote': '命中 {n}。強打・連打・ダブルヒットは本人の命中に占める割合です（召喚物と NPC は含みません）',
+  'analysis.hitRatesNote':
+    '命中 {n}。強打・連打・ダブルヒットは本人の命中に占める割合です（召喚物と NPC は含みません）',
   'analysis.hitsN': '{n} ヒット',
   'analysis.hitsTab': '単発',
   'analysis.holy': '聖',
@@ -227,6 +228,7 @@ export default {
   'character.critDamage': 'クリティカルダメージ',
   'character.currencies': '財貨',
   'character.durability': '耐久 {n}',
+  'character.dyeUnknown': '染色不明：形だけを灰色で表示（ゲーム内の色ではありません）',
   'character.emblem': 'エンブレム',
   'character.enchanted': 'エンチャント済み',
   'character.enchantment': 'エンチャント',

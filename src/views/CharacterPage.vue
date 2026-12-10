@@ -4,6 +4,7 @@
 // (colored by the app as the game does, as near as known). Under it, the runes, and the equipment plan. What is not known is
 // left out, not guessed. What it carries is the bag and storage page.
 import { computed, ref } from 'vue'
+import DyeUnknownMark from '@/components/character/DyeUnknownMark.vue'
 import EnhancePanel from '@/components/character/EnhancePanel.vue'
 import RunePanel from '@/components/character/RunePanel.vue'
 import Icon from '@/components/Icon.vue'
@@ -49,6 +50,11 @@ const gearIcon = (g: Gear) => {
 const failed = (url: string | undefined) => {
   if (url) broken.value = new Set(broken.value).add(url)
 }
+/** A dyeable piece whose dye is not told: its icon is the shape in grey, not its colours. */
+const dyeUnknown = (g: Gear) => {
+  const n = names.names.equipmentIcons?.[g.key]
+  return !g.dye && !!n && names.dyeUnknown.has(n)
+}
 /** The wallet: the moneys chosen to show (here, or on the settings page), as the game names them. */
 const shown = (x: string) => questText(x, names.names.npcs, names.names.questWords ?? {})
 const moneyName = (m: { money: number; name: string }) => shown(m.name) || t('common.currencyLabel', { key: m.money })
@@ -66,6 +72,7 @@ const gearTip = (g: Gear) =>
   [
     gearName(g),
     g.enhance ? `+${g.enhance}` : null,
+    dyeUnknown(g) ? t('character.dyeUnknown') : null,
     t('character.attributeBase', { n: g.attribute.toLocaleString(), base: g.baseAttribute.toLocaleString() }),
     g.durability != null ? t('character.durability', { n: g.durability }) : null,
     g.sockets ? t('character.sockets', { n: g.socketed, max: g.sockets }) : null,
@@ -114,20 +121,21 @@ const gearTip = (g: Gear) =>
               :data-name="s.slot"
               :data-empty="!s.gear || undefined"
             >
-              <img
-                v-if="s.gear && gearIcon(s.gear)"
-                :src="gearIcon(s.gear)"
-                alt=""
-                @error="failed(gearIcon(s.gear!))"
-                shrink-0
-                w-10
-                h-10
-                rounded-md
-                border
-                :style="tileStyle()"
-                object-contain
-                data-gear-icon
-              />
+              <span v-if="s.gear && gearIcon(s.gear)" relative shrink-0 w-10 h-10>
+                <img
+                  :src="gearIcon(s.gear)"
+                  alt=""
+                  @error="failed(gearIcon(s.gear!))"
+                  w-10
+                  h-10
+                  rounded-md
+                  border
+                  :style="tileStyle()"
+                  object-contain
+                  data-gear-icon
+                />
+                <DyeUnknownMark v-if="dyeUnknown(s.gear)" />
+              </span>
               <!-- No icon: the slot's first letter. -->
               <span
                 v-else
