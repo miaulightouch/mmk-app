@@ -58,3 +58,34 @@ test('an added line starting with "++ " is scanned, not taken for a file header'
   assert.equal(r.status, 1)
   assert.match(r.stdout, new RegExp(`push:n\\.txt +${esc(HOME)}`))
 })
+
+// A removed "-- x" line followed by an added "++ y" line shows as "--- x" / "+++ y" in a -U0 diff, the shape of a file
+// header. Reading by the hunk's counts keeps them content, so the lines after them are still scanned.
+const headerLookalike = () => {
+  const { repo, tip: first } = repoWith({ 'f.txt': '-- old\nkeep\n' })
+  const git = (...a) => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8' }).trim()
+  writeFileSync(join(repo, 'f.txt'), `++ new\nsee ${HOME}/x\nkeep\n`)
+  git('commit', '-qam', 'add')
+  const tip = git('rev-parse', 'HEAD')
+  writeFileSync(join(repo, 'f.txt'), 'keep\n')
+  git('commit', '-qam', 'drop')
+  return { repo, first, tip }
+}
+test('--history: lines after a removed "-- " and an added "++ " line are scanned', () => {
+  const { repo } = headerLookalike()
+  const r = run(repo, ['--history'], '')
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(r.stdout, new RegExp(`history:f\\.txt +see ${esc(HOME)}`))
+})
+test('pre-push: the same commit is refused', () => {
+  const { repo, first, tip } = headerLookalike()
+  const r = run(repo, ['--pre-push'], `refs/heads/t ${tip} refs/heads/t ${first}\n`)
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(r.stdout, new RegExp(`push:f\\.txt +see ${esc(HOME)}`))
+})
+test('pre-push: a new binary file is checked by its path (a binary diff has no "+++ " line)', () => {
+  const { repo, base, tip } = repoWith({ [['do' + 'cs', 'p.png'].join('/')]: Buffer.from([0, 1, 2, 0]) })
+  const r = run(repo, ['--pre-push'], `refs/heads/t ${tip} refs/heads/t ${base}\n`)
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(r.stdout, /\(path\) do.s\/p\.png/)
+})

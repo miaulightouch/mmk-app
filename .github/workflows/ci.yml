@@ -203,6 +203,7 @@ jobs:
       - run: node tools/public-scan.mjs --history
       - run: node --test tools/public-scan-emails.test.mjs
       - run: node --test tools/public-scan-paths.test.mjs
+      - run: node --test tools/diff-added.test.mjs
 
   # The required check: every job above passed or had nothing to do.
   ci-ok:
