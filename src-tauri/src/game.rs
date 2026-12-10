@@ -876,6 +876,25 @@ pub struct MissionEntry {
     pub end: f64,
 }
 
+/// The places the core ships with (`GameData.place_spots`), as the app keeps them: what the pages are given and what
+/// learned places are checked against both come from here.
+pub fn shipped_places(g: &v1::GameData) -> HashMap<String, PlaceSpot> {
+    g.place_spots
+        .iter()
+        .map(|(k, p)| {
+            (
+                k.clone(),
+                PlaceSpot {
+                    zone: p.zone,
+                    x: p.x,
+                    y: p.y,
+                    gate: p.gate,
+                },
+            )
+        })
+        .collect()
+}
+
 impl From<&v1::GameData> for GameNames {
     fn from(g: &v1::GameData) -> Self {
         let m = |m: &BTreeMap<u32, String>| unordered(m);
@@ -1012,21 +1031,7 @@ impl From<&v1::GameData> for GameNames {
                 .collect(),
             arbeit_renew_minutes: g.arbeit_renew_minutes,
             npcs: unordered(&g.npcs),
-            place_spots: g
-                .place_spots
-                .iter()
-                .map(|(k, p)| {
-                    (
-                        k.clone(),
-                        PlaceSpot {
-                            zone: p.zone,
-                            x: p.x,
-                            y: p.y,
-                            gate: p.gate,
-                        },
-                    )
-                })
-                .collect(),
+            place_spots: shipped_places(g),
             buff_icons: m(&g.buff_icons),
             rune_icons: m(&g.rune_icons),
             equipment: m(&g.equipment),
@@ -1272,20 +1277,7 @@ pub(crate) fn load_game(
             // What was seen of the places is kept per service, beside the game data.
             t.character.places.attach(
                 dir.join(format!("places-{region}.json")),
-                g.place_spots
-                    .iter()
-                    .map(|(k, p)| {
-                        (
-                            k.clone(),
-                            PlaceSpot {
-                                zone: p.zone,
-                                x: p.x,
-                                y: p.y,
-                                gate: p.gate,
-                            },
-                        )
-                    })
-                    .collect(),
+                shipped_places(&g),
             );
         }
         let game = Arc::new(Game::from(g));
@@ -1363,6 +1355,30 @@ pub(crate) fn icon_response(path: &str) -> tauri::http::Response<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shipped_moon_gate_stays_a_moon_gate_for_the_pages() {
+        let spot = |gate| v1::PlaceSpot {
+            zone: 1,
+            x: 2.0,
+            y: 3.0,
+            gate,
+        };
+        let g = v1::GameData {
+            place_spots: [
+                ("Gate".to_string(), spot(true)),
+                ("Giver".to_string(), spot(false)),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let n = GameNames::from(&g);
+        assert!(n.place_spots["Gate"].gate && !n.place_spots["Giver"].gate);
+        let s = shipped_places(&g);
+        assert!(s["Gate"].gate && !s["Giver"].gate);
+        assert_eq!((s["Gate"].zone, s["Gate"].x, s["Gate"].y), (1, 2.0, 3.0));
+    }
 
     #[test]
     fn game_data_is_asked_for_and_taken_from_the_service_followed() {

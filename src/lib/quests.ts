@@ -164,13 +164,13 @@ export function arbeitLog(
 
 /**
  * Metres from where the character stands to a job's place (`spot`), as the game's job board counts them (INFERRED
- * from ten readings on 12-10, same zone and across zones; not checked on every zone): in the same zone, straight; in
- * another, straight to the moon gate of our zone nearest us, nothing for the jump, then straight from the moon gate
- * of the place's zone nearest the place. `null`: not known (no place, no standing, or a zone without a known gate).
+ * from eleven readings on 12-10, same zone and across zones; not checked on every zone): straight to the moon gate of
+ * our zone nearest us, nothing for the jump, then straight from the moon gate of the place's zone nearest the place;
+ * in the same zone, straight when that is shorter. `null`: not known (no place, no standing, or another zone and a
+ * zone without a known gate).
  */
 export function distance(spot: PlaceSpot | null, at: Standing | null, gates: PlaceSpot[] = []): number | null {
   if (!at || !spot) return null
-  if (spot.zone === at.zone) return Math.hypot(spot.x - at.x, spot.y - at.y)
   const nearest = (p: { zone: number; x: number; y: number }) =>
     gates.filter((g) => g.zone === p.zone).reduce<number | null>((m, g) => {
       const d = Math.hypot(g.x - p.x, g.y - p.y)
@@ -178,10 +178,13 @@ export function distance(spot: PlaceSpot | null, at: Standing | null, gates: Pla
     }, null)
   const out = nearest(at)
   const into = nearest(spot)
-  return out == null || into == null ? null : out + into
+  const through = out == null || into == null ? null : out + into
+  if (spot.zone !== at.zone) return through
+  const straight = Math.hypot(spot.x - at.x, spot.y - at.y)
+  return through == null ? straight : Math.min(straight, through)
 }
 
-/** The distance as shown: down to 5 m, as the game's own board shows it (INFERRED from ten readings: see `distance`). */
+/** The distance as shown: down to 5 m, as the game's own board shows it (INFERRED from the readings: see `distance`). */
 function metres(d: number | null): string {
   return d == null ? '' : `${Math.floor(d / 5) * 5}m`
 }
