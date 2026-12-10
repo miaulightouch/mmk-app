@@ -172,7 +172,8 @@ pub(crate) const WORLD_MAX_AGE: Duration = Duration::from_secs(12 * 3600);
 /// seen again, `try_resume`).
 fn resume_of(root: &Path, region: &str) -> Option<v1::Resume> {
     let recent = |t: &SystemTime| t.elapsed().is_ok_and(|a| a < WORLD_MAX_AGE);
-    let read = |p: &Path| crate::fs::read_with("world", p, |b| v1::Resume::decode(b));
+    // One that does not read is set aside (logged): this run's world takes its place.
+    let read = |p: &Path| crate::fs::load_with("world", p, |b| v1::Resume::decode(b)).read();
     let worlds = crate::profile::worlds(root, region);
     let (first, rest) = worlds.split_first().filter(|(f, _)| recent(&f.0))?;
     let mut resume = read(&first.1)?;

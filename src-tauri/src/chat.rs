@@ -173,8 +173,10 @@ impl ChatBook {
         // Guilds first, then the lines told with none.
         files.sort_by_key(|(g, _)| (*g == 0, *g));
         for (guild, path) in files {
+            // One that is not text is set aside (logged): what comes next is kept in a new file, not after it.
             let Some(text) =
-                crate::fs::read_with("chat", &path, |b| std::str::from_utf8(b).map(str::to_owned))
+                crate::fs::load_with("chat", &path, |b| std::str::from_utf8(b).map(str::to_owned))
+                    .read()
             else {
                 continue;
             };
@@ -337,7 +339,8 @@ impl ChatBook {
     fn compact_unknown(&self, dir: &Path) {
         let path = file(dir, 0);
         let Some(text) =
-            crate::fs::read_with("chat", &path, |b| std::str::from_utf8(b).map(str::to_owned))
+            crate::fs::load_with("chat", &path, |b| std::str::from_utf8(b).map(str::to_owned))
+                .read()
         else {
             return;
         };

@@ -388,6 +388,8 @@ export default {
   // err
   'err.capture.noNic': 'ネットワークアダプターが選択されていません',
   'err.config.accountUnknown': 'どのゲームアカウントかまだ分かりません。アカウントが分かってから設定してください',
+  'err.config.unreadable': 'MMK の起動時に設定ファイルを開けなかったため、上書きしません。ファイルを使っているものを閉じて MMK を再起動してください',
+  'err.barter.unreadable': 'このアカウントの物々交換リストを開けなかったため、上書きしません。ファイルを使っているものを閉じてからもう一度試してください',
   'err.core.manifestInvalid': 'core マニフェストの形式が正しくありません',
   'err.core.missing': 'コアの取得にはネット接続が必要です',
   'err.dev.replayNeedsDir':
