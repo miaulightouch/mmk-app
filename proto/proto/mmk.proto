@@ -752,6 +752,8 @@ message Event {
     MapObjectGone map_object_gone = 24;
     // Since contract 1.21.
     PlaceSeen place_seen = 25;
+    // Since contract 1.21.
+    PositionGone position_gone = 26;
   }
 }
 
@@ -799,7 +801,17 @@ message EntityPosition {
   optional float heading = 5;
 }
 
-// Who is in our party, as far as they are in view (told whole, when it changes). Since contract 1.21.
+// An entity whose position was told left view (or the zone): where it is is not known any more, and its last
+// position must not be taken for where it is. It stays in the party (PartyMembers is what tells who is in it).
+// Since contract 1.21.
+message PositionGone {
+  // Packet time.
+  double t = 1;
+  uint64 id = 2;
+}
+
+// Who is in our party, of the players seen in this zone (told whole, when it changes); one who left view stays in
+// it (PositionGone tells that their place is not known). Since contract 1.21.
 message PartyMembers {
   // Packet time.
   double t = 1;
