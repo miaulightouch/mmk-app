@@ -63,13 +63,21 @@ export function keptPicks(recipes: Record<number, Recipe[]>, picks: Record<numbe
   return next
 }
 
+/** What items and their recipes cost, in base materials (see `recipeCosts`). */
+export type RecipeCosts = {
+  /** What each of the item's recipes costs, as listed (none: it has no recipe). */
+  each: (key: number) => number[]
+  /** What the item costs: its cheapest recipe; 1 with none (a base material); Infinity when every way loops. */
+  item: (key: number) => number
+}
+
 /**
- * The recipe to start with for each item made in more than one way: the one with the fewest base materials in all
- * (every item with no recipe counts 1 each, whatever it is), then the first listed. Whether a base material can be got
- * at all is not known here: no field of the game data says it. A recipe that leads back to the item it makes (a
- * loop) is never cheaper than one that does not, however many base materials that one takes.
+ * Costs in base materials, all in: every item with no recipe counts 1 each, whatever it is; a recipe counts what its
+ * ingredients count, each times its amount, over what one making gives; an item counts its cheapest recipe. A recipe
+ * that leads back to the item it makes (a loop) costs Infinity, so it is never cheaper than one that does not, however
+ * many base materials that one takes.
  */
-export function defaultPicks(recipes: Record<number, Recipe[]>): Map<number, number> {
+export function recipeCosts(recipes: Record<number, Recipe[]>): RecipeCosts {
   // A cost and how far up it leans on items still being worked out (`open`, by depth; Infinity: on none). A cost
   // that met an item further up came out without that item's loop in it, which is right only below that item: it is
   // not kept as the item's own (`memo` keeps only costs that met no open item above them).
@@ -116,12 +124,22 @@ export function defaultPicks(recipes: Record<number, Recipe[]>): Map<number, num
     if (low === Infinity) memo.set(key, best)
     return { cost: best, low }
   }
+  return { each: (key) => costs(key, recipes[key] ?? []).each, item: (key) => itemCost(key).cost }
+}
+
+/**
+ * The recipe to start with for each item made in more than one way: the one that costs the fewest base materials in
+ * all (`recipeCosts`), then the first listed. Whether a base material can be got at all is not known here: no field
+ * of the game data says it.
+ */
+export function defaultPicks(recipes: Record<number, Recipe[]>): Map<number, number> {
+  const costs = recipeCosts(recipes)
   const out = new Map<number, number>()
   for (const [k, list] of Object.entries(recipes)) {
     if (list.length < 2) continue
     let at = 0
     let low = Infinity
-    costs(Number(k), list).each.forEach((c, i) => {
+    costs.each(Number(k)).forEach((c, i) => {
       if (c < low) {
         low = c
         at = i

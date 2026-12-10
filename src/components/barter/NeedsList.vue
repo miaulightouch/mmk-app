@@ -127,7 +127,7 @@ function up() {
       </ul>
     </div>
     <p v-if="hasInventory && unknown.length" class="hint">
-      {{ t('barter.holdingUnknown', { names: unknown.map((n) => n.name).join('、') }) }}
+      {{ t('barter.holdingUnknown', { names: unknown.map((n) => n.name).join(t('common.listSeparator')) }) }}
     </p>
   </section>
 </template>

@@ -31,7 +31,7 @@ const stateText = computed(() =>
   s.value.state === 'waiting' && s.value.source ? host(s.value.source) : t(STATE_TEXT[s.value.state]),
 )
 const detail = computed(() => host((s.value.state === 'error' ? s.value.error : s.value.state === 'waiting' ? '' : s.value.source) || ''))
-const stateTitle = computed(() => stateText.value + (detail.value ? `：${detail.value}` : ''))
+const stateTitle = computed(() => stateText.value + (detail.value ? `${t('common.colon')}${detail.value}` : ''))
 const DOT: Record<EngineState, string> = { idle: 'bg-muted', waiting: 'bg-warn', live: 'bg-good ring-3 ring-good/20', error: 'bg-bad' }
 
 const LOSS_TEXT = computed(() => t('status.lossTip'))
@@ -45,7 +45,7 @@ const rows = computed(() => {
   const out: [string, string][] = [[t('status.status'), stateTitle.value]]
   if (profileName.value) out.push([t('status.account'), profileName.value])
   if (loss.value) out.push([t('status.packetLoss'), LOSS_TEXT.value])
-  out.push([t('status.captureLatency'), `${LATENCY_TEXT.value}：${latency.value}`])
+  out.push([t('status.captureLatency'), `${LATENCY_TEXT.value}${t('common.colon')}${latency.value}`])
   if (unreadStart.value) out.push([t('status.gameData'), t('status.unreadStart', { tables: unreadStart.value })])
   if (u.value) out.push(['CPU', cpuText.value!], ['RAM', ramText.value!])
   return out

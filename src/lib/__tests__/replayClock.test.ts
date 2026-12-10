@@ -17,7 +17,7 @@ let delay = 0
 async function fetch(id: number, at: number): Promise<ReplayFrame> {
   asked.push([id, at])
   if (delay) await new Promise((r) => setTimeout(r, delay))
-  if (id === 404) throw new Error('err.fight.notFound')
+  if (id === 404) throw { key: 'err.fight.notFound', params: {} }
   const t = Math.min(at, END)
   return { view: view(id, t), at: t, end: END }
 }
@@ -143,7 +143,7 @@ describe('replay clock', () => {
     const c = clock()
     c.play(404)
     await pass(0)
-    expect(c.replay.value?.error).toBe('err.fight.notFound')
+    expect(c.replay.value?.error).toEqual({ key: 'err.fight.notFound', params: {} })
     expect(c.replay.value?.playing).toBe(false)
   })
 })

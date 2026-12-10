@@ -16,6 +16,7 @@
 //!
 //! It is signed with a key of its own, apart from the app's and core's: `MMK_EXTRA_PUBKEY` (build setting, the
 //! public key as `tauri signer` prints it). Without it (builds of one's own) nothing is downloaded.
+use crate::msg::Msg;
 use crate::{core_dl, update};
 use mmk_proto::CONTRACT_MAJOR;
 use std::path::{Path, PathBuf};
@@ -54,22 +55,22 @@ fn wanted(have: Option<&str>, zip_exists: bool, marked: bool, latest: &str) -> b
 }
 
 /// The newest on offer for this contract major version.
-fn offered() -> Result<String, String> {
+fn offered() -> Result<String, Msg> {
     let body = update::get(
         &format!("{}/extra-latest/extra-latest.json", core_dl::base()),
         &|_, _| {},
     )?;
     let v: serde_json::Value =
-        serde_json::from_slice(&body).map_err(|_| "err.extra.manifestInvalid")?;
+        serde_json::from_slice(&body).map_err(|_| Msg::key("err.extra.manifestInvalid"))?;
     Ok(v.get("version")
         .and_then(|v| v.as_str())
-        .ok_or("err.extra.manifestInvalid")?
+        .ok_or(Msg::key("err.extra.manifestInvalid"))?
         .trim_start_matches('v')
         .to_string())
 }
 
 /// Download version `version`, check its signature and manifest (its id, version and contract), and put it at `to`.
-fn download(to: &Path, version: &str, key: &str) -> Result<(), String> {
+fn download(to: &Path, version: &str, key: &str) -> Result<(), Msg> {
     let at = format!("{}/extra-v{version}", core_dl::base());
     let file = format!("mmk-extra-{version}.zip");
     let sig = update::get(&format!("{at}/{file}.sig"), &|_, _| {})?;
@@ -80,21 +81,21 @@ fn download(to: &Path, version: &str, key: &str) -> Result<(), String> {
         || update::version_key(&m.version) != update::version_key(version)
         || m.contract != CONTRACT_MAJOR
     {
-        return Err(format!(
+        return Err(Msg::text(format!(
             "extra {version}: manifest says {} {} (contract {})",
             m.id, m.version, m.contract
-        ));
+        )));
     }
     if let Some(dir) = to.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(dir).map_err(Msg::text)?;
     }
     let tmp = to.with_extension("zip.part");
-    std::fs::write(&tmp, &zip).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, to).map_err(|e| e.to_string())
+    std::fs::write(&tmp, &zip).map_err(Msg::text)?;
+    std::fs::rename(&tmp, to).map_err(Msg::text)
 }
 
 /// One look. Returns the version put in place, if any, and whether it is the first install.
-fn check(data_dir: &Path, key: &str) -> Result<Option<(String, bool)>, String> {
+fn check(data_dir: &Path, key: &str) -> Result<Option<(String, bool)>, Msg> {
     let zip = data_dir.join("extensions").join(ZIP);
     let have = installed(&zip);
     let marked = data_dir.join(MARKER).exists();

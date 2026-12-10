@@ -69,6 +69,8 @@ export function sampleCharacter(): Character {
                 gold: 386145,
                 // The first needs more of item 2 than is held (3), the second no more than is held of item 1 (2).
                 materials: [i === 0 ? { key: 2, amount: 5 } : { key: 1, amount: 2 }],
+                // The first step can use a catalyst (of which none is held); the second cannot.
+                catalyst: i === 0 ? { key: 11, amount: 5 } : null,
               },
             ],
           }
@@ -81,8 +83,6 @@ export function sampleCharacter(): Character {
     job: 100005,
     level: 85,
     combatScore: 42367,
-    x: null,
-    y: null,
     zone: 100002,
     bag: { weight: 869.7, capacity: 1230 },
     accountStorage: { weight: 3120.5, capacity: 5000 },

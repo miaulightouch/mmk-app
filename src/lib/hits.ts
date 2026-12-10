@@ -31,16 +31,14 @@ export function stacksAt(e: EffectSpan, seq: number): number {
   return n
 }
 
-/** Names of effects the game does not show (kept out). */
-const HIDDEN = '不顯示'
-
-/** Effects on `entity` when `hit` came (on before it, not yet off), one per name: ours first, then by stacks. */
-export function effectsAt(log: HitLog, entity: number, hit: HitView, mine: Set<number>, nameOf: (key: number) => string): EffectAt[] {
+/** Effects on `entity` when `hit` came (on before it, not yet off), one per name: ours first, then by stacks. `hidden`:
+ * the ones the game does not show (`GameData.hidden_buffs`), left out. */
+export function effectsAt(log: HitLog, entity: number, hit: HitView, mine: Set<number>, nameOf: (key: number) => string, hidden: ReadonlySet<number>): EffectAt[] {
   const by = new Map<string, EffectAt>()
   for (const e of log.effects) {
     if (e.entity !== entity || (e.fromSeq >= hit.seq && !e.before) || (e.toSeq !== null && e.toSeq <= hit.seq)) continue
+    if (hidden.has(e.key)) continue
     const name = nameOf(e.key)
-    if (name.includes(HIDDEN)) continue
     const ours = mine.has(e.caster)
     const n = stacksAt(e, hit.seq)
     const endedBy = e.to !== null && e.to - hit.t <= 1
