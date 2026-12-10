@@ -418,8 +418,8 @@ pub struct KeptFile<T> {
 
 impl<T: Serialize + DeserializeOwned + Default> KeptFile<T> {
     /// What `path` holds; `T`'s default when nothing could be read (logged; a file of another shape is set aside).
-    pub fn load(path: PathBuf, what: &'static str) -> Self {
-        let kept = crate::fs::load_json::<T>(what, &path);
+    pub fn load(path: PathBuf, what: &'static str, found: &crate::fs::Found) -> Self {
+        let kept = crate::fs::load_json::<T>(what, &path, found);
         let unreadable = !kept.writable();
         Self {
             what,
@@ -590,7 +590,11 @@ mod remote_tests {
     fn a_kept_file_is_written_newest_last_and_not_over_one_that_could_not_be_opened() {
         let d = tempfile::tempdir().unwrap();
         let path = d.path().join("n.json");
-        let k = std::sync::Arc::new(KeptFile::<u32>::load(path.clone(), "test"));
+        let k = std::sync::Arc::new(KeptFile::<u32>::load(
+            path.clone(),
+            "test",
+            &crate::fs::Found::default(),
+        ));
         std::thread::scope(|s| {
             for i in 1..=50u32 {
                 let k = k.clone();
@@ -607,7 +611,7 @@ mod remote_tests {
         // A folder in its place: not opened, not written.
         let p2 = d.path().join("dir.json");
         std::fs::create_dir(&p2).unwrap();
-        let k2 = KeptFile::<u32>::load(p2.clone(), "test");
+        let k2 = KeptFile::<u32>::load(p2.clone(), "test", &crate::fs::Found::default());
         *k2.lock() = 3;
         assert!(k2.save().is_err());
         assert!(p2.is_dir());

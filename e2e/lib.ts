@@ -135,6 +135,8 @@ export async function open(
     sameName?: boolean
     /** Our character stands 5 m from the first sample job's giver (`place_spots`). */
     standing?: boolean
+    /** Channels a notice tried from the settings does not reach (`notify_try`). */
+    notifyFails?: string[]
   } = {},
 ) {
   const q = new URLSearchParams({ fixture: (opts.fights ?? [BOSS]).join(',') })
@@ -150,6 +152,7 @@ export async function open(
   if (opts.unreadStart) q.set('unreadStart', '')
   if (opts.sameName) q.set('sameName', '')
   if (opts.standing) q.set('standing', '')
+  if (opts.notifyFails) q.set('notifyFails', opts.notifyFails.join(','))
   if (opts.font) await useFont(page, opts.font)
   // Icons arrive after the page is laid out, as from the app over the network.
   await page.route('**/__e2e_icon/**', async (route) => {

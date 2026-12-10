@@ -24,7 +24,7 @@ import { useAppStore } from '@/stores/app'
 import { useMeterStore } from '@/stores/meter'
 import { usePrefsStore } from '@/stores/prefs'
 import { useUpdateStore } from '@/stores/update'
-import { clockOf, deviceId, minutesOf } from '@/lib/notify'
+import { CHANNEL_NAMES, channelNames, clockOf, deviceId, minutesOf } from '@/lib/notify'
 import type { Channel, Config, DeviceInfo } from '@/types'
 import { host, N, t, type LangPref } from '@/lib/i18n'
 import { useLanguage } from '@/lib/language'
@@ -343,11 +343,11 @@ const quietTo = computed({
 })
 /** Where a notice can go; Web Push (to a phone, also with its page closed) is offered but not provided yet. */
 const CHANNELS = computed(() => [
-  { value: 'app' as Channel, text: t('settings.notify.channelApp'), icon: 'window' as const },
-  { value: 'remote' as Channel, text: t('settings.notify.channelRemote'), icon: 'globe' as const },
-  { value: 'native' as Channel, text: t('settings.notify.channelNative'), icon: 'desktop' as const },
-  { value: 'push' as Channel, text: t('settings.notify.channelPush'), icon: 'phone' as const, note: pushDevices.value ? undefined : t('settings.notify.noPhone') },
-  { value: 'overlay' as Channel, text: t('settings.notify.overlay'), icon: 'pin' as const },
+  { value: 'app' as Channel, text: t(CHANNEL_NAMES.app), icon: 'window' as const },
+  { value: 'remote' as Channel, text: t(CHANNEL_NAMES.remote), icon: 'globe' as const },
+  { value: 'native' as Channel, text: t(CHANNEL_NAMES.native), icon: 'desktop' as const },
+  { value: 'push' as Channel, text: t(CHANNEL_NAMES.push), icon: 'phone' as const, note: pushDevices.value ? undefined : t('settings.notify.noPhone') },
+  { value: 'overlay' as Channel, text: t(CHANNEL_NAMES.overlay), icon: 'pin' as const },
 ])
 /** Where the rules send notices now (as set here, saved or not): where a try goes. */
 const chosenChannels = computed(() => {
@@ -371,7 +371,9 @@ watch(
 const tried = ref(false)
 async function tryNotice() {
   try {
-    await api.notifyTry(chosenChannels.value)
+    const failed = await api.notifyTry(chosenChannels.value)
+    // Not delivered everywhere: which, in the status bar (the app's log has why), and "sent" is not shown.
+    if (failed.length) throw new Error(t('notify.notDeliveredTo', { channels: channelNames(failed) }))
   } catch (e) {
     // Not sent: said in the status bar, and "sent" is not shown.
     return report('notifyTry', { show: true })(e)

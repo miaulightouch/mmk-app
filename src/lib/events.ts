@@ -82,6 +82,8 @@ export async function connect() {
     listen('config', async () => (app.config = await api.getConfig())),
   ])
 
+  // Kept files found not to read or open before this page listened (later ones come as `problem` events).
+  for (const p of (await api.keptProblems().catch(report('keptProblems'))) ?? []) showProblem(p)
   app.config = await api.getConfig()
   app.admin = (await api.webRole().catch(report('webRole'))) ?? false
   // Saved by the app; on its first run, what this window starts with is saved.

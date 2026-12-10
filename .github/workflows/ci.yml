@@ -14,11 +14,15 @@ permissions:
   contents: read
 
 concurrency:
-  # Pull requests: one group per ref, superseded runs cancelled. Everything else (pushes to main): one group per
-  # commit. A group keeps at most one pending run and cancels the older pending one even without
-  # cancel-in-progress, so a shared group for main dropped the runs of merges made in quick succession.
-  group: ${{ github.event_name == 'pull_request' && format('ci-{0}', github.ref) || format('ci-{0}-{1}', github.ref, github.sha) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Anything not on main (pull requests, runs by hand on a branch): one group per workflow and ref, a newer run
+  # cancels the older one, running or pending, so only a branch's newest commit is tested. Pushes to main (and runs
+  # by hand on main): one group per commit, never cancelled; a group keeps at most one pending run and cancels the
+  # older pending one even without cancel-in-progress, so a shared group for main dropped the runs of merges made in
+  # quick succession.
+  group: >-
+    ${{ github.ref == 'refs/heads/main' && format('{0}-{1}-{2}', github.workflow, github.ref, github.sha)
+    || format('{0}-{1}', github.workflow, github.ref) }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   changes:
