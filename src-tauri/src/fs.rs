@@ -75,6 +75,10 @@ pub struct Writer {
 struct WriterState {
     /// The latest content handed in and not written yet.
     waiting: Option<(u64, Vec<u8>)>,
+    /// The highest number handed in: waiting, being written, or written. Content numbered at or below it is not
+    /// taken (the number being written is not in `written` until its write ends, so that alone let an older content
+    /// in behind it, to be written over it).
+    newest: u64,
     /// A caller is writing.
     writing: bool,
     /// The number of the last content written (or failed to be).
@@ -90,6 +94,7 @@ impl Writer {
             tickets: std::sync::atomic::AtomicU64::new(0),
             state: parking_lot::Mutex::new(WriterState {
                 waiting: None,
+                newest: 0,
                 writing: false,
                 written: 0,
                 last: Ok(()),
@@ -113,7 +118,8 @@ impl Writer {
     /// or a later content on disk went.
     pub fn write(&self, n: u64, data: Vec<u8>) -> std::io::Result<()> {
         let mut s = self.state.lock();
-        if n > s.written && s.waiting.as_ref().is_none_or(|(m, _)| *m < n) {
+        if n > s.newest {
+            s.newest = n;
             s.waiting = Some((n, data));
         }
         if s.writing {
