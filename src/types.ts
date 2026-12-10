@@ -457,9 +457,6 @@ export type Status = {
   usage: Usage
 }
 
-/**
- * Something that is wrong while capturing goes on, and that the bar shows until it stops.
- */
 export type Warning = {
   kind: WarningKind
   /**
@@ -469,8 +466,7 @@ export type Warning = {
 }
 
 /**
- * The packets are not being saved to a recording (it could not be opened, or writing failed): history cannot be
- * rebuilt from what is not recorded.
+ * Something that is wrong while capturing goes on, and that the bar shows until it stops.
  */
 export type WarningKind = 'recording' | 'stalled' | 'unreadable'
 
