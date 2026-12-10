@@ -19,7 +19,7 @@ use crate::texts::text;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const DAY: f64 = 86_400.0;
 const WEEK: f64 = 7.0 * DAY;
@@ -88,7 +88,7 @@ impl Channel {
 /// When one kind of notice is sent: where (none: not at all), and how long before its moment.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct NotifyRule {
     pub channels: Vec<Channel>,
     /// Minutes before the moment (0: at it). Not used for barter: the stock is back at the shop's reset.
@@ -117,7 +117,7 @@ impl Default for NotifyRule {
 /// `to` spans midnight).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct QuietHours {
     pub on: bool,
     pub from: u32,
@@ -152,7 +152,7 @@ impl QuietHours {
 /// may change them too). What a device does with them is its own (`DevicePrefs`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct NotifyConfig {
     pub enabled: bool,
     pub altering: NotifyRule,
@@ -294,8 +294,11 @@ pub struct Notice {
     /// Due in quiet hours: in the list, with no pop-up.
     pub quiet: bool,
     /// Where it pops up (the rule's of its kind when it was sent).
-    #[serde(default)]
     pub channels: Vec<Channel>,
+    /// Until when it may still go out (`Planned::until`): a delivery that failed is tried again until then.
+    pub until: f64,
+    /// Where it could not be delivered (yet): tried again until `until`, then left so, and shown with it.
+    pub failed: Vec<Channel>,
 }
 
 /// The reset after `now` that `told` (one of the character's, past or coming) leads to; 0 when not known.
@@ -740,7 +743,7 @@ fn push_quest(
 /// What a device does with notices: its own, never the host's (`notify_device`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct DevicePrefs {
     /// Pop up a notice as it comes (it is in the list either way).
     pub toasts: bool,
@@ -759,7 +762,7 @@ impl Default for DevicePrefs {
 
 /// A device that shows notices (the app's window, or a page opened from another device), as it last said.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct Device {
     /// Its language setting.
     pub lang: Language,
@@ -823,6 +826,8 @@ pub struct Notification {
     pub quiet: bool,
     /// Where it pops up (none for one to come).
     pub channels: Vec<Channel>,
+    /// Where it could not be delivered (being tried again, or given up).
+    pub failed: Vec<Channel>,
 }
 
 /// The notices sent, newest first, and those to come, soonest first.
@@ -1000,6 +1005,7 @@ impl Notice {
             body,
             quiet: self.quiet,
             channels: self.channels.clone(),
+            failed: self.failed.clone(),
         }
     }
 }
@@ -1016,13 +1022,14 @@ impl Planned {
             body,
             quiet: false,
             channels: vec![],
+            failed: vec![],
         }
     }
 }
 
 /// What is kept between runs (`notify.json`, beside the characters' progress).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct Store {
     /// When notices were first made here (Unix seconds): none due before it is sent, so the first run does not send
     /// what was due long ago.
@@ -1034,11 +1041,62 @@ pub struct Store {
     pub sent: HashMap<String, f64>,
     /// Devices by the id each keeps for itself.
     pub devices: HashMap<String, Device>,
+    /// Deliveries that failed, to be tried again.
+    pub retries: Vec<Retry>,
+}
+
+/// A delivery of a notice that failed on one channel, to be tried again (`Notifier::tick`) until the notice's `until`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Retry {
+    /// The notice's id (`Notice::id`).
+    pub notice: u64,
+    pub channel: Channel,
+    /// What it did not reach on that channel (as its sink names them; one unnamed target for most).
+    pub targets: Vec<String>,
+    /// When to try next (Unix seconds).
+    pub next: f64,
+    /// Tries made so far.
+    pub tries: u32,
+    /// Why the last one failed (as the sink said).
+    pub why: String,
+}
+
+/// How long to wait before trying a failed delivery again, after `tries` tries: doubling from a minute, at most half
+/// an hour.
+pub fn retry_after(tries: u32) -> f64 {
+    (60.0 * 2f64.powi(tries.saturating_sub(1).min(10) as i32)).min(1800.0)
+}
+
+/// What became of one delivery to one sink.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Undelivered {
+    /// What it did not reach (as the sink names them).
+    pub targets: Vec<String>,
+    pub why: String,
+}
+
+impl Undelivered {
+    /// A failure of a sink with one target.
+    pub fn whole(why: impl std::fmt::Display) -> Self {
+        Self {
+            targets: vec![String::new()],
+            why: why.to_string(),
+        }
+    }
+}
+
+/// A delivery to try now: a notice, a channel, and the targets left on it (`None`: all, a first try).
+pub struct Attempt {
+    pub notice: Notice,
+    pub channel: Channel,
+    pub targets: Option<Vec<String>>,
 }
 
 impl Store {
-    /// The notices of `plan` due at `now` and not sent yet, now marked sent and kept, going where `rules` say;
-    /// `quiet`: in quiet hours.
+    /// The notices of `plan` due at `now` and not sent yet, now kept in the list (their keys marked, so they are made
+    /// once), going where `rules` say; `quiet`: in quiet hours. Each is then to be delivered (`attempts`), and what was
+    /// not delivered is kept to be tried again (`delivered`).
     pub fn due(
         &mut self,
         plan: &[Planned],
@@ -1064,12 +1122,95 @@ impl Store {
                 subject: p.subject.clone(),
                 quiet,
                 channels: rules.rule(p.subject.kind()).channels.clone(),
+                until: p.until,
+                failed: vec![],
             });
         }
         self.log.extend(out.iter().cloned());
         let over = self.log.len().saturating_sub(LOG_MAX);
         self.log.drain(..over);
         out
+    }
+
+    /// The failed deliveries to try again at `now`; those past their notice's `until` (or whose notice is no longer
+    /// listed) are given up: logged, and the notice keeps its channel as failed.
+    pub fn retries_due(&mut self, now: f64) -> Vec<Attempt> {
+        let mut out = vec![];
+        let log = &self.log;
+        self.retries.retain(|r| {
+            let Some(n) = log.iter().find(|n| n.id == r.notice) else {
+                return false;
+            };
+            if now >= n.until {
+                crate::log::warn(format_args!(
+                    "notify: notice {} not delivered to {:?} after {} tries, given up: {}",
+                    r.notice, r.channel, r.tries, r.why
+                ));
+                return false;
+            }
+            if r.next <= now {
+                out.push(Attempt {
+                    notice: n.clone(),
+                    channel: r.channel,
+                    targets: Some(r.targets.clone()),
+                });
+            }
+            true
+        });
+        out
+    }
+
+    /// What became of a delivery (`Attempt`) at `now`: on failure it is kept to be tried again later and the notice is
+    /// marked failed on that channel; on success what was kept of it goes, and the mark with it.
+    pub fn delivered(
+        &mut self,
+        notice: u64,
+        channel: Channel,
+        got: Result<(), Undelivered>,
+        now: f64,
+    ) {
+        let at = self
+            .retries
+            .iter()
+            .position(|r| r.notice == notice && r.channel == channel);
+        let Some(n) = self.log.iter_mut().find(|n| n.id == notice) else {
+            return;
+        };
+        match got {
+            Ok(()) => {
+                if let Some(i) = at {
+                    self.retries.remove(i);
+                }
+                n.failed.retain(|c| *c != channel);
+            }
+            Err(u) => {
+                crate::log::warn(format_args!(
+                    "notify: notice {notice} not delivered to {channel:?} ({}): {}",
+                    u.targets.len(),
+                    u.why
+                ));
+                if !n.failed.contains(&channel) {
+                    n.failed.push(channel);
+                }
+                match at {
+                    Some(i) => {
+                        let r = &mut self.retries[i];
+                        r.tries += 1;
+                        r.next = now + retry_after(r.tries);
+                        r.targets = u.targets;
+                        r.why = u.why;
+                    }
+                    None => self.retries.push(Retry {
+                        notice,
+                        channel,
+                        targets: u.targets,
+                        next: now + retry_after(1),
+                        tries: 1,
+                        why: u.why,
+                    }),
+                }
+            }
+        }
     }
 
     /// `id` said what it is (a device keeps its own id); false if `id` is not one a device may keep.
@@ -1112,81 +1253,129 @@ impl Store {
     }
 }
 
-pub fn load(path: &Path) -> Store {
-    std::fs::read(path)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
-}
-
-pub fn save(path: &Path, s: &Store) {
-    let Ok(b) = serde_json::to_vec(s) else { return };
-    if let Err(e) = crate::fs::write_atomic(path, &b) {
-        crate::log::warn(format_args!("notify: {e}"));
-    }
-}
-
-/// Where notices go as they are sent. The app's window and pages opened from other devices (`InApp`, over the UI's
-/// events) are one; others (the desktop's own notifications, Web Push, an overlay) plug in here.
+/// Where notices go as they are sent: each sink serves one channel. The app's window and pages opened from other
+/// devices (`InApp`, over the UI's events: `Channel::App`, and every notice for the bell's list) are one; others (the
+/// desktop's own notifications, Web Push, an overlay) plug in here.
 pub trait Sink: Send + Sync {
-    /// `n` was just sent. `devices` are those known, each with its language and preferences (`language_of` gives the
-    /// one to use); a sink that alerts leaves a `quiet` notice alone.
-    fn deliver(&self, n: &Notice, devices: &HashMap<String, Device>);
+    /// The channel it delivers on.
+    fn channel(&self) -> Channel;
+    /// Deliver `n`, which was just sent (or failed here before: then only to `targets`, those not reached). `devices`
+    /// are those known, each with its language and preferences (`language_of` gives the one to use); a sink that
+    /// alerts leaves a `quiet` notice alone, and one not for its channel. Err: what was not reached, and why.
+    fn deliver(
+        &self,
+        n: &Notice,
+        devices: &HashMap<String, Device>,
+        targets: Option<&[String]>,
+    ) -> Result<(), Undelivered>;
 }
 
 /// The notifications' state in the running app.
 pub struct Notifier {
     pub store: Mutex<Store>,
     path: PathBuf,
+    /// What was kept could not be opened: it is not written over (what is sent this run is not kept).
+    writable: bool,
+    /// Written in the background, never while the store is locked (`fs::write_latest`).
+    writing: crate::fs::Pending,
     sinks: Vec<Box<dyn Sink>>,
 }
 
 impl Notifier {
+    /// What was kept at `path` (a file that does not read is set aside, one that does not open is left: see
+    /// `fs::load_json`), sent to `sinks`.
     pub fn new(path: PathBuf, sinks: Vec<Box<dyn Sink>>) -> Self {
+        let kept = crate::fs::load_json::<Store>(&path, "notify");
+        let writable = kept.writable();
         Self {
-            store: Mutex::new(load(&path)),
+            store: Mutex::new(kept.or_default()),
             path,
+            writable,
+            writing: Default::default(),
             sinks,
         }
     }
 
-    /// Look at `plan` at `now`: send what is due to every sink.
+    /// Hand a copy of `s` (taken with the store locked) to the background writer; a failure is logged. Not when what
+    /// was kept could not be opened (it is left as it is: logged once, at start).
+    fn save(&self, s: &Store) {
+        if !self.writable {
+            return;
+        }
+        match serde_json::to_vec(s) {
+            Ok(b) => crate::fs::write_latest(&self.writing, &self.path, b, "notify"),
+            Err(e) => crate::log::warn(format_args!("notify: {e}")),
+        }
+    }
+
+    /// Look at `plan` at `now`: send what is due to every sink, and try again what failed before. Returns how many
+    /// notices were sent new. Sinks are called with the store unlocked; what they did is kept after.
     pub fn tick(&self, plan: &[Planned], rules: &NotifyConfig, now: f64, quiet: bool) -> usize {
-        let (fresh, devices) = {
+        let (fresh, again, devices) = {
             let mut s = self.store.lock();
             let had = s.since;
             let fresh = s.due(plan, rules, now, quiet);
+            let again = s.retries_due(now);
             if !fresh.is_empty() || had != s.since {
-                save(&self.path, &s);
+                self.save(&s);
             }
-            (fresh, s.devices.clone())
+            (fresh, again, s.devices.clone())
         };
+        let mut done = vec![];
         for n in &fresh {
-            self.deliver(n, &devices);
+            for sink in &self.sinks {
+                done.push((n.id, sink.channel(), sink.deliver(n, &devices, None)));
+            }
+        }
+        for a in &again {
+            for sink in self.sinks.iter().filter(|x| x.channel() == a.channel) {
+                done.push((
+                    a.notice.id,
+                    a.channel,
+                    sink.deliver(&a.notice, &devices, a.targets.as_deref()),
+                ));
+            }
+        }
+        if done.iter().any(|d| d.2.is_err()) || !again.is_empty() {
+            let mut s = self.store.lock();
+            for (id, channel, got) in done {
+                s.delivered(id, channel, got, now);
+            }
+            self.save(&s);
         }
         fresh.len()
     }
 
-    fn deliver(&self, n: &Notice, devices: &HashMap<String, Device>) {
-        for sink in &self.sinks {
-            sink.deliver(n, devices);
-        }
-    }
-
-    /// Show what a notice looks like where `channels` say, now: not kept, and not in the list.
-    pub fn try_out(&self, channels: Vec<Channel>, now: f64) {
+    /// Show what a notice looks like where `channels` say, now: not kept, and not in the list. Err: the channels it
+    /// could not be delivered on (logged).
+    pub fn try_out(&self, channels: Vec<Channel>, now: f64) -> Result<(), Vec<Channel>> {
         let devices = self.store.lock().devices.clone();
-        self.deliver(
-            &Notice {
-                id: 0,
-                at: now,
-                character: String::new(),
-                subject: Subject::Test,
-                quiet: false,
-                channels,
-            },
-            &devices,
-        );
+        let n = Notice {
+            id: 0,
+            at: now,
+            character: String::new(),
+            subject: Subject::Test,
+            quiet: false,
+            channels,
+            until: now,
+            failed: vec![],
+        };
+        let mut failed = vec![];
+        for sink in &self.sinks {
+            if let Err(u) = sink.deliver(&n, &devices, None) {
+                crate::log::warn(format_args!(
+                    "notify: test not delivered to {:?}: {}",
+                    sink.channel(),
+                    u.why
+                ));
+                failed.push(sink.channel());
+            }
+        }
+        if failed.is_empty() {
+            Ok(())
+        } else {
+            Err(failed)
+        }
     }
 
     /// A device said what it is; false if its id is not one a device may keep.
@@ -1203,7 +1392,7 @@ impl Notifier {
         }
         let ok = s.device(id, d, now);
         if ok {
-            save(&self.path, &s);
+            self.save(&s);
         }
         ok
     }
@@ -1718,17 +1907,158 @@ mod tests {
         // Kept between runs.
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("notify.json");
-        save(&path, &s);
-        assert_eq!(load(&path), s);
+        std::fs::write(&path, serde_json::to_vec(&s).unwrap()).unwrap();
+        assert_eq!(
+            crate::fs::load_json::<Store>(&path, "notify").or_default(),
+            s
+        );
     }
 
-    /// A sink that keeps what it was given.
-    struct Kept(std::sync::Arc<Mutex<Vec<Notice>>>);
+    /// A sink of `channel` that keeps what it was given, and fails (to the target "x") while `fail` is set.
+    struct Kept(
+        std::sync::Arc<Mutex<Vec<Notice>>>,
+        Channel,
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+    );
+
+    impl Kept {
+        fn new(kept: &std::sync::Arc<Mutex<Vec<Notice>>>) -> Self {
+            Self(kept.clone(), Channel::App, Default::default())
+        }
+    }
 
     impl Sink for Kept {
-        fn deliver(&self, n: &Notice, _devices: &HashMap<String, Device>) {
-            self.0.lock().push(n.clone());
+        fn channel(&self) -> Channel {
+            self.1
         }
+
+        fn deliver(
+            &self,
+            n: &Notice,
+            _devices: &HashMap<String, Device>,
+            targets: Option<&[String]>,
+        ) -> Result<(), Undelivered> {
+            if self.2.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(Undelivered {
+                    targets: vec!["x".into()],
+                    why: format!("down (asked for {targets:?})"),
+                });
+            }
+            self.0.lock().push(n.clone());
+            Ok(())
+        }
+    }
+
+    /// Wait for the background writer to have written `path` as `s` is now.
+    fn written(path: &std::path::Path, s: &Store) -> Store {
+        for _ in 0..200 {
+            if let crate::fs::Kept::Read(got) = crate::fs::load_json::<Store>(path, "notify")
+                && got == *s
+            {
+                return got;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("not written");
+    }
+
+    #[test]
+    fn a_failed_delivery_is_kept_shown_and_tried_again_until_its_time_is_past() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("notify.json");
+        let kept = std::sync::Arc::new(Mutex::new(vec![]));
+        let down = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let n = Notifier::new(
+            path.clone(),
+            vec![
+                Box::new(Kept::new(&kept)),
+                Box::new(Kept(kept.clone(), Channel::Push, down.clone())),
+            ],
+        );
+        let rules = NotifyConfig::default();
+        let plan = vec![planned("a", NOW, NOW + 3600.0)];
+        n.tick(&plan, &rules, NOW - 1.0, false);
+        assert_eq!(n.tick(&plan, &rules, NOW, false), 1);
+        // The window got it; the phone did not: marked, kept to try again, and in the list with the mark.
+        assert_eq!(kept.lock().len(), 1);
+        {
+            let s = n.store.lock();
+            assert_eq!(s.log[0].failed, [Channel::Push]);
+            assert_eq!(s.retries.len(), 1);
+            assert_eq!(s.retries[0].targets, ["x"]);
+            assert_eq!(s.retries[0].next, NOW + retry_after(1));
+            assert_eq!(s.log[0].shown(Language::En).failed, [Channel::Push]);
+        }
+        // Kept between runs, with what is to be tried again.
+        let s = n.store.lock().clone();
+        assert_eq!(written(&path, &s).retries.len(), 1);
+        // Not before its time; then again, still failing: tried later still.
+        n.tick(&plan, &rules, NOW + 30.0, false);
+        assert_eq!(n.store.lock().retries[0].tries, 1);
+        n.tick(&plan, &rules, NOW + 60.0, false);
+        assert_eq!(n.store.lock().retries[0].tries, 2);
+        assert_eq!(n.store.lock().retries[0].next, NOW + 60.0 + retry_after(2));
+        // Back: delivered once (to the phone only), and the mark goes.
+        down.store(false, SeqCst);
+        n.tick(&plan, &rules, NOW + 60.0 + retry_after(2), false);
+        assert_eq!(kept.lock().len(), 2);
+        let s = n.store.lock().clone();
+        assert!(s.retries.is_empty());
+        assert!(s.log[0].failed.is_empty());
+        assert_eq!(n.tick(&plan, &rules, NOW + 2000.0, false), 0);
+        assert_eq!(kept.lock().len(), 2, "not again");
+    }
+
+    #[test]
+    fn a_delivery_that_keeps_failing_is_given_up_at_its_time_and_stays_marked() {
+        let tmp = tempfile::tempdir().unwrap();
+        let kept = std::sync::Arc::new(Mutex::new(vec![]));
+        let down = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let n = Notifier::new(
+            tmp.path().join("notify.json"),
+            vec![Box::new(Kept(kept.clone(), Channel::Native, down))],
+        );
+        let rules = NotifyConfig::default();
+        let plan = vec![planned("a", NOW, NOW + 100.0)];
+        n.tick(&plan, &rules, NOW - 1.0, false);
+        n.tick(&plan, &rules, NOW, false);
+        assert_eq!(n.store.lock().retries.len(), 1);
+        n.tick(&plan, &rules, NOW + 100.0, false);
+        let s = n.store.lock();
+        assert!(s.retries.is_empty(), "given up");
+        assert_eq!(s.log[0].failed, [Channel::Native], "and shown so");
+    }
+
+    #[test]
+    fn a_kept_file_that_does_not_read_is_set_aside_and_one_that_does_not_open_is_not_written_over()
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("notify.json");
+        std::fs::write(&path, b"{").unwrap();
+        let n = Notifier::new(path.clone(), vec![]);
+        assert!(n.writable);
+        assert_eq!(
+            std::fs::read(tmp.path().join("notify.json.bad")).unwrap(),
+            b"{"
+        );
+        // A folder in its place cannot be read as a file: left, and nothing written there.
+        let dir = tmp.path().join("dir.json");
+        std::fs::create_dir(&dir).unwrap();
+        let n = Notifier::new(dir.clone(), vec![]);
+        assert!(!n.writable);
+        let rules = NotifyConfig::default();
+        n.tick(&[planned("a", NOW, NOW + 100.0)], &rules, NOW, false);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(dir.is_dir());
+    }
+
+    #[test]
+    fn retries_wait_longer_each_time_up_to_half_an_hour() {
+        assert_eq!(
+            (1..=7).map(retry_after).collect::<Vec<_>>(),
+            [60.0, 120.0, 240.0, 480.0, 960.0, 1800.0, 1800.0]
+        );
     }
 
     #[test]
@@ -1774,14 +2104,14 @@ mod tests {
         let kept = std::sync::Arc::new(Mutex::new(vec![]));
         let n = Notifier::new(
             tmp.path().join("notify.json"),
-            vec![Box::new(Kept(kept.clone()))],
+            vec![Box::new(Kept::new(&kept))],
         );
         let plan = plan(&p, &names(), None, &rules, NOW);
         n.tick(&plan, &rules, NOW - 1.0, false);
         assert_eq!(n.tick(&plan, &rules, NOW + 600.0, false), 1);
         assert_eq!(kept.lock()[0].channels, [App, Native]);
         // A try goes where asked, and is not kept.
-        n.try_out(vec![Native], NOW);
+        assert_eq!(n.try_out(vec![Native], NOW), Ok(()));
         let tried = kept.lock()[1].clone();
         assert_eq!((tried.id, tried.channels), (0, vec![Native]));
         assert_eq!(n.store.lock().log.len(), 1);

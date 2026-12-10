@@ -15,6 +15,7 @@ const send = (page: Page, title: string) =>
       body: '冒險家・皮革加工',
       quiet: false,
       channels: ['overlay'],
+      failed: [],
     })
   }, title)
 

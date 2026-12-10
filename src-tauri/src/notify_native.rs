@@ -1,6 +1,6 @@
 //! Notices as the desktop's own notifications (Windows' toasts), for those whose rule says so (`Channel::Native`).
 
-use crate::notify::{Channel, Device, Notice, Sink};
+use crate::notify::{Channel, Device, Notice, Sink, Undelivered};
 use std::collections::HashMap;
 use std::sync::Once;
 use tauri::AppHandle;
@@ -10,20 +10,25 @@ use tauri_plugin_notification::NotificationExt;
 pub struct Native(pub AppHandle);
 
 impl Sink for Native {
-    fn deliver(&self, n: &Notice, _devices: &HashMap<String, Device>) {
+    fn channel(&self) -> Channel {
+        Channel::Native
+    }
+
+    fn deliver(
+        &self,
+        n: &Notice,
+        _devices: &HashMap<String, Device>,
+        _targets: Option<&[String]>,
+    ) -> Result<(), Undelivered> {
         if n.quiet || !n.channels.contains(&Channel::Native) {
-            return;
+            return Ok(());
         }
         static NAMED: Once = Once::new();
         NAMED.call_once(|| name_sender(&self.0.config().identifier, "MMK"));
-        let Ok(json) = serde_json::to_string(n) else {
-            return;
-        };
-        let Ok(shown) =
+        let json = serde_json::to_string(n).map_err(Undelivered::whole)?;
+        let shown =
             serde_json::from_str::<serde_json::Value>(&crate::notice_for(&self.0, None, &json))
-        else {
-            return;
-        };
+                .map_err(Undelivered::whole)?;
         let text = |k: &str| {
             shown
                 .get(k)
@@ -31,16 +36,13 @@ impl Sink for Native {
                 .unwrap_or_default()
                 .to_string()
         };
-        if let Err(e) = self
-            .0
+        self.0
             .notification()
             .builder()
             .title(text("title"))
             .body(text("body"))
             .show()
-        {
-            crate::log::warn(format_args!("notify: desktop notification: {e}"));
-        }
+            .map_err(Undelivered::whole)
     }
 }
 

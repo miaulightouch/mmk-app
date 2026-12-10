@@ -66,6 +66,41 @@ pub fn load_json<T: serde::de::DeserializeOwned>(path: &Path, what: &str) -> Kep
     }
 }
 
+/// A file written in the background ([`write_latest`]): the copy waiting to be written, and whether a writer runs.
+pub type Pending = std::sync::Arc<parking_lot::Mutex<(Option<Vec<u8>>, bool)>>;
+
+/// Write `data` to `path` in the background, so the caller neither waits for a disk nor holds its own lock while
+/// writing: one writer at a time, which writes the latest copy handed in last (copies in between may be skipped).
+/// A failure is logged (`what` says whose file it is).
+pub fn write_latest(pending: &Pending, path: &Path, data: Vec<u8>, what: &'static str) {
+    let mut w = pending.lock();
+    w.0 = Some(data);
+    if w.1 {
+        return;
+    }
+    w.1 = true;
+    drop(w);
+    let (pending, path) = (pending.clone(), path.to_path_buf());
+    std::thread::spawn(move || {
+        loop {
+            let Some(b) = ({
+                let mut w = pending.lock();
+                let b = w.0.take();
+                w.1 = b.is_some();
+                b
+            }) else {
+                return;
+            };
+            if let Err(e) = write_atomic(&path, &b) {
+                crate::log::warn(format_args!(
+                    "{what}: could not keep {}: {e}",
+                    path.display()
+                ));
+            }
+        }
+    });
+}
+
 /// `path` if nothing is there, else the first of `path.2`, `path.3` … that is free: a name that takes no file's place.
 pub fn unused(path: &Path) -> Option<std::path::PathBuf> {
     (1..10_000u32)

@@ -7,7 +7,7 @@
 //! it can send to that phone).
 
 use crate::msg::Msg;
-use crate::notify::{Channel, Device, Notice, Sink};
+use crate::notify::{Channel, Device, Notice, Sink, Undelivered};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use parking_lot::Mutex;
@@ -419,41 +419,66 @@ fn message_of(shown: &serde_json::Value, tag: &str, test: bool) -> String {
 pub struct WebPush(pub AppHandle);
 
 impl Sink for WebPush {
-    fn deliver(&self, n: &Notice, _devices: &HashMap<String, Device>) {
+    fn channel(&self) -> Channel {
+        Channel::Push
+    }
+
+    /// To every phone subscribed (or only those of `targets`, the subscriptions not reached before), one after
+    /// another: the notices' own thread waits for the services (`Notifier::tick` runs on a thread of its own). A phone
+    /// the service says is gone is forgotten, not failed.
+    fn deliver(
+        &self,
+        n: &Notice,
+        _devices: &HashMap<String, Device>,
+        targets: Option<&[String]>,
+    ) -> Result<(), Undelivered> {
         if n.quiet || !n.channels.contains(&Channel::Push) {
-            return;
+            return Ok(());
         }
-        let Some(push) = self.0.try_state::<Push>() else {
-            return;
-        };
-        let subs = push.subs();
-        if subs.is_empty() {
-            return;
-        }
-        let (app, notice) = (self.0.clone(), n.clone());
-        // Off this thread: a service may be slow, and the others should not wait for it.
-        std::thread::spawn(move || deliver_to(&app, subs, &notice));
+        let push = self
+            .0
+            .try_state::<Push>()
+            .ok_or_else(|| Undelivered::whole("push not ready"))?;
+        let subs: Vec<_> = push
+            .subs()
+            .into_iter()
+            .filter(|(id, _)| targets.is_none_or(|t| t.contains(id)))
+            .collect();
+        deliver_to(&self.0, &push, subs, n)
     }
 }
 
-fn deliver_to(app: &AppHandle, subs: Vec<(String, Subscription)>, n: &Notice) {
-    let Some(push) = app.try_state::<Push>() else {
-        return;
-    };
-    let Ok(json) = serde_json::to_string(n) else {
-        return;
-    };
+fn deliver_to(
+    app: &AppHandle,
+    push: &Push,
+    subs: Vec<(String, Subscription)>,
+    n: &Notice,
+) -> Result<(), Undelivered> {
+    if subs.is_empty() {
+        return Ok(());
+    }
+    let json = serde_json::to_string(n).map_err(Undelivered::whole)?;
     let agent = agent();
     let now = crate::notify::unix_now() as u64;
+    let mut failed = Undelivered {
+        targets: vec![],
+        why: String::new(),
+    };
     for (id, sub) in subs {
         // The phone's own language, as it is now.
-        let Ok(shown) =
-            serde_json::from_str::<serde_json::Value>(&crate::notice_for(app, Some(&id), &json))
-        else {
-            continue;
+        let message = match serde_json::from_str::<serde_json::Value>(&crate::notice_for(
+            app,
+            Some(&id),
+            &json,
+        )) {
+            Ok(shown) => message_of(&shown, &format!("mmk-{}", n.id), n.id == 0),
+            Err(e) => {
+                failed.targets.push(id);
+                failed.why = e.to_string();
+                continue;
+            }
         };
-        let message = message_of(&shown, &format!("mmk-{}", n.id), n.id == 0);
-        match send(&push, &agent, &sub, message.as_bytes(), now) {
+        match send(push, &agent, &sub, message.as_bytes(), now) {
             Sent::Done => {}
             Sent::Gone => {
                 crate::log::info(format_args!(
@@ -462,8 +487,16 @@ fn deliver_to(app: &AppHandle, subs: Vec<(String, Subscription)>, n: &Notice) {
                 ));
                 push.unsubscribe(&id);
             }
-            Sent::Failed(e) => crate::log::warn(format_args!("push: to {}: {e}", sub.service())),
+            Sent::Failed(e) => {
+                failed.why = format!("to {}: {e}", sub.service());
+                failed.targets.push(id);
+            }
         }
+    }
+    if failed.targets.is_empty() {
+        Ok(())
+    } else {
+        Err(failed)
     }
 }
 
@@ -486,6 +519,8 @@ pub fn try_device(app: &AppHandle, id: &str) -> Result<(), Msg> {
         subject: crate::notify::Subject::Test,
         quiet: false,
         channels: vec![Channel::Push],
+        until: crate::notify::unix_now(),
+        failed: vec![],
     };
     let json = serde_json::to_string(&n).map_err(Msg::text)?;
     let shown: serde_json::Value =

@@ -20,6 +20,7 @@ async function send(page: Page, n: Partial<Notification> = {}) {
       body: '冒險家・皮革加工',
       quiet: false,
       channels: ['app', 'remote'],
+      failed: [],
       ...n,
     }
     ;(window as unknown as { __fixtureEmit: (k: string, p: unknown) => void }).__fixtureEmit('notify', notice)
@@ -151,4 +152,23 @@ test('a try that fails is said in the status bar, not as sent, until dismissed',
   await page.getByRole('button', { name: '試發' }).click()
   await expect(page.locator('[data-notify-toast]')).toContainText('通知會像這樣顯示。')
   await expect(problem).toHaveCount(0)
+})
+
+test('a notice not delivered somewhere says where, in the list', async ({ page }) => {
+  await open(page)
+  await send(page, { channels: ['app', 'push'], failed: ['push'] })
+  await bell(page).click()
+  const list = page.locator('[data-notify-list]')
+  await expect(list.locator('[data-undelivered]')).toHaveCount(1)
+  await expect(list.locator('[data-undelivered]')).toHaveText('未送達：手機推播')
+})
+
+test('a try that does not reach every channel says which, not as sent', async ({ page }) => {
+  await open(page, { viewer: false, notifyFails: ['app'] })
+  test.skip(await page.evaluate(() => new URLSearchParams(location.search).has('viewer')), 'the host’s window')
+  await page.evaluate(() => (location.hash = '#/settings?tab=notify'))
+  await expect(page.getByRole('heading', { name: '通知' })).toBeVisible()
+  await page.getByRole('button', { name: '試發' }).click()
+  await expect(page.locator('[data-problem]')).toHaveText(/未送達：APP 通知/)
+  await expect(page.getByText('已發出')).toHaveCount(0)
 })

@@ -775,9 +775,11 @@ fn push_test(app: AppHandle, id: String) -> Result<(), Msg> {
 
 /// Show what a notice looks like where `channels` say (from the settings: the host's, or a viewer with the admin key).
 #[tauri::command]
-fn notify_try(app: AppHandle, channels: Vec<notify::Channel>) {
+fn notify_try(app: AppHandle, channels: Vec<notify::Channel>) -> Vec<notify::Channel> {
     app.state::<notify::Notifier>()
-        .try_out(channels, notify::unix_now());
+        .try_out(channels, notify::unix_now())
+        .err()
+        .unwrap_or_default()
 }
 
 /// Look for notices due every `notify::TICK`, from what is known then (so the plan is made again after a restart, from
@@ -935,8 +937,7 @@ commands::commands! {
     overlay::overlay_idle,
     notify_try => |app, args| {
         admin_only(&args)?;
-        notify_try(app.clone(), args.get("channels")?);
-        commands::ok(())
+        commands::ok(notify_try(app.clone(), args.get("channels")?))
     },
     ext::extensions => |app, args| commands::ok(ext::extensions(app.state())),
     ext::ext_call,
