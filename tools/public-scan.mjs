@@ -14,6 +14,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
+import { addedLines } from './diff-added.mjs'
 
 const prePush = process.argv.includes('--pre-push')
 const strict = process.argv.includes('--strict') || prePush
@@ -127,13 +128,11 @@ const scanPush = () => {
   const revs = [...new Set(revArgs), '--not', '--remotes'] // what is not already on a remote
   scanCommitEmails(revs, 'push')
   for (const m of git('log', '--format=%B%x00', ...revs).split('\0')) scan('commit-message', m, () => 0)
-  let file = ''
-  for (const l of git('log', '-p', '-U0', '--no-color', '--format=@@commit %h', ...revs).split('\n')) {
-    if (l.startsWith('+++ b/')) {
-      file = l.slice(6)
-      for (const r of RULES) if (r.tier === 'block' && r.re.test(file)) add(r, `push:${file}`, 0, `(path) ${file}`)
-    } else if (l.startsWith('+') && !l.startsWith('+++') && file && !SKIP.test(file)) scan(`push:${file}`, l.slice(1), () => 0)
-  }
+  // every path a pushed commit adds, changes or renames to, binary files included (they have no `+++ ` line)
+  for (const f of new Set(git('log', '--format=', '--name-only', '-z', '--diff-filter=AMRC', ...revs).split('\0').filter(Boolean)))
+    for (const r of RULES) if (r.tier === 'block' && r.re.test(f)) add(r, `push:${f}`, 0, `(path) ${f}`)
+  for (const { file, text } of addedLines(git('log', '-p', '-U0', '--no-color', '--format=commit %h', ...revs)))
+    if (file && !SKIP.test(file)) scan(`push:${file}`, text, () => 0)
 }
 
 if (prePush) scanPush()
@@ -147,12 +146,8 @@ for (const f of git('ls-files', '-z').split('\0').filter(Boolean)) {
 if (history) {
   scanCommitEmails(['HEAD'], 'history') // this checkout's own history: a PR is checked for its commits, other branches by their own PRs
   // Every line ever added on any ref, with the file it went into.
-  let file = ''
-  for (const l of git('log', '--all', '-p', '-U0', '--no-color', '--format=@@commit %h').split('\n')) {
-    if (l.startsWith('+++ b/')) file = l.slice(6)
-    else if (l.startsWith('+') && !l.startsWith('+++') && file && !SKIP.test(file))
-      scan(`history:${file}`, l.slice(1), () => 0)
-  }
+  for (const { file, text } of addedLines(git('log', '--all', '-p', '-U0', '--no-color', '--format=commit %h')))
+    if (file && !SKIP.test(file)) scan(`history:${file}`, text, () => 0)
 }
 
 let failed = 0
