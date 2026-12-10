@@ -19,7 +19,7 @@ import { BEFORE_SECS, biggest, chainBefore, conversionMap, effectsAt } from '@/l
 import { alpha, theme } from '@/lib/theme'
 import { useNamesStore } from '@/stores/names'
 import type { HitLog, HitView } from '@/types'
-import { N, t } from '@/lib/i18n'
+import { lang, N, t } from '@/lib/i18n'
 
 const props = defineProps<{
   fight: Fight
@@ -138,7 +138,7 @@ const { schedule } = useCanvas(canvas, ({ w, h, begin }) => {
   }
   ctx.restore()
 })
-watch(() => [props.log, props.range, props.skill, props.view, props.yView, picked.value, units.value, props.who], schedule)
+watch(() => [props.log, props.range, props.skill, props.view, props.yView, picked.value, units.value, props.who, lang.value], schedule)
 
 /** The hit nearest a point (within a finger's width), else none. */
 function hitAt(p: Point, touch: boolean): HitView | null {
@@ -242,7 +242,7 @@ function show(h: HitView) {
         <span v-if="picked.crit" rounded px-1 bg-accent text-on-accent font-semibold>{{ t('common.crit') }}</span>
         <span v-for="tag in tagsOf(picked)" :key="tag" rounded px-1 bg-raised text-text>{{ tagName(tag) }}</span>
         <span text-muted>→ {{ nameOf(picked.dst) }}</span>
-        <span v-if="who !== picked.src" text-muted>（{{ nameOf(picked.src) }}）</span>
+        <span v-if="who !== picked.src" text-muted>{{ t('common.parenthetical', { text: nameOf(picked.src) }) }}</span>
         <span text-muted>{{ skill ? t('analysis.biggestForSkill', { n: rank }) : t('analysis.biggestInFight', { n: rank }) }}</span>
       </p>
       <HitReceipt v-if="calc" :calc="calc" :skill="picked.skill" :amount="picked.amount" :absorbed="picked.absorbed ?? 0" :target="nameOf(picked.dst)" />

@@ -184,7 +184,7 @@ async function detect() {
   msg.value = () => t('settings.capture.detecting')
   try {
     const found = await api.detectDevices()
-    const names = found.map((d) => d.description).join('、')
+    const names = found.map((d) => d.description).join(t('common.listSeparator'))
     msg.value = found.length ? () => t('settings.capture.traffic', { names }) : () => t('settings.capture.noTraffic')
   } catch (e) {
     msg.value = () => host(String(e))
@@ -295,7 +295,7 @@ const STEPS = computed(() => [1, 0.5, 0.25, 0.2, 0.1].map((s) => ({ value: s, te
 const SMOOTH = computed(() => [...[0.25, 0.5, 1, 3, 5].map((n) => ({ value: n, text: t('common.secondsN', { n }) }))])
 const UNITS = computed<{ value: Units; text: string }[]>(() => [
   { value: 'cjk', text: t('common.cjkUnits') },
-  { value: 'en', text: 'K、M、B' },
+  { value: 'en', text: t('common.enUnits') },
 ])
 const CLOSE_ACTIONS = computed(() => [
   { value: 'tray' as const, text: t('settings.general.closeToTray') },

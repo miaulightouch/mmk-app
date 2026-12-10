@@ -16,7 +16,10 @@ function sources(dir: string, exts: RegExp): string[] {
   })
 }
 
-/** Every string literal of the sources shaped like a key (`page.thing`): what the UI and the backend refer to. */
+/** Every string literal of the sources shaped like a key (`page.thing`): what the UI and the backend refer to.
+ * Limits (known): a key put together at run time is not found (the types stop that in the UI: `t()` takes a `Key`,
+ * and a table holds `Key`s; the Rust side has none, see `texts.rs`); a key written in a comment at the end of a line,
+ * or inside a string that is not a use, counts as used. */
 function mentioned(): Set<string> {
   const out = new Set<string>()
   for (const p of [...sources(SRC, /\.(vue|ts)$/), ...sources(TAURI, /\.rs$/)])

@@ -150,7 +150,7 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
               </span>
             </li>
             <li v-if="g.enchantEffects.length" text-sm class="hint" break-words data-enchant>
-              {{ t('character.enchantment') }}：{{ effectText(g.enchantEffects) }}
+              {{ t('character.enchantment') }}{{ t('common.colon') }}{{ effectText(g.enchantEffects) }}
             </li>
           </ul>
         </li>
@@ -199,7 +199,7 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
           <li v-for="(s, i) in tips" :key="i" flex items-start justify-between gap-2 text-sm data-tip>
             <span min-w-0 break-words>
               {{ gearOfKey(s.gearKey) ? gearName(gearOfKey(s.gearKey)!) : '' }}
-              {{ t('character.socket', { n: s.socket + 1 }) }}：{{
+              {{ t('character.socket', { n: s.socket + 1 }) }}{{ t('common.colon') }}{{
                 s.from ? label(s.from) : t('character.slotEmpty')
               }}
               → {{ label(s.to) }}
