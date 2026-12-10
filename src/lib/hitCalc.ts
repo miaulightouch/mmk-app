@@ -1,5 +1,5 @@
 // A hit's damage as a receipt: the base, then each kind of bonus (with the effects and skills behind it), then what
-// the game's flags add, then what is left (the target's own factor and the ±5% the game rolls). The numbers come
+// the game's flags add, then what is left (the target's own factor and the roll the game puts on every hit). The numbers come
 // from the backend (`HitView.calc`); this only words them.
 import type { CalcGap, HitView, StepKind } from '@/types'
 import { N, t, type Key } from '@/lib/i18n'
@@ -81,6 +81,17 @@ const bareName = (s: string) => s.trim().replace(/\s*\++$/, '').trim()
 export const triggerName = (effect: string, skill: string | null) => (skill === null || bareName(skill) === bareName(effect) ? null : skill)
 /** `×1.36` for a factor, `+36%` for a bonus. */
 export const times = (f: number) => t('common.times', { n: f >= 10 ? f.toFixed(1) : f.toFixed(2) })
+/**
+ * Whether what is left of a hit (`rest`) is within the game's own roll, so the receipt adds up: ± the tables'
+ * variance, and the half point the game's whole-number damage can be off by (`actual`: the hit's damage, shield
+ * included).
+ */
+export const withinRoll = (calc: { rest: number; variance: number }, actual: number) =>
+  actual > 0 && Math.abs(calc.rest - 1) <= calc.variance + 0.5 / actual
+
+/** The roll as words' number: "5%". */
+export const rollPct = (variance: number) => `${trim(variance * 100)}%`
+
 export const pct = (v: number) => `${v >= 0 ? '+' : '−'}${trim(Math.abs(v) * 100)}%`
 const trim = (x: number) => (Math.round(x * 10) / 10).toString()
 

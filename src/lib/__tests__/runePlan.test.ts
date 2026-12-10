@@ -23,6 +23,7 @@ const hit = (amount: number, over: Partial<HitView> = {}, steps: { kind: string;
       defence: null,
       target: null,
       rest: 1,
+      variance: 0.05,
       missing: [],
     },
     ...over,
