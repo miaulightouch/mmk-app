@@ -201,6 +201,7 @@ jobs:
       - run: node tools/public-scan.mjs
       # Commit author / committer / trailer emails of every commit (see tools/public-scan.mjs).
       - run: node tools/public-scan.mjs --history
+      - run: node --test tools/public-scan-emails.test.mjs
 
   # The required check: every job above passed or had nothing to do.
   ci-ok:
