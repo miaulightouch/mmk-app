@@ -5,6 +5,7 @@ import { ref, watch } from 'vue'
 import { api } from '@/lib/backend'
 import { usePersisted } from '@/lib/persisted'
 import type { BarterTrack } from '@/types'
+import { report } from '@/lib/report'
 
 export const useBarterStore = defineStore('barter', () => {
   /** Product keys followed, the shops' order (keys), how they are laid out, and the materials' order (ids). */
@@ -49,8 +50,9 @@ export const useBarterStore = defineStore('barter', () => {
     known.value = json
     try {
       await api.setBarter(b)
-    } catch {
+    } catch (e) {
       // Kept on this device; sent with the next change.
+      report('setBarter')(e)
       known.value = ''
     }
   }

@@ -365,12 +365,17 @@ watch(
 )
 const tried = ref(false)
 async function tryNotice() {
-  await api.notifyTry(chosenChannels.value).catch(report('notifyTry', { show: true }))
+  try {
+    await api.notifyTry(chosenChannels.value)
+  } catch (e) {
+    // Not sent: said in the status bar, and "sent" is not shown.
+    return report('notifyTry', { show: true })(e)
+  }
   tried.value = true
   setTimeout(() => (tried.value = false), 3000)
 }
 
-// Replaying a recording in place of capturing: dev builds only (devRecordings fails in others).
+// Replaying a recording in place of capturing: dev builds only.
 /** What can be replayed; null in release builds, where the section is left out. */
 const dev = ref<DevReplayInfo | null>(null)
 /** The recordings folder holds files (kept by a dev build or an earlier version). */
@@ -414,13 +419,17 @@ onMounted(async () => {
     .hasCaptures()
     .then((h) => (hasCaptures.value = h))
     .catch(report('hasCaptures'))
-  api
-    .devRecordings()
-    .then((d) => {
-      dev.value = d
-      recording.value = d.recordings[0]?.path ?? ''
-    })
-    .catch(() => (dev.value = null))
+  // The command is in dev builds only (build info says which this is).
+  void update.loadBuild().then(() => {
+    if (!update.build?.dev) return
+    api
+      .devRecordings()
+      .then((d) => {
+        dev.value = d
+        recording.value = d.recordings[0]?.path ?? ''
+      })
+      .catch(report('devRecordings'))
+  })
   if (remote) return
   devices.value = await api.listDevices().catch((e) => {
     msg.value = () => host(e)

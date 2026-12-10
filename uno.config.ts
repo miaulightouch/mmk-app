@@ -64,6 +64,8 @@ const palette = {
   'on-warn': tw.yellow[950],
   // Errors, and targets broken.
   bad: tw.red[400],
+  // Text on bad (the status bar's failure line).
+  'on-bad': tw.red[950],
   // The minimap's marks: chests and quest orbs.
   chest: tw.amber[500],
   orb: tw.sky[400],

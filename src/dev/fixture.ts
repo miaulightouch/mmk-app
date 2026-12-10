@@ -306,7 +306,8 @@ export async function createFixture(): Promise<Backend> {
       version: '0.0.0-fixture',
       // A viewer page older than its host (`?oldui`): the host was updated since the page was loaded.
       commit: params.has('oldui') ? '0000000' : UI_COMMIT,
-      dev: false,
+      // It offers dev_recordings, as a dev build does.
+      dev: true,
       core: { version: '1.0.0' },
     }),
     update_state: () => ({ latest: null, checked: true, checking: false, error: null }),
@@ -361,6 +362,9 @@ export async function createFixture(): Promise<Backend> {
     invoke: async <T>(cmd: Command, args?: Record<string, unknown>) => {
       const c = commands[cmd]
       if (!c) throw `fixture: no command ${cmd}`
+      // For the UI's tests: a command made to fail, as the app's fails (an error string).
+      if ((window as unknown as { __fixtureFail?: string[] }).__fixtureFail?.includes(cmd))
+        throw `fixture: ${cmd} failed`
       return c(args || {}) as T
     },
     listen: async <T>(name: string, cb: (p: T) => void) => {

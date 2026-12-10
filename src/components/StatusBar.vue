@@ -5,7 +5,7 @@ import { computed } from 'vue'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import { fmt } from '@/lib/format'
 import { host, N, t, type Key } from '@/lib/i18n'
-import { problems } from '@/lib/report'
+import { dismissProblems, problems } from '@/lib/report'
 import { useAppStore } from '@/stores/app'
 import { useNamesStore } from '@/stores/names'
 import type { EngineState } from '@/types'
@@ -17,6 +17,10 @@ const latency = computed(() =>
   s.value.latencyMaxMs ? `${s.value.latencyAvgMs!.toFixed(1)} / ${s.value.latencyMaxMs.toFixed(1)} ms` : '—',
 )
 const u = computed(() => s.value.usage)
+/** The latest failure of something the user asked for (`report(where, { show: true })`), until dismissed. */
+const problem = computed(() => problems.value.at(-1))
+/** What it says: "failed:" and the error as it came (a host's error key read in the language shown). */
+const problemText = computed(() => problem.value && t('status.actionFailed', { message: host(problem.value.message) }))
 const names = useNamesStore()
 /** The kinds of game data `GameData.unread_start_rows` names, in the UI's words. */
 const UNREAD_KIND: Record<string, Key> = {
@@ -77,6 +81,28 @@ const rows = computed(() => {
 </script>
 
 <template>
+  <!-- What the user asked for and failed: shown until dismissed (src/lib/report.ts). Above the bar, not in it: the bar
+       is one button. -->
+  <div
+    v-if="problem"
+    class="max-sm:px-2"
+    role="alert"
+    data-problem
+    flex
+    items-center
+    gap-2
+    px-3
+    py-1
+    bg-bad
+    text-on-bad
+    text-xs
+  >
+    <span shrink-0 aria-hidden="true">⚠</span>
+    <span min-w-0 wrap-anywhere>{{ problemText }}</span>
+    <button type="button" class="btn" ml-auto shrink-0 px-2 py-0 @click="dismissProblems">
+      {{ t('common.close') }}
+    </button>
+  </div>
   <!-- Whose game is read is not known: nothing else is shown, only this, until it is (what is made waits meanwhile,
        and goes to that account's data then). Whole, on a second line if need be: it is the one thing to read here. -->
   <footer

@@ -9,6 +9,7 @@
 // transform on the pane alone (no layout), and none with `prefers-reduced-motion`.
 import { computed, nextTick, toValue, watch, type MaybeRefOrGetter, type Ref } from 'vue'
 import { unrefElement, useEventListener, type MaybeElementRef } from '@vueuse/core'
+import { report } from '@/lib/report'
 
 /** How far (px) the finger must travel sideways for the drag to begin. */
 export const DRAG_MIN = 12
@@ -85,7 +86,10 @@ export function useTabSwipe<T extends string>(
       duration: ms,
       easing: 'cubic-bezier(.22,.8,.25,1)',
     })
-    await a.finished.catch(() => undefined)
+    // Cancelled by the next swipe (AbortError): the next slide takes over. Anything else is said.
+    await a.finished.catch((e) => {
+      if (!(e instanceof DOMException && e.name === 'AbortError')) report('tabSwipe')(e)
+    })
   }
 
   /** A parent that scrolls up and down would grow a sideways scroll bar while the pane is off to a side. */

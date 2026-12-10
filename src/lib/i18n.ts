@@ -9,6 +9,7 @@ import { computed, ref, shallowRef, watchEffect } from 'vue'
 import en from '@/locales/en'
 import ja from '@/locales/ja'
 import zhTW, { type Key } from '@/locales/zh-TW'
+import { report } from '@/lib/report'
 import type { Msg } from '@/types'
 
 export type { Key }
@@ -48,7 +49,8 @@ function stored(): LangPref {
     const raw = localStorage.getItem(KEY)
     const v = raw === null ? null : JSON.parse(raw)
     return v === 'auto' || v === 'region' || is(v) ? v : 'auto'
-  } catch {
+  } catch (e) {
+    report('language choice: read')(e)
     return 'auto'
   }
 }
@@ -60,7 +62,8 @@ function storedRegion(): string | null {
   try {
     const v = localStorage.getItem(REGION_KEY)
     return v === 'tw' || v === 'jp' ? v : null
-  } catch {
+  } catch (e) {
+    report('game region: read')(e)
     return null
   }
 }
@@ -70,8 +73,9 @@ export function setGameRegion(r: string) {
   gameRegion.value = r
   try {
     localStorage.setItem(REGION_KEY, r)
-  } catch {
+  } catch (e) {
     // Storage is off: known until the page is closed.
+    report('game region: write')(e)
   }
 }
 /** The language of a service's client: 日版 is Japanese; 台版 (and anything else) 正體中文. */
@@ -98,8 +102,9 @@ export function setLangPref(p: LangPref) {
   langPref.value = p
   try {
     localStorage.setItem(KEY, JSON.stringify(p))
-  } catch {
+  } catch (e) {
     // Storage is off (private mode): the choice lasts until the page is closed.
+    report('language choice: write')(e)
   }
 }
 

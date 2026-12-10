@@ -3,6 +3,7 @@
 // to the host, which never changes them), and the device's id the host knows it by.
 import { N, t, type Key } from '@/lib/i18n'
 import type { DevicePrefs, NoticeKind, Notification } from '@/types'
+import { report } from '@/lib/report'
 
 /** The kinds, in the order the settings list them, with what each is called. */
 export const KINDS: { kind: NoticeKind; text: Key }[] = [
@@ -69,15 +70,17 @@ export function deviceId(): string {
   if (id) return id
   try {
     id = localStorage.getItem(ID_KEY) || ''
-  } catch {
+  } catch (e) {
     // Storage is off: a new id each time the page opens.
+    report('deviceId.read')(e)
   }
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) {
     id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('')
     try {
       localStorage.setItem(ID_KEY, id)
-    } catch {
+    } catch (e) {
       // As above.
+      report('deviceId.write')(e)
     }
   }
   return id

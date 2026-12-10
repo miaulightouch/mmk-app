@@ -784,6 +784,7 @@ export default {
 
   // status
   'status.account': 'アカウント',
+  'status.actionFailed': '失敗しました：{message}',
   'status.barTitle': 'ステータスバー。タップで説明を表示',
   'status.captureLatency': 'キャプチャ遅延',
   'status.capturing': 'キャプチャ中',
