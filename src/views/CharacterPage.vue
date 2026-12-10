@@ -33,8 +33,6 @@ const jobIcon = computed(() => {
   const n = names.iconsReady && c.value?.job != null ? names.names.jobIcons[c.value.job] : undefined
   return n ? iconUrl('job', n) : undefined
 })
-/** The title the game shows over the name; one the client has no name for is left out (not guessed). */
-const titleName = computed(() => (c.value?.title != null ? names.names.titles?.[c.value.title] : undefined))
 const zoneName = computed(() => {
   const z = c.value?.zone
   if (z == null) return undefined
@@ -188,9 +186,11 @@ const gearTip = (g: Gear) =>
           data-profile
         >
           <!-- Like the game's own HUD: the round portrait (the job's emblem: the app has no picture of the
-               character), the level on a disc at its foot, the title over the name beside it. The game's ring (the
-               progress of points other than experience: their maximum is not known) and its bars (HP: the current value is not readable; the
-               job's skill resource) are left out. -->
+               character), the level on a disc at its foot, the name beside it. Left out: the title the game shows
+               over the name (not in the contract yet, 1.22); the ring around the portrait (progress of points
+               other than experience: their maximum is not known); the bars (HP: its current value is not readable;
+               the job's skill resource).
+          -->
           <div flex items-center gap-3 pb-2 text-left max-w-full data-hud>
             <span relative shrink-0 w-20 h-20>
               <span
@@ -228,7 +228,6 @@ const gearTip = (g: Gear) =>
               >
             </span>
             <span grid gap-0.5 min-w-0>
-              <span v-if="titleName" text-sm text-strong text-shadow-sm break-words data-title>{{ titleName }}</span>
               <h2 text-lg font-bold text-strong text-shadow-sm break-words data-name>
                 {{ c?.name ?? t('character.nameUnknown') }}
               </h2>

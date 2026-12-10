@@ -37,7 +37,6 @@ const EMPTY: GameNames = {
   placeSpots: {},
   barterShops: [],
   equipment: {},
-  titles: {},
   equipmentIcons: {},
   items: {},
   moneys: {},

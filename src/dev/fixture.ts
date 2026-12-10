@@ -10,7 +10,7 @@
 // &oldui               the viewer's page is of an older build than its host
 // &captures            as if recordings were left in their folder
 // With no ?fixture (the dev server opened as it is): a few saved fights and a live one (DEFAULT).
-import { SAMPLE_DYE_UNKNOWN, SAMPLE_EQUIPMENT_ICONS, SAMPLE_EQUIPMENT_NAMES, SAMPLE_TITLE_NAMES, sampleCharacter } from '@/dev/character'
+import { SAMPLE_DYE_UNKNOWN, SAMPLE_EQUIPMENT_ICONS, SAMPLE_EQUIPMENT_NAMES, sampleCharacter } from '@/dev/character'
 import { queryChat, sampleChat, sampleGuilds } from '@/dev/chat'
 import { deviceLang, sampleNotices, TRY_WORDS } from '@/dev/notify'
 import { SAMPLE_BARTER_SHOPS, SAMPLE_MISSIONS, SAMPLE_RECORD_NAMES, sampleProgress } from '@/dev/progress'
@@ -262,7 +262,6 @@ export async function createFixture(): Promise<Backend> {
       ...SAMPLE_RECORD_NAMES,
       equipment: SAMPLE_EQUIPMENT_NAMES,
       equipmentIcons: SAMPLE_EQUIPMENT_ICONS,
-      titles: SAMPLE_TITLE_NAMES,
       ...LOCAL_ALTERING?.names,
       ...LOCAL_NAMES,
       // `?unreadStart`: some rows' opening times were not read (GameData.unread_start_rows).

@@ -16,9 +16,6 @@ const SLOTS: EquipSlot[] = [
 ]
 
 /** Names of the sample's gear, by key (`GameNames.equipment`). */
-/** The sample character's title (`Character.title`), made up. */
-export const SAMPLE_TITLE_NAMES: Record<number, string> = { 100001: '樣本稱號' }
-
 export const SAMPLE_EQUIPMENT_NAMES: Record<number, string> = Object.fromEntries(
   SLOTS.map((s, i) => [900001 + i, `樣本裝備 ${String(i + 1).padStart(2, '0')}`]),
 )
@@ -93,7 +90,6 @@ export function sampleCharacter(): Character {
     job: 100005,
     level: 85,
     combatScore: 42367,
-    title: 100001,
     zone: 100002,
     bag: { weight: 869.7, capacity: 1230 },
     accountStorage: { weight: 3120.5, capacity: 5000 },

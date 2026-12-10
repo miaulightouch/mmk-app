@@ -237,8 +237,6 @@ pub struct Character {
     pub job: Option<u32>,
     pub level: Option<u32>,
     pub combat_score: Option<u32>,
-    /// The title shown over the name in the game (`GameNames.titles`).
-    pub title: Option<u32>,
     /// Zone key (`GameNames.zones`; 0: in a zone not known).
     pub zone: Option<u32>,
     pub bag: Option<Load>,
@@ -296,8 +294,7 @@ impl Book {
                 let id = i.character_id.to_string();
                 if c.id.as_ref().is_some_and(|x| *x != id) {
                     // Another character: who it is is told anew.
-                    (c.name, c.job, c.level, c.combat_score, c.title) =
-                        (None, None, None, None, None);
+                    (c.name, c.job, c.level, c.combat_score) = (None, None, None, None);
                 }
                 c.id = Some(id);
             }
@@ -320,9 +317,6 @@ impl Book {
                 if s.combat_score.is_some() {
                     c.combat_score = s.combat_score;
                 }
-                if s.title.is_some() {
-                    c.title = s.title;
-                }
             }
             _ => return false,
         }
@@ -335,7 +329,7 @@ impl Book {
         let c = &mut self.now;
         if c.name.as_deref() != Some(name) {
             if c.name.is_some() {
-                (c.job, c.level, c.combat_score, c.title) = (None, None, None, None);
+                (c.job, c.level, c.combat_score) = (None, None, None);
             }
             c.name = Some(name.to_string());
         }
@@ -396,7 +390,6 @@ mod tests {
             equipment_known: true,
             level,
             combat_score: level.map(|_| 42367),
-            title: level.map(|_| 77),
             ..Default::default()
         }))
     }
@@ -457,22 +450,8 @@ mod tests {
         assert!(b.event(&state(Some(85))));
         let c = &b.now;
         assert_eq!(
-            (
-                c.name.as_deref(),
-                c.job,
-                c.zone,
-                c.level,
-                c.combat_score,
-                c.title
-            ),
-            (
-                Some("甲"),
-                Some(3),
-                Some(7),
-                Some(85),
-                Some(42367),
-                Some(77)
-            )
+            (c.name.as_deref(), c.job, c.zone, c.level, c.combat_score),
+            (Some("甲"), Some(3), Some(7), Some(85), Some(42367))
         );
         assert_eq!(
             c.bag,
@@ -492,7 +471,7 @@ mod tests {
         assert!(!b.event(&state(Some(85))));
         // Level not told this time: the one known stays.
         assert!(!b.event(&state(None)));
-        assert_eq!((b.now.level, b.now.title), (Some(85), Some(77)));
+        assert_eq!(b.now.level, Some(85));
     }
 
     #[test]
@@ -507,15 +486,8 @@ mod tests {
         assert!(b.event(&me("乙", 4)));
         let c = &b.now;
         assert_eq!(
-            (
-                c.name.as_deref(),
-                c.job,
-                c.zone,
-                c.level,
-                c.combat_score,
-                c.title
-            ),
-            (Some("乙"), Some(4), Some(7), None, None, None)
+            (c.name.as_deref(), c.job, c.zone, c.level, c.combat_score),
+            (Some("乙"), Some(4), Some(7), None, None)
         );
     }
 }

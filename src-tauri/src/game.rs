@@ -334,8 +334,6 @@ pub struct GameNames {
     pub quest_categories: HashMap<String, String>,
     /// Equipment names by item key.
     pub equipment: HashMap<u32, String>,
-    /// Title names by key (`Character.title`).
-    pub titles: HashMap<u32, String>,
     /// Equipment icons (`IconKind::Item`) by item key; missing: none read.
     pub equipment_icons: HashMap<u32, String>,
     /// Every consumable (`ItemStockState.key`): its name and icon.
@@ -932,7 +930,6 @@ impl From<&v1::GameData> for GameNames {
             buff_icons: m(&g.buff_icons),
             rune_icons: m(&g.rune_icons),
             equipment: m(&g.equipment),
-            titles: m(&g.titles),
             equipment_icons: m(&g.equipment_icons),
             items: g
                 .items

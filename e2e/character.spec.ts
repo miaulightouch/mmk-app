@@ -29,7 +29,6 @@ test('character: gear, who and where, the places not made yet', async ({ page },
   await expect(page.locator('[data-slot][data-name=emblem] [data-enhance]')).toHaveCount(0)
   await expect(page.locator('[data-name]').filter({ hasText: '角色甲' })).toHaveCount(1)
   await expect(page.locator('[data-level]')).toHaveText('85')
-  await expect(page.locator('[data-title]')).toHaveText('樣本稱號')
   await expect(page.locator('[data-job]')).toHaveText('職業 001')
   await expect(page.locator('[data-combat-score]')).toContainText((42367).toLocaleString('en-US'))
   // What it is doing and the quest it is on are not shown: the game tells neither (nothing is guessed).
