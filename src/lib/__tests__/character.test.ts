@@ -45,7 +45,6 @@ describe('character page', () => {
       job: null,
       level: null,
       combatScore: null,
-      x: null,
       y: null,
       zone: 3,
       bag: null,

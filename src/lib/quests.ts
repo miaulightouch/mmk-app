@@ -208,9 +208,14 @@ export function arbeitLog(b: ArbeitBoard, now: number, here = '', at: Standing |
     rewarded: j.rewarded,
     filter: null,
   })
-  // Those whose place is known in the zone the character is in come first, the nearest first; then those in the same
-  // town by name; the rest keep the board's order (the sort is stable).
-  const rank = (j: ArbeitRow) => (distance(j, at) != null ? 0 : inTown(j.place, here) ? 1 : 2)
+  // Those whose place is known in the zone the character is in come first, the nearest first. One whose place is
+  // known to be in another zone goes after them whatever its text says (by key, not by name); only those with no
+  // known place are placed by the text, in the same town first; the rest keep the board's order (stable sort).
+  const rank = (j: ArbeitRow) => {
+    if (distance(j, at) != null) return 0
+    if (j.spot && at) return 2
+    return inTown(j.place, here) ? 1 : 2
+  }
   const rows = [...b.rows]
     .sort((a, c) => rank(a) - rank(c) || (distance(a, at) ?? 0) - (distance(c, at) ?? 0))
     .map(row)
