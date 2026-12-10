@@ -1432,6 +1432,13 @@ export type Progress = { characters: Array<CharacterProgress> }
  * A character's missions as last told.
  */
 export type CharacterProgress = {
+  /**
+   * The character's key (`SelfIdentity.character_id`, in decimal): what the entry is found by.
+   */
+  id: string
+  /**
+   * Its name as last told (empty until told).
+   */
   name: string
   /**
    * When they were last told (Unix seconds).
@@ -1981,6 +1988,10 @@ export type Gear = {
  * Our character now (`character` command, `character` web event).
  */
 export type Character = {
+  /**
+   * Its key (`SelfIdentity.character_id`, in decimal; `CharacterProgress.id`), once told.
+   */
+  id: string | null
   name: string | null
   /**
    * Job key (`GameNames.jobs`).

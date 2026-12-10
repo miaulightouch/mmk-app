@@ -68,6 +68,7 @@ export function sampleProgress(now = Date.now() / 1000): Progress {
   return {
     characters: [
       {
+        id: '81604378624',
         name: '角色甲',
         updated: now - 120,
         daily: missions(daily, (i) =>
@@ -266,6 +267,7 @@ export function sampleProgress(now = Date.now() / 1000): Progress {
         },
       },
       {
+        id: '81604378625',
         name: '小號',
         updated: now - 2 * day,
         daily: missions(daily, (i) => [goal(daily[i]!), true]),

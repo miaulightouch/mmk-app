@@ -528,8 +528,7 @@ impl History {
             {
                 Ok(p) => p,
                 Err(e) => {
-                    crate::log::warn(format_args!("history: {}: {e}; set aside", part.display()));
-                    let _ = std::fs::rename(&part, part.with_extension("part.bad"));
+                    crate::fs::set_aside(&part, "history", &e);
                     continue;
                 }
             };
@@ -553,8 +552,7 @@ impl History {
                     let _ = std::fs::remove_file(&part);
                 }
                 Err(e) => {
-                    crate::log::warn(format_args!("history: {}: {e}; set aside", part.display()));
-                    let _ = std::fs::rename(&part, part.with_extension("part.bad"));
+                    crate::fs::set_aside(&part, "history", &e);
                 }
             }
         }
