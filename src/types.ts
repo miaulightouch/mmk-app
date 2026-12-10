@@ -342,6 +342,11 @@ export type HitCalc = {
    */
   rest: number
   /**
+   * The game's own roll on every hit, ± this fraction of it (the tables' `variance`): a `rest` within it is the
+   * roll, beyond it something not worked out.
+   */
+  variance: number
+  /**
    * Known gaps.
    */
   missing: Array<CalcGap>
