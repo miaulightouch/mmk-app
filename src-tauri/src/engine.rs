@@ -735,7 +735,7 @@ impl Ctx {
                 let stop = match &*src {
                     Packets::Live(_) => dec.ask(request::Kind::StopCapture(v1::StopCapture {})),
                     #[cfg(feature = "dev")]
-                    Packets::Replay(_) => dec.end_feed(),
+                    Packets::Replay(_) => mmk_core::EndFeed::end_feed(&*dec),
                 };
                 if let Err(e) = stop {
                     crate::log::warn(format_args!("core: stop: {e}"));

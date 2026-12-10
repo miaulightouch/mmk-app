@@ -123,6 +123,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn each_service_is_its_own_contract_value_both_ways() {
+        use mmk_proto::v1::Region as R;
+        for (id, r) in [("tw", R::Tw), ("jp", R::Jp)] {
+            assert_eq!(to_v1(id), r);
+            assert_eq!(to_v1(&id.to_uppercase()), r);
+            assert_eq!(of_v1(r), Some(id));
+        }
+        assert_eq!(to_v1("kr"), R::Unspecified);
+        assert_eq!(to_v1(AUTO), R::Unspecified);
+        assert_eq!(of_v1(R::Unspecified), None);
+    }
+
+    #[test]
     fn the_setting_wins_then_the_client_running_then_the_last() {
         assert_eq!(resolve("jp", "tw", &["tw"]), "jp");
         assert_eq!(resolve("auto", "tw", &["jp"]), "jp");

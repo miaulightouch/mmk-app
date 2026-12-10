@@ -30,7 +30,7 @@
 //! It runs without a window and leaves the running MMK alone; it will not write into the app's own data folder. What
 //! it does goes to `rebuild.log` in the output folder (no account's number), and the exit code is 0 when it finished.
 use crate::config::Config;
-use crate::mmk_core::Core;
+use crate::mmk_core::{Core, EndFeed};
 use crate::profile::{self, Store};
 use crate::tracker::{Applied, News, Tracker};
 use mmk_proto::v1::{self, request, response};
@@ -38,6 +38,7 @@ use parking_lot::Mutex;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::mpsc::Receiver;
 
 const IDENTIFIER: &str = "net.lightouch.mmk";
 
@@ -329,8 +330,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
                 // the game's connection shows it is the same one; until then, as live, the zone is not known.
                 // The packets fed end first, as capturing stops when the app quits: the core hands over what it
                 // held back.
-                dec.end_feed()?;
-                let got = tracker.lock().apply(rx.try_iter(), &mut news);
+                let got = hand_over(&dec, &rx, &tracker, &mut news)?;
                 keep(&mut store, &tracker, got);
                 let world = dec
                     .resume_state()
@@ -357,8 +357,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
         }
     }
     // The last recording ends as capturing does: the core hands over what it held back.
-    dec.end_feed()?;
-    let got = tracker.lock().apply(rx.try_iter(), &mut news);
+    let got = hand_over(&dec, &rx, &tracker, &mut news)?;
     keep(&mut store, &tracker, got);
     let got = tracker.lock().finish();
     keep(&mut store, &tracker, got);
@@ -396,6 +395,17 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
 }
 
 /// What the facts made, saved in the profile in use; then the profile follows whose game it is, as live.
+/// The packets fed end (as capturing stops): the core hands over what it held back, taken in here.
+fn hand_over(
+    dec: &impl EndFeed,
+    rx: &Receiver<v1::Events>,
+    tracker: &Mutex<Tracker>,
+    news: &mut News,
+) -> Result<Applied, String> {
+    dec.end_feed()?;
+    Ok(tracker.lock().apply(rx.try_iter(), news))
+}
+
 fn keep(store: &mut Store, tracker: &Mutex<Tracker>, mut got: Applied) {
     got.save(&store.history());
     profile::follow(store, &mut tracker.lock());
@@ -440,6 +450,39 @@ fn settings(path: PathBuf, named: bool, say: &mut dyn FnMut(&str)) -> Result<Con
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::mpsc::{Sender, channel};
+
+    /// A core whose held-back facts (a zone at `t` 5) come when fed packets end.
+    struct HeldBack(Sender<v1::Events>, Result<(), String>);
+
+    impl EndFeed for HeldBack {
+        fn end_feed(&self) -> Result<(), String> {
+            let zone = v1::Event {
+                kind: Some(v1::event::Kind::Zone(v1::Zone { t: 5.0, zone: 3 })),
+            };
+            self.0
+                .send(v1::Events {
+                    t: 5.0,
+                    events: vec![zone],
+                    message: None,
+                })
+                .unwrap();
+            self.1.clone()
+        }
+    }
+
+    #[test]
+    fn what_the_core_held_back_is_taken_in_once_fed_packets_end() {
+        let (tx, rx) = channel();
+        let tracker = Mutex::new(Tracker::new(20.0));
+        let mut news = News::default();
+        let got = hand_over(&HeldBack(tx.clone(), Ok(())), &rx, &tracker, &mut news).unwrap();
+        assert_eq!(got.last_t, Some(5.0));
+        assert_eq!(tracker.lock().fights.zone, Some(3));
+        // The core refusing it is the rebuild's failure.
+        let e = hand_over(&HeldBack(tx, Err("no".into())), &rx, &tracker, &mut news);
+        assert_eq!(e.err().as_deref(), Some("no"));
+    }
 
     #[test]
     fn arguments() {

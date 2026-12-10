@@ -69,7 +69,7 @@ describe('notify', () => {
 describe('channelNames', () => {
   beforeEach(() => setLangPref('zh-TW'))
   it('names each channel as the settings do, in a list', () => {
-    expect(channelNames(['push', 'native'])).toBe('手機推播、Windows 通知')
+    expect(channelNames(['push', 'native'])).toBe('行動裝置推播、系統通知')
     expect(channelNames([])).toBe('')
   })
 })

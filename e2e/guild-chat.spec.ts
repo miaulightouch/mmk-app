@@ -57,3 +57,20 @@ test('guild chat: a viewer reads it as well', async ({ page }) => {
   await page.evaluate(() => (location.hash = '#/guild-chat'))
   await expect(page.locator('[data-line]')).toHaveCount(200)
 })
+
+test('guild chat: lines said while a viewer was away are asked for again when its connection comes back', async ({
+  page,
+}) => {
+  await open(page)
+  await page.evaluate(() => (location.hash = '#/guild-chat'))
+  const lines = page.locator('[data-line]')
+  await expect(lines).toHaveCount(200)
+  await page.locator('[data-older]').click()
+  await expect(lines).toHaveCount(400)
+  // What the viewer's catch-up sends (lib/web.ts): the log is read again from its newest lines.
+  await page.evaluate(() =>
+    (window as unknown as { __fixtureEmit: (n: string, p: unknown) => void }).__fixtureEmit('guild-chat-missed', null),
+  )
+  await expect(lines).toHaveCount(200)
+  await expect(lines.last()).toBeInViewport()
+})

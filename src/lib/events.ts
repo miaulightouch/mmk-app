@@ -68,6 +68,8 @@ export async function connect() {
     }),
     listen<Progress>('progress', (p) => (progress.progress = p)),
     listen<ChatHeard>('guild-chat', (h) => chat.hear(h)),
+    // A viewer's connection came back: lines said while it was away were sent to no one (lib/web.ts).
+    listen('guild-chat-missed', () => chat.missed++),
     listen<Character>('character', (c) => (character.now = c)),
     // A viewer's display preferences are its own (its settings page); only the host's own characters carry over.
     listen<Prefs>('prefs', (p) => (readOnly() ? (prefs.selfNames = p.selfNames) : prefs.applyPrefs(p))),
