@@ -619,6 +619,8 @@ const zhTW = {
   // quests
   'quests.boardRenewed': '兼職板已刷新，要等這個角色上線後才會更新。',
   'quests.completed': '已完成',
+  'quests.distanceAbout': '約 {m}m',
+  'quests.distanceTip': '推估值，可能與遊戲顯示不同。',
   'quests.easy': '簡單',
   'quests.empty': '目前沒有任務。',
   'quests.epic': '史詩',

@@ -363,7 +363,7 @@ pub struct Setting {
     /// floating windows on this PC's own screen.
     pub remote: bool,
     /// Capture starts again when it changes: what is captured (the adapter, the port). The recording's settings are
-    /// not among them: a capture running follows them (`Engine::set_recording`).
+    /// not among them: a capture running follows them (`Engine::apply`, `Recorder::follow`).
     pub restarts_capture: bool,
 }
 
