@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { clock, facilities, percent } from '@/lib/altering'
-import type { AlteringState } from '@/types'
+import type { AlterStationState } from '@/types'
 
 /** Works of `secs` each, one after another from `start`. */
 function works(start: number, secs: number[], item = 1) {
@@ -15,7 +15,7 @@ function works(start: number, secs: number[], item = 1) {
 // A leather queue as a recording told it: six works, started 90,667 s before the packet came (at 1000).
 const now = 1000
 const leather = works(now - 90_667.3, [28_800, 28_800, 22_800, 22_800, 22_800, 3_900])
-const state: AlteringState = {
+const state: AlterStationState = {
   queues: [
     { facility: 'food', works: [] },
     { facility: 'leather', works: leather },
@@ -65,7 +65,7 @@ describe('altering', () => {
   })
 
   it('shows 100% only once done, and a name not known as empty', () => {
-    const one: AlteringState = { queues: [{ facility: 'wood', works: works(0, [100], 9) }] }
+    const one: AlterStationState = { queues: [{ facility: 'wood', works: works(0, [100], 9) }] }
     const w = (t: number) => facilities(one, names, t).busy[0]!.works[0]!
     expect([percent(w(99.9)), percent(w(100))]).toEqual([99, 100])
     expect([w(50).name, w(50).icon]).toEqual(['', ''])

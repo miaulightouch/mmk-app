@@ -25,9 +25,38 @@ pub(crate) const LEAD_IN: f64 = 3.0;
 /// for everyone to come in, which the idle time alone does not always tell from a pause.
 pub const BOSS_WAIT: f64 = 10.0;
 /// Hit flag: the hit killed its target.
-const KILLED: u64 = 1 << v1::HitFlag::Killed as u64;
+const KILLED: u64 = 1 << v1::HitMark::Killed as u64;
 /// Seconds past the idle time that [`Fights::close_idle`] waits (the clock there is not the packets').
 const IDLE_GRACE: f64 = 0.5;
+
+/// The skill id the meter keeps a hit under (`Hit.skill`, views, the UI's names) for extra damage of no skill or
+/// status effect ([`v1::HitSource`]'s `extra`).
+pub const EXTRA_SKILL: u32 = 1;
+/// Set in the skill id the meter keeps a status effect's damage under: the other bits are the effect's key.
+pub const EFFECT_SKILL: u32 = 1 << 31;
+
+/// The skill id the meter keeps a hit under, from where the core says its damage comes from (0: not known).
+pub fn skill_of(source: Option<&v1::HitSource>) -> u32 {
+    use v1::hit_source::Of;
+    match source.and_then(|s| s.of.as_ref()) {
+        Some(Of::Skill(k)) => *k,
+        Some(Of::Effect(k)) => EFFECT_SKILL | k,
+        Some(Of::Extra(_)) => EXTRA_SKILL,
+        None => 0,
+    }
+}
+
+/// Where a hit's damage comes from, for a skill id the meter keeps (the other way from [`skill_of`]).
+pub fn source_of(skill: u32) -> Option<v1::HitSource> {
+    use v1::hit_source::Of;
+    let of = match skill {
+        0 => return None,
+        EXTRA_SKILL => Of::Extra(v1::ExtraDamage {}),
+        s if s & EFFECT_SKILL != 0 => Of::Effect(s & !EFFECT_SKILL),
+        s => Of::Skill(s),
+    };
+    Some(v1::HitSource { of: Some(of) })
+}
 
 /// What an event changed.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -341,7 +370,7 @@ impl Fights {
                 self.effects.remove(&(x.entity, x.instance));
             }
             Some(Kind::HitCorrected(x)) => {
-                if self.current.correct(x.seq, x.skill) {
+                if self.current.correct(x.seq, skill_of(x.source.as_ref())) {
                     *corrected = true;
                     c.updated = true;
                 } else {
