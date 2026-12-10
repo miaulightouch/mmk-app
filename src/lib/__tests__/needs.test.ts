@@ -23,6 +23,7 @@ const inv = (items: InventoryState['items'], wallet: InventoryState['wallet'] = 
   items,
   wallet,
   socketables: [],
+  equipment: [],
 })
 
 describe('needs', () => {

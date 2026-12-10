@@ -1668,6 +1668,10 @@ export type InventoryState = {
    * Gems and runes held.
    */
   socketables: Array<SocketableStockState>
+  /**
+   * Every piece of equipment held, worn or not.
+   */
+  equipment: Array<HeldEquipmentState>
 }
 
 /**
@@ -1694,6 +1698,28 @@ export type SocketableStockState = {
    */
   effects: Array<GearEffect>
 }
+
+/**
+ * One piece of equipment held (`GameNames.equipment` key).
+ */
+export type HeldEquipmentState = {
+  /**
+   * Its instance, as a decimal string (it does not fit a JS number).
+   */
+  id: string
+  key: number
+  enhance: number
+  place: ItemPlace
+  /**
+   * Worn now.
+   */
+  equipped: boolean
+}
+
+/**
+ * Where an item is held (`unknown`: not told).
+ */
+export type ItemPlace = 'unknown' | 'bag' | 'accountStorage' | 'characterStorage'
 
 /**
  * One effect, as the game words it, and what it does to damage where known.

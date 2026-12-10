@@ -94,6 +94,7 @@ describe('what it carries', () => {
     ],
     wallet: [{ money: 16, amount: 300 }],
     socketables: [],
+    equipment: [],
   }
   it('lists what is in a place, most first, named where known', () => {
     const items = { 2: { name: '乙', icon: 'item_b', rune: false, rarity: 'epic' as const } }
@@ -109,7 +110,7 @@ describe('what it carries', () => {
       seenMoneys([
         { records: { inventory: inv } },
         { records: null },
-        { records: { inventory: { items: [], wallet: [{ money: 3, amount: 1 }], socketables: [] } } },
+        { records: { inventory: { items: [], wallet: [{ money: 3, amount: 1 }], socketables: [], equipment: [] } } },
       ]),
     ).toEqual([3, 16])
   })

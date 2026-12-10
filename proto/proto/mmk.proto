@@ -1363,6 +1363,29 @@ message InventoryRecords {
   repeated MoneyStock wallet = 2;
   // Gems and runes held. Since contract 1.21.
   repeated SocketableStock socketables = 3;
+  // Every piece of equipment the character holds, worn or not (one entry per piece). Since contract 1.21.
+  repeated HeldEquipment equipment = 4;
+}
+
+// One piece of equipment held. Since contract 1.21.
+message HeldEquipment {
+  // Its instance (no two pieces have the same one).
+  uint64 id = 1;
+  // As in GameData.equipment.
+  uint32 key = 2;
+  // The "+N" of its enhancement.
+  uint32 enhance = 3;
+  ItemPlace place = 4;
+  // It is worn now (then it is in the bag).
+  bool equipped = 5;
+}
+
+// Where an item is held. Since contract 1.21.
+enum ItemPlace {
+  ITEM_PLACE_UNSPECIFIED = 0;
+  ITEM_PLACE_BAG = 1;
+  ITEM_PLACE_ACCOUNT_STORAGE = 2;
+  ITEM_PLACE_CHARACTER_STORAGE = 3;
 }
 
 message SocketableStock {
