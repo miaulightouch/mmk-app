@@ -102,10 +102,11 @@ test('items: a picture that did not load is asked for again later, and shown', a
   await expect(missing).toContainText('無圖')
   await expect(missing.locator('img')).toHaveCount(0)
   expect(asked).toBe(1)
-  // Not before the first wait (the names store's ICON_RETRY_MS, 30 s), then again by itself.
-  await page.clock.fastForward(29_000)
+  // Not halfway through the first wait (the names store's ICON_RETRY_MS, 30 s), then again by itself once it is over.
+  // Halves, not 29 s and 1 s: the clock also runs on in real time while the test waits on the page.
+  await page.clock.fastForward(15_000)
   await expect(missing.locator('img')).toHaveCount(0)
-  await page.clock.fastForward(1_000)
+  await page.clock.fastForward(15_000)
   await expect(missing.locator('img')).toHaveCount(1)
   expect(asked).toBe(2)
 })
