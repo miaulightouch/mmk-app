@@ -1,5 +1,6 @@
 // A fight where the game hid a target's hit points: the meter and the analysis say only our own numbers are shown.
 import { DUNGEON, expect, open, show, sweep, test, toAnalysis, unknown } from './lib'
+import { L } from './text'
 
 test('the note on a fight with hidden hit points, on the meter and in the analysis', async ({ page }) => {
   // The saved fight as the app sends one with hidden hit points: our own character only, marked.
@@ -16,7 +17,7 @@ test('the note on a fight with hidden hit points, on the meter and in the analys
   await open(page, { fights: [DUNGEON] })
   await show(page, DUNGEON)
   const note = page.getByTestId('personal-only')
-  await expect(note).toHaveText(/偵測到無法解析的資料，僅提供個人戰鬥數據/)
+  await expect(note).toContainText(L('meter.partialData'))
   const s = await page.evaluate(sweep)
   s.cut = unknown(s.cut)
   s.over = unknown(s.over)

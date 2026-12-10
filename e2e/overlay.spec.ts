@@ -3,6 +3,7 @@
 // pinned, only the notices are left (the mouse goes through them).
 import type { Page } from '@playwright/test'
 import { expect, test } from './lib'
+import { L } from './text'
 
 const send = (page: Page, title: string) =>
   page.evaluate((title) => {
@@ -26,11 +27,11 @@ test('the notice window: placed by its handle, pinned, then only the notices', a
   await expect(handle).toHaveAttribute('data-tauri-drag-region', '')
 
   await send(page, '加工完成：皮革')
-  await send(page, '每日任務還沒完成')
+  await send(page, L('notice.daily.title'))
   const toasts = page.locator('[data-overlay-toast]')
   await expect(toasts).toHaveCount(2)
   await expect(page.locator('[data-overlay-sample]')).toHaveCount(0)
-  await toasts.first().getByRole('button', { name: '關閉' }).click()
+  await toasts.first().getByRole('button', { name: L('common.close') }).click()
   await expect(toasts).toHaveCount(1)
 
   // Pinning does not move the notices (the handle is under them; the window keeps its top).

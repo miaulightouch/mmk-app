@@ -6,14 +6,12 @@
 // Game text (skills, monsters, quests: stores/names.ts) comes from the selected game client's data and is not run
 // through here.
 import { computed, ref, shallowRef, watchEffect } from 'vue'
-import en from '@/locales/en'
-import ja from '@/locales/ja'
 import zhTW, { type Key } from '@/locales/zh-TW'
+import { type Args, type Lang, type Params, TABLES, fill } from '@/lib/localeText'
 import { report } from '@/lib/report'
 import type { Msg } from '@/types'
 
-export type { Key }
-export type Lang = 'zh-TW' | 'ja' | 'en'
+export type { Args, Key, Lang, Params }
 /** `auto`: the browser's (the system's, in the app's window). `region`: the game's service MMK follows (台版 in
  * 正體中文, 日版 in 日本語). */
 export type LangPref = 'auto' | 'region' | Lang
@@ -106,32 +104,6 @@ export function setLangPref(p: LangPref) {
     // Storage is off (private mode): the choice lasts until the page is closed.
     report('language choice: write')(e)
   }
-}
-
-const TABLES: Record<Lang, Record<Key, string>> = { 'zh-TW': zhTW, ja, en }
-
-/** The names of the `{name}` and `{n|one|other}` in a text. */
-type Names<S extends string> = S extends `${string}{${infer P}}${infer R}`
-  ? (P extends `${infer N}|${string}` ? N : P) | Names<R>
-  : never
-type IsUnion<T, U = T> = T extends unknown ? ([U] extends [T] ? false : true) : never
-/** What `t` takes after the key: the values of its `{name}`s. Where the key is not one literal (a choice of keys),
- * the values are optional, as the keys differ in what they need. */
-type Args<K extends Key> = [Names<(typeof zhTW)[K]>] extends [never]
-  ? []
-  : [IsUnion<K>] extends [true]
-    ? [params?: Params]
-    : [params: Record<Names<(typeof zhTW)[K]>, string | number>]
-export type Params = Record<string, string | number>
-
-/** `{name}` is the value of `name`; `{n|one|other}` is `one` when n is 1, else `other` (English plurals). */
-function fill(s: string, p?: Params): string {
-  if (!p) return s
-  return s.replace(/\{(\w+)(?:\|([^|}]*)\|([^}]*))?\}/g, (m, k: string, one?: string, many?: string) => {
-    const v = p[k]
-    if (v === undefined) return m
-    return one === undefined ? String(v) : Number(v) === 1 ? one : many!
-  })
 }
 
 /** The client's own words for labels (lib/gameTerms.ts), by the label's key. */

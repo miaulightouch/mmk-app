@@ -121,7 +121,7 @@ export interface StatCard {
 </script>
 
 <template>
-  <section ref="row" grid gap-2 max-sm:gap-1 class="@container" :style="cols()">
+  <section ref="row" grid gap-2 max-sm:gap-1 class="@container" :style="cols()" data-stat-cards>
     <PopoverRoot v-for="c in cards" :key="c.label">
       <PopoverTrigger as-child :disabled="!more(c)">
         <div

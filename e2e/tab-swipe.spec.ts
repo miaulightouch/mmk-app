@@ -2,6 +2,7 @@
 // clearly sideways swipe does, and not one over a chart, which has gestures of its own.
 import type { Page } from '@playwright/test'
 import { expect, open, settle, show, test, toAnalysis, BOSS } from './lib'
+import { L } from './text'
 
 /** A one-finger swipe from (x, y) by (dx, dy) over the element `sel` picks (its centre when x and y are left out),
  * as touch events: what the page listens to, the same in every engine. */
@@ -40,34 +41,34 @@ test('progress: swipe over the list goes to the next and previous tab', async ({
   await open(page)
   await page.evaluate(() => (location.hash = '#/progress'))
   const tab = (name: string) => page.getByRole('tab', { name })
-  await expect(tab('每日')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(L('common.daily'))).toHaveAttribute('aria-selected', 'true')
   const list = '[data-kind=daily] [data-mission]'
   await swipe(page, list, -150, 10)
-  await expect(tab('每週')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(L('common.weekly'))).toHaveAttribute('aria-selected', 'true')
   await expect(page.locator('[data-kind=weekly]')).toBeVisible()
   await swipe(page, '[data-kind=weekly] [data-mission]', 150, -10)
-  await expect(tab('每日')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(L('common.daily'))).toHaveAttribute('aria-selected', 'true')
   // Before the first: stays.
   await swipe(page, list, 150)
-  await expect(tab('每日')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(L('common.daily'))).toHaveAttribute('aria-selected', 'true')
   // Mostly up or down, or too short: stays.
   await swipe(page, list, -100, 90)
   await swipe(page, list, -30)
-  await expect(tab('每日')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(L('common.daily'))).toHaveAttribute('aria-selected', 'true')
   // From the screen's edge: the browser's own.
   await swipe(page, list, -150, 0, { x: 4, y: 300 })
-  await expect(tab('每日')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(L('common.daily'))).toHaveAttribute('aria-selected', 'true')
 })
 
 test('settings: swipe goes through the tabs', async ({ page }) => {
   await open(page)
   await page.evaluate(() => (location.hash = '#/settings'))
-  await expect(page.getByRole('tab', { name: '顯示' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tab', { name: L('common.display') })).toHaveAttribute('aria-selected', 'true')
   await swipe(page, 'main h3', -150)
-  await expect(page.getByRole('tab', { name: '顯示' })).toHaveAttribute('aria-selected', 'false')
+  await expect(page.getByRole('tab', { name: L('common.display') })).toHaveAttribute('aria-selected', 'false')
   await expect(page.getByRole('tab', { selected: true })).toHaveCount(1)
   await swipe(page, 'main h3', 150)
-  await expect(page.getByRole('tab', { name: '顯示' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tab', { name: L('common.display') })).toHaveAttribute('aria-selected', 'true')
 })
 
 test('analysis: swipe changes the tab, but not over a chart', async ({ page }) => {
@@ -75,15 +76,15 @@ test('analysis: swipe changes the tab, but not over a chart', async ({ page }) =
   await show(page, BOSS)
   await toAnalysis(page)
   const tab = (name: string) => page.getByRole('tab', { name })
-  await expect(tab('名單')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(L('analysis.roster'))).toHaveAttribute('aria-selected', 'true')
   await swipe(page, 'main table', -150)
-  await expect(tab('走勢')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(L('analysis.trend'))).toHaveAttribute('aria-selected', 'true')
   const canvas = 'main [role=tabpanel][data-state=active] canvas'
   await page.locator(canvas).first().waitFor()
   await swipe(page, canvas, -150)
-  await expect(tab('走勢')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(L('analysis.trend'))).toHaveAttribute('aria-selected', 'true')
   await swipe(page, 'main [role=tabpanel][data-state=active]', 150)
-  await expect(tab('名單')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(L('analysis.roster'))).toHaveAttribute('aria-selected', 'true')
 })
 
 test('a new tab starts at its top, and the tabs stay in view while scrolling', async ({ page }) => {
@@ -92,8 +93,8 @@ test('a new tab starts at its top, and the tabs stay in view while scrolling', a
   await page.setViewportSize({ width, height: Math.min(height, 420) })
   await open(page)
   await page.evaluate(() => (location.hash = '#/settings'))
-  await expect(page.getByRole('tab', { name: '顯示' })).toHaveAttribute('aria-selected', 'true')
-  await page.getByRole('tab', { name: '戰鬥' }).click()
+  await expect(page.getByRole('tab', { name: L('common.display') })).toHaveAttribute('aria-selected', 'true')
+  await page.getByRole('tab', { name: L('common.combat') }).click()
   // The page's own scroller (the settings' list under their tab row) scrolled down; a tapped tab starts at the top.
   const scrolled = () =>
     page.evaluate(
@@ -109,8 +110,8 @@ test('a new tab starts at its top, and the tabs stay in view while scrolling', a
   expect(await scrolled(), 'the combat tab is longer than the screen').toBeGreaterThan(0)
   const strip = page.getByRole('tablist')
   const top = (await strip.boundingBox())!.y
-  await page.getByRole('tab', { name: '連線' }).click()
-  await expect(page.getByRole('tab', { name: '連線' })).toHaveAttribute('aria-selected', 'true')
+  await page.getByRole('tab', { name: L('viewerSettings.connection') }).click()
+  await expect(page.getByRole('tab', { name: L('viewerSettings.connection') })).toHaveAttribute('aria-selected', 'true')
   await expect.poll(scrolled).toBe(0)
   expect((await strip.boundingBox())!.y, 'tab row stays put').toBe(top)
 
@@ -120,12 +121,12 @@ test('a new tab starts at its top, and the tabs stay in view while scrolling', a
   const main = page.locator('main')
   await page.locator('main table').first().waitFor()
   await settle(page)
-  const header = page.getByRole('tablist', { name: '分析' })
+  const header = page.getByRole('tablist', { name: L('analysis.analysis') })
   const before = (await header.boundingBox())!.y
   await main.evaluate((n) => (n.scrollTop = 9999))
   expect(await main.evaluate((n) => n.scrollTop), 'the list is longer than the screen').toBeGreaterThan(0)
   expect((await header.boundingBox())!.y, 'the tabs stay in view').toBe(before)
-  await page.getByRole('tab', { name: '走勢' }).click()
+  await page.getByRole('tab', { name: L('analysis.trend') }).click()
   await expect.poll(() => main.evaluate((n) => n.scrollTop)).toBe(0)
 })
 
@@ -177,11 +178,11 @@ test('the content follows the finger, then turns the page or springs back', asyn
   await step(page, 'move', -40)
   await step(page, 'move', -90)
   expect(await offset(page, '[data-pane]')).toBeCloseTo(-90, 0)
-  await expect(tab('每日')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(L('common.daily'))).toHaveAttribute('aria-selected', 'true')
   // Let go short of a turn: back to where it was.
   await step(page, 'end', -90)
   await expect.poll(() => offset(page, '[data-pane]')).toBe(0)
-  await expect(tab('每日')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(L('common.daily'))).toHaveAttribute('aria-selected', 'true')
   // Before the first tab the content gives only a little.
   await finger(page, item)
   await step(page, 'move', 100)
@@ -190,12 +191,12 @@ test('the content follows the finger, then turns the page or springs back', asyn
   expect(damped).toBeLessThan(50)
   await step(page, 'end', 100)
   await expect.poll(() => offset(page, '[data-pane]')).toBe(0)
-  await expect(tab('每日')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(L('common.daily'))).toHaveAttribute('aria-selected', 'true')
   // Far enough: the next tab comes in, and the content settles at rest.
   await finger(page, item)
   await step(page, 'move', -60)
   await step(page, 'move', -200)
   await step(page, 'end', -200)
-  await expect(tab('每週')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(L('common.weekly'))).toHaveAttribute('aria-selected', 'true')
   await expect.poll(() => offset(page, '[data-pane]')).toBe(0)
 })
