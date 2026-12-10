@@ -40,7 +40,7 @@ use crate::rules::{
     Piece, ProductLeft, ProgressNow, QuestFilter, QuestPhase, QuestRow, ShopStock,
 };
 use crate::sysstat::Usage;
-use crate::update::UpdateState;
+use crate::update::UpdaterState;
 use crate::web::{Access, AccessUrl, Update};
 use crate::{
     BarterTrack, BuildInfo, CloseAction, Config as AppConfig, CoreBuild, DeviceInfo, Language,
@@ -212,7 +212,7 @@ fn generate() -> String {
         RuneEnhanceStep,
         EnhanceMaterial,
         Character,
-        UpdateState,
+        UpdaterState,
         BuildInfo,
         CoreBuild,
         ReplayFrame,

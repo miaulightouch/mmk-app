@@ -5,7 +5,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { api, listen } from '@/lib/backend'
 import { asMsg } from '@/lib/i18n'
-import type { BuildInfo, Msg, UpdateState } from '@/types'
+import type { BuildInfo, Msg, UpdaterState } from '@/types'
 import { report } from '@/lib/report'
 
 export const useUpdateStore = defineStore('update', () => {
@@ -22,7 +22,7 @@ export const useUpdateStore = defineStore('update', () => {
   const progress = ref<number | null>(null)
   const error = ref<Msg | ''>('')
 
-  function apply(s: UpdateState) {
+  function apply(s: UpdaterState) {
     latest.value = s.latest
     checked.value = s.checked
     checking.value = s.checking
@@ -31,7 +31,7 @@ export const useUpdateStore = defineStore('update', () => {
 
   /** What the app found so far, and what it finds later. */
   async function follow() {
-    await listen<UpdateState>('update-state', apply)
+    await listen<UpdaterState>('update-state', apply)
     apply(await api.updateState())
   }
 
