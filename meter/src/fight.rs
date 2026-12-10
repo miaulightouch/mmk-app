@@ -13,13 +13,13 @@ const BREAK_GAP: f64 = 3.0;
 pub const MAX_BREAKS: usize = 500;
 
 /// Hit flag: critical.
-const CRITICAL: u64 = 1 << v1::HitFlag::Critical as u64;
+const CRITICAL: u64 = 1 << v1::HitMark::Critical as u64;
 /// Hit flags: the sub-stat procs 強擊, 連擊 and 追擊 (the client's UI name for DoubleHit).
-const POWERFUL: u64 = 1 << v1::HitFlag::Powerful as u64;
-const RAPID: u64 = 1 << v1::HitFlag::Rapid as u64;
-const DOUBLE: u64 = 1 << v1::HitFlag::DoubleHit as u64;
+const POWERFUL: u64 = 1 << v1::HitMark::Powerful as u64;
+const RAPID: u64 = 1 << v1::HitMark::Rapid as u64;
+const DOUBLE: u64 = 1 << v1::HitMark::DoubleHit as u64;
 /// Hit flags: the target is broken, or this hit broke it.
-const ON_BREAK: u64 = 1 << v1::HitFlag::OnBroken as u64 | 1 << v1::HitFlag::Break as u64;
+const ON_BREAK: u64 = 1 << v1::HitMark::OnBroken as u64 | 1 << v1::HitMark::Break as u64;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SkillStats {
@@ -201,6 +201,8 @@ pub struct Fight {
     pub start: Option<f64>,
     /// Time of the last hit.
     pub last: f64,
+    /// Time of the last hit that keeps the fight going: the idle time counts from it (`Fights::keeps_going`).
+    pub active: f64,
     /// Targets broken, as (seconds since start, target entity): the first of the hits on a broken target
     /// after BREAK_GAP without one.
     pub breaks: Vec<(f64, u64)>,
@@ -243,7 +245,8 @@ impl Fight {
         let slot = ((h.t - start).max(0.0) * (1.0 / TICK)) as usize;
         let crit = h.flags & CRITICAL != 0;
         let log_i = self.hits.as_ref().map(|v| v.len());
-        if h.skill == 0 {
+        let skill = crate::skill_of(h.source.as_ref());
+        if skill == 0 {
             self.unnamed
                 .insert(h.seq, (h.src, h.amount, h.flags, slot as u32, log_i));
         }
@@ -253,7 +256,7 @@ impl Fight {
                 t: h.t,
                 src: h.src,
                 dst: h.dst,
-                skill: h.skill,
+                skill,
                 amount: h.amount,
                 crit,
                 flags: h.flags,
@@ -292,7 +295,7 @@ impl Fight {
         let x = &mut a.hit_timeline[slot];
         *x = (x.0.saturating_add(1), x.1.saturating_add(crit as u16));
         a.skills
-            .entry(h.skill)
+            .entry(skill)
             .or_default()
             .add(h.amount, h.flags, slot as u32);
     }

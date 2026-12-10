@@ -157,6 +157,7 @@ test(`fight ${EFFECTS}: a shatter lists the hits whose stacks it used, and the c
     const box = await c.boundingBox()
     throw new Error(
       `${(e as Error).message}\naimed at (${p.x.toFixed(1)}, ${p.y.toFixed(1)}), canvas measured at (${b.x}, ${b.y}) ${b.width}×${b.height}, now ${JSON.stringify(box)}\nreceived: ${seen.join(' | ') || 'nothing'}`,
+      { cause: e },
     )
   }
   await expect(used).toContainText(L('analysis.fromHits', { n: 14 }).replace(/^\P{L}+/u, ''))

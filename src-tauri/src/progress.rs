@@ -15,7 +15,7 @@ use std::path::Path;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub struct MissionState {
+pub struct MissionProgress {
     pub key: u32,
     pub count: u32,
     /// Its reward was taken.
@@ -33,8 +33,8 @@ pub struct CharacterProgress {
     pub name: String,
     /// When they were last told (Unix seconds).
     pub updated: f64,
-    pub daily: Vec<MissionState>,
-    pub weekly: Vec<MissionState>,
+    pub daily: Vec<MissionProgress>,
+    pub weekly: Vec<MissionProgress>,
     /// Milestone rewards taken (milestone numbers).
     pub daily_milestones: Vec<u32>,
     pub weekly_milestones: Vec<u32>,
@@ -69,7 +69,7 @@ pub struct Records {
     /// What the character holds, once told.
     pub inventory: Option<InventoryState>,
     /// What the altering (processing) facilities are making, once told.
-    pub altering: Option<AlteringState>,
+    pub altering: Option<AlterStationState>,
     /// The quests the game's quest log lists (not the part-time jobs), once told.
     pub quests: Option<Vec<QuestState>>,
 }
@@ -118,7 +118,7 @@ pub struct QuestObjectiveState {
     pub goal: i64,
 }
 
-/// The client's quest types (`main`, `side`, `lowMain`, `event`).
+/// The quest kinds (`main`, `side`, `subMain`, `event`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -127,7 +127,7 @@ pub enum QuestKind {
     Unknown,
     Main,
     Side,
-    LowMain,
+    SubMain,
     Event,
 }
 
@@ -177,8 +177,8 @@ pub enum ItemPlace {
     #[default]
     Unknown,
     Bag,
-    AccountStorage,
-    CharacterStorage,
+    AccountChest,
+    CharacterChest,
 }
 
 /// How many of a gem or a rune (`GameNames.socketables` key) are held.
@@ -217,7 +217,7 @@ pub struct MoneyStockState {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub struct AlteringState {
+pub struct AlterStationState {
     pub queues: Vec<AlteringQueueState>,
 }
 
@@ -225,15 +225,15 @@ pub struct AlteringState {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct AlteringQueueState {
-    pub facility: AlteringFacility,
+    pub facility: AlterStation,
     /// In the order they are made: each starts when the one before it ends. One done stays until its result is taken.
-    pub works: Vec<AlteringWorkState>,
+    pub works: Vec<AlterStationWork>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub struct AlteringWorkState {
+pub struct AlterStationWork {
     /// What it makes (`GameNames::altering_items`).
     pub item: u32,
     /// When it starts and ends (Unix seconds).
@@ -245,7 +245,7 @@ pub struct AlteringWorkState {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub enum AlteringFacility {
+pub enum AlterStation {
     #[default]
     Unknown,
     Metal,
@@ -256,16 +256,16 @@ pub enum AlteringFacility {
     Food,
 }
 
-impl AlteringFacility {
-    pub fn from_proto(f: v1::AlteringFacility) -> Self {
+impl AlterStation {
+    pub fn from_proto(f: v1::AlterStation) -> Self {
         match f {
-            v1::AlteringFacility::Metal => Self::Metal,
-            v1::AlteringFacility::Wood => Self::Wood,
-            v1::AlteringFacility::Cloth => Self::Cloth,
-            v1::AlteringFacility::Leather => Self::Leather,
-            v1::AlteringFacility::Medicine => Self::Medicine,
-            v1::AlteringFacility::Food => Self::Food,
-            v1::AlteringFacility::Unspecified => Self::Unknown,
+            v1::AlterStation::Metal => Self::Metal,
+            v1::AlterStation::Wood => Self::Wood,
+            v1::AlterStation::Cloth => Self::Cloth,
+            v1::AlterStation::Leather => Self::Leather,
+            v1::AlterStation::Medicine => Self::Medicine,
+            v1::AlterStation::Food => Self::Food,
+            v1::AlterStation::Unspecified => Self::Unknown,
         }
     }
 }
@@ -476,7 +476,7 @@ impl From<&v1::Records> for Records {
                         kind: match q.kind() {
                             v1::QuestKind::Main => QuestKind::Main,
                             v1::QuestKind::Side => QuestKind::Side,
-                            v1::QuestKind::LowMain => QuestKind::LowMain,
+                            v1::QuestKind::SubMain => QuestKind::SubMain,
                             v1::QuestKind::Event => QuestKind::Event,
                             v1::QuestKind::Unspecified => QuestKind::Unknown,
                         },
@@ -557,24 +557,24 @@ impl From<&v1::Records> for Records {
                         enhance: e.enhance,
                         place: match e.place() {
                             v1::ItemPlace::Bag => ItemPlace::Bag,
-                            v1::ItemPlace::AccountStorage => ItemPlace::AccountStorage,
-                            v1::ItemPlace::CharacterStorage => ItemPlace::CharacterStorage,
+                            v1::ItemPlace::AccountChest => ItemPlace::AccountChest,
+                            v1::ItemPlace::CharacterChest => ItemPlace::CharacterChest,
                             v1::ItemPlace::Unspecified => ItemPlace::Unknown,
                         },
                         equipped: e.equipped,
                     })
                     .collect(),
             }),
-            altering: r.altering.as_ref().map(|a| AlteringState {
+            altering: r.altering.as_ref().map(|a| AlterStationState {
                 queues: a
                     .queues
                     .iter()
                     .map(|q| AlteringQueueState {
-                        facility: AlteringFacility::from_proto(q.facility()),
+                        facility: AlterStation::from_proto(q.facility()),
                         works: q
                             .works
                             .iter()
-                            .map(|w| AlteringWorkState {
+                            .map(|w| AlterStationWork {
                                 item: w.item,
                                 start: w.start,
                                 end: w.end,
@@ -751,7 +751,7 @@ impl Book {
     fn put(&mut self, id: u64, m: &v1::Missions) -> bool {
         let list = |v: &[v1::Mission]| {
             v.iter()
-                .map(|x| MissionState {
+                .map(|x| MissionProgress {
                     key: x.key,
                     count: x.count,
                     rewarded: x.rewarded,
@@ -969,7 +969,7 @@ mod tests {
         ev(Kind::Records(v1::Records {
             t,
             snapshot,
-            raids: vec![v1::RaidRecord {
+            raids: vec![v1::RaidClears {
                 key: 3,
                 clears: 1,
                 rewards_taken: 1,
@@ -1159,8 +1159,8 @@ mod tests {
             inventory: Some(v1::InventoryRecords {
                 equipment: vec![
                     held(u64::MAX, v1::ItemPlace::Bag, true),
-                    held(2, v1::ItemPlace::AccountStorage, false),
-                    held(3, v1::ItemPlace::CharacterStorage, false),
+                    held(2, v1::ItemPlace::AccountChest, false),
+                    held(3, v1::ItemPlace::CharacterChest, false),
                     held(4, v1::ItemPlace::Unspecified, false),
                 ],
                 ..Default::default()
@@ -1179,8 +1179,8 @@ mod tests {
             [
                 // The whole instance, as a string: it does not fit a JS number.
                 (u64::MAX.to_string(), ItemPlace::Bag, true),
-                ("2".into(), ItemPlace::AccountStorage, false),
-                ("3".into(), ItemPlace::CharacterStorage, false),
+                ("2".into(), ItemPlace::AccountChest, false),
+                ("3".into(), ItemPlace::CharacterChest, false),
                 ("4".into(), ItemPlace::Unknown, false),
             ]
         );

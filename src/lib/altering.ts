@@ -2,13 +2,13 @@
 // facility has left in all. Works are made one after another, each starting when the one before it ends; one done stays
 // in the queue (to be taken) until the game is told otherwise.
 import { N, t, type Key } from '@/lib/i18n'
-import type { AlteringFacility, AlteringState, GameNames } from '@/types'
+import type { AlterStation, AlterStationState, GameNames } from '@/types'
 
 /** The facilities in the order the game lists them. */
-export const FACILITIES: AlteringFacility[] = ['metal', 'wood', 'cloth', 'leather', 'medicine', 'food']
+export const FACILITIES: AlterStation[] = ['metal', 'wood', 'cloth', 'leather', 'medicine', 'food']
 
 /** A facility's name when the game data has none. */
-export const FACILITY_NAME: Record<AlteringFacility, Key> = {
+export const FACILITY_NAME: Record<AlterStation, Key> = {
   unknown: N('altering.processingFacility'),
   metal: N('altering.metalProcessing'),
   wood: N('altering.woodProcessing'),
@@ -19,11 +19,11 @@ export const FACILITY_NAME: Record<AlteringFacility, Key> = {
 }
 
 /** A facility's name as the game shows it, else ours. */
-export const facilityName = (names: Pick<GameNames, 'alteringFacilities'>, f: AlteringFacility) =>
+export const facilityName = (names: Pick<GameNames, 'alteringFacilities'>, f: AlterStation) =>
   names.alteringFacilities?.[f] || t(FACILITY_NAME[f])
 
 /** The file name of a facility's icon where the game data names one ('': none). */
-export const facilityIconName = (names: Pick<GameNames, 'alteringFacilityIcons'>, f: AlteringFacility) =>
+export const facilityIconName = (names: Pick<GameNames, 'alteringFacilityIcons'>, f: AlterStation) =>
   names.alteringFacilityIcons?.[f] ?? ''
 
 export type WorkRow = {
@@ -45,7 +45,7 @@ export type WorkRow = {
 }
 
 export type FacilityRow = {
-  facility: AlteringFacility
+  facility: AlterStation
   works: WorkRow[]
   /** Works done (their results not taken yet). */
   done: number
@@ -56,10 +56,10 @@ export type FacilityRow = {
 /** Each facility's queue at `now` (Unix seconds), in the game's order; `idle`: those making nothing; `all`: the six
  * facilities, each with its queue (empty where it makes nothing or was not told). */
 export function facilities(
-  a: AlteringState,
+  a: AlterStationState,
   names: Pick<GameNames, 'alteringItems'>,
   now: number,
-): { busy: FacilityRow[]; idle: AlteringFacility[]; all: FacilityRow[] } {
+): { busy: FacilityRow[]; idle: AlterStation[]; all: FacilityRow[] } {
   const rows = a.queues
     .map((q): FacilityRow => {
       const works = q.works.map((w): WorkRow => {
@@ -97,7 +97,7 @@ export function facilities(
   }
 }
 
-const order = (f: AlteringFacility) => {
+const order = (f: AlterStation) => {
   const i = FACILITIES.indexOf(f)
   return i < 0 ? FACILITIES.length : i
 }

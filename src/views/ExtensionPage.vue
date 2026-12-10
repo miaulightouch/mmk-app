@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // An extension's page: its own module draws into the element below (lib/extensions.ts).
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
-import { loadPage, makeHost, useExtensions } from '@/lib/extensions'
-import { host as hostText, t } from '@/lib/i18n'
+import { extText, loadPage, makeHost, useExtensions } from '@/lib/extensions'
+import { host as hostText, lang, t } from '@/lib/i18n'
 import { report } from '@/lib/report'
 
 const props = defineProps<{ id: string; page: string }>()
@@ -23,12 +23,13 @@ function close() {
 }
 
 watch(
-  [info, () => props.page, el],
+  // Shown again in another language: its page reads host.lang and host.t when it is shown.
+  [info, () => props.page, el, lang],
   async ([i, page, target]) => {
     close()
     error.value = ''
     if (!i || !target) return
-    const { host, dispose } = makeHost(i.id, page)
+    const { host, dispose } = makeHost(i, page)
     cleanup = dispose
     try {
       const m = await loadPage(i)
@@ -38,7 +39,7 @@ watch(
         dispose()
       }
     } catch (e) {
-      error.value = t('extension.showFailed', { name: i.name, e: hostText(e) })
+      error.value = t('extension.showFailed', { name: extText(i, i.name), e: hostText(e) })
     }
   },
   { immediate: true },

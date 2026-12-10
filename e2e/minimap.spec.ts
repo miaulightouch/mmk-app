@@ -91,7 +91,7 @@ test('the wedge turns the short way round, over the time between headings', asyn
     const s = (await wedge.getAttribute('style')) ?? ''
     const a = Number(s.match(/rotate\((-?[\d.e-]+)rad\)/)?.[1])
     // A duration of 0 is left out of the style as the browser writes it back.
-    const [, n = '0', unit] = s.match(/transition: transform (?:([\d.]+)(m?s) )?linear/) ?? [, 'NaN']
+    const [, n = '0', unit] = s.match(/transition: transform (?:([\d.]+)(m?s) )?linear/) ?? ['', 'NaN']
     const ms = Number(n) * (unit === 's' ? 1000 : 1)
     return { deg: Math.round((a * 180) / Math.PI), ms }
   }

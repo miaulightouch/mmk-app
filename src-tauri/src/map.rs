@@ -100,7 +100,7 @@ impl Book {
                 }
                 changed
             }
-            Some(Kind::PartyMembers(m)) => {
+            Some(Kind::PartyRoster(m)) => {
                 let now = if m.in_party {
                     m.members.clone()
                 } else {
@@ -191,7 +191,7 @@ mod tests {
             name: Some("友".into()),
             ..Default::default()
         })));
-        assert!(b.event(&ev(Kind::PartyMembers(v1::PartyMembers {
+        assert!(b.event(&ev(Kind::PartyRoster(v1::PartyRoster {
             t: 0.0,
             in_party: true,
             members: vec![7, 8],
@@ -224,13 +224,13 @@ mod tests {
         }))));
         assert_eq!(b.view().party.len(), 1);
         // Leaving the party takes the place away, and coming back does not bring the old one.
-        assert!(b.event(&ev(Kind::PartyMembers(v1::PartyMembers {
+        assert!(b.event(&ev(Kind::PartyRoster(v1::PartyRoster {
             t: 1.5,
             in_party: false,
             members: vec![],
         }))));
         assert!(b.view().party.is_empty());
-        b.event(&ev(Kind::PartyMembers(v1::PartyMembers {
+        b.event(&ev(Kind::PartyRoster(v1::PartyRoster {
             t: 1.6,
             in_party: true,
             members: vec![7],
@@ -251,7 +251,7 @@ mod tests {
                 key: 4,
                 x: 1.0,
                 y: 2.0,
-                z: None,
+                rotation: None,
             }))
         };
         assert!(b.event(&prop(1, v1::MapObjectKind::Chest)));
