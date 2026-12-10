@@ -627,9 +627,9 @@ mod tests {
             Ok(vec![a.clone(), b.join("1.pcap"), b.join("2.pcap")])
         );
         let gone = d.join("gone.pcap");
-        let e = captures(&[a.clone(), gone.clone()], &[]).unwrap_err();
+        let e = captures(&[a.clone(), gone], &[]).unwrap_err();
         assert!(e.contains("gone.pcap"), "{e}");
-        let e = captures(&[a.clone()], &[&d.join("starts.json")]).unwrap_err();
+        let e = captures(std::slice::from_ref(&a), &[&d.join("starts.json")]).unwrap_err();
         assert!(e.contains("starts.json"), "{e}");
         let empty = d.join("empty");
         std::fs::create_dir(&empty).unwrap();
