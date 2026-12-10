@@ -15,7 +15,7 @@ use crate::{App, save_config};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
@@ -355,8 +355,11 @@ pub struct Overlay {
     hits: Mutex<Hits>,
     /// The window takes the mouse now (what the cursor watcher last set).
     taking: AtomicBool,
-    /// The game is in front (what the page was last told: `stage` event).
+    /// The game is in front, and the window's height (pixels): what the page was last told (`stage` event).
     front: AtomicBool,
+    height: AtomicU32,
+    /// The height the page was last told.
+    told_h: AtomicU32,
     /// The ranking waiting to go out (see `Gate`).
     rank: Mutex<Gate<Ranking>>,
 }
@@ -375,6 +378,9 @@ pub struct StageView {
     /// The game is in front: the panels that show the game's view are shown (a notice is for the user wherever they are,
     /// and a panel being placed is shown so it can be).
     pub front: bool,
+    /// The window's height (pixels): the panels grow and shrink with it. The page's own height in css pixels is
+    /// rounded, so it cannot tell this exactly.
+    pub height: u32,
 }
 
 /// Where the window goes: on the game's drawing area, or with no game window the main screen (for the notices).
@@ -451,10 +457,19 @@ fn place(app: &AppHandle, win: &tauri::WebviewWindow, look: &crate::gamewin::Loo
         let st = app.state::<Overlay>();
         let mut h = st.hits.lock();
         (h.origin, h.scale) = ((r.x, r.y), scale);
+        st.height.store(r.h.max(1) as u32, Ordering::SeqCst);
     }
-    let front = look.shows_game();
-    if app.state::<Overlay>().front.swap(front, Ordering::SeqCst) != front {
-        let _ = app.emit_to(STAGE, "stage", StageView { front });
+    let st = app.state::<Overlay>();
+    let view = StageView {
+        front: look.shows_game(),
+        height: st.height.load(Ordering::SeqCst),
+    };
+    let was = (
+        st.front.swap(view.front, Ordering::SeqCst),
+        st.told_h.swap(view.height, Ordering::SeqCst),
+    );
+    if was != (view.front, view.height) {
+        let _ = app.emit_to(STAGE, "stage", view);
     }
 }
 
@@ -477,6 +492,8 @@ fn watch(app: AppHandle) {
         }
     });
     std::thread::spawn(move || {
+        // A failure is logged once until it works again (the watcher tries every look).
+        let mut failing = false;
         loop {
             std::thread::sleep(CURSOR_EVERY);
             let Some(win) = app.get_webview_window(STAGE) else {
@@ -488,7 +505,18 @@ fn watch(app: AppHandle) {
             let st = app.state::<Overlay>();
             let takes = st.hits.lock().takes(p);
             if st.taking.swap(takes, Ordering::SeqCst) != takes {
-                let _ = win.set_ignore_cursor_events(!takes);
+                match win.set_ignore_cursor_events(!takes) {
+                    Ok(()) => failing = false,
+                    Err(e) => {
+                        // Not set: try again on the next look.
+                        st.taking.store(!takes, Ordering::SeqCst);
+                        if !std::mem::replace(&mut failing, true) {
+                            crate::log::warn(format_args!(
+                                "overlay: letting the mouse through: {e}"
+                            ));
+                        }
+                    }
+                }
             }
         }
     });
@@ -552,11 +580,11 @@ fn build(app: &AppHandle) -> tauri::Result<()> {
         .additional_browser_args(&crate::browser_args(&base, gpu))
         .build()?;
     // Nothing takes the mouse until the page says what does.
-    let _ = win.set_ignore_cursor_events(true);
+    if let Err(e) = win.set_ignore_cursor_events(true) {
+        crate::log::warn(format_args!("overlay: letting the mouse through: {e}"));
+    }
     st.taking.store(false, Ordering::SeqCst);
-    let look = crate::gamewin::look();
-    st.front.store(look.shows_game(), Ordering::SeqCst);
-    place(app, &win, &look);
+    place(app, &win, &crate::gamewin::look());
     let _ = win.show();
     let handle = app.clone();
     win.on_window_event(move |e| {
@@ -767,8 +795,10 @@ pub fn overlay_take(app: AppHandle, widget: Widget) -> Vec<String> {
 /// What the page is told of the game when it starts (later: `stage` events).
 #[tauri::command]
 pub fn overlay_stage(app: AppHandle) -> StageView {
+    let st = app.state::<Overlay>();
     StageView {
-        front: app.state::<Overlay>().front.load(Ordering::SeqCst),
+        front: st.front.load(Ordering::SeqCst),
+        height: st.told_h.load(Ordering::SeqCst),
     }
 }
 
@@ -825,6 +855,14 @@ pub fn overlay_place(
 pub fn overlay_hits(app: AppHandle, rects: Vec<[f64; 4]>, hold: bool) {
     let st = app.state::<Overlay>();
     let mut h = st.hits.lock();
+    // How many parts take the mouse, as it changes (not every move of a drag): to tell when the page said so.
+    if h.rects.len() != rects.len() || h.hold != hold {
+        crate::log::info(format_args!(
+            "overlay: {} part(s) take the mouse{}",
+            rects.len(),
+            if hold { ", a panel is dragged" } else { "" }
+        ));
+    }
     (h.rects, h.hold) = (rects, hold);
 }
 

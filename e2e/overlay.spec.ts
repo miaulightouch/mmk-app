@@ -118,12 +118,12 @@ test('the panels of the game view go while the game is not in front; a notice st
     await expect(page.locator(`[data-panel="${w}"]`)).toBeVisible()
   await ready(page)
   // Not pinned they stay (so they can be placed); pinned they go with the game.
-  await page.evaluate(() => (window as unknown as W).__fixtureEmit('stage', { front: false }))
+  await page.evaluate(() => (window as unknown as W).__fixtureEmit('stage', { front: false, height: 0 }))
   await expect(page.locator('[data-panel="minimap"]')).toBeVisible()
   await page.locator('[data-panel="minimap"] [data-overlay-pin]').click()
   await expect(page.locator('[data-panel="minimap"]')).toHaveCount(0)
   await expect(page.locator('[data-panel="notice"]')).toBeVisible()
-  await page.evaluate(() => (window as unknown as W).__fixtureEmit('stage', { front: true }))
+  await page.evaluate(() => (window as unknown as W).__fixtureEmit('stage', { front: true, height: 0 }))
   await expect(page.locator('[data-panel="minimap"]')).toBeVisible()
 })
 

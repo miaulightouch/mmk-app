@@ -5,7 +5,7 @@
 // `data-overlay-hit`. The panels that show the game's view go while the game is not in front.
 import { type Component, computed, onMounted, onUnmounted, provide, ref, shallowRef, useTemplateRef } from 'vue'
 import { api, listen } from '@/lib/backend'
-import type { OverlayConfig } from '@/types'
+import type { OverlayConfig, StageView } from '@/types'
 import AlteringApp from './AlteringApp.vue'
 import MeterApp from './MeterApp.vue'
 import MinimapApp from './MinimapApp.vue'
@@ -25,12 +25,23 @@ let done = () => {}
 const loaded = new Promise<void>((r) => (done = r))
 provide(STAGE, { config, loaded })
 
-/** The game is in front. */
+/** The game is in front, and the window's height in pixels as the app tells it (0: not told). */
 const front = ref(true)
+const heightPx = ref(0)
 /** The drawing area: css pixels, and its height in pixels. */
-const size = shallowRef({ w: window.innerWidth, h: window.innerHeight, px: window.innerHeight * devicePixelRatio })
+const size = shallowRef({ w: 0, h: 0, px: 0 })
 const resized = () =>
-  (size.value = { w: window.innerWidth, h: window.innerHeight, px: window.innerHeight * devicePixelRatio })
+  (size.value = {
+    w: window.innerWidth,
+    h: window.innerHeight,
+    px: heightPx.value || Math.round(window.innerHeight * devicePixelRatio),
+  })
+resized()
+function onStage(s: StageView) {
+  front.value = s.front
+  heightPx.value = s.height
+  resized()
+}
 
 const shown = computed(() => {
   const c = config.value
@@ -60,7 +71,8 @@ function hits() {
     void api.overlayHits(rects, holding)
   }
 }
-const later = () => (pending ||= requestAnimationFrame(hits))
+// Not an animation frame: a window the browser counts as hidden or covered may get none for a while.
+const later = () => (pending ||= window.setTimeout(hits))
 function hold(on: boolean) {
   holding = on
   hits()
@@ -77,8 +89,8 @@ onMounted(async () => {
   window.addEventListener('resize', resized)
   stops.push(() => window.removeEventListener('resize', resized))
   stops.push(await listen('overlay', () => void read()))
-  stops.push(await listen<{ front: boolean }>('stage', (s) => (front.value = s.front)))
-  front.value = (await api.overlayStage()).front
+  stops.push(await listen<StageView>('stage', onStage))
+  onStage(await api.overlayStage())
   await read()
   done()
   if (root.value) changes.observe(root.value, { subtree: true, childList: true, attributes: true, characterData: true })
@@ -86,7 +98,7 @@ onMounted(async () => {
 onUnmounted(() => {
   stops.forEach((s) => s())
   changes.disconnect()
-  cancelAnimationFrame(pending)
+  clearTimeout(pending)
 })
 </script>
 

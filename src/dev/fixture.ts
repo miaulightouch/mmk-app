@@ -356,7 +356,7 @@ export async function createFixture(): Promise<Backend> {
       const w = window as unknown as { __overlayPlaced?: unknown[] }
       ;(w.__overlayPlaced ||= []).push(a)
     },
-    overlay_stage: () => ({ front: !params.has('gameBehind') }),
+    overlay_stage: () => ({ front: !params.has('gameBehind'), height: 0 }),
     overlay_hits: (a) => {
       ;(window as unknown as { __overlayHits?: unknown }).__overlayHits = a
     },

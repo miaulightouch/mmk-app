@@ -829,6 +829,11 @@ export type StageView = {
    * and a panel being placed is shown so it can be).
    */
   front: boolean
+  /**
+   * The window's height (pixels): the panels grow and shrink with it. The page's own height in css pixels is
+   * rounded, so it cannot tell this exactly.
+   */
+  height: number
 }
 
 /**
