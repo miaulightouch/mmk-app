@@ -110,9 +110,10 @@ export function createWeb(): Backend {
       fire('status', await invoke('status'))
       // MMK may have started again to follow the other service (the language can follow it).
       fire('region', await invoke('region_info'))
-      const cfg = await invoke<{ prefs?: unknown; barter?: unknown }>('get_config')
-      if (cfg.prefs) fire('prefs', cfg.prefs)
-      if (cfg.barter) fire('barter', cfg.barter)
+      const prefs = await invoke('get_prefs')
+      if (prefs) fire('prefs', prefs)
+      const barter = await invoke('get_barter')
+      if (barter) fire('barter', barter)
       // MMK may have started again following the game's other service meanwhile: its names, icons and
       // characters are that service's, and were told while this page was away.
       fire('names', null)
