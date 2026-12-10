@@ -212,7 +212,9 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
         dec.path.display()
     ));
 
-    let mut store = Store::open(a.out.join(profile::DIR), region, 100_000);
+    // Kept files of the output found not to read or open (each logged as found), said again at the end.
+    let found = std::sync::Arc::new(crate::fs::Found::default());
+    let mut store = Store::open(a.out.join(profile::DIR), region, 100_000, found.clone());
     let mut tracker = Tracker::new(idle);
     if config.extensions {
         let work = a.out.join(".mmk-ext");
@@ -364,7 +366,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
         .flat_map(|r| profile::of_region(store.root(), r))
         .collect();
     for (i, d) in dirs.iter().enumerate() {
-        let h = crate::history::History::open(profile::fights(d), 100_000, region);
+        let h = crate::history::History::open(profile::fights(d), 100_000, region, &found);
         let saved = h.summaries(vec![]);
         say(&format!("profile {}: {} fights", i + 1, saved.len()));
         for s in &saved {
@@ -379,6 +381,9 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
             ));
         }
         n += saved.len();
+    }
+    for p in found.told() {
+        say(&format!("{}: {}", p.r#where, p.message));
     }
     Ok(n)
 }
