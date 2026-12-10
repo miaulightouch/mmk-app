@@ -887,7 +887,7 @@ export type Spot = {
   x: number
   y: number
   /**
-   * Radians clockwise from north (0: north, π/2: east); none: not told.
+   * Radians clockwise from +y (0: +y, π/2: +x; +y as north is inferred); none: not told.
    */
   heading: number | null
 }
