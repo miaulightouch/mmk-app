@@ -30,7 +30,14 @@ const push = (message, email = OK_AUTHOR) => {
     input: `refs/heads/t ${tip} refs/heads/t ${base}\n`,
     encoding: 'utf8',
   })
+  last = r
   return r.status
+}
+let last
+/** Refused for the right reason: exit 1 and the email rule in the output, not a crash. */
+const refused = (message, email) => {
+  assert.equal(push(message, email), 1)
+  assert.match(last.stdout, /personal email/)
 }
 
 test('allowed addresses pass', () => {
@@ -38,17 +45,17 @@ test('allowed addresses pass', () => {
   assert.equal(push('web merge', 'noreply@github.com'), 0)
 })
 test('a personal or placeholder author is refused', () => {
-  assert.equal(push('x', 'person@gmail.com'), 1)
-  assert.equal(push('x', 'someone@example.com'), 1)
+  refused('x', 'person@gmail.com')
+  refused('x', 'someone@example.com')
 })
 test('a trailer at line start is refused', () => {
-  assert.equal(push('x\n\nCo-authored-by: Bob <bob@corp.com>'), 1)
+  refused('x\n\nCo-authored-by: Bob <bob@corp.com>')
 })
 test('an indented trailer (squash body) is refused', () => {
-  assert.equal(push('squash\n\n* a\n  Co-authored-by: Bob <bob@corp.com>'), 1)
+  refused('squash\n\n* a\n  Co-authored-by: Bob <bob@corp.com>')
 })
 test('an address in free text is refused', () => {
-  assert.equal(push('mail carol@corp.example about it'), 1)
+  refused('mail carol@corp.example about it')
 })
 test('package@version strings are not addresses', () => {
   assert.equal(push('bump serde@1.0.5 and @types/node@22, see a@b'), 0)

@@ -81,7 +81,7 @@ const EMAIL_OK = /@users\.noreply\.github\.com$|^(noreply@github\.com|noreply@an
 // Any address-shaped text; a final alphabetic label keeps `pkg@1.2.3` out.
 const EMAIL_RE = /[^\s<>@,;()'"`]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g
 /** Check the identities and trailer emails of the commits `git log <revs>` lists. */
-const BASELINE = 'tools/commit-email-baseline.txt' // full hashes already public before the rule existed (history mode only)
+const BASELINE = new URL('./commit-email-baseline.txt', import.meta.url) // full hashes already public before the rule existed (history mode only)
 const baseline = new Set(readFileSync(BASELINE, 'utf8').split('\n').map((l) => l.trim()).filter((l) => /^[0-9a-f]{40}$/.test(l)))
 const scanCommitEmails = (revs, tag) => {
   for (const c of git('log', '--format=%H%x1f%ae%x1f%ce%x1f%B%x1e', ...revs).split('\x1e')) {
