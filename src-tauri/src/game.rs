@@ -247,7 +247,7 @@ pub struct GameNames {
     /// When each abyss season runs, a week at a time, earliest first.
     pub abyss_schedules: Vec<AbyssSchedule>,
     /// When each raid rotation runs, a week at a time, earliest first.
-    pub raid_schedules: Vec<RaidSchedule>,
+    pub raid_schedules: Vec<RaidRotation>,
     /// Limits of black hole entries, once read.
     pub dimension_hole: Option<DimensionHoleLimits>,
     /// Summoning barrier rewards a character can hold (0: not read).
@@ -669,7 +669,7 @@ pub struct AbyssSchedule {
 #[derive(Default, Debug, Clone, serde::Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub struct RaidSchedule {
+pub struct RaidRotation {
     /// When it runs (Unix seconds).
     pub start: f64,
     pub end: f64,
@@ -823,7 +823,7 @@ impl From<&v1::GameData> for GameNames {
             raid_schedules: g
                 .raid_schedules
                 .iter()
-                .map(|s| RaidSchedule {
+                .map(|s| RaidRotation {
                     start: s.start,
                     end: s.end,
                     groups: s.groups.clone(),

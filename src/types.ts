@@ -1047,7 +1047,7 @@ export type GameNames = {
   /**
    * When each raid rotation runs, a week at a time, earliest first.
    */
-  raidSchedules: Array<RaidSchedule>
+  raidSchedules: Array<RaidRotation>
   /**
    * Limits of black hole entries, once read.
    */
@@ -1242,7 +1242,7 @@ export type AbyssSchedule = {
   maxWeeklyRewards: number
 }
 
-export type RaidSchedule = {
+export type RaidRotation = {
   /**
    * When it runs (Unix seconds).
    */

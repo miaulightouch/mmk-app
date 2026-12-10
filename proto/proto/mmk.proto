@@ -294,7 +294,7 @@ message GameData {
   map<uint32, string> altering_facilities = 41;
   // When each raid rotation runs, a week at a time, earliest first, and the raid groups open in it. Since contract
   // 1.20.
-  repeated RaidSchedule raid_schedules = 42;
+  repeated RaidRotation raid_schedules = 42;
   // Words the game puts in a quest's text as `%kind,args%` markers, as it shows them: keyed `world,<area>` (a town's
   // or field's name) and `fakeitem,<id>` (a quest item's name). Since contract 1.20.
   map<string, string> quest_words = 43;
@@ -543,7 +543,7 @@ message AbyssSchedule {
   uint32 max_weekly_rewards = 5;
 }
 
-message RaidSchedule {
+message RaidRotation {
   // When it runs (Unix seconds).
   double start = 1;
   double end = 2;

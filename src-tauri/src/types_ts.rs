@@ -14,7 +14,7 @@ use crate::game::{
     AbyssDifficulty, AbyssGroupInfo, AbyssSchedule, AbyssStageInfo, AlteringItem, ArbeitDifficulty,
     ArbeitInfo, ArbeitKind, BarterCycle, BarterProduct, BarterScope, BarterShop,
     DimensionHoleLimits, GameNames, GearEffect, GearEffectKind, ItemInfo, MissionInfo, PlaceSpot,
-    RaidGroupInfo, RaidInfo, RaidSchedule, Rarity, Recipe, RecipeIngredient, Socketable,
+    RaidGroupInfo, RaidInfo, RaidRotation, Rarity, Recipe, RecipeIngredient, Socketable,
 };
 use crate::map::{MapView, Mate, Prop, PropKind, Spot};
 use crate::notify::{
@@ -127,7 +127,7 @@ fn generate() -> String {
         AbyssDifficulty,
         AbyssStageInfo,
         AbyssSchedule,
-        RaidSchedule,
+        RaidRotation,
         DimensionHoleLimits,
         ArbeitInfo,
         ArbeitKind,
