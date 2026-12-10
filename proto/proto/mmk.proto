@@ -332,6 +332,9 @@ message GameData {
   // Where the NPCs who give part-time jobs and the moon gates they send you to stand, by the internal name a job
   // names them with (ArbeitJob.npc, or `$moongate, <name>$` in its title). Since contract 1.21.
   map<string, PlaceSpot> place_spots = 55;
+  // Status effects the game does not show (its Buff row names them 不顯示 / 非表示), by key: kept out of the lists of
+  // what was on a target. Since contract 1.21.
+  repeated uint32 hidden_buffs = 56;
 }
 
 // A fixed place in a field zone. Since contract 1.21.
