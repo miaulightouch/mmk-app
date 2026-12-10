@@ -1,6 +1,6 @@
 // The settings page: saving stays on the page, in the tab it was in, and says it saved.
 import { expect, open, test } from './lib'
-import { L } from './text'
+import { L, text } from './text'
 
 test('saving keeps the settings open', async ({ page }) => {
   await open(page)
@@ -41,4 +41,21 @@ test('the extension tab: the load setting’s text stops short of its switch', a
     if (b) expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width + 1)
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('the extension tab: an extension’s name and hooks are its own texts, in the language shown', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('mmk.lang', JSON.stringify('ja')))
+  await open(page, { viewer: true, hostSettings: true })
+  await page.evaluate(() => (location.hash = '#/settings'))
+  await page.getByRole('switch', { name: text('ja', 'common.hostSettings') }).click()
+  await page.getByRole('tab', { name: text('ja', 'common.extensionComponents') }).click()
+  // The stand-in backend's extension (src/dev/fixture.ts): its texts say which language they are.
+  const row = page.locator('[data-extension-row=sample-ext]')
+  await expect(row).toContainText('Sample Extension (ja)')
+  await expect(row).toContainText('Sample Extension: provides extra features for MMK (ja)')
+  await expect(row).toContainText('Sample handler 1 (ja)')
+  await expect(row).toContainText('Sample handler for event 1 (ja)')
+  await expect(page.locator('main')).toContainText('Sample middleware (ja)')
+  // No key in their place.
+  await expect(row).not.toContainText(/\ba1\.about\b/)
 })

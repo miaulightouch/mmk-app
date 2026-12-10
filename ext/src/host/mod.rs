@@ -16,12 +16,17 @@ use crate::proto::{
 use mmk_proto::v1::{self, event::Kind};
 use prost::Message;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::c_void;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 pub const MANIFEST: &str = "manifest.json";
+
+/// The texts an extension shows, by language (as the app names its languages: `zh-TW`, `ja`, `en`), then by key.
+/// What it shows anywhere in MMK (its name and description, its pages' titles, its hooks' names and descriptions)
+/// is a key of these, never the text itself; its page gets them too (as the app's own texts are keys of the app's).
+pub type Texts = BTreeMap<String, BTreeMap<String, String>>;
 
 /// An extension's `manifest.json`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -41,6 +46,9 @@ pub struct Manifest {
     /// The backend library's name; none for an extension with a page only.
     pub backend: Option<String>,
     pub ui: Option<Ui>,
+    /// The texts of `name`, `description`, the pages' titles and the hooks' names and descriptions, which are keys
+    /// of these: every language the same keys.
+    pub locales: Texts,
 }
 
 /// An extension's page.
@@ -176,7 +184,49 @@ impl Manifest {
         if self.backend.is_none() && self.ui.is_none() {
             return Err("neither a backend nor a ui".into());
         }
-        Ok(())
+        let (first, table) = self
+            .locales
+            .first_key_value()
+            .ok_or("locales: none (what it shows is a key of its texts)")?;
+        for (lang, t) in &self.locales {
+            if let Some(k) = t.keys().find(|k| !table.contains_key(*k)) {
+                return Err(format!("locales: {k:?} is in {lang} and not in {first}"));
+            }
+            if let Some(k) = table.keys().find(|k| !t.contains_key(*k)) {
+                return Err(format!("locales: {k:?} is in {first} and not in {lang}"));
+            }
+        }
+        let shown = [self.name.as_str(), self.description.as_str()]
+            .into_iter()
+            .chain(
+                self.ui
+                    .iter()
+                    .flat_map(|u| u.pages.iter().map(|p| p.title.as_str())),
+            );
+        texts_have(&self.locales, shown)
+    }
+
+    /// Its texts are in each of `languages` (the app's).
+    fn speaks(&self, languages: &[String]) -> Result<(), String> {
+        match languages.iter().find(|l| !self.locales.contains_key(*l)) {
+            Some(l) => Err(format!("locales: no {l}")),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Each of `keys` that is not empty (a description may be left out) is a key of `texts` ([`Manifest::check`] has
+/// made sure every language has the same keys).
+fn texts_have<'a>(texts: &Texts, keys: impl IntoIterator<Item = &'a str>) -> Result<(), String> {
+    let Some(table) = texts.values().next() else {
+        return Err("locales: none".into());
+    };
+    match keys
+        .into_iter()
+        .find(|k| !k.is_empty() && !table.contains_key(*k))
+    {
+        Some(k) => Err(format!("{k:?}: not a key of its locales")),
+        None => Ok(()),
     }
 }
 
@@ -208,6 +258,10 @@ pub struct Info {
     pub hooks: Vec<HookInfo>,
     /// Why it is not in use.
     pub error: Option<String>,
+    /// Its texts ([`Manifest::locales`]): `name`, `description`, the pages' titles and the hooks' names and
+    /// descriptions are keys of these. Empty for one that could not be read, whose `name` is its file's name.
+    #[cfg_attr(feature = "ts", ts(type = "Record<string, Record<string, string>>"))]
+    pub locales: Texts,
 }
 
 /// A hook, as the settings show it.
@@ -360,6 +414,7 @@ impl Loaded {
                 enabled: true,
                 hooks: vec![],
                 error: Some(e),
+                locales: Texts::new(),
             },
             dir: PathBuf::new(),
             backend: None,
@@ -437,6 +492,12 @@ fn registered(r: &Registration) -> Result<Vec<(HookRef, HookInfo)>, String> {
                     .ok_or_else(|| format!("hook {:?}: no fact kind {k:?}", h.id))?,
             );
         }
+        if h.name.is_empty() {
+            return Err(format!(
+                "hook {:?}: a name needed (a key of its locales)",
+                h.id
+            ));
+        }
         if kind == HookKind::Preprocessor && !events.is_empty() {
             return Err(format!(
                 "hook {:?}: a preprocessor gets game messages only",
@@ -446,11 +507,7 @@ fn registered(r: &Registration) -> Result<Vec<(HookRef, HookInfo)>, String> {
         let info = HookInfo {
             key: String::new(),
             kind: kind_label(kind).into(),
-            name: if h.name.is_empty() {
-                h.id.clone()
-            } else {
-                h.name.clone()
-            },
+            name: h.name.clone(),
             description: h.description.clone(),
         };
         let r = HookRef {
@@ -483,8 +540,15 @@ impl Host {
     }
 
     /// Load every extension in `f.extensions` (none if it does not exist) but those `off` names (by id: listed,
-    /// not loaded), preprocessors and middleware in `order`.
-    pub fn load(f: &Folders, app_version: &str, off: &[String], order: &Order) -> Host {
+    /// not loaded), preprocessors and middleware in `order`. One whose texts are not in each of `languages` (the
+    /// app's) is listed and not used.
+    pub fn load(
+        f: &Folders,
+        app_version: &str,
+        languages: &[String],
+        off: &[String],
+        order: &Order,
+    ) -> Host {
         let mut host = Host::default();
         let Ok(rd) = std::fs::read_dir(f.extensions) else {
             return host;
@@ -543,13 +607,14 @@ impl Host {
                     ui: manifest.ui.clone(),
                     enabled: !off.contains(&manifest.id),
                     hooks: vec![],
-                    error: None,
+                    error: manifest.speaks(languages).err(),
+                    locales: manifest.locales.clone(),
                 },
                 dir: dir.clone(),
                 backend: None,
             };
             let i = host.exts.len();
-            if !l.info.enabled {
+            if !l.info.enabled || l.info.error.is_some() {
                 host.exts.push(l);
                 continue;
             }
@@ -568,7 +633,13 @@ impl Host {
                     Some(_) => unsafe {
                         Backend::load(&dir.join(libloading::library_filename(name)), &init)
                     }
-                    .and_then(|(b, reg)| registered(&reg).map(|h| (b, h))),
+                    .and_then(|(b, reg)| registered(&reg).map(|h| (b, h)))
+                    .and_then(|(b, hooks)| {
+                        let shown = hooks
+                            .iter()
+                            .flat_map(|(_, i)| [i.name.as_str(), i.description.as_str()]);
+                        texts_have(&manifest.locales, shown).map(|()| (b, hooks))
+                    }),
                 };
                 match started {
                     Ok((b, hooks)) => {
@@ -840,11 +911,13 @@ impl Host {
         }
     }
 
-    /// Where extension `id`'s files are, for serving its page; None if it has no page.
+    /// Where extension `id`'s files are, for serving its page; None if it has no page or is not in use.
     pub fn ui_dir(&self, id: &str) -> Option<PathBuf> {
         self.exts
             .iter()
-            .find(|l| l.info.id == id && l.info.ui.is_some() && l.info.enabled)
+            .find(|l| {
+                l.info.id == id && l.info.ui.is_some() && l.info.enabled && l.info.error.is_none()
+            })
             .map(|l| l.dir.clone())
     }
 

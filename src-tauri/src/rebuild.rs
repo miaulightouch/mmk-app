@@ -226,6 +226,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
         tracker.ext = mmk_ext::host::Host::load(
             &folders,
             env!("CARGO_PKG_VERSION"),
+            &crate::texts::languages(),
             &config.extensions_off,
             &config.extension_order,
         );
