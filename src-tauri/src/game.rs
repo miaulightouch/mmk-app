@@ -1198,12 +1198,18 @@ mod tests {
         let path = d.path().join("dye-unknown.json");
         assert_eq!(read_dye_unknown(&path), Ok(Vec::new()));
         std::fs::write(&path, br#"["a","b"]"#).unwrap();
-        assert_eq!(read_dye_unknown(&path), Ok(vec!["a".to_string(), "b".to_string()]));
+        assert_eq!(
+            read_dye_unknown(&path),
+            Ok(vec!["a".to_string(), "b".to_string()])
+        );
         std::fs::write(&path, b"not json").unwrap();
         assert!(read_dye_unknown(&path).is_err());
         std::fs::remove_file(&path).unwrap();
         std::fs::create_dir(&path).unwrap();
-        assert!(read_dye_unknown(&path).is_err(), "a folder in its place is a read error, not an empty list");
+        assert!(
+            read_dye_unknown(&path).is_err(),
+            "a folder in its place is a read error, not an empty list"
+        );
     }
 
     #[test]
