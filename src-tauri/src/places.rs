@@ -1,7 +1,9 @@
 //! Fixed places the core saw (`PlaceSeen`: an NPC who gives part-time jobs, a moon gate) and the app keeps, one file
 //! per service (`places-<region>.json` in the folder the game data is cached in). They are added to the places the
 //! core ships with (`GameData.place_spots`), which they never override, so a place nobody listed yet fills itself in
-//! once it has been in view. One seen again and again somewhere else is one that walks about: it is left out.
+//! once it has been in view. Some walk about (Lassar stands somewhere else from day to day): a kept place is used only
+//! once it has been seen at the same spot on more visits than it was ever seen to move, and what was seen on this visit
+//! to the zone always comes first.
 //! A shipped place seen somewhere else than the core says is counted and logged (a record's layout may have moved
 //! with a game update: the shipped table would then give wrong distances without a word).
 use crate::game::PlaceSpot;
@@ -12,23 +14,23 @@ use std::path::PathBuf;
 
 /// Two sightings this close (metres) are the same place.
 const SAME: f32 = 3.0;
-/// Sightings elsewhere before a place is taken to walk about (one may be a zone told late or a record misread).
-const MOVED_AFTER: u32 = 3;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Learned {
     zone: u32,
     x: f32,
     y: f32,
-    /// Sightings at that place.
+    /// Visits it was seen at this spot in a row (the core tells a place once per visit to a zone).
     seen: u32,
-    /// Sightings elsewhere since; at [`MOVED_AFTER`] the place is no longer used.
-    elsewhere: u32,
+    /// Times it was seen to have moved, ever.
+    moves: u32,
 }
 
 impl Learned {
-    fn moved(&self) -> bool {
-        self.elsewhere >= MOVED_AFTER
+    /// Seen at this spot on more visits in a row than it ever moved (two at least): one seen once, or one that
+    /// walks about and has not stood still long enough since, is not used.
+    fn trusted(&self) -> bool {
+        self.seen >= 2 + self.moves
     }
 }
 
@@ -37,8 +39,12 @@ pub struct Places {
     path: Option<PathBuf>,
     learned: HashMap<String, Learned>,
     shipped: HashMap<String, PlaceSpot>,
+    /// What was seen on this visit to the zone (not kept: one that walks about stands elsewhere next time).
+    here: HashMap<String, PlaceSpot>,
     /// Sightings of shipped places somewhere else than shipped.
     pub drift: u32,
+    /// The latest to be written, and whether a writer is at it (one at a time, so an older copy never lands last).
+    writing: std::sync::Arc<parking_lot::Mutex<(Option<Vec<u8>>, bool)>>,
 }
 
 impl Places {
@@ -84,6 +90,7 @@ impl Places {
             }
             return false;
         }
+        self.here.insert(name.to_string(), PlaceSpot { zone, x, y });
         let changed = match self.learned.get_mut(name) {
             None => {
                 self.learned.insert(
@@ -93,19 +100,24 @@ impl Places {
                         x,
                         y,
                         seen: 1,
-                        elsewhere: 0,
+                        moves: 0,
                     },
                 );
                 true
             }
             Some(l) if l.zone == zone && (l.x - x).hypot(l.y - y) < SAME => {
                 l.seen += 1;
-                // Kept at the first sighting and the second; later ones tell nothing new.
-                l.seen == 2
+                true
             }
-            Some(l) if l.moved() => false,
             Some(l) => {
-                l.elsewhere += 1;
+                // Somewhere else: it starts over there.
+                *l = Learned {
+                    zone,
+                    x,
+                    y,
+                    seen: 1,
+                    moves: l.moves + 1,
+                };
                 true
             }
         };
@@ -115,20 +127,45 @@ impl Places {
         changed
     }
 
-    /// Written in the background (the caller is the game messages' path, which must not wait for a disk).
+    /// A new visit to a zone: what was seen on the last one no longer tells where things stand.
+    pub fn visit(&mut self) {
+        self.here.clear();
+    }
+
+    /// Written in the background (the caller is the game messages' path, which must not wait for a disk), by one
+    /// writer at a time, which writes the latest copy last.
     fn keep(&self) {
         let Some(path) = self.path.clone() else {
             return;
         };
-        let Ok(b) = serde_json::to_vec(&self.learned) else {
-            return;
+        let b = match serde_json::to_vec(&self.learned) {
+            Ok(b) => b,
+            Err(e) => return log::warn(format_args!("places: {e}")),
         };
+        let mut w = self.writing.lock();
+        w.0 = Some(b);
+        if w.1 {
+            return;
+        }
+        w.1 = true;
+        drop(w);
+        let writing = self.writing.clone();
         std::thread::spawn(move || {
-            if let Err(e) = crate::fs::write_atomic(&path, &b) {
-                log::warn(format_args!(
-                    "places: could not keep {}: {e}",
-                    path.display()
-                ));
+            loop {
+                let Some(b) = ({
+                    let mut w = writing.lock();
+                    let b = w.0.take();
+                    w.1 = b.is_some();
+                    b
+                }) else {
+                    return;
+                };
+                if let Err(e) = crate::fs::write_atomic(&path, &b) {
+                    log::warn(format_args!(
+                        "places: could not keep {}: {e}",
+                        path.display()
+                    ));
+                }
             }
         });
     }
@@ -137,7 +174,7 @@ impl Places {
     pub fn merged(&self, shipped: &HashMap<String, PlaceSpot>) -> HashMap<String, PlaceSpot> {
         let mut out = shipped.clone();
         for (k, l) in &self.learned {
-            if !l.moved() && !out.contains_key(k) {
+            if l.trusted() && !out.contains_key(k) {
                 out.insert(
                     k.clone(),
                     PlaceSpot {
@@ -146,6 +183,11 @@ impl Places {
                         y: l.y,
                     },
                 );
+            }
+        }
+        for (k, h) in &self.here {
+            if !self.shipped.contains_key(k) {
+                out.insert(k.clone(), h.clone());
             }
         }
         out
@@ -157,22 +199,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_place_is_learned_and_one_that_keeps_moving_is_dropped() {
+    fn a_place_is_used_once_seen_twice_and_this_visit_comes_first() {
         let mut p = Places::default();
+        let none = HashMap::new();
         assert!(!p.seen(0, "Nerys", 1.0, 2.0));
         assert!(p.seen(7, "Nerys", 1.0, 2.0));
+        // Seen on this visit: used.
+        assert_eq!(p.merged(&none)["Nerys"].x, 1.0);
+        // Next visit, not seen yet: one sighting is not enough to go by.
+        p.visit();
+        assert!(!p.merged(&none).contains_key("Nerys"));
         assert!(p.seen(7, "Nerys", 1.5, 2.0));
-        assert!(!p.seen(7, "Nerys", 1.0, 2.0));
-        let m = p.merged(&HashMap::new());
-        assert_eq!((m["Nerys"].zone, m["Nerys"].x), (7, 1.0));
-        // Seen elsewhere once or twice (a zone told late, a record misread): still used.
-        assert!(p.seen(7, "Nerys", 90.0, 2.0));
-        assert!(p.seen(8, "Nerys", 1.0, 2.0));
-        assert!(p.merged(&HashMap::new()).contains_key("Nerys"));
-        // The third time it walks about.
-        assert!(p.seen(7, "Nerys", 40.0, 2.0));
-        assert!(!p.merged(&HashMap::new()).contains_key("Nerys"));
-        assert!(!p.seen(7, "Nerys", 41.0, 2.0));
+        p.visit();
+        assert_eq!(p.merged(&none)["Nerys"].x, 1.0);
+    }
+
+    #[test]
+    fn one_that_walks_about_needs_longer_to_be_trusted_again() {
+        // Lassar's sightings over the recordings: (-66, -16) twice, then elsewhere.
+        let mut p = Places::default();
+        let none = HashMap::new();
+        for (x, y) in [(-66.0, -16.0), (-66.0, -16.0)] {
+            p.seen(7, "Lassar", x, y);
+            p.visit();
+        }
+        assert_eq!(p.merged(&none)["Lassar"].x, -66.0);
+        p.seen(7, "Lassar", 66.0, 82.0);
+        // Seen there now: shown there.
+        assert_eq!(p.merged(&none)["Lassar"].x, 66.0);
+        p.visit();
+        assert!(!p.merged(&none).contains_key("Lassar"));
+        // Having moved twice (to here, then on), four visits in a row at one spot to go by it again.
+        for _ in 0..3 {
+            p.seen(7, "Lassar", 84.0, -128.0);
+            p.visit();
+            assert!(!p.merged(&none).contains_key("Lassar"));
+        }
+        p.seen(7, "Lassar", 84.0, -128.0);
+        p.visit();
+        assert_eq!(p.merged(&none)["Lassar"].x, 84.0);
     }
 
     #[test]
@@ -205,16 +270,19 @@ mod tests {
         p.attach(path.clone(), HashMap::new());
         assert!(dir.join("places-tw.json.bad").exists());
         p.seen(7, "Nerys", 1.0, 2.0);
-        // The file is written in the background.
-        for _ in 0..50 {
-            if path.exists() {
+        p.seen(7, "Nerys", 1.0, 2.0);
+        // The file is written in the background, the latest copy last.
+        let mut kept = None;
+        for _ in 0..100 {
+            let mut q = Places::default();
+            q.attach(path.clone(), HashMap::new());
+            if q.learned.get("Nerys").is_some_and(|l| l.seen == 2) {
+                kept = Some(q);
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        let mut q = Places::default();
-        q.attach(path, HashMap::new());
-        assert_eq!(q.merged(&HashMap::new())["Nerys"].zone, 7);
+        assert_eq!(kept.expect("kept").merged(&HashMap::new())["Nerys"].zone, 7);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

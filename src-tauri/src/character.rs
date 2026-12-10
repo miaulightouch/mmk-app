@@ -260,6 +260,7 @@ impl Book {
                 c.zone = Some(z.zone);
                 // The plane starts over with the zone.
                 self.at = None;
+                self.places.visit();
             }
             Some(Kind::PlaceSeen(p)) => {
                 // Kept, not shown: the character page does not change with it.
