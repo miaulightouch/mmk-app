@@ -696,8 +696,10 @@ pub struct ArbeitRow {
     pub npc_icon: String,
     /// Where it is, as the game's job list says (empty: not known).
     pub place: String,
-    /// The place it is at, by the name places are kept by (`PlaceBook.spots`): the moon gate its title names (where a
-    /// scouting job sends you), else its giver's internal name.
+    /// The place the job board counts its distance to, by the name places are kept by (`PlaceBook.spots`): its giver's
+    /// internal name (a scouting job's too, not the moon gate its title names: its 305 m on 12-09 fit only its giver).
+    /// Empty for a job of given weekdays: the board counts those to where it is done (Lassar's on 12-10: 90 m to the
+    /// dungeon's entrance, 40 m to her), which no table gives.
     pub spot: String,
     /// What it is about, as the game shows it (empty for some).
     pub reward: String,
@@ -725,18 +727,6 @@ pub struct ArbeitBoard {
     pub stale: bool,
 }
 
-/// The moon gate a job's title names (`$moongate, <name>$`): where a scouting job sends you; none for the others.
-pub fn title_gate(title: &str) -> Option<&str> {
-    title.split('$').skip(1).step_by(2).find_map(|m| {
-        let (kind, name) = m.split_once(',')?;
-        let name = name.trim();
-        (kind.trim().eq_ignore_ascii_case("moongate")
-            && !name.is_empty()
-            && !name.contains(|c: char| c == ',' || c.is_whitespace()))
-        .then_some(name)
-    })
-}
-
 /// The job board of `r` as it stands at `at` (None: not told yet).
 pub fn arbeit(r: &Records, names: &GameNames, at: f64) -> Option<ArbeitBoard> {
     let b = r.arbeit.as_ref()?;
@@ -754,7 +744,7 @@ pub fn arbeit(r: &Records, names: &GameNames, at: f64) -> Option<ArbeitBoard> {
                 .map(|i| i.title.as_str())
                 .filter(|t| !t.is_empty())
                 .unwrap_or(&j.title);
-            let gate = title_gate(title);
+            let kind = info.map(|i| i.kind).unwrap_or_default();
             ArbeitRow {
                 quest: j.quest,
                 title: game_text(title, names),
@@ -764,9 +754,12 @@ pub fn arbeit(r: &Records, names: &GameNames, at: f64) -> Option<ArbeitBoard> {
                     .unwrap_or_default(),
                 npc_icon: j.npc_icon.clone(),
                 place: info.map(|i| i.place.clone()).unwrap_or_default(),
-                spot: gate.unwrap_or(&j.npc).to_string(),
+                spot: match kind {
+                    crate::game::ArbeitKind::DayOfWeek => String::new(),
+                    _ => j.npc.clone(),
+                },
                 reward: info.map(|i| i.reward.clone()).unwrap_or_default(),
-                kind: info.map(|i| i.kind).unwrap_or_default(),
+                kind,
                 difficulty: info.map(|i| i.difficulty).unwrap_or_default(),
                 status: j.status,
                 rewarded: j.rewarded,
@@ -1066,17 +1059,6 @@ mod tests {
         assert_eq!(npc_name(&n, "Twin"), None);
         assert_eq!(npc_name(&n, "Dog"), None);
         assert_eq!(game_text("$npc,Twin$的一餐", &n), [u("npc"), t("的一餐")]);
-    }
-
-    #[test]
-    fn a_moon_gate_named_in_a_title_is_found() {
-        assert_eq!(
-            title_gate("偵察$moongate, Town_Gate$某門"),
-            Some("Town_Gate")
-        );
-        assert_eq!(title_gate("偵察$ MOONGATE ,Tir$"), Some("Tir"));
-        assert_eq!(title_gate("$npc,Bird$的一餐"), None);
-        assert_eq!(title_gate("沒有標記"), None);
     }
 
     #[test]
@@ -1427,15 +1409,25 @@ mod tests {
     fn the_job_board_stands_taken_first_with_where_each_is_and_when_it_is_renewed() {
         let mut n = names();
         n.arbeit_renew_minutes = 720;
-        n.arbeits = [(
-            2,
-            ArbeitInfo {
-                title: "偵察$moongate, Gate_A$".into(),
-                npc: "表上的人".into(),
-                place: "村莊".into(),
-                ..Default::default()
-            },
-        )]
+        n.arbeits = [
+            (
+                2,
+                ArbeitInfo {
+                    title: "偵察$moongate, Gate_A$".into(),
+                    npc: "表上的人".into(),
+                    place: "村莊".into(),
+                    ..Default::default()
+                },
+            ),
+            (
+                4,
+                ArbeitInfo {
+                    title: "週幾".into(),
+                    kind: crate::game::ArbeitKind::DayOfWeek,
+                    ..Default::default()
+                },
+            ),
+        ]
         .into_iter()
         .collect();
         let job = |quest, status, npc: &str| ArbeitJobState {
@@ -1451,6 +1443,7 @@ mod tests {
                     job(1, ArbeitStatus::Done, "Duncan"),
                     job(2, ArbeitStatus::Open, "Nobody"),
                     job(3, ArbeitStatus::Accepted, "Bird"),
+                    job(4, ArbeitStatus::Open, "Lassar"),
                 ],
                 renewed: 1000.0,
             }),
@@ -1459,12 +1452,14 @@ mod tests {
         let b = arbeit(&r, &n, 2000.0).unwrap();
         assert_eq!(
             b.rows.iter().map(|x| x.quest).collect::<Vec<_>>(),
-            [3, 2, 1]
+            [3, 2, 4, 1]
         );
         assert_eq!(b.rows[0].title, [t("小鳥的一餐")]);
-        // The moon gate its title names, before its giver.
-        assert_eq!(b.rows[1].spot, "Gate_A");
+        // Counted to its giver, a scouting job too (not the moon gate its title names).
+        assert_eq!(b.rows[1].spot, "Nobody");
         assert_eq!(b.rows[0].spot, "Bird");
+        // One of given weekdays is counted to where it is done, which no table gives: none.
+        assert_eq!(b.rows[2].spot, "");
         // Its giver as the game names it, else as the job table does.
         assert_eq!(b.rows[1].npc, "表上的人");
         assert_eq!(b.rows[1].place, "村莊");
