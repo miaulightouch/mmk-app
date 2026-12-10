@@ -167,10 +167,24 @@ pub fn merge_into(from: &Path, to: &Path) -> std::io::Result<()> {
             "fights" => merge_fights(&src, &dst, &aside.join("fights"))?,
             "guild-chat" => merge_chat(&src, &dst)?,
             "progress.json" => {
-                let joined =
-                    join_progress(crate::progress::load(&dst), crate::progress::load(&src));
-                crate::progress::save(&dst, &joined);
-                std::fs::remove_file(&src)?;
+                use crate::progress::{Kept, load, save};
+                match (load(&dst), load(&src)) {
+                    // One could not be opened: nothing is joined, and what came is kept aside as it is.
+                    (into, from) if !into.writable() || !from.writable() => {
+                        move_or_aside(&src, &aside.join(&name), &aside.join(&name))?
+                    }
+                    (into, Kept::SetAside(bad)) => {
+                        save(&dst, &into.progress());
+                        if let Some(bad) = bad {
+                            let n = bad.file_name().map(|n| n.to_owned()).unwrap_or_default();
+                            move_or_aside(&bad, &to.join(&n), &aside.join(&n))?;
+                        }
+                    }
+                    (into, from) => {
+                        save(&dst, &join_progress(into.progress(), from.progress()));
+                        std::fs::remove_file(&src)?;
+                    }
+                }
             }
             "world.pb" => {
                 let newer = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
@@ -286,7 +300,7 @@ fn join_progress(
 ) -> crate::progress::Progress {
     let mut all = a.characters;
     for c in b.characters {
-        match all.iter().position(|x| x.name == c.name) {
+        match all.iter().position(|x| x.id == c.id) {
             Some(i) if all[i].updated >= c.updated => {}
             Some(i) => all[i] = c,
             None => all.push(c),
@@ -485,7 +499,7 @@ impl Store {
         self.history.wait();
         let account = account_of(character);
         let to = self.root.join(key(self.region, account));
-        crate::progress::save(&self.progress(), &tracker.progress.progress);
+        tracker.progress.save(&self.progress());
         if self.current.account.is_none() {
             if let Err(e) = merge_into(&self.current.dir, &to) {
                 crate::log::warn(format_args!("profile: {e}"));
@@ -558,6 +572,7 @@ mod tests {
             characters: names
                 .iter()
                 .map(|(n, u)| CharacterProgress {
+                    id: format!("id-{n}"),
                     name: n.to_string(),
                     updated: *u,
                     ..Default::default()
@@ -611,7 +626,7 @@ mod tests {
             std::fs::read_to_string(b.join("guild-chat").join("7.jsonl")).unwrap(),
             "{\"id\":\"1\"}\n{\"id\":\"2\"}\n"
         );
-        let p = crate::progress::load(&progress(&b));
+        let p = crate::progress::load(&progress(&b)).progress();
         assert_eq!(
             p.characters
                 .iter()
@@ -624,6 +639,34 @@ mod tests {
             std::fs::read(b.join("leftover-tw-pending").join("barter.json")).unwrap(),
             b"other"
         );
+    }
+
+    #[test]
+    fn a_pending_progress_file_that_does_not_read_is_kept_and_the_rest_still_moves() {
+        let t = tempfile::tempdir().unwrap();
+        let (a, b) = (t.path().join("tw-pending"), t.path().join("tw-abc"));
+        std::fs::create_dir_all(&a).unwrap();
+        // As kept by a build that kept characters by name (no `id`).
+        let old = br#"{"characters":[{"name":"x","updated":1}]}"#;
+        std::fs::write(progress(&a), old).unwrap();
+        std::fs::write(barter(&a), b"b").unwrap();
+        crate::progress::save(&progress(&b), &chars(&[("甲", 1.0)]));
+        merge_into(&a, &b).unwrap();
+
+        assert!(!a.exists(), "nothing is left pending");
+        assert_eq!(std::fs::read(b.join("progress.json.bad")).unwrap(), old);
+        assert_eq!(std::fs::read(barter(&b)).unwrap(), b"b");
+        let p = crate::progress::load(&progress(&b)).progress();
+        assert_eq!(p.characters.len(), 1);
+    }
+
+    #[test]
+    fn progress_of_two_profiles_is_joined_by_character_key_not_name() {
+        let mut x = chars(&[("甲", 1.0)]);
+        let mut y = chars(&[("甲", 2.0)]);
+        x.characters[0].id = "1".into();
+        y.characters[0].id = "2".into();
+        assert_eq!(join_progress(x, y).characters.len(), 2);
     }
 
     #[test]
@@ -662,7 +705,8 @@ mod tests {
         let mut tr = tracker();
         assert!(!s.known() && s.dir().ends_with("tw-pending"));
         crate::progress::save(&s.progress(), &chars(&[("甲", 5.0)]));
-        tr.progress.replace(chars(&[("甲", 5.0)]));
+        tr.progress
+            .replace(crate::progress::Kept::Read(chars(&[("甲", 5.0)])));
         s.identity(0xabc_0001, 3);
         assert!(s.settle(&mut tr));
         assert!(s.known());
@@ -670,6 +714,7 @@ mod tests {
         assert!(!root.join("tw-pending").exists());
         assert_eq!(
             crate::progress::load(&progress(&root.join("tw-abc")))
+                .progress()
                 .characters
                 .len(),
             1
@@ -807,7 +852,7 @@ mod tests {
             .tracker
             .lock()
             .progress
-            .replace(chars(&[("甲", 5.0)]));
+            .replace(crate::progress::Kept::Read(chars(&[("甲", 5.0)])));
 
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let readers: Vec<_> = (0..3)
@@ -863,7 +908,7 @@ mod tests {
             !root.join("tw-pending").exists(),
             "what was pending went to the profile"
         );
-        let p = crate::progress::load(&progress(&target));
+        let p = crate::progress::load(&progress(&target)).progress();
         assert_eq!(
             p.characters
                 .iter()

@@ -740,7 +740,9 @@ impl Ctx {
                     save_world(&self.store.lock().world(), &w);
                 }
                 if let Some(p) = applied.progress.take() {
-                    crate::progress::save(&self.store.lock().progress(), &p);
+                    if applied.progress_writable {
+                        crate::progress::save(&self.store.lock().progress(), &p);
+                    }
                     crate::overlay::progress(&self.app, &p);
                     crate::web::emit(&self.app, "progress", p);
                 }

@@ -2,7 +2,14 @@
 // bought and when last; a purchase from before the cycle now running counts for nothing (the game does not
 // zero them), so what is left is the limit less those of this cycle. The cycle's start is worked out from the
 // character's reset time as the missions' (the shops' own is not known to be the same).
-import type { BarterProduct, BarterPurchaseState, BarterShop, CharacterProgress, InventoryState } from '@/types'
+import type {
+  BarterProduct,
+  BarterPurchaseState,
+  BarterShop,
+  CharacterProgress,
+  InventoryState,
+  ItemStockState,
+} from '@/types'
 
 const DAY = 86400
 
@@ -150,8 +157,12 @@ export function byRegion<T extends { region: string; regionKey: string }>(list: 
 
 /** What is wanted for the products still to buy, against what is held. */
 export type Need = {
-  /** `item:<key>` or `money:<row>`: tells what is paid. */
+  /** `item:<key>` or `money:<row>`: a stable name for the row (the player's order keeps it). */
   id: string
+  /** What is paid: an item, or a money. */
+  kind: 'item' | 'money'
+  /** The item's key, or the money's number. */
+  key: number
   name: string
   icon: string
   /** All that is needed for every purchase still to make. */
@@ -168,7 +179,20 @@ export type Need = {
  * what is in a storage can be used where it is wanted is not known (INFERRED: the app counts it, and shows both).
  */
 export function heldOf(inventory: InventoryState | null | undefined, key: number): { bag: number; storage: number } {
-  const it = inventory?.items.find((x) => x.key === key)
+  return heldItem(inventory?.items.find((x) => x.key === key))
+}
+
+/** The inventory's items by key: built once, for looking many of them up (see `heldIn`). */
+export function itemIndex(inventory: InventoryState | null | undefined): Map<number, ItemStockState> {
+  return new Map(inventory?.items.map((x) => [x.key, x]))
+}
+
+/** `heldOf`, from an `itemIndex`. */
+export function heldIn(index: Map<number, ItemStockState>, key: number): { bag: number; storage: number } {
+  return heldItem(index.get(key))
+}
+
+function heldItem(it: ItemStockState | undefined): { bag: number; storage: number } {
   return { bag: it?.bag ?? 0, storage: (it?.accountStorage ?? 0) + (it?.characterStorage ?? 0) }
 }
 
@@ -180,9 +204,13 @@ export function needs(stocks: ShopStock[], inventory: InventoryState | null | un
     for (const r of rows) {
       const times = r.limit > 0 ? r.left : 1
       if (times <= 0 || r.price <= 0 || (!r.priceKey && !r.priceMoney)) continue
-      const id = r.priceKey ? `item:${r.priceKey}` : `money:${r.priceMoney}`
+      const kind = r.priceKey ? 'item' : 'money'
+      const key = r.priceKey || r.priceMoney
+      const id = `${kind}:${key}`
       const n = all.get(id) ?? {
         id,
+        kind,
+        key,
         name: r.priceItem,
         icon: r.priceIcon,
         need: 0,
@@ -194,14 +222,15 @@ export function needs(stocks: ShopStock[], inventory: InventoryState | null | un
       all.set(id, n)
     }
   }
+  const items = itemIndex(inventory)
   for (const n of all.values()) {
     if (!inventory) continue
-    if (n.id.startsWith('item:')) {
-      const it = inventory.items.find((x) => x.key === Number(n.id.slice(5)))
-      n.bag = it?.bag ?? 0
-      n.storage = (it?.accountStorage ?? 0) + (it?.characterStorage ?? 0)
+    if (n.kind === 'item') {
+      const h = heldIn(items, n.key)
+      n.bag = h.bag
+      n.storage = h.storage
     } else {
-      const w = inventory.wallet.find((x) => x.money === Number(n.id.slice(6)))
+      const w = inventory.wallet.find((x) => x.money === n.key)
       if (w) n.bag = w.amount
       n.storage = w ? 0 : null
     }
