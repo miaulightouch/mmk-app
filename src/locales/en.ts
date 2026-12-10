@@ -569,6 +569,7 @@ export default {
   'notify.hoursAgo': '{n} h ago',
   'notify.justNow': 'just now',
   'notify.minutesAgo': '{n} min ago',
+  'notify.notDeliveredTo': 'Not delivered: {channels}',
   'notify.quietSuffix': ' (quiet hours)',
   'notify.settings': 'Settings',
   'notify.unreadTitle': 'Notifications ({n} unread)',

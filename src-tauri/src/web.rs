@@ -132,24 +132,30 @@ const NOTICE: &str = "notify";
 pub struct InApp(pub AppHandle);
 
 impl crate::notify::Sink for InApp {
+    fn channel(&self) -> crate::notify::Channel {
+        crate::notify::Channel::App
+    }
+
     fn deliver(
         &self,
         n: &crate::notify::Notice,
         _devices: &HashMap<String, crate::notify::Device>,
-    ) {
-        let Ok(json) = serde_json::to_string(n) else {
-            return;
-        };
+        _targets: Option<&[String]>,
+    ) -> Result<(), crate::notify::Undelivered> {
+        use crate::notify::Undelivered;
+        let json = serde_json::to_string(n).map_err(Undelivered::whole)?;
         if let Some(hub) = self.0.try_state::<Hub>()
             && hub.tx.receiver_count() > 0
         {
+            // None listening between the count and the send: no page to deliver to.
             let _ = hub.tx.send(Arc::new((NOTICE.to_string(), json.clone())));
         }
         let shown: serde_json::Value =
             serde_json::from_str(&crate::notice_for(&self.0, None, &json))
-                .map_err(|e| crate::log::warn(format_args!("notice: {e}")))
-                .unwrap_or_default();
-        let _ = self.0.emit_to(MAIN_WINDOW, NOTICE, shown);
+                .map_err(Undelivered::whole)?;
+        self.0
+            .emit_to(MAIN_WINDOW, NOTICE, shown)
+            .map_err(Undelivered::whole)
     }
 }
 
