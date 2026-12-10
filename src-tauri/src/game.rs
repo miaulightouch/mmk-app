@@ -114,7 +114,7 @@ pub fn dye_unknown_icons(dir: &Path) -> Vec<String> {
 /// The list written by `extract_icons`. Not there yet (icons not extracted) is an empty list; any other read or
 /// parse failure is an error, so the caller logs it instead of passing it off as "no dyed icons".
 fn read_dye_unknown(path: &Path) -> Result<Vec<String>, String> {
-    let b = match std::fs::read(path) {
+    let b = match crate::fs::read_file(path) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e.to_string()),

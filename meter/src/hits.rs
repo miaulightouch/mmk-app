@@ -51,7 +51,6 @@ pub struct EffectSpan {
     pub from_seq: u32,
     pub to_seq: Option<u32>,
     /// Already on as the fight started: on for its first event too (whose place, 0, is also `from_seq`).
-    #[serde(default)]
     pub before: bool,
     /// (seconds, stacks, place among the events) from then on, first when put on.
     pub stacks: Vec<(f64, u32, u32)>,
@@ -194,7 +193,9 @@ pub fn hit_log(
                 absorbed: h.absorbed,
                 calc: None,
             };
-            if let Some(d) = &tables {
+            // A hit of 0 damage (on an immune target) has nothing to work out, and would pull the target factor
+            // (actual / predicted) to 0.
+            if let Some(d) = tables.as_ref().filter(|_| h.amount + h.absorbed > 0) {
                 let on = |e: u64| effects_at(&spans_of(&spans, e, d), seq);
                 let (on_self, on_target) = (on(h.src), on(h.dst));
                 // Effects this skill's measured cases want just put on by the dealer.
@@ -507,6 +508,7 @@ mod tests {
             effect(10.5, 9, 2),
             hit(2, 11.0, 1, 5, 2400, 0, ice),
             hit(3, 11.5, 1, 6, 10, 0, ice),
+            hit(4, 12.0, 1, 5, 0, 0, ice),
         ];
         let log = hit_log(
             &snapshot,
@@ -530,12 +532,13 @@ mod tests {
                 })
             })
             .collect();
-        // The last: a skill with no coefficient known.
+        // The third: a skill with no coefficient known. The last: 0 damage (an immune target), nothing to work out.
         assert_eq!(
             calcs,
             vec![
                 Some((2000.0, 1.1, 1, 2200.0)),
                 Some((2000.0, 1.2, 2, 2400.0)),
+                None,
                 None
             ]
         );

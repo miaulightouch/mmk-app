@@ -49,9 +49,31 @@ pub fn found<T>(what: &str, path: &Path, r: std::io::Result<T>) -> Option<T> {
     }
 }
 
-/// The bytes of the file at `path`, if it can be read (see [`found`]; `what` says whose file it is).
+/// The bytes of the file at `path`. On Windows a file is refused (access denied) for the moment another writer's
+/// [`write_atomic`] is putting a new one in its place; that is tried again for up to about 0.1 s, so a reader is not
+/// told a file it can read is unreadable. A file still refused after that is reported as refused.
+pub fn read_file(path: impl AsRef<Path>) -> std::io::Result<Vec<u8>> {
+    let path = path.as_ref();
+    let mut tries = 0;
+    loop {
+        match std::fs::read(path) {
+            Err(e)
+                if cfg!(windows)
+                    && e.kind() == std::io::ErrorKind::PermissionDenied
+                    && tries < 20 =>
+            {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            r => return r,
+        }
+    }
+}
+
+/// The bytes of the file at `path`, if it can be read (see [`found`] and [`read_file`]; `what` says whose file it
+/// is).
 pub fn read(what: &str, path: &Path) -> Option<Vec<u8>> {
-    found(what, path, std::fs::read(path))
+    found(what, path, read_file(path))
 }
 
 /// The entries of the folder `dir`, if it can be listed (see [`found`]).
@@ -68,24 +90,6 @@ pub fn modified(what: &str, path: &Path) -> Option<std::time::SystemTime> {
     )
 }
 
-/// The file at `path` read and made into a `T` by `parse`; `None` when it is not there, and when it cannot be read
-/// or parsed, which is logged (see [`read`]).
-pub fn read_with<T, E: std::fmt::Display>(
-    what: &str,
-    path: &Path,
-    parse: impl FnOnce(&[u8]) -> Result<T, E>,
-) -> Option<T> {
-    let b = read(what, path)?;
-    parse(&b)
-        .map_err(|e| crate::log::warn(format_args!("{what}: {}: {e}", path.display())))
-        .ok()
-}
-
-/// The JSON file at `path`, as [`read_with`] reads it.
-pub fn read_json<T: serde::de::DeserializeOwned>(what: &str, path: &Path) -> Option<T> {
-    read_with(what, path, |b| serde_json::from_slice(b))
-}
-
 /// Remove the file (or the empty folder: `dir`) at `path`, a failure logged as [`logged`] does, but one that is
 /// already gone is not a failure: something left behind is told, nothing else.
 pub fn remove(what: &str, path: &Path, dir: bool) {
@@ -95,6 +99,74 @@ pub fn remove(what: &str, path: &Path, dir: bool) {
         std::fs::remove_file(path)
     };
     found(what, path, r);
+}
+
+/// What reading a file MMK keeps found.
+#[derive(Debug, PartialEq)]
+pub enum Kept<T> {
+    Read(T),
+    /// No file: nothing kept yet.
+    Missing,
+    /// Its content did not read (damaged, or of another build); moved aside here, if it could be. Logged.
+    SetAside(Option<std::path::PathBuf>),
+    /// It is there but could not be opened: left as it is, and not to be written over. Logged.
+    Unreadable,
+}
+
+impl<T> Kept<T> {
+    /// Whether what is kept may be written in its place.
+    pub fn writable(&self) -> bool {
+        !matches!(self, Kept::Unreadable)
+    }
+
+    /// What it holds; `T`'s default when nothing was read.
+    pub fn or_default(self) -> T
+    where
+        T: Default,
+    {
+        match self {
+            Kept::Read(v) => v,
+            _ => T::default(),
+        }
+    }
+
+    /// What it holds, if it was read.
+    pub fn read(self) -> Option<T> {
+        match self {
+            Kept::Read(v) => Some(v),
+            _ => None,
+        }
+    }
+}
+
+/// Read a file MMK keeps and make it a `T` with `parse` (`what` names it in the log). A file whose content does not
+/// parse is set aside as `<name>.bad` ([`set_aside`]) so nothing is written over it unseen; one that cannot be opened
+/// is left as it is ([`Kept::Unreadable`]: the caller does not write it). Both are logged.
+pub fn load_with<T, E: std::fmt::Display>(
+    what: &str,
+    path: &Path,
+    parse: impl FnOnce(&[u8]) -> Result<T, E>,
+) -> Kept<T> {
+    let bytes = match read_file(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Kept::Missing,
+        Err(e) => {
+            crate::log::warn(format_args!(
+                "{what}: {}: {e}; left as it is and not written over",
+                path.display()
+            ));
+            return Kept::Unreadable;
+        }
+    };
+    match parse(&bytes) {
+        Ok(v) => Kept::Read(v),
+        Err(e) => Kept::SetAside(set_aside(path, what, &e)),
+    }
+}
+
+/// A JSON file MMK keeps, as [`load_with`] reads it.
+pub fn load_json<T: serde::de::DeserializeOwned>(what: &str, path: &Path) -> Kept<T> {
+    load_with(what, path, |b| serde_json::from_slice(b))
 }
 
 /// `path` if nothing is there, else the first of `path.2`, `path.3` … that is free: a name that takes no file's place.
@@ -164,16 +236,14 @@ mod tests {
     }
 
     #[test]
-    fn read_tells_missing_from_unreadable_and_read_with_parses() {
+    fn read_tells_missing_from_unreadable() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("a.json");
         assert_eq!(super::read("test", &p), None, "not there");
         // A folder where a file is wanted cannot be read: None too (and logged).
         assert_eq!(super::read("test", dir.path()), None);
         std::fs::write(&p, b"[1,2]").unwrap();
-        assert_eq!(super::read_json::<Vec<u32>>("test", &p), Some(vec![1, 2]));
-        std::fs::write(&p, b"{").unwrap();
-        assert_eq!(super::read_json::<Vec<u32>>("test", &p), None, "not parsed");
+        assert_eq!(super::read("test", &p), Some(b"[1,2]".to_vec()));
         assert!(super::read_dir("test", dir.path()).is_some());
         assert!(super::read_dir("test", &dir.path().join("none")).is_none());
     }
@@ -221,6 +291,33 @@ mod tests {
     }
 
     #[test]
+    fn a_json_file_reads_or_is_set_aside() {
+        use super::Kept;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.json");
+        assert_eq!(super::load_json::<Vec<u32>>("test", &path), Kept::Missing);
+        std::fs::write(&path, b"[1,2]").unwrap();
+        assert_eq!(
+            super::load_json::<Vec<u32>>("test", &path),
+            Kept::Read(vec![1, 2])
+        );
+        // Of another shape (a field gone, renamed or retyped): kept aside, not read as empty.
+        std::fs::write(&path, b"{\"a\":1}").unwrap();
+        let bad = dir.path().join("a.json.bad");
+        assert_eq!(
+            super::load_json::<Vec<u32>>("test", &path),
+            Kept::SetAside(Some(bad.clone()))
+        );
+        assert!(!path.exists());
+        assert_eq!(std::fs::read(&bad).unwrap(), b"{\"a\":1}");
+        // A folder where the file should be: cannot be read, left as it is.
+        std::fs::create_dir(&path).unwrap();
+        let k = super::load_json::<Vec<u32>>("test", &path);
+        assert_eq!(k, Kept::Unreadable);
+        assert!(!k.writable());
+    }
+
+    #[test]
     fn a_file_is_replaced_whole_and_no_temporary_one_is_left() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.json");
@@ -232,7 +329,8 @@ mod tests {
 
     /// Writers of one file at once: each write lands whole (never a mix, never an error from a temporary file another
     /// writer moved away), and no temporary file is left. With one fixed temporary name (`a.json.tmp`, as before)
-    /// writers write into the same file and rename it from under each other.
+    /// writers write into the same file and rename it from under each other. A read meanwhile gets one write whole:
+    /// on Windows, without [`super::read_file`]'s second tries, it was now and then refused (access denied).
     #[test]
     fn writers_of_one_file_at_once_each_land_whole() {
         let dir = tempfile::tempdir().unwrap();
@@ -244,7 +342,7 @@ mod tests {
                 s.spawn(move || {
                     for _ in 0..50 {
                         super::write_atomic(path, body).unwrap();
-                        let now = std::fs::read(path).unwrap();
+                        let now = super::read_file(path).unwrap();
                         assert!(bodies_contains(&now), "a mixed file was read");
                     }
                 });
