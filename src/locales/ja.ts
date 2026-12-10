@@ -19,6 +19,7 @@ export default {
   'altering.woodProcessing': '木材加工',
 
   // analysis
+  'analysis.actorsLeftOut': 'ほか {n} 名は未表示',
   'analysis.actual': '実際',
   'analysis.addToTrend': '{name} をグラフに追加',
   'analysis.analysis': '分析',
@@ -57,6 +58,7 @@ export default {
   'analysis.doubleHit': 'ダブルヒット',
   'analysis.dpsTrend': 'DPS 推移',
   'analysis.earth': '地',
+  'analysis.effectsLeftOut': 'ほか {n} 件の状態効果は追跡しておらず、以降のダメージ計算に含まれません',
   'analysis.enhance': '強化',
   'analysis.execute': '断罪',
   'analysis.fire': '火',
@@ -69,6 +71,7 @@ export default {
   'analysis.hitDotsHint': '点が1ヒットです。タップでその前後を表示',
   'analysis.hitKindRates': '強打 {a}・連打 {b}・ダブルヒット {c}',
   'analysis.hitRatesNote': '命中 {n}。強打・連打・ダブルヒットは本人の命中に占める割合です（召喚物と NPC は含みません）',
+  'analysis.hitsLeftOut': 'ほか {n} ヒットは未表示',
   'analysis.hitsN': '{n} ヒット',
   'analysis.hitsTab': '単発',
   'analysis.holy': '聖',
@@ -273,6 +276,8 @@ export default {
   // chart
   'chart.breakMark': '破',
   'chart.breakTime': 'ブレイク：{b}',
+  'chart.breaksLeftOut': 'ほか {n} 回のブレイクは未表示',
+  'chart.castsLeftOut': 'ほか {n} 回のスキル使用は未表示',
   'chart.moreItems': 'ほか {n} 件',
   'chart.moreSkills': 'ほか {n} スキル',
 
@@ -495,8 +500,10 @@ export default {
   'meter.rapidRate': '連打率',
   'meter.resetHint': 'ダブルクリックで元に戻す',
   'meter.resizeHint': 'ドラッグで高さを調整、ダブルクリックで元に戻す',
+  'meter.skillsLeftOut': 'ほか {n} スキルは未表示',
   'meter.strongRate': '強打率',
   'meter.switchBreakdown': 'スキル／ターゲット内訳の切り替え',
+  'meter.targetsLeftOut': 'ほか {n} 対象は未表示',
   'meter.teamSkillBreakdown': '全体のスキル内訳',
   'meter.teamTargetBreakdown': '全体のターゲット内訳',
   'meter.uses': '回数',

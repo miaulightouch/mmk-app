@@ -63,11 +63,22 @@ export type ActorView = {
    * Seconds between this actor's first and last hit.
    */
   active: number
+  /**
+   * Its skills by damage, the first [`MAX_SKILLS`].
+   */
   skills: Array<SkillView>
   /**
-   * (entity id, damage, monster table key).
+   * Skills past [`MAX_SKILLS`], not in `skills`.
+   */
+  skillsLeftOut: number
+  /**
+   * (entity id, damage, monster table key) by damage, the first [`MAX_TARGETS`].
    */
   targets: Array<[number, number, number | null]>
+  /**
+   * Targets past [`MAX_TARGETS`], not in `targets`.
+   */
+  targetsLeftOut: number
   /**
    * Damage per `MeterView::step`; empty unless the actor is among the top ones charted (`chart`).
    */
@@ -76,6 +87,11 @@ export type ActorView = {
    * (seconds since start, skill id) of each skill use; empty unless the timeline is sent.
    */
   casts: Array<[number, number]>
+  /**
+   * Skill uses past what a fight keeps of an actor ([`crate::fight::MAX_CASTS`]), not in `casts`; 0 unless the
+   * timeline is sent.
+   */
+  castsLeftOut: number
   /**
    * (hits, critical hits) per `MeterView::step`; our own character only.
    */
@@ -115,6 +131,10 @@ export type MeterView = {
    * (seconds since start, monster table key) of each target broken.
    */
   breaks: Array<[number, number | null]>
+  /**
+   * Breaks past what a fight keeps ([`crate::fight::MAX_BREAKS`]), not in `breaks`.
+   */
+  breaksLeftOut: number
   /**
    * The game hid the hit points of a target in this fight, so only our own numbers are known: `actors`
    * holds only our character and its pets.
@@ -176,6 +196,10 @@ export type Tail = {
    */
   breaks: Array<[number, number | null]>
   /**
+   * Breaks past what a fight keeps ([`crate::fight::MAX_BREAKS`]), not in `breaks`.
+   */
+  breaksLeftOut: number
+  /**
    * The game hid the hit points of a target in this fight, so only our own numbers are known: `actors`
    * holds only our character and its pets.
    */
@@ -216,7 +240,14 @@ export type TimelineDetail = {
    * Seconds per point.
    */
   step: number
+  /**
+   * Our side by damage, the first [`MAX_DETAIL_ACTORS`].
+   */
   actors: Array<ActorSeries>
+  /**
+   * Actors past [`MAX_DETAIL_ACTORS`], not in `actors`.
+   */
+  actorsLeftOut: number
   /**
    * Set when cut ([`cut_detail`]): the first point sent.
    */
@@ -404,13 +435,22 @@ export type EffectSpan = {
 
 export type HitLog = {
   /**
-   * Hits by those asked for, in order.
+   * Hits by those asked for, in order: the first [`MAX_HITS`].
    */
   hits: Array<HitView>
+  /**
+   * Their hits past [`MAX_HITS`], not in `hits`.
+   */
+  hitsLeftOut: number
   /**
    * Effects on them and on whom they hit.
    */
   effects: Array<EffectSpan>
+  /**
+   * Effects put on anyone once [`MAX_EFFECTS`] were followed: not followed, so not in `effects` (whether they
+   * were on these is not known), and hits after them are worked out without them.
+   */
+  effectsLeftOut: number
   /**
    * Whether the record has effects at all.
    */

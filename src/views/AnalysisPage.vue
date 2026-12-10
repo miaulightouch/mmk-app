@@ -22,7 +22,7 @@ import { api } from '@/lib/backend'
 import type { TimeView, ValueView } from '@/lib/chart/view'
 import { detailActors, detailFrom, joinDetail } from '@/lib/detail'
 import { actorColors } from '@/lib/colors'
-import { dur } from '@/lib/format'
+import { dur, fmt } from '@/lib/format'
 import { useEscape } from '@/lib/nav'
 import { theme } from '@/lib/theme'
 import { useMeterStore } from '@/stores/meter'
@@ -195,6 +195,13 @@ const nameOf = computed(() => {
   return (id: number) => m.get(id) ?? `#${id}`
 })
 const lanes = computed(() => (who.value ? rotation(who.value) : []))
+/** What the fight's lists and marks leave out (meter/src/view.rs, fight.rs), said where they are shown. */
+const leftOut = computed(() => ({
+  actors: detail.value?.actorsLeftOut ?? 0,
+  breaks: meter.view?.breaksLeftOut ?? 0,
+  // The timeline draws the uses of the one picked (not its pets': `folded` keeps its own `uses`).
+  casts: who.value?.actor.castsLeftOut ?? 0,
+}))
 // Tabs. Wide (as the @4xl container query), the list is beside them and has none of its own.
 const page = useTemplateRef<HTMLElement>('page')
 // Taken a frame later, out of the observer's callback: the layout it changes (the list beside or in a tab, and the
@@ -254,6 +261,7 @@ const empty = computed(() => (!meter.view?.hits ? t('common.noFights') : detail.
           <span class="hint" truncate>{{ t('analysis.rosterHint') }}</span>
         </div>
         <RosterTable v-model:focus="whoId" v-model:compare="compareIds" :fight="fight" :list="list" :side="side" :span="span" :secs="spanSecs(fight, span)" />
+        <p v-if="leftOut.actors" class="hint" px-2 py-1 data-left-out>{{ t('analysis.actorsLeftOut', { n: fmt(leftOut.actors) }) }}</p>
       </section>
 
       <!-- Its parts keep their height (shrink-0) and the column scrolls: a long tab would otherwise squeeze the tabs away. -->
@@ -292,6 +300,7 @@ const empty = computed(() => (!meter.view?.hits ? t('common.noFights') : detail.
               <span class="hint" truncate>{{ t('analysis.rosterHint') }}</span>
             </div>
             <RosterTable v-model:focus="whoId" v-model:compare="compareIds" :fight="fight" :list="list" :side="side" :span="span" :secs="spanSecs(fight, span)" @pick="onPick" />
+            <p v-if="leftOut.actors" class="hint" px-2 py-1 data-left-out>{{ t('analysis.actorsLeftOut', { n: fmt(leftOut.actors) }) }}</p>
           </TabsContent>
 
           <TabsContent value="trend" flex flex-col gap-1.5>
@@ -311,6 +320,7 @@ const empty = computed(() => (!meter.view?.hits ? t('common.noFights') : detail.
                 <button v-if="range" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="range = null">{{ rangeText }}{{ t('common.space') }}{{ t('analysis.clearRange') }}</button>
                 <span v-else-if="!compare.length && !view && !trendY" class="hint max-sm:hidden">{{ t('analysis.chartHint') }}</span>
               </div>
+              <p v-if="leftOut.breaks" class="hint" px-3 data-left-out>{{ t('chart.breaksLeftOut', { n: fmt(leftOut.breaks) }) }}</p>
               <TrendChart
                 h-64
                 class="@4xl:h-80 short:h-48"
@@ -350,6 +360,9 @@ const empty = computed(() => (!meter.view?.hits ? t('common.noFights') : detail.
               <span flex-1></span>
               <button v-if="view || hitsY" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="unzoom">{{ t('analysis.resetZoom') }}</button>
             </div>
+            <p v-if="hitLog?.hitsLeftOut" class="hint" px-2 data-left-out>{{ t('analysis.hitsLeftOut', { n: fmt(hitLog.hitsLeftOut) }) }}</p>
+            <p v-if="leftOut.breaks" class="hint" px-2 data-left-out>{{ t('chart.breaksLeftOut', { n: fmt(leftOut.breaks) }) }}</p>
+            <p v-if="hitLog?.effectsLeftOut" class="hint" px-2 data-left-out>{{ t('analysis.effectsLeftOut', { n: fmt(hitLog.effectsLeftOut) }) }}</p>
             <HitCauses
               v-if="hitLog && hitLog.hits.length"
               :fight="fight"
@@ -374,6 +387,7 @@ const empty = computed(() => (!meter.view?.hits ? t('common.noFights') : detail.
               <span flex-1></span>
               <button v-if="view" type="button" class="btn" py-0.5 text-xs whitespace-nowrap @click="unzoom">{{ t('analysis.resetZoom') }}</button>
             </div>
+            <p v-if="leftOut.casts" class="hint" px-2 data-left-out>{{ t('chart.castsLeftOut', { n: fmt(leftOut.casts) }) }}</p>
             <Rotation v-if="lanes.length" :fight="fight" :lanes="lanes" :color="who.color" :gaps="numbers?.gaps ?? []" :range="range" :view="view" @view="(v) => (view = v)" />
             <p v-else class="empty">{{ t('analysis.noCastRecordTop', { name: who.name }) }}</p>
           </TabsContent>
