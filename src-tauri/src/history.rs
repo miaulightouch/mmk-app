@@ -63,7 +63,6 @@ pub struct Meta {
     pub idle: f64,
     pub record_fields: bool,
     /// Names of other players were taken out (an exported copy).
-    #[serde(default)]
     pub anonymized: bool,
     /// The game's service it was recorded on ("tw", "jp"; `region`).
     pub region: String,
@@ -424,11 +423,10 @@ pub struct History {
 
 impl History {
     pub fn open(dir: PathBuf, keep_days: u32, region: &str) -> Arc<Self> {
-        let index: Option<Vec<Saved>> = std::fs::read(dir.join(INDEX))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok());
+        // One that does not read is set aside and logged; the fights it listed are found again from their files below.
+        let index = crate::fs::load_json::<Vec<Saved>>(&dir.join(INDEX), "history index");
         let mut saved: Vec<Saved> = index
-            .unwrap_or_default()
+            .or_default()
             .into_iter()
             .filter(|s| s.file.ends_with(&format!(".{EXT}")) && dir.join(&s.file).is_file())
             .collect();

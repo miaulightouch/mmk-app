@@ -619,7 +619,7 @@ impl Book {
     /// What another profile keeps, in place of what is kept (what is waiting for our character's key stays).
     pub fn replace(&mut self, kept: Kept) {
         self.unreadable = !kept.writable();
-        self.progress = kept.progress();
+        self.progress = kept.or_default();
     }
 
     /// Whether what is kept may be written to the file it was read from.
@@ -635,7 +635,7 @@ impl Book {
             return None;
         }
         self.unreadable = false;
-        self.progress = join(kept.progress(), std::mem::take(&mut self.progress));
+        self.progress = join(kept.or_default(), std::mem::take(&mut self.progress));
         Some(self.progress.clone())
     }
 
@@ -781,51 +781,13 @@ impl Book {
     }
 }
 
-/// What reading the kept file found.
-#[derive(Debug, PartialEq)]
-pub enum Kept {
-    Read(Progress),
-    /// No file: nothing kept yet.
-    Missing,
-    /// Its content did not read (damaged, or of a build that kept characters by name); moved here, if it could be.
-    SetAside(Option<std::path::PathBuf>),
-    /// It is there but could not be opened: left as it is, and not to be written over.
-    Unreadable,
-}
+/// What reading the kept file found ([`crate::fs::Kept`]).
+pub type Kept = crate::fs::Kept<Progress>;
 
-impl Kept {
-    /// Whether what is kept may be written in its place.
-    pub fn writable(&self) -> bool {
-        !matches!(self, Kept::Unreadable)
-    }
-
-    /// What it holds (nothing, but when read).
-    pub fn progress(self) -> Progress {
-        match self {
-            Kept::Read(p) => p,
-            _ => Progress::default(),
-        }
-    }
-}
-
-/// Read what an earlier run kept. A file whose content does not read is set aside as `<name>.bad` and logged; one
-/// that cannot be opened at all is left as it is and logged ([`Kept::Unreadable`]: the caller does not write it).
+/// Read what an earlier run kept ([`crate::fs::load_json`]: a file that does not read is set aside, one that cannot be
+/// opened is left as it is; both logged).
 pub fn load(path: &Path) -> Kept {
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Kept::Missing,
-        Err(e) => {
-            crate::log::warn(format_args!(
-                "progress: {}: {e}; left as it is and not written over",
-                path.display()
-            ));
-            return Kept::Unreadable;
-        }
-    };
-    match serde_json::from_slice(&bytes) {
-        Ok(p) => Kept::Read(p),
-        Err(e) => Kept::SetAside(crate::fs::set_aside(path, "progress", &e)),
-    }
+    crate::fs::load_json(path, "progress")
 }
 
 /// Each character's progress (found by its key) from whichever told it last.

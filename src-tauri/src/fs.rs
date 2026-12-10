@@ -15,6 +15,57 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
+/// What reading a file MMK keeps found.
+#[derive(Debug, PartialEq)]
+pub enum Kept<T> {
+    Read(T),
+    /// No file: nothing kept yet.
+    Missing,
+    /// Its content did not read (damaged, or of another build); moved aside here, if it could be. Logged.
+    SetAside(Option<std::path::PathBuf>),
+    /// It is there but could not be opened: left as it is, and not to be written over. Logged.
+    Unreadable,
+}
+
+impl<T> Kept<T> {
+    /// Whether what is kept may be written in its place.
+    pub fn writable(&self) -> bool {
+        !matches!(self, Kept::Unreadable)
+    }
+
+    /// What it holds; `T`'s default when nothing was read.
+    pub fn or_default(self) -> T
+    where
+        T: Default,
+    {
+        match self {
+            Kept::Read(v) => v,
+            _ => T::default(),
+        }
+    }
+}
+
+/// Read a JSON file MMK keeps (`what` names it in the log). A file whose content does not read is set aside as
+/// `<name>.bad` ([`set_aside`]) so nothing is written over it unseen; one that cannot be opened is left as it is
+/// ([`Kept::Unreadable`]: the caller does not write it). Both are logged.
+pub fn load_json<T: serde::de::DeserializeOwned>(path: &Path, what: &str) -> Kept<T> {
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Kept::Missing,
+        Err(e) => {
+            crate::log::warn(format_args!(
+                "{what}: {}: {e}; left as it is and not written over",
+                path.display()
+            ));
+            return Kept::Unreadable;
+        }
+    };
+    match serde_json::from_slice(&bytes) {
+        Ok(v) => Kept::Read(v),
+        Err(e) => Kept::SetAside(set_aside(path, what, &e)),
+    }
+}
+
 /// `path` if nothing is there, else the first of `path.2`, `path.3` … that is free: a name that takes no file's place.
 pub fn unused(path: &Path) -> Option<std::path::PathBuf> {
     (1..10_000u32)
@@ -89,6 +140,33 @@ mod tests {
             std::fs::read(dir.path().join("a.json.bad.2")).unwrap(),
             b"2"
         );
+    }
+
+    #[test]
+    fn a_json_file_reads_or_is_set_aside() {
+        use super::Kept;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.json");
+        assert_eq!(super::load_json::<Vec<u32>>(&path, "test"), Kept::Missing);
+        std::fs::write(&path, b"[1,2]").unwrap();
+        assert_eq!(
+            super::load_json::<Vec<u32>>(&path, "test"),
+            Kept::Read(vec![1, 2])
+        );
+        // Of another shape (a field gone, renamed or retyped): kept aside, not read as empty.
+        std::fs::write(&path, b"{\"a\":1}").unwrap();
+        let bad = dir.path().join("a.json.bad");
+        assert_eq!(
+            super::load_json::<Vec<u32>>(&path, "test"),
+            Kept::SetAside(Some(bad.clone()))
+        );
+        assert!(!path.exists());
+        assert_eq!(std::fs::read(&bad).unwrap(), b"{\"a\":1}");
+        // A folder where the file should be: cannot be read, left as it is.
+        std::fs::create_dir(&path).unwrap();
+        let k = super::load_json::<Vec<u32>>(&path, "test");
+        assert_eq!(k, Kept::Unreadable);
+        assert!(!k.writable());
     }
 
     #[test]

@@ -1147,7 +1147,7 @@ mod tests {
         serde_json::from_value(serde_json::json!({
             "id": id, "start": 0.0, "duration": points as f64 * step, "total": 0, "hits": 0, "crits": 0,
             "dps": 0.0, "actorCount": 1, "step": step, "timeline": tl, "hitTimeline": hits, "zone": null,
-            "breaks": [],
+            "breaks": [], "personalOnly": false,
             "actors": [actor],
         }))
         .unwrap()

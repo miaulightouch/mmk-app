@@ -51,7 +51,6 @@ pub struct EffectSpan {
     pub from_seq: u32,
     pub to_seq: Option<u32>,
     /// Already on as the fight started: on for its first event too (whose place, 0, is also `from_seq`).
-    #[serde(default)]
     pub before: bool,
     /// (seconds, stacks, place among the events) from then on, first when put on.
     pub stacks: Vec<(f64, u32, u32)>,
