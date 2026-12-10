@@ -52,6 +52,11 @@ describe('questLog', () => {
     expect(g!.rows[0]!.sub).toBe('鄧肯・第一步')
   })
 
+  it('tells no distance on a quest: only a part-time job has one', () => {
+    const log = questLog([quest({ instance: 1 }), quest({ instance: 2, status: 'open' }), quest({ instance: 3, status: 'done' })])!
+    expect(log.flatMap((g) => g.rows.map((r) => r.far))).toEqual(['', '', ''])
+  })
+
   it('keeps to one filter, or to those not accepted yet', () => {
     const all = [quest({ instance: 1 }), quest({ instance: 2, filter: 'epic' }), quest({ instance: 3, status: 'open' })]
     const ids = (f: Parameters<typeof questLog>[1]) => questLog(all, f)!.flatMap((g) => g.rows.map((r) => r.instance))

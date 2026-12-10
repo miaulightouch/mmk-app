@@ -67,6 +67,9 @@ test('where our character stands counts for it alone, not for another of its nam
   await page.evaluate(() => (location.hash = '#/quests'))
   const jobs = page.locator('[data-kind="arbeit"]')
   const buttons = page.locator('[data-character-picker] [data-character]')
+  // A quest has no distance, even where our character stands: the label is the jobs' alone.
+  await expect(page.locator('[data-kind="quests"] [data-quest]').first()).toBeAttached()
+  await expect(page.locator('[data-kind="quests"] [data-distance]')).toHaveCount(0)
   if ((page.viewportSize()?.width ?? 1280) < 640) await page.getByRole('tab', { name: /兼職/ }).click()
   // The one the game tells of now (by its key): the distance to the job's giver.
   // An estimate, and said so in its tip.
