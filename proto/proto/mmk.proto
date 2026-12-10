@@ -386,6 +386,10 @@ message GameData {
   // the UI shows such a zone as, with its own name (zones) for more detail. Only zones of a town have one; any other
   // zone is shown by its own name. Since contract 1.22.
   map<uint32, string> zone_areas = 63;
+  // Zones (channel keys) of the fields' boss maps, as the client's data marks them. Their fights are always kept,
+  // whatever the app's record_fields setting; as in field_zones, the idle time counts from our own side's hits only.
+  // Not in field_zones. Since contract 1.22.
+  repeated uint32 field_boss_zones = 64;
 }
 
 // How many of one kind of GameData's names did not come out translated. Since contract 1.22.
