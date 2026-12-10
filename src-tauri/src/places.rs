@@ -252,6 +252,17 @@ mod tests {
         p.visit();
         assert!(p.merged(&none)["Gate"].gate);
         assert!(!p.merged(&none).get("Nerys").is_some_and(|n| n.gate));
+        // Seen elsewhere on later visits (it starts over there): still a gate once trusted again.
+        let moved = PlaceSpot {
+            gate: true,
+            ..npc(7, 30.0, 40.0)
+        };
+        for _ in 0..3 {
+            p.seen("Gate", moved.clone());
+            p.visit();
+        }
+        assert_eq!(p.merged(&none)["Gate"].x, 30.0);
+        assert!(p.merged(&none)["Gate"].gate);
     }
 
     #[test]

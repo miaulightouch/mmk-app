@@ -103,45 +103,55 @@ describe('arbeitLog by distance', () => {
     const rows = [row(1, '庫漢旅館', 'A'), row(2, '杜巴頓銀行', 'Nowhere'), row(3, '杜巴頓鐵匠鋪', 'C'), row(4, '杜巴頓學校', 'D')]
     const spots = {
       A: { zone: 9, x: 0, y: 0, gate: false },
-      C: { zone: 7, x: -49.77, y: 43.74, gate: false },
-      D: { zone: 7, x: -30, y: 0, gate: false },
+      C: { zone: 7, x: 50.23, y: 143.74, gate: false },
+      D: { zone: 7, x: 70, y: 100, gate: false },
     }
-    const g = arbeitLog(board(rows), spots, { zone: 7, x: -30.17, y: -7.32 })
+    const g = arbeitLog(board(rows), spots, { zone: 7, x: 69.83, y: 92.68 })
     const order = g.flatMap((x) => x.rows.map((r) => r.quest))
     expect(order).toEqual([4, 3, 1, 2])
     expect(g[0]!.rows[1]!.sub).toContain('50m')
     expect(g[0]!.rows[2]!.sub).not.toMatch(/\dm/)
   })
 
-  // Readings of 12-10 (TW): where we stood, the places and the moon gates as the game told them, and the metres its
-  // job board showed.
-  const TOWN = 975984897
-  const VILLAGE = 1753081454
+  // The board's readings of 12-10 (TW), in made-up zones and coordinates: each zone's places are moved together by
+  // a fixed offset, so every distance between them is the one measured. Where we stood, the places and the moon gates,
+  // and the metres the job board showed. The three readings of 12-09 are not here: we stood in a zone with no moon
+  // gate known, so the first part of the way is not known (they fit the rule only as a shared unknown first leg).
+  const TOWN = 2
+  const VILLAGE = 1
   const gate = (zone: number, x: number, y: number) => ({ zone, x, y, gate: true })
   const places = {
-    Miller: { zone: VILLAGE, x: 22.63, y: -41.42, gate: false },
-    Teacher: { zone: VILLAGE, x: -66.23, y: -16.44, gate: false },
-    TownGateN: gate(TOWN, -77.424, 102.025),
-    TownGateW: gate(TOWN, -189.44, -124.188),
-    TownGateS: gate(TOWN, 149.176, -186.275),
-    VillageGateN: gate(VILLAGE, 67.09, 84.86),
-    VillageGateE: gate(VILLAGE, 83.12, -126.1),
-    VillageGateS: gate(VILLAGE, -1.82, -95.45),
+    Miller: { zone: VILLAGE, x: 322.63, y: -241.42, gate: false },
+    Teacher: { zone: VILLAGE, x: 233.77, y: -216.44, gate: false },
+    // Where a weekday job is done (a dungeon's entrance): no job is counted to it by the app, but the board's reading
+    // checks the rule.
+    Entrance: { zone: VILLAGE, x: 394.858, y: -100.792, gate: false },
+    TownGateN: gate(TOWN, -577.424, 502.025),
+    TownGateW: gate(TOWN, -689.44, 275.812),
+    TownGateS: gate(TOWN, -350.824, 213.725),
+    VillageGateN: gate(VILLAGE, 367.09, -115.14),
+    VillageGateE: gate(VILLAGE, 383.12, -326.1),
+    VillageGateS: gate(VILLAGE, 298.18, -295.45),
   }
-  const shown = (at: { zone: number; x: number; y: number }, spot: string) =>
-    arbeitLogSub(board([row(1, '', spot)]), places, at)
-  async function arbeitLogSub(b: ArbeitBoard, s: typeof places, at: { zone: number; x: number; y: number }) {
+  const door = { zone: TOWN, x: -495.12, y: 398.97 }
+  const pier = { zone: VILLAGE, x: 264.02, y: -244.61 }
+  const shown = async (at: { zone: number; x: number; y: number }, spot: string) => {
     const { arbeitLog } = await import('@/lib/quests')
-    return arbeitLog(b, s, at)[0]!.rows[0]!.sub
+    return arbeitLog(board([row(1, '', spot)]), places, at)[0]!.rows[0]!.sub
   }
   it('counts across zones as the board does: to our nearest moon gate, then from the gate nearest the place', async () => {
-    // In the town by a house door, the board showed the miller's job (in the village) at 190 m.
-    expect(await shown({ zone: TOWN, x: 4.88, y: -1.03 }, 'Miller')).toContain('190m')
-    // In the village by the pier: the miller's job 55 m, the teacher herself 40 m (same zone: straight).
-    expect(await shown({ zone: VILLAGE, x: -35.98, y: -44.61 }, 'Miller')).toContain('55m')
-    expect(await shown({ zone: VILLAGE, x: -35.98, y: -44.61 }, 'Teacher')).toContain('40m')
+    // In the town by a house door: the miller's job (in the village) 190 m, the job at the entrance 160 m.
+    expect(await shown(door, 'Miller')).toMatch(/(?<!\d)190m/)
+    expect(await shown(door, 'Entrance')).toMatch(/(?<!\d)160m/)
+  })
+  it('counts in the same zone the shorter of straight and through the moon gates', async () => {
+    // In the village by the pier: the miller's job 55 m and the teacher herself 40 m (straight is shorter); the job at
+    // the entrance 90 m (through the gates: straight there is 194 m).
+    expect(await shown(pier, 'Miller')).toMatch(/(?<!\d)55m/)
+    expect(await shown(pier, 'Teacher')).toMatch(/(?<!\d)40m/)
+    expect(await shown(pier, 'Entrance')).toMatch(/(?<!\d)90m/)
   })
   it('tells no distance from a zone with no known moon gate', async () => {
-    expect(await shown({ zone: 1731513156, x: 51.2, y: 230.8 }, 'Miller')).not.toMatch(/\dm/)
+    expect(await shown({ zone: 3, x: 0, y: 0 }, 'Miller')).not.toMatch(/\dm/)
   })
 })
