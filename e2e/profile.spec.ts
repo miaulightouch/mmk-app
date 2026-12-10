@@ -97,3 +97,12 @@ test('the warning goes once the account is known', async ({ page }, info) => {
     await page.screenshot({ path: `${dir}/known-${info.project.name}.png` })
   }
 })
+
+test('a capture problem is shown in the bar, with its reason', async ({ page }) => {
+  await open(page, { fights: [BOSS], warn: true })
+  const warn = page.locator('footer.statusbar [data-warning]')
+  await expect(warn).toHaveCount(1)
+  await expect(warn).toContainText('disk full')
+  // The usual bar stays: the capture goes on.
+  await expect(page.locator('footer.statusbar')).toContainText('CPU')
+})

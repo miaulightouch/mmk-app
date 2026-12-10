@@ -79,6 +79,37 @@ pub enum State {
     Error,
 }
 
+/// Something that is wrong while capturing goes on, and that the bar shows until it stops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "WarningKind"))]
+#[serde(rename_all = "lowercase")]
+pub enum WarnKind {
+    /// The packets are not being saved to a recording (it could not be opened, or writing failed): history cannot be
+    /// rebuilt from what is not recorded.
+    Recording,
+    /// The capture loop has not run for a while (stuck: a lock, a slow disk).
+    Stalled,
+    /// Some of the core's messages could not be read (a changed game, a damaged stream).
+    Unreadable,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "Warning"))]
+#[serde(rename_all = "camelCase")]
+pub struct Warn {
+    pub kind: WarnKind,
+    /// What the system or the core said, or the numbers (shown as it is).
+    pub detail: String,
+}
+
+/// Put `kind` in `warnings` with `detail` (replacing the one of its kind), or take it out (`None`).
+pub(crate) fn set_warning(warnings: &mut Vec<Warn>, kind: WarnKind, detail: Option<String>) {
+    warnings.retain(|w| w.kind != kind);
+    if let Some(detail) = detail {
+        warnings.push(Warn { kind, detail });
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -93,6 +124,10 @@ pub struct Status {
     /// Packets the capture driver dropped, and stream holes skipped.
     pub dropped: u64,
     pub gaps: u64,
+    /// Messages of the game the core could not read.
+    pub unreadable: u64,
+    /// What is wrong, if anything (see [`WarnKind`]).
+    pub warnings: Vec<Warn>,
     /// Capture→decode latency over the last second, ms.
     pub latency_avg_ms: f64,
     pub latency_max_ms: f64,
@@ -300,6 +335,7 @@ impl Engine {
             status: self.status.clone(),
             port,
             resume: self.resume.clone(),
+            heartbeat: Arc::new(Default::default()),
         };
         let h = std::thread::Builder::new()
             .name("mmk-capture".into())
@@ -320,6 +356,8 @@ struct Ctx {
     status: Arc<Mutex<Status>>,
     port: u16,
     resume: Arc<Mutex<Option<v1::Resume>>>,
+    /// Beaten by the capture loop; the watchdog says when it stops.
+    heartbeat: Arc<crate::watchdog::Heartbeat>,
 }
 
 /// Where packets come from: the core's own capture (and the recording made of it), or a recording played.
@@ -471,12 +509,17 @@ fn prune(dir: &Path, keep: Keep, now: SystemTime) {
     }
 }
 
-fn open_recording(rec: &Recording, linktype: u32) -> Option<pcapfile::Writer<BufWriter<File>>> {
-    std::fs::create_dir_all(&rec.dir).ok()?;
+fn open_recording(
+    rec: &Recording,
+    linktype: u32,
+) -> Result<pcapfile::Writer<BufWriter<File>>, String> {
+    std::fs::create_dir_all(&rec.dir).map_err(|e| format!("{}: {e}", rec.dir.display()))?;
     prune(&rec.dir, rec.keep, SystemTime::now());
     let name = local_stamp(unix_now());
-    let f = File::create(rec.dir.join(format!("{name}.pcap"))).ok()?;
-    pcapfile::Writer::new(BufWriter::new(f), linktype).ok()
+    let path = rec.dir.join(format!("{name}.pcap"));
+    let f = File::create(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    pcapfile::Writer::new(BufWriter::new(f), linktype)
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn local(unix: f64) -> windows_sys::Win32::Foundation::SYSTEMTIME {
@@ -528,6 +571,17 @@ fn status_log() -> Option<&'static PathBuf> {
 }
 
 impl Ctx {
+    /// Recording the packets stopped (or never began): said in the log and in the status bar. The recording is the
+    /// only source history can be rebuilt from, so this must not go unseen.
+    fn recording_failed(&self, what: &str, e: &str) {
+        crate::log::error(format_args!(
+            "recording: {what} failed, packets are not being saved: {e}"
+        ));
+        let mut s = self.status.lock();
+        set_warning(&mut s.warnings, WarnKind::Recording, Some(e.to_string()));
+        crate::web::emit(&self.app, "status", s.clone());
+    }
+
     fn set_error(&self, e: String) {
         crate::log::error(format_args!("capture: {e}"));
         let mut s = self.status.lock();
@@ -556,6 +610,11 @@ impl Ctx {
             };
         }
         crate::log::info(format_args!("capture: start on {name}"));
+        let _watchdog = crate::watchdog::start(
+            self.heartbeat.clone(),
+            self.status.clone(),
+            self.app.clone(),
+        );
         // Who is who as the last run left it; a replay comes out the same every time: nothing taken over.
         let resume = self.resume.lock().take();
         #[cfg(feature = "dev")]
@@ -571,9 +630,11 @@ impl Ctx {
         }
         match source {
             Source::Live { device, record, .. } => {
-                let out = record
-                    .as_ref()
-                    .and_then(|rec| open_recording(rec, LINKTYPE_ETHERNET));
+                let out = record.as_ref().and_then(|rec| {
+                    open_recording(rec, LINKTYPE_ETHERNET)
+                        .map_err(|e| self.recording_failed("open", &e))
+                        .ok()
+                });
                 self.pump(&dec, Packets::Live(out), Some(device))
             }
             #[cfg(feature = "dev")]
@@ -615,6 +676,8 @@ impl Ctx {
             Ok(rx) => self.count(dec, &mut src, &rx),
             Err(e) => self.set_error(e),
         }
+        // `count` also ends by an early return: the loop is not running, whichever way it ended.
+        self.heartbeat.pause();
         if device.is_some() {
             let _ = dec.ask(request::Kind::StopCapture(v1::StopCapture {}));
         }
@@ -637,6 +700,7 @@ impl Ctx {
         let mut last_flush = Instant::now();
         let mut stopping = false;
         loop {
+            self.heartbeat.beat();
             if self.stop.load(Ordering::Relaxed) && !stopping {
                 // What the core still has comes in after it stops capturing.
                 stopping = true;
@@ -718,14 +782,16 @@ impl Ctx {
                 core = st;
             }
             if let Packets::Live(Some(w)) = &mut *src {
-                if raw.iter().any(|p| w.write(p.ts, &p.data).is_err()) {
+                if let Some(e) = raw.iter().find_map(|p| w.write(p.ts, &p.data).err()) {
+                    self.recording_failed("write", &e.to_string());
                     *src = Packets::Live(None);
                 }
             }
             if let Packets::Live(Some(w)) = &mut *src {
                 if last_flush.elapsed() >= Duration::from_secs(1) {
                     last_flush = Instant::now();
-                    if w.flush().is_err() {
+                    if let Err(e) = w.flush() {
+                        self.recording_failed("flush", &e.to_string());
                         *src = Packets::Live(None);
                     }
                 }
@@ -811,6 +877,14 @@ impl Ctx {
                 s.flows = core.flows as usize;
                 s.gaps = core.gaps;
                 s.dropped = core.dropped;
+                s.unreadable = core.unreadable;
+                // Some unreadable is noise; a share of the messages is a game that is not understood.
+                let bad = core.unreadable > 0 && core.unreadable * 100 >= core.messages.max(1);
+                set_warning(
+                    &mut s.warnings,
+                    WarnKind::Unreadable,
+                    bad.then(|| format!("{} / {}", core.unreadable, core.messages)),
+                );
                 s.latency_avg_ms = if lat_n > 0 {
                     lat_sum / lat_n as f64
                 } else {
@@ -837,6 +911,7 @@ impl Ctx {
                 (lat_sum, lat_n, lat_max) = (0.0, 0, 0.0);
             }
         }
+        self.heartbeat.pause();
         let mut s = self.status.lock();
         s.state = State::Idle;
         s.in_combat = false;

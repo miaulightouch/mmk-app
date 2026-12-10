@@ -6,7 +6,7 @@ use ts_rs::{Config, TS};
 use crate::character::{Character, EquipSlot, Gear, Load};
 use crate::chat::{ChatGuild, ChatGuilds, ChatHeard, ChatLine, ChatPage, ChatQuery, ChatRegion};
 use crate::dev::{DevRecording, DevReplayInfo};
-use crate::engine::{State, Status};
+use crate::engine::{State, Status, Warn, WarnKind};
 use crate::ext::ExtEvent;
 use crate::game::{
     AbyssDifficulty, AbyssGroupInfo, AbyssSchedule, AbyssStageInfo, AlteringItem, ArbeitDifficulty,
@@ -83,6 +83,8 @@ fn generate() -> String {
         Usage,
         State,
         Status,
+        Warn,
+        WarnKind,
         AppConfig,
         RegionInfo,
         ProfileInfo,

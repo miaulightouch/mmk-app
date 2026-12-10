@@ -157,6 +157,9 @@ export async function createFixture(): Promise<Backend> {
     // `?unidentified`: the game's traffic is read and whose account it is is not known yet.
     profile: { known: !params.has('unidentified'), name: params.has('unidentified') ? '' : 'Tester' },
     unidentified: params.has('unidentified'),
+    // `?warn`: what the bar shows when recording fails.
+    warnings: params.has('warn') ? [{ kind: 'recording', detail: 'disk full' }] : [],
+    unreadable: 0,
     usage,
   })
 

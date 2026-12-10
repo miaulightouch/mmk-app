@@ -778,6 +778,10 @@ export default {
   'status.status': 'Status',
   'status.waitingForGameStart': 'Waiting for the game to start',
   'status.waitingGame': 'Waiting for game',
+  'status.warnRecording': 'Packets are not being recorded: {detail}',
+  'status.warnStalled': 'Capture is stuck for {detail}; restart MMK and report it',
+  'status.warnUnreadable': 'Some game messages cannot be read ({detail})',
+  'status.unreadable': 'Unreadable messages',
 
   // topBar
   'topBar.solo': 'Solo',

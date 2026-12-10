@@ -34,6 +34,7 @@ mod tray;
 #[cfg(test)]
 mod types_ts;
 mod update;
+mod watchdog;
 mod web;
 
 use engine::{Engine, Recording, Source, Status};
