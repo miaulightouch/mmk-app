@@ -3,7 +3,8 @@
 import { heldOf } from '@/lib/barter'
 import type { Gear, InventoryState, RuneEnhanceStep } from '@/types'
 
-export type Need = { key: number; amount: number; held: number; lacking: number }
+/** `held` is the bag and the storages together (INFERRED: see `heldOf`); `bag` and `storage` are the parts. */
+export type Need = { key: number; amount: number; held: number; bag: number; storage: number; lacking: number }
 export type Plan = {
   gear: Gear
   step: RuneEnhanceStep
@@ -22,14 +23,11 @@ export type Plan = {
 
 /** The next step of each worn piece whose rune can be enhanced further, with what one try needs against what is held. */
 export function plans(gear: readonly Gear[], inventory: InventoryState | null | undefined): Plan[] {
-  // The storages count with the bag: INFERRED (see `heldOf`).
-  const held = (key: number) => {
-    const h = heldOf(inventory, key)
-    return h.bag + h.storage
-  }
   const need = (m: { key: number; amount: number }): Need => {
-    const h = held(m.key)
-    return { key: m.key, amount: m.amount, held: h, lacking: Math.max(0, m.amount - h) }
+    // The storages count with the bag: INFERRED (see `heldOf`).
+    const h = heldOf(inventory, m.key)
+    const held = h.bag + h.storage
+    return { key: m.key, amount: m.amount, held, bag: h.bag, storage: h.storage, lacking: Math.max(0, m.amount - held) }
   }
   const out: Plan[] = []
   for (const g of gear) {

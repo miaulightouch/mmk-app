@@ -38,6 +38,10 @@ test('character: gear, who and where, the places not made yet', async ({ page },
   await expect(page.locator('[data-enhance-row]').first().locator('[data-step]')).toContainText('3%')
   await expect(page.locator('[data-enhance-row]').first().locator('[data-lacking]')).toContainText('缺 2')
   await expect(page.locator('[data-enhance-row]').nth(1).locator('[data-lacking]')).toHaveCount(0)
+  // What is held shows in its parts (bag and storages), and the bar says it is an estimate.
+  await expect(page.locator('[data-enhance-row]').first().locator('[data-need]').first()).toContainText('背包 3')
+  await expect(page.locator('[data-enhance-row]').first().locator('[data-need]').first()).toContainText('保管箱 0')
+  await expect(page.locator('[data-enhance-row]').first().locator('[data-estimate]')).toContainText('估計')
   // The catalyst is optional: the first piece lists it (none held), the second does not, and it is never a shortage.
   await expect(page.locator('[data-enhance-row]').first().locator('[data-catalyst]')).toContainText('合金粉 ×5')
   await expect(page.locator('[data-enhance-row]').first().locator('[data-catalyst]')).toContainText('選用')
