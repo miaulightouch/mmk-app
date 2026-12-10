@@ -6,7 +6,6 @@ import { useIntervalFn } from '@vueuse/core'
 import { computed, onMounted, ref } from 'vue'
 import PageMeta from '@/components/PageMeta.vue'
 import QuestItem from '@/components/quests/QuestItem.vue'
-import { arbeitBoard } from '@/lib/arbeit'
 import { when } from '@/lib/format'
 import { N, t, type Key } from '@/lib/i18n'
 import { useNarrow } from '@/lib/media'
@@ -16,6 +15,7 @@ import { useTabSwipe } from '@/lib/tabSwipe'
 import { useCharacterStore } from '@/stores/character'
 import { useNamesStore } from '@/stores/names'
 import { useProgressStore } from '@/stores/progress'
+import { useProgressNow } from '@/stores/progressNow'
 import CharacterPicker from '@/components/CharacterPicker.vue'
 import { usePickedCharacter } from '@/lib/pickedCharacter'
 import { isCharacter } from '@/lib/character'
@@ -37,6 +37,9 @@ useIntervalFn(() => void names.loadSpots(), 5_000)
 
 const chars = computed(() => store.progress.characters)
 const { pick, char } = usePickedCharacter(chars)
+/** Its quests and jobs as they stand now, by the game's rules (worked out by the app). */
+const standing = useProgressNow()
+const charNow = computed(() => standing.of(char.value?.id))
 
 /** On a phone one card shows at a time, picked by its tab (or by swiping sideways); wider, both show side by side. */
 const TABS = [
@@ -54,29 +57,20 @@ useTabSwipe(
 
 /** The log's own filters by kind of quest, and the quests not accepted yet: those some quest falls under, one at a time. */
 const filter = ref<QuestFilter | null>(null)
-const everything = computed(() => {
-  const r = char.value?.records
-  return r ? questLog(r, names.names, now.value) : null
-})
+const everything = computed(() => questLog(charNow.value?.quests ?? null))
 const filters = computed(() =>
   FILTERS.filter((f) =>
     everything.value?.some((g) => g.rows.some((q) => (f.key === 'open' ? q.status === 'open' : q.filter === f.key))),
   ),
 )
 const shown = computed(() => (filters.value.some((f) => f.key === filter.value) ? filter.value : null))
-const log = computed(() => {
-  const r = char.value?.records
-  return r ? questLog(r, names.names, now.value, shown.value) : null
-})
+const log = computed(() => questLog(charNow.value?.quests ?? null, shown.value))
 const questCount = computed(() => {
   const l = log.value
   if (!l) return ''
   return String(l.reduce((n, g) => n + g.rows.length, 0))
 })
-const arbeit = computed(() => {
-  const r = char.value?.records
-  return r ? arbeitBoard(r, names.names, now.value) : null
-})
+const arbeit = computed(() => charNow.value?.arbeit ?? null)
 const arbeitCount = computed(() => (arbeit.value ? `${arbeit.value.done}/${arbeit.value.rows.length}` : ''))
 const tabCount = (key: string) => (key === 'arbeit' ? arbeitCount.value : questCount.value)
 
@@ -85,7 +79,7 @@ const at = computed(() => {
   const l = live.now
   return isCharacter(l, char.value) ? names.standing : null
 })
-const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, now.value, at.value) : null))
+const jobs = computed(() => (arbeit.value ? arbeitLog(arbeit.value, names.names.placeSpots, at.value) : null))
 </script>
 
 <template>

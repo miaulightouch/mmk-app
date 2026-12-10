@@ -79,6 +79,9 @@ test('chests and orbs stay off unless the settings ask', async ({ page }) => {
 })
 
 test('the wedge turns the short way round, over the time between headings', async ({ page }) => {
+  // The page's clock is the test's: the time between two headings is what the test lets pass, not how long it took.
+  await page.clock.install()
+  await page.clock.resume()
   await page.goto('/?fixture=102#/overlay/minimap')
   const wedge = page.locator('[data-minimap-wedge]')
   const deg = (d: number) => (d * Math.PI) / 180
@@ -92,17 +95,18 @@ test('the wedge turns the short way round, over the time between headings', asyn
     const ms = Number(n) * (unit === 's' ? 1000 : 1)
     return { deg: Math.round((a * 180) / Math.PI), ms }
   }
+  // Stopped before the first heading; then exactly 100 ms between it and the next, by the page's clock.
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000)
   await send(page, at(350))
   await expect(wedge).toHaveCount(1)
   // The first heading is drawn at once.
   expect(await turned()).toEqual({ deg: 350, ms: 0 })
-  await page.waitForTimeout(100)
+  await page.clock.runFor(100)
   await send(page, at(10))
-  // 350° to 10° is 20° on (to 370°), not 340° back; over about the time since the last heading, at most 300 ms.
+  // 350° to 10° is 20° on (to 370°), not 340° back; over the time since the last heading (at most 300 ms).
   await expect.poll(async () => (await turned()).deg).toBe(370)
-  const { ms } = await turned()
-  expect(ms).toBeGreaterThanOrEqual(90)
-  expect(ms).toBeLessThanOrEqual(300)
+  expect((await turned()).ms).toBe(100)
+  await page.clock.resume()
   // And back across north: 10° to 340° is 30° back (to 340° from 370°).
   await send(page, at(340))
   await expect.poll(async () => (await turned()).deg).toBe(340)

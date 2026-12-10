@@ -1,6 +1,6 @@
 // The chart's curve smoothing: windows under a second (0.25 and 0.5) draw curves of their own, from a fight whose
 // chart points are a quarter second wide (the saved fights' are a second, which no window under it can tell apart).
-import { BOSS, expect, fixture, open, settle, show, test } from './lib'
+import { BOSS, expect, fixture, open, settle, show, test, type WithE2e } from './lib'
 import { L } from './text'
 
 const WIN = [0.25, 0.5, 1] as const
@@ -38,13 +38,8 @@ test('windows under a second smooth the chart differently', async ({ page }, inf
   const chart = page.locator('canvas[touch-pan-y]').first()
   await expect(chart).toBeVisible()
   for (const secs of WIN) {
-    await page.evaluate(
-      (s) =>
-        (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$pinia._s
-          .get('prefs')
-          .setPrefs({ smoothSecs: s }),
-      secs,
-    )
+    // Through the store (app() in lib.ts).
+    await page.evaluate((s) => (window as unknown as WithE2e).__e2e.prefs.setPrefs({ smoothSecs: s }), secs)
     await settle(page)
     shots[secs] = await chart.screenshot()
     await info.attach(`chart-${secs}s`, { body: shots[secs], contentType: 'image/png' })

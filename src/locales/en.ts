@@ -19,6 +19,7 @@ export default {
   'altering.woodProcessing': 'Wood processing',
 
   // analysis
+  'analysis.actorsLeftOut': '{n} more not listed',
   'analysis.actual': 'Actual',
   'analysis.addToTrend': 'Add {name} to the trend chart',
   'analysis.analysis': 'Analysis',
@@ -57,6 +58,7 @@ export default {
   'analysis.doubleHit': 'Double hit',
   'analysis.dpsTrend': 'DPS trend',
   'analysis.earth': 'Earth',
+  'analysis.effectsLeftOut': '{n} more status {n|effect|effects} not followed; hits after them are worked out without them',
   'analysis.enhance': 'enhance',
   'analysis.execute': 'Execute',
   'analysis.fire': 'Fire',
@@ -70,6 +72,7 @@ export default {
   'analysis.hitKindRates': 'Strong {a} · Rapid {b} · Double {c}',
   'analysis.hitRatesNote':
     'Hits {n}. Strong, rapid and double hit rates are shares of the player’s own hits (summons and NPCs not counted)',
+  'analysis.hitsLeftOut': '{n} more {n|hit|hits} not listed',
   'analysis.hitsN': '{n} {n|hit|hits}',
   'analysis.hitsTab': 'Hits',
   'analysis.holy': 'Holy',
@@ -185,6 +188,7 @@ export default {
   'barter.holdingUnknown': 'Amount held not known yet: {names}',
   'barter.layout': 'Layout',
   'barter.layoutChoice': 'Layout: area / free',
+  'barter.leftUnknown': '?/{limit}',
   'barter.limitPerAccount': 'Limit {n} per account',
   'barter.limitPerCharacter': 'Limit {n} per character',
   'barter.missingMaterials': 'Materials short',
@@ -274,6 +278,8 @@ export default {
   // chart
   'chart.breakMark': 'Brk',
   'chart.breakTime': 'Break: {b}',
+  'chart.breaksLeftOut': '{n} more {n|break|breaks} not marked',
+  'chart.castsLeftOut': '{n} more skill {n|use|uses} not marked',
   'chart.moreItems': '{n} more',
   'chart.moreSkills': '{n} more {n|skill|skills}',
 
@@ -282,6 +288,7 @@ export default {
   'chat.date': 'Date',
   'chat.empty': 'No chat yet (only messages received while MMK is running are kept).',
   'chat.guild': 'Guild',
+  'chat.guildLabel': 'Guild {id}',
   'chat.loadEarlier': 'Load earlier messages',
   'chat.loadFailed': 'The chat log could not be read.',
   'chat.noMatches': 'No messages match.',
@@ -293,6 +300,7 @@ export default {
   'common.about': 'About',
   'common.aboutMmk': 'About MMK',
   'common.accountWide': 'Account-wide',
+  'common.actorLabel': 'Unit {id}',
   'common.all': 'All',
   'common.avg': 'Avg',
   'common.bag': 'Bag',
@@ -381,6 +389,8 @@ export default {
   // err
   'err.capture.noNic': 'No network adapter selected',
   'err.config.accountUnknown': 'The game account is not known yet: set it once the account is recognised',
+  'err.config.unreadable': 'The settings file could not be opened when MMK started, so it is not written over: close what holds it and start MMK again',
+  'err.barter.unreadable': 'The barter list of this account could not be opened, so it is not written over: close what holds it and try again',
   'err.core.manifestInvalid': 'The core manifest is malformed',
   'err.core.missing': 'An internet connection is needed to get the core',
   'err.dev.replayNeedsDir':
@@ -487,6 +497,7 @@ export default {
   'meter.clearFilterTitle': 'Remove the filter and show the whole team',
   'meter.damageRanking': 'Damage ranking',
   'meter.doubleRate': 'Double hit rate',
+  'meter.immuneHitsNote': 'Attacks on an immune target count as hits of 0 damage, in this rate too. That the game counts them as hits is inferred.',
   'meter.doubleRateNote': 'Counted from the DoubleHit hit flag. Double hit points go with its rate, but the game\'s double hit numbers are not yet matched to it hit by hit, so this is inferred.',
   'meter.fightTime': 'Fight time',
   'meter.markSelf': 'Mark as you',
@@ -496,8 +507,10 @@ export default {
   'meter.rapidRate': 'Rapid hit rate',
   'meter.resetHint': 'Double-click to reset',
   'meter.resizeHint': 'Drag to resize, double-click to reset',
+  'meter.skillsLeftOut': '{n} more {n|skill|skills} not listed',
   'meter.strongRate': 'Strong hit rate',
   'meter.switchBreakdown': 'Switch skill / target breakdown',
+  'meter.targetsLeftOut': '{n} more {n|target|targets} not listed',
   'meter.teamSkillBreakdown': 'Team skill breakdown',
   'meter.teamTargetBreakdown': 'Team target breakdown',
   'meter.uses': 'Uses',
@@ -568,6 +581,7 @@ export default {
   'progress.dailyMissions': 'Daily missions',
   'progress.daysHours': '{d} d {h} h',
   'progress.dungeons': 'Dungeons',
+  'progress.goalUnknown': '{count}/?',
   'progress.hoursMinutes': '{h} h {m} min',
   'progress.huntingGrounds': 'Hunting grounds',
   'progress.member': 'Member',

@@ -2,8 +2,9 @@
 // measurements behind the layout rules (the rules themselves: e2e/README.md).
 import { readFileSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
-import { test as base, expect, type Page } from '@playwright/test'
+import { test as base, expect, type Locator, type Page } from '@playwright/test'
 import type { Fixture } from '../src/dev/fixture'
+import { timeAxis, valueAxis } from '../src/lib/chart/view'
 import { L } from './text'
 
 /** Fights the tests use (e2e/fixtures/<id>.json): field boss (38–39 players), dungeon parties, one with status effects,
@@ -198,21 +199,131 @@ async function useFont(page: Page, font: Font) {
   }, css)
 }
 
-const STORE = `document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('meter')`
+/** In the page: the app's stores and router, as `window.__e2e` (see `app()`). */
+type E2e = {
+  meter: { show(id: number): Promise<void>; view?: { id: number } | null; replay?: { end?: number | null } | null }
+  app: { status?: { state: string } }
+  prefs: { setPrefs(p: Record<string, unknown>): void }
+  router: { currentRoute: { value: { fullPath: string } }; isReady(): Promise<void> }
+}
+export type WithE2e = { __e2e: E2e }
+
+/**
+ * Puts the app's stores and router on `window.__e2e` (again after a reload), for evaluate and waitForFunction to use
+ * synchronously (a waitForFunction predicate that returns a promise counts as true at once). They are reached through
+ * their own modules and `use…Store()` (Pinia's public API), not Pinia's internals: the dev server serves each module
+ * once per page, so `import('/src/stores/….ts')` there is the module the app runs, and its store the app's.
+ */
+export async function app(page: Page) {
+  // Mounted: Pinia is in use (as open() waits for it; also after a reload).
+  await page.waitForFunction(() => !!document.querySelector('#app')?.children.length, null, { timeout: 45_000 })
+  await page.evaluate(async () => {
+    const w = window as unknown as WithE2e
+    if (w.__e2e) return
+    const load = (path: string) => import(/* @vite-ignore */ `/src/${path}`)
+    const [meter, app, prefs, router] = await Promise.all([
+      load('stores/meter.ts'),
+      load('stores/app.ts'),
+      load('stores/prefs.ts'),
+      load('router/index.ts'),
+    ])
+    w.__e2e = {
+      meter: meter.useMeterStore(),
+      app: app.useAppStore(),
+      prefs: prefs.usePrefsStore(),
+      router: router.default,
+    }
+  })
+}
 
 /** Show a saved fight as it ends (its replay bar under it). */
 export async function show(page: Page, id: number) {
-  await page.evaluate(`void ${STORE}.show(${id})`)
-  await page.waitForFunction(`${STORE}.view?.id === ${id} && ${STORE}.replay?.end != null`)
+  await app(page)
+  await page.evaluate((id) => void (window as unknown as WithE2e).__e2e.meter.show(id), id)
+  await page.waitForFunction((id) => {
+    const m = (window as unknown as WithE2e).__e2e.meter
+    return m.view?.id === id && m.replay?.end != null
+  }, id)
   await settle(page)
 }
 
-/** Let what changed be laid out, measured (columns, a frame later) and drawn. */
+/**
+ * Go to a page (its hash, '' for the meter) and wait until the router is there: it changes its route only once the
+ * page's code is loaded, so what is read next is that page, and no import is in flight when the page reloads.
+ */
+export async function go(page: Page, hash: string) {
+  await app(page)
+  const want = hash || '#/'
+  // Its first navigation (after a load or reload) done first. Without this, i18n.spec saw the router stay on the page
+  // it reloaded on (#/host-settings) after the hash was set to #/; that the hash changed before the router listened is
+  // my inference (waiting for isReady() made it pass: 51 of 51).
+  await page.evaluate(() => (window as unknown as WithE2e).__e2e.router.isReady())
+  await page.evaluate((h) => (location.hash = h), want)
+  const route = () => `#${(window as unknown as WithE2e).__e2e.router.currentRoute.value.fullPath}`
+  await page
+    .waitForFunction((h) => `#${(window as unknown as WithE2e).__e2e.router.currentRoute.value.fullPath}` === h, want)
+    .catch(async (e) => {
+      throw new Error(`go(${JSON.stringify(hash)}): the router is at ${await page.evaluate(route)}\n${e}`)
+    })
+}
+
+/**
+ * A chart's geometry as it last drew (its canvas's `data-plot`, HitCauses.vue), once it has drawn at the size it has
+ * now and stands still: on CI the canvas has had no height for seconds, and then moved, after the page showed.
+ * `at(t, amount)` is where a hit is drawn, in page px, by the chart's own axes (src/lib/chart/view.ts).
+ */
+export async function plotOf(canvas: Locator) {
+  type Axes = { w: number; h: number; left: number; right: number; top: number; height: number } & {
+    from: number
+    to: number
+    lo: number
+    hi: number
+  }
+  let last = ''
+  const ready = async () => {
+    const [box, plot] = await Promise.all([canvas.boundingBox(), canvas.getAttribute('data-plot')])
+    const p = plot ? (JSON.parse(plot) as Axes) : null
+    const key = JSON.stringify([box, plot])
+    const still = key === last
+    last = key
+    // clientWidth and clientHeight, which it drew at, are whole px; the box need not be.
+    const drawn = !!box && !!p && Math.abs(p.w - box.width) < 1 && Math.abs(p.h - box.height) < 1
+    return drawn && box!.height > 0 && still
+  }
+  await expect.poll(ready, { message: 'the chart drew at its size and stands still', timeout: 30_000 }).toBe(true)
+  const box = (await canvas.boundingBox())!
+  const p = JSON.parse((await canvas.getAttribute('data-plot'))!) as Axes
+  const x = timeAxis([p.from, p.to], p.to, p.left, p.right)
+  const y = valueAxis(p.lo, p.hi, p.top, p.height)
+  return { box, at: (t: number, amount: number) => ({ x: box.x + x.X(t), y: box.y + y.Y(amount) }) }
+}
+
+/** How many frames in a row with nothing changed in the page make it settled. */
+const QUIET_FRAMES = 3
+
+/**
+ * Let what changed be laid out, measured (columns, a frame later) and drawn: icons in (or given up on), then until
+ * QUIET_FRAMES frames in a row pass with nothing in the page changed (elements, attributes, text). What a frame
+ * schedules for the next (a measurement, a chart's drawing) changes the page, or has been done, by then.
+ */
 export async function settle(page: Page) {
   // Icons in (or given up on) first: what is measured is the page as it stays.
   await page.waitForFunction(() => [...document.images].every((i) => i.complete))
   await page.evaluate(
-    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50)))),
+    (frames) =>
+      new Promise<void>((done) => {
+        let quiet = 0
+        const changes = new MutationObserver(() => (quiet = 0))
+        changes.observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
+        const frame = () => {
+          if (++quiet >= frames) {
+            changes.disconnect()
+            done()
+          } else requestAnimationFrame(frame)
+        }
+        requestAnimationFrame(frame)
+      }),
+    QUIET_FRAMES,
   )
 }
 

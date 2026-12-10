@@ -3,6 +3,7 @@ mod chat;
 mod commands;
 mod config;
 mod core_dl;
+mod debugging;
 mod dev;
 mod engine;
 mod ext;
@@ -124,14 +125,17 @@ struct App {
     icons: Arc<AtomicBool>,
     config: Mutex<Config>,
     config_path: PathBuf,
+    /// `config_path` was there but could not be opened at start: it is not written over this run
+    /// ([`crate::fs::Kept::Unreadable`]).
+    config_unreadable: bool,
     /// `gpu_acceleration` as it was at start.
     gpu: bool,
     /// Saved fights viewers are playing again.
     replays: replay::Replays,
     /// The folders of the extensions' pages, by id (ext.rs).
     ext_ui: std::collections::HashMap<String, PathBuf>,
-    /// The kinds of the game's markers left unknown so far (`rules::MarkerDrift`).
-    markers: Mutex<rules::MarkerDrift>,
+    /// What the game's rules could not work out so far, logged once each (`rules::Drift`).
+    drift: Mutex<rules::Drift>,
 }
 
 impl App {
@@ -147,6 +151,13 @@ impl App {
 }
 
 fn save_config(app: &App) -> Result<(), Msg> {
+    if app.config_unreadable {
+        log::warn(format_args!(
+            "config: {} could not be opened at start; not written over",
+            app.config_path.display()
+        ));
+        return Err(Msg::key("err.config.unreadable"));
+    }
     let mut c = app.config.lock().clone();
     // Each account's own are in its profile (`barter.json`), not in the settings.
     c.barter = None;
@@ -316,8 +327,13 @@ fn set_barter(app: AppHandle, state: State<'_, App>, barter: BarterTrack) -> Res
         s.known().then(|| s.dir().to_path_buf())
     };
     let dir = dir.ok_or(Msg::key("err.config.accountUnknown"))?;
+    let path = profile::barter(&dir);
+    // One there that cannot be opened is not written over (one that does not read is set aside first).
+    if !fs::load_json::<BarterTrack>("barter", &path).writable() {
+        return Err(Msg::key("err.barter.unreadable"));
+    }
     let b = serde_json::to_vec_pretty(&barter).map_err(Msg::text)?;
-    fs::write_atomic(&profile::barter(&dir), &b).map_err(Msg::text)?;
+    fs::write_atomic(&path, &b).map_err(Msg::text)?;
     state.config.lock().barter = Some(barter.clone());
     web::emit(&app, "barter", barter);
     Ok(())
@@ -333,8 +349,11 @@ pub(crate) fn profile_changed(app: &AppHandle) {
         (s.known().then(|| s.dir().to_path_buf()), s.info())
     };
     if let Some(dir) = dir {
-        let path = profile::barter(&dir);
-        let barter: Option<BarterTrack> = crate::fs::read_json("barter", &path);
+        let barter = match fs::load_json::<BarterTrack>("barter", &profile::barter(&dir)) {
+            fs::Kept::Read(b) => Some(b),
+            // Nothing kept, set aside, or not opened (logged; `set_barter` does not write over it).
+            _ => None,
+        };
         st.config.lock().barter = barter.clone();
         web::emit(app, "barter", barter.unwrap_or_default());
     }
@@ -619,12 +638,18 @@ fn progress_now(state: State<'_, App>) -> Option<rules::ProgressNow> {
     let progress = state.engine.tracker.lock().progress.progress.clone();
     let now = rules::progress_now(&progress, &game.names, notify::unix_now());
     note_markers(&state, &now.unknown_markers);
+    let new = state.drift.lock().new_missions(&now.unknown_missions);
+    for key in new {
+        log::warn(format_args!(
+            "rules: mission {key} has no goal in the game data (not in it, or 0): shown as not known"
+        ));
+    }
     Some(now)
 }
 
 /// Logs the kinds of the game's markers left unknown in `unknown` not logged before this run.
 fn note_markers(state: &App, unknown: &std::collections::BTreeMap<String, u32>) {
-    let new = state.markers.lock().new_kinds(unknown);
+    let new = state.drift.lock().new_kinds(unknown);
     for (kind, n) in new {
         log::warn(format_args!(
             "rules: {n} of the game's markers of kind '{kind}' could not be filled in (a kind not known, or a word the game data lacks)"
@@ -878,10 +903,9 @@ fn place_spots(state: State<'_, App>) -> game::PlaceBook {
 /// Display names by table key, empty until read from the game client.
 #[tauri::command]
 fn game_names(state: State<'_, App>) -> Option<game::GameNames> {
-    state
-        .game
-        .get()
-        .map(|g| rules::shown_names(g.names.clone()))
+    let (names, unknown) = rules::shown_names(state.game.get()?.names.clone());
+    note_markers(&state, &unknown);
+    Some(names)
 }
 
 commands::commands! {
@@ -1197,6 +1221,7 @@ pub fn run() {
         );
         return;
     }
+    let debugging = debugging::guard();
     update::after_start();
     tauri::Builder::default()
         // One instance: a second one would capture and save the same fights again, and its WebView
@@ -1227,7 +1252,7 @@ pub fn run() {
         .register_uri_scheme_protocol("ext", |ctx, req| {
             ext::response(ctx.app_handle(), req.uri().path())
         })
-        .setup(|app| {
+        .setup(move |app| {
             // `--web on|off` and `--quit` are for an MMK already running; with none, there is nothing to do.
             let args: Vec<String> = std::env::args().collect();
             if web_arg(&args).is_some() || quit_arg(&args) {
@@ -1235,8 +1260,13 @@ pub fn run() {
             }
             let data_dir = data_dir(app.handle())?;
             log::init(&data_dir);
+            if let Some(line) = debugging::told(&debugging) {
+                log::warn(format_args!("{line}"));
+            }
             let config_path = data_dir.join("config.json");
-            let mut config = load_config(&config_path).clamped();
+            let kept = load_config(&config_path);
+            let config_unreadable = !kept.writable();
+            let mut config = kept.or_default().clamped();
             let new_key = config.web_key.is_empty();
             if new_key {
                 config.web_key = web::new_key();
@@ -1338,10 +1368,11 @@ pub fn run() {
                 icons,
                 config: Mutex::new(config),
                 config_path,
+                config_unreadable,
                 gpu,
                 replays: Default::default(),
                 ext_ui,
-                markers: Default::default(),
+                drift: Default::default(),
             };
             app.manage(st);
             // Only now: requests from pages left open (the app restarting) use the state above.
@@ -1446,15 +1477,41 @@ mod tests {
         tempfile::tempdir().unwrap()
     }
 
+    /// The settings as this build writes them read back; any other shape (a value missing, of another type, or
+    /// unknown) is set aside whole, not read in part (no settings from an older build are carried over: F24).
     #[test]
-    fn settings_that_cannot_be_read_keep_the_others() {
+    fn settings_read_back_whole_and_another_shape_is_set_aside() {
+        use crate::fs::Kept;
         let d = dir();
         let p = d.path().join("config.json");
-        std::fs::write(&p, r#"{"chartStep": 0.1, "webEnabled": true, "idleSecs": "long", "captureLimitBy": "weeks", "later": 1}"#).unwrap();
-        let c = load_config(&p);
-        assert_eq!(c.chart_step, 0.1);
-        assert!(c.web_enabled);
-        assert_eq!(c.idle_secs, Config::default().idle_secs);
+        let mine = Config {
+            chart_step: 0.1,
+            web_enabled: true,
+            close_action: CloseAction::Exit,
+            ..Config::default()
+        };
+        std::fs::write(&p, serde_json::to_vec(&mine).unwrap()).unwrap();
+        let Kept::Read(c) = load_config(&p) else {
+            panic!("not read")
+        };
+        assert_eq!(
+            serde_json::to_value(&c).unwrap(),
+            serde_json::to_value(&mine).unwrap()
+        );
+        for other in [
+            r#"{"chartStep": 0.1}"#.to_string(),
+            serde_json::to_string(&mine)
+                .unwrap()
+                .replace(r#""closeAction":"exit""#, r#""closeAction":"minimize""#),
+        ] {
+            std::fs::write(&p, &other).unwrap();
+            assert!(
+                matches!(load_config(&p), Kept::SetAside(Some(_))),
+                "{other}"
+            );
+            assert!(!p.exists());
+            std::fs::remove_file(d.path().join("config.json.bad")).unwrap();
+        }
     }
 
     #[test]
@@ -1469,30 +1526,13 @@ mod tests {
         let on = browser_args(base, true);
         assert!(!on.contains("gpu"), "{on}");
         assert!(on.contains("--disable-features=msWebOOUI"), "{on}");
-        // Older settings files: off.
-        let d = dir();
-        let p = d.path().join("config.json");
-        std::fs::write(&p, r#"{"chartStep": 0.1}"#).unwrap();
-        assert!(!load_config(&p).gpu_acceleration);
-        std::fs::write(&p, r#"{"gpuAcceleration": true}"#).unwrap();
-        assert!(load_config(&p).gpu_acceleration);
     }
 
     #[test]
     fn closing_the_window_keeps_mmk_in_the_tray_unless_set_otherwise() {
-        let d = dir();
-        let p = d.path().join("config.json");
-        // Older settings files: to the tray, the window shown at start.
-        std::fs::write(&p, r#"{"chartStep": 0.1}"#).unwrap();
-        let c = load_config(&p);
+        let c = Config::default();
         assert_eq!(c.close_action, CloseAction::Tray);
         assert!(!c.start_in_tray);
-        std::fs::write(&p, r#"{"closeAction": "exit", "startInTray": true}"#).unwrap();
-        let c = load_config(&p);
-        assert_eq!(c.close_action, CloseAction::Exit);
-        assert!(c.start_in_tray);
-        std::fs::write(&p, r#"{"closeAction": "minimize"}"#).unwrap();
-        assert_eq!(load_config(&p).close_action, CloseAction::Tray);
     }
 
     #[test]
@@ -1512,11 +1552,7 @@ mod tests {
             .display()
             .to_string();
         assert_eq!(c(&format!("  {abs} ")), abs);
-        // Older settings files: the data folder's.
-        let d = dir();
-        let p = d.path().join("config.json");
-        std::fs::write(&p, r#"{"saveCaptures": true}"#).unwrap();
-        assert_eq!(load_config(&p).capture_dir, "");
+        assert_eq!(Config::default().capture_dir, "");
     }
 
     #[test]
@@ -1525,14 +1561,17 @@ mod tests {
         let d = tmp.path().to_path_buf();
         let p = d.join("config.json");
         std::fs::write(&p, b"{\"chartStep\": 0.").unwrap();
-        assert_eq!(load_config(&p).chart_step, Config::default().chart_step);
+        assert!(matches!(
+            load_config(&p),
+            crate::fs::Kept::SetAside(Some(_))
+        ));
         assert_eq!(
             std::fs::read(d.join("config.json.bad")).unwrap(),
             b"{\"chartStep\": 0."
         );
-        assert_eq!(
-            load_config(&d.join("none.json")).chart_step,
-            Config::default().chart_step
-        );
+        assert!(matches!(
+            load_config(&d.join("none.json")),
+            crate::fs::Kept::Missing
+        ));
     }
 }

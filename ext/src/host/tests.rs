@@ -46,8 +46,27 @@ fn a_manifest_is_checked() {
             .unwrap_err()
             .contains("ui.entry")
     );
-    let abi = manifest("x").replace("\"ui\"", "\"backend\":\"b\",\"abi\":99,\"ui\"");
-    assert!(Manifest::parse(abi.as_bytes()).unwrap_err().contains("ABI"));
+    let with = |extra: &str| manifest("x").replace("\"ui\"", &format!("{extra}\"ui\""));
+    let parse = |extra: &str| Manifest::parse(with(extra).as_bytes());
+    assert!(
+        parse(r#""backend":"b","abi":99,"#)
+            .unwrap_err()
+            .contains("ABI 99")
+    );
+    assert_eq!(
+        parse(r#""backend":"b","#).unwrap_err(),
+        "a backend without the ABI it was built for"
+    );
+    assert_eq!(
+        parse(r#""abi":1,"#).unwrap_err(),
+        "an ABI without a backend"
+    );
+    let m = parse(&format!(r#""backend":"b","abi":{},"#, abi::VERSION)).unwrap();
+    assert_eq!(
+        (m.backend.as_deref(), m.abi),
+        (Some("b"), Some(abi::VERSION))
+    );
+    assert_eq!(Manifest::parse(manifest("x").as_bytes()).unwrap().abi, None);
 }
 
 #[test]

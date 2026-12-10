@@ -72,15 +72,22 @@ pub struct ActorView {
     pub share: f64,
     /// Seconds between this actor's first and last hit.
     pub active: f64,
+    /// Its skills by damage, the first [`MAX_SKILLS`].
     pub skills: Vec<SkillView>,
-    /// (entity id, damage, monster table key).
+    /// Skills past [`MAX_SKILLS`], not in `skills`.
+    pub skills_left_out: u32,
+    /// (entity id, damage, monster table key) by damage, the first [`MAX_TARGETS`].
     pub targets: Vec<(u64, u64, Option<u32>)>,
+    /// Targets past [`MAX_TARGETS`], not in `targets`.
+    pub targets_left_out: u32,
     /// Damage per `MeterView::step`; empty unless the actor is among the top ones charted (`chart`).
     pub timeline: Vec<u64>,
     /// (seconds since start, skill id) of each skill use; empty unless the timeline is sent.
     pub casts: Vec<(f64, u32)>,
+    /// Skill uses past what a fight keeps of an actor ([`crate::fight::MAX_CASTS`]), not in `casts`; 0 unless the
+    /// timeline is sent.
+    pub casts_left_out: u32,
     /// (hits, critical hits) per `MeterView::step`; our own character only.
-    #[serde(default)]
     pub hit_timeline: Vec<(u32, u32)>,
 }
 
@@ -108,9 +115,10 @@ pub struct MeterView {
     pub zone: Option<u32>,
     /// (seconds since start, monster table key) of each target broken.
     pub breaks: Vec<(f64, Option<u32>)>,
+    /// Breaks past what a fight keeps ([`crate::fight::MAX_BREAKS`]), not in `breaks`.
+    pub breaks_left_out: u32,
     /// The game hid the hit points of a target in this fight, so only our own numbers are known: `actors`
     /// holds only our character and its pets.
-    #[serde(default)]
     pub personal_only: bool,
 }
 
@@ -129,11 +137,9 @@ pub struct FightSummary {
     pub top_actor: Option<u64>,
     pub top_name: Option<String>,
     /// Name of our own character in the fight.
-    #[serde(default)]
     pub player: Option<String>,
     pub current: bool,
     /// See [`MeterView::personal_only`].
-    #[serde(default)]
     pub personal_only: bool,
 }
 
@@ -190,6 +196,7 @@ fn actor_view(
         })
         .collect();
     skills.sort_by(|x, y| y.total.cmp(&x.total));
+    let skills_left_out = skills.len().saturating_sub(MAX_SKILLS) as u32;
     skills.truncate(MAX_SKILLS);
     let mut targets: Vec<(u64, u64, Option<u32>)> = a
         .targets
@@ -197,6 +204,7 @@ fn actor_view(
         .map(|(k, v)| (*k, *v, r.npc_kinds.get(k).copied()))
         .collect();
     targets.sort_by(|x, y| y.1.cmp(&x.1));
+    let targets_left_out = targets.len().saturating_sub(MAX_TARGETS) as u32;
     targets.truncate(MAX_TARGETS);
     ActorView {
         id,
@@ -221,7 +229,9 @@ fn actor_view(
         },
         active: (a.last_ts - a.first_ts).max(0.0),
         skills,
+        skills_left_out,
         targets,
+        targets_left_out,
         timeline: timeline_ticks.map_or(vec![], |k| regroup(&a.timeline, k)),
         casts: match (with_timeline, m.start, m.casts.get(&id)) {
             (true, Some(start), Some(v)) => v
@@ -229,6 +239,10 @@ fn actor_view(
                 .map(|&(t, s)| ((((t - start) * 10.0).round() / 10.0).max(0.0), s))
                 .collect(),
             _ => vec![],
+        },
+        casts_left_out: match with_timeline {
+            true => m.casts_left_out.get(&id).copied().unwrap_or(0),
+            false => 0,
         },
         hit_timeline: match timeline_ticks {
             Some(k) if kind == Role::Me => regroup_hits(&a.hit_timeline, k),
@@ -347,7 +361,7 @@ pub fn shown_numbers(fights: &Fights, e: &Fight) -> Shown {
             .iter()
             .map(|(_, _, a)| a.last_ts)
             .fold(f64::MIN, f64::max),
-        breaks: e.breaks.len(),
+        breaks: e.breaks.len() + e.breaks_left_out.values().sum::<u32>() as usize,
     }
 }
 
@@ -374,6 +388,7 @@ pub fn cap_timelines(v: &mut MeterView, chart: usize) {
         .filter(|a| a.kind != Role::Me)
     {
         (a.timeline, a.casts, a.hit_timeline) = (vec![], vec![], vec![]);
+        a.casts_left_out = 0;
     }
 }
 
@@ -429,6 +444,12 @@ pub fn meter_view(fights: &Fights, e: &Fight, step: f64, chart: usize) -> MeterV
         .filter(|(_, t)| !ours.contains(t))
         .map(|&(s, t)| (s, r.npc_kinds.get(&t).copied()))
         .collect();
+    let breaks_left_out = m
+        .breaks_left_out
+        .iter()
+        .filter(|(t, _)| !ours.contains(t))
+        .map(|(_, n)| n)
+        .sum();
     MeterView {
         id,
         start: m.start.unwrap_or(0.0),
@@ -448,6 +469,7 @@ pub fn meter_view(fights: &Fights, e: &Fight, step: f64, chart: usize) -> MeterV
         actors,
         zone: e.zone,
         breaks,
+        breaks_left_out,
         personal_only: personal_only(r, m),
     }
 }
@@ -478,7 +500,7 @@ pub struct SkillSeries {
     /// (point index, damage, hits, critical hits), for points with hits only.
     pub points: Vec<(u32, u64, u32, u32)>,
     /// In a detail cut at a point ([`cut_detail`]): damage and hits of the points left out before it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub before: Option<(u64, u32)>,
 }
@@ -490,7 +512,7 @@ pub struct ActorSeries {
     pub id: u64,
     pub skills: Vec<SkillSeries>,
     /// Who it is, with its numbers (no timelines): also for those past the view's [`MAX_ACTORS`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub actor: Option<ActorView>,
 }
@@ -506,9 +528,12 @@ pub const MAX_DETAIL_ACTORS: usize = 200;
 pub struct TimelineDetail {
     /// Seconds per point.
     pub step: f64,
+    /// Our side by damage, the first [`MAX_DETAIL_ACTORS`].
     pub actors: Vec<ActorSeries>,
+    /// Actors past [`MAX_DETAIL_ACTORS`], not in `actors`.
+    pub actors_left_out: u32,
     /// Set when cut ([`cut_detail`]): the first point sent.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub from: Option<u32>,
 }
@@ -566,6 +591,7 @@ pub fn timeline_detail(fights: &Fights, e: &Fight, step: f64) -> TimelineDetail 
     TimelineDetail {
         step: (k as f64 * TICK * 10.0).round() / 10.0,
         actors,
+        actors_left_out: side.len().saturating_sub(MAX_DETAIL_ACTORS) as u32,
         from: None,
     }
 }
@@ -823,6 +849,7 @@ mod tests {
                     }],
                 })
                 .into(),
+            actors_left_out: 0,
             from: None,
         };
         cut_detail(&mut d, 2, &[1, 3]);
@@ -846,9 +873,64 @@ mod tests {
         let whole = serde_json::to_value(TimelineDetail {
             from: None,
             actors: vec![],
+            actors_left_out: 0,
             step: 1.0,
         })
         .unwrap();
         assert!(whole.get("from").is_none());
+    }
+
+    #[test]
+    fn what_a_view_leaves_out_is_counted() {
+        let mut f = Fights::new(20.0);
+        let mut actor = |id: u64, kind: Kind| {
+            f.event(&ev(E::Actor(v1::Actor {
+                id,
+                kind: kind as i32,
+                name: Some(format!("p{id}")),
+                ..Default::default()
+            })));
+        };
+        actor(1, Kind::Self_);
+        for id in 2..=(MAX_DETAIL_ACTORS as u64 + 3) {
+            actor(id, Kind::Player);
+        }
+        let (skills, targets) = (MAX_SKILLS as u32 + 2, MAX_TARGETS as u64 + 3);
+        let mut seq = 0;
+        let mut at = |f: &mut Fights, src: u64, skill: u32, dst: u64, amount: u64| {
+            seq += 1;
+            f.event(&ev(E::Hit(v1::Hit {
+                seq,
+                t: 0.1,
+                src,
+                dst: 1000 + dst,
+                skill,
+                amount,
+                ..Default::default()
+            })));
+        };
+        // Us: the most damage, with more skills and targets than a view lists.
+        for k in 0..skills.max(targets as u32) {
+            at(&mut f, 1, 1 + k % skills, k as u64 % targets, 1000);
+        }
+        for id in 2..=(MAX_DETAIL_ACTORS as u64 + 3) {
+            at(&mut f, id, 1, 0, 10);
+        }
+        // Breaks and our skill uses past what the fight keeps (one of the breaks on one of ours: not shown).
+        f.current.breaks_left_out = [(1000, 2), (2, 5)].into();
+        f.current.casts_left_out = [(1, 4), (3, 6)].into();
+        let v = meter_view(&f, &f.current, TICK, 1);
+        let me = &v.actors[0];
+        assert_eq!(me.kind, Role::Me);
+        assert_eq!((me.skills.len(), me.skills_left_out), (MAX_SKILLS, 2));
+        assert_eq!((me.targets.len(), me.targets_left_out), (MAX_TARGETS, 3));
+        assert_eq!(me.casts_left_out, 4);
+        // 3 is not charted: neither its uses nor what was left out of them are sent.
+        let p3 = v.actors.iter().find(|a| a.id == 3).unwrap();
+        assert_eq!((p3.casts.len(), p3.casts_left_out), (0, 0));
+        assert_eq!(v.breaks_left_out, 2);
+        assert_eq!(v.actors.len(), MAX_ACTORS);
+        let d = timeline_detail(&f, &f.current, TICK);
+        assert_eq!((d.actors.len(), d.actors_left_out), (MAX_DETAIL_ACTORS, 3));
     }
 }

@@ -1,6 +1,5 @@
 //! MMK's settings (`config.json`) and the UI's preferences kept with them.
 use crate::engine::Keep;
-use crate::log;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -11,7 +10,7 @@ pub const GAME_EXE: &str = "MabinogiMobile.exe";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct Config {
     /// The game's service followed: "auto" (the client running), "tw" or "jp" (`region`). Read at start; changing
     /// it starts MMK again.
@@ -89,7 +88,7 @@ pub struct Config {
 /// The barter shop stock page's own choices, kept here so every device shows the same (any viewer may change them).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct BarterTrack {
     /// Products followed, by key.
     pub tracked: Vec<u32>,
@@ -115,7 +114,7 @@ impl Default for BarterTrack {
 /// Display preferences. Kept here rather than in the window so web clients show the same.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct Prefs {
     pub show_pets: bool,
     pub smooth_secs: f64,
@@ -344,36 +343,11 @@ impl Config {
     }
 }
 
-/// The saved settings. A value that cannot be read (of another type, from another version) falls back
-/// to its default alone, keeping the others; a file that cannot be read at all is set aside as
-/// `config.json.bad` rather than written over.
-pub(crate) fn load_config(path: &Path) -> Config {
-    let Some(bytes) = crate::fs::read("config", path) else {
-        return Config::default();
-    };
-    let file = match serde_json::from_slice::<serde_json::Value>(&bytes) {
-        Ok(serde_json::Value::Object(m)) => m,
-        _ => {
-            crate::fs::set_aside(path, "config", &"not a JSON object");
-            return Config::default();
-        }
-    };
-    let serde_json::Value::Object(mut kept) = serde_json::to_value(Config::default()).unwrap()
-    else {
-        unreachable!()
-    };
-    for (k, v) in file {
-        let mut trial = kept.clone();
-        trial.insert(k.clone(), v.clone());
-        if serde_json::from_value::<Config>(serde_json::Value::Object(trial)).is_ok() {
-            kept.insert(k, v);
-        } else {
-            log::warn(format_args!(
-                "config: {k} could not be read, using its default"
-            ));
-        }
-    }
-    serde_json::from_value(serde_json::Value::Object(kept)).unwrap_or_default()
+/// The saved settings ([`crate::fs::load_json`]). A file that does not read as these settings (damaged, or of another
+/// build: a value missing, retyped or renamed) is set aside as `config.json.bad`, logged, and the defaults are used; one
+/// that cannot be opened is left as it is ([`crate::fs::Kept::Unreadable`]: not to be written over).
+pub(crate) fn load_config(path: &Path) -> crate::fs::Kept<Config> {
+    crate::fs::load_json("config", path)
 }
 
 #[cfg(test)]

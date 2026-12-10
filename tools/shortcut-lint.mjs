@@ -1,6 +1,8 @@
 // Checks the rules of the project's "no shortcut" standard that a machine can check. Run on a repository root:
 //   node tools/shortcut-lint.mjs [root]                 report every hit, exit 0 (warning mode)
 //   node tools/shortcut-lint.mjs [root] --strict        exit 1 when there is a hit
+//   Exit 2 when the script itself fails (a bad argument, git or a file it cannot read): never taken for "no hits" or
+//   for "hits" (a CI step checks for it apart from the hits it prints).
 //   node tools/shortcut-lint.mjs [root] --pr <base> --pr-body <file>
 //                                                       also the checks of a change: B6 (against the diff from <base>), P3 (the PR text)
 // Each hit prints `<rule> <path>:<line> <text>`. A hit is waived by a comment on its line or the line above:
@@ -14,6 +16,7 @@
 //   F24  serde(default) in non-test Rust (before release nothing reads an old file)
 //   B6   a new offset or opcode constant in the parsers without a drift counter in the same change
 //   P3   the PR text has no Verification section
+//   A2   (e2e) a Chinese or Japanese literal in a test that is part of a UI text (src/locales): find it by its key (e2e/text.ts)
 // Not covered here (not mechanical): D18 is `cargo check` (dead_code) and `vue-tsc --noUnusedLocals`, run by the CI.
 import { execFileSync } from 'node:child_process'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -233,11 +236,71 @@ function* walk(dir, root) {
   }
 }
 
+/** The UI's texts in the languages written in Chinese or Japanese (src/locales), as the e2e check reads them: the
+ * quoted value of each `'key': '…'` line. None where the repository has no locale files. */
+export function localeTexts(root) {
+  const out = []
+  for (const f of ['zh-TW.ts', 'ja.ts']) {
+    let text
+    try {
+      text = readFileSync(join(root, 'src', 'locales', f), 'utf8')
+    } catch (e) {
+      if (e.code === 'ENOENT') continue
+      throw e
+    }
+    for (const m of text.matchAll(/^\s*'[^']+':\s*(['"`])(.*)\1,?\s*$/gm)) out.push(m[2])
+  }
+  return out
+}
+
+/** A UI text cut at its `{name}`s (`{n|one|other}` too): the pieces written out. */
+export const textPieces = (t) => t.split(/\{\w+(?:\|[^}]*)?\}/)
+
+/** A literal cut where a test fills in a value (`${…}`, a number): its pieces that have Chinese or Japanese. */
+export const literalPieces = (lit) => lit.split(/\$\{[^}]*\}|[0-9]+(?:[.,][0-9]+)*/).filter((p) => CJK.test(p))
+
+/** Whether `lit` is part of one of the texts (`pieces`: each text's textPieces), values filled in or not. */
+export function partOfText(lit, pieces) {
+  const want = literalPieces(lit)
+  if (!want.length || want.join('').replace(/[^぀-ヿ㐀-䶿一-鿿豈-﫿ｦ-ﾟ]/g, '').length < 2) return false
+  return pieces.some((ps) => want.every((w) => ps.some((p) => p.includes(w))))
+}
+
+/**
+ * A2 in an e2e test: a string literal with Chinese or Japanese in it that is part of one of the UI's texts. Found by
+ * its text, a test breaks when the text is reworded, and passes on a text in another language that only looks
+ * alike; e2e/text.ts gives the text of a key. Names from the test data (made up, not UI texts) are not hits.
+ * A text's `{name}`s and a literal's `${…}` and numbers stand for whatever is filled in: the literal is cut there,
+ * and it is a hit when each piece with Chinese or Japanese in it is part of one piece of the same text (so
+ * `另有 3 次破防` and `另有 ${n} 次破防` are parts of `另有 {n} 次破防未標出`).
+ */
+export function checkE2eTexts(path, text, texts) {
+  if (!/(^|\/)e2e\//.test(path) || !isFront(path) || !texts.length) return []
+  const lines = text.split('\n')
+  const hits = []
+  const pieces = texts.map(textPieces)
+  frontCode(text)
+    .split('\n')
+    .forEach((cl, k) => {
+      for (const m of cl.matchAll(/(['"`])((?:\\.|(?!\1).)*)\1/g)) {
+        const lit = m[2]
+        if (lit.length < 2 || !CJK.test(lit) || !partOfText(lit, pieces)) continue
+        const waived = [lines[k], lines[k - 1]].some((l) => l && WAIVER.exec(l)?.[1] === 'A2')
+        hits.push({ rule: 'A2', path, line: k + 1, text: lines[k].trim().slice(0, 140), waived })
+        break
+      }
+    })
+  return hits
+}
+
 export function lintTree(root) {
   const out = []
+  const texts = localeTexts(root)
   for (const path of walk(root, root)) {
     if (!isRust(path) && !isFront(path)) continue
-    for (const h of lintFile(path, readFileSync(join(root, path), 'utf8'))) out.push({ ...h, path })
+    const text = readFileSync(join(root, path), 'utf8')
+    for (const h of lintFile(path, text)) out.push({ ...h, path })
+    out.push(...checkE2eTexts(path, text, texts))
   }
   return out
 }
@@ -260,14 +323,21 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith
     const i = args.indexOf(f)
     return i < 0 ? undefined : args[i + 1]
   }
-  const root = args.find((a, i) => !a.startsWith('--') && !['--pr', '--pr-body'].includes(args[i - 1])) ?? '.'
-  const hits = lintTree(root)
-  const base = flag('--pr')
-  if (base) {
-    const diff = execFileSync('git', ['-C', root, 'diff', '-U0', `${base}...HEAD`], { encoding: 'utf8', maxBuffer: 1 << 28 })
-    hits.push(...checkB6(diff))
+  let code
+  try {
+    const root = args.find((a, i) => !a.startsWith('--') && !['--pr', '--pr-body'].includes(args[i - 1])) ?? '.'
+    const hits = lintTree(root)
+    const base = flag('--pr')
+    if (base) {
+      const diff = execFileSync('git', ['-C', root, 'diff', '-U0', `${base}...HEAD`], { encoding: 'utf8', maxBuffer: 1 << 28 })
+      hits.push(...checkB6(diff))
+    }
+    const bodyFile = flag('--pr-body')
+    if (bodyFile !== undefined) hits.push(...checkP3(readFileSync(bodyFile, 'utf8')))
+    code = report(hits, args.includes('--strict'))
+  } catch (e) {
+    console.error(`shortcut-lint: failed: ${e?.stack ?? e}`)
+    code = 2
   }
-  const bodyFile = flag('--pr-body')
-  if (bodyFile !== undefined) hits.push(...checkP3(readFileSync(bodyFile, 'utf8')))
-  process.exit(report(hits, args.includes('--strict')))
+  process.exit(code)
 }

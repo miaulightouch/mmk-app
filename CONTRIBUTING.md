@@ -64,9 +64,10 @@ in git tags only.
 - **The contract** (`mmk-proto`, `CONTRACT_MAJOR.CONTRACT_MINOR` in `proto/src/lib.rs`): what is checked and what a
   minor version may change is at the top of `proto/proto/mmk.proto`.
 
-Format counters are plain integers, not SemVer, and only go up: `CODEC_VERSION`, `RULES_VERSION` (`meter/src/record.rs`;
-raise `RULES_VERSION` when the same events would give other numbers, so saved fights are worked out again),
-`CONTAINER_VERSION` (`src-tauri/src/history.rs`). While there is no stable release
+Format counters are plain integers, not SemVer, and only go up: `CODEC_VERSION` (`meter/src/record.rs`) and
+`CONTAINER_VERSION` (`src-tauri/src/history.rs`). A test next to each fails when the bytes it guards change, so a
+change of the format is not missed. `RULES_VERSION` is not a counter: `meter/build.rs` makes it from the code that turns
+records into numbers, and saved fights made by other code are worked out again. While there is no stable release
 these formats may break without a migration.
 
 ## Release
