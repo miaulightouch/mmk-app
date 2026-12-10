@@ -6,7 +6,7 @@
 // being used are marked in the uses column as set off by something else (passives, effects over time).
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import { computed } from 'vue'
-import IconImg from '@/components/IconImg.vue'
+import IconOrSlot from '@/components/IconOrSlot.vue'
 import type { SkillRow } from '@/lib/analysis'
 import { compact, fmt, pct } from '@/lib/format'
 import SkillMark from './SkillMark.vue'
@@ -71,7 +71,7 @@ const items = computed(() => {
               </PopoverRoot>
               <SkillMark v-else :keycap="r.slot" :color="r.color" />
               <!-- min-w: Safari leaves an image out of the column's width otherwise, and the name is cut by as much. -->
-              <IconImg :src="r.icon" shrink-0 size-4 min-w-4 rounded-full><i v-if="r.icon" shrink-0 size-4 min-w-4></i></IconImg>
+              <IconOrSlot :src="r.icon" shrink-0 size-4 min-w-4 rounded-full><i v-if="r.icon" shrink-0 size-4 min-w-4></i></IconOrSlot>
               <span max-w-28 truncate text-text class="@max-xs:max-w-20 @md:max-w-48" :title="r.name">{{ r.name }}</span>
             </span>
           </td>
