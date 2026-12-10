@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { defaultPicks, expand } from '@/lib/recipes'
+import { defaultPicks, expand, keptPicks, recipeId, recipeIndex } from '@/lib/recipes'
 import type { Recipe } from '@/types'
 
 const r = (amount: number, ...ing: [number, number][]): Recipe => ({
@@ -81,15 +81,46 @@ describe('expand', () => {
 })
 
 describe('defaultPicks', () => {
-  it('starts with the recipe of the fewest base materials, one with an unknown item last', () => {
+  it('starts with the recipe of the fewest base materials, then the first listed', () => {
     const recipes = { 10: [r(1, [20, 1], [21, 1], [22, 1]), r(1, [23, 2])], 11: [r(1, [30, 1]), r(1, [31, 1])] }
-    const picks = defaultPicks(recipes, (k) => k !== 30)
+    const picks = defaultPicks(recipes)
     expect(picks.get(10)).toBe(1)
-    expect(picks.get(11)).toBe(1)
+    expect(picks.get(11), 'a tie: the first').toBe(0)
   })
 
   it('counts through the layers', () => {
     const recipes = { 10: [r(1, [20, 1]), r(1, [21, 4])], 20: [r(1, [30, 9])] }
-    expect(defaultPicks(recipes, () => true).get(10)).toBe(1)
+    expect(defaultPicks(recipes).get(10)).toBe(1)
+  })
+
+  it('does not rank by names: a material with no name counts as any other', () => {
+    // 40 has no name in the client, 41 has one: the ranking only sees keys and amounts, so 1 of 40 is the fewer.
+    const recipes = { 10: [r(1, [40, 1]), r(1, [41, 50])] }
+    expect(defaultPicks(recipes).get(10)).toBe(0)
+    // The same with the two materials' keys swapped round.
+    expect(defaultPicks({ 10: [r(1, [41, 1]), r(1, [40, 50])] }).get(10)).toBe(0)
+  })
+})
+describe('recipe picks', () => {
+  const a = r(1, [20, 2], [21, 1])
+  const b = r(1, [22, 3])
+
+  it('tells a recipe by what it is, whatever the order of its materials or its place in the list', () => {
+    const a2: Recipe = { ...a, ingredients: [...a.ingredients].reverse() }
+    expect(recipeId(a2)).toBe(recipeId(a))
+    expect(recipeId(a)).not.toBe(recipeId(b))
+    expect(recipeId({ ...a, facility: 3 })).not.toBe(recipeId(a))
+    expect(recipeIndex({ 10: [a, b] }, 10, recipeId(b))).toBe(1)
+    expect(recipeIndex({ 10: [b, a] }, 10, recipeId(b)), 'the list reordered').toBe(0)
+  })
+
+  it('drops a pick the game data no longer has, so the item goes back to its default', () => {
+    const picks = { 10: recipeId(b), 11: recipeId(a) }
+    // 10's recipe b changed (takes 4 now); 11 is gone.
+    const kept = keptPicks({ 10: [a, r(1, [22, 4])] }, picks)
+    expect(kept).toEqual({})
+    expect(recipeIndex({ 10: [a, r(1, [22, 4])] }, 10, recipeId(b))).toBe(-1)
+    // Nothing stale: the same object back.
+    expect(keptPicks({ 10: [a, b], 11: [a] }, picks)).toBe(picks)
   })
 })
