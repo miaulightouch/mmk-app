@@ -1,5 +1,7 @@
 {
   "zh-TW": {
+    "common.countOf": "{name} ×{n}",
+    "common.nameUnknown": "（名稱未知）",
     "notice.altering.done": "加工完成：{item}",
     "notice.altering.place": "{who}・{facility}",
     "notice.altering.soon": "加工即將完成：{item}",
@@ -34,6 +36,8 @@
     "tray.show": "顯示視窗"
   },
   "ja": {
+    "common.countOf": "{name} ×{n}",
+    "common.nameUnknown": "（名称不明）",
     "notice.altering.done": "加工完了：{item}",
     "notice.altering.place": "{who}・{facility}",
     "notice.altering.soon": "まもなく加工完了：{item}",
@@ -68,6 +72,8 @@
     "tray.show": "ウィンドウを表示"
   },
   "en": {
+    "common.countOf": "{name} ×{n}",
+    "common.nameUnknown": "(name unknown)",
     "notice.altering.done": "Processing done: {item}",
     "notice.altering.place": "{who} · {facility}",
     "notice.altering.soon": "Processing almost done: {item}",
