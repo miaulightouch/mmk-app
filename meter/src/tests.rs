@@ -181,6 +181,69 @@ fn field_zones_count_nothing_unless_asked() {
     assert_eq!(f.current.total(), 10);
 }
 
+/// Fights in zone 7 from our hits at 0 and 1 s, another player's at 12 s, a monster's on us at 18 s, another
+/// player's at 30 s and ours at 35 and 36 s: (start, hits) of each, with zone 7 a field or not, ours known or not.
+fn split_by_whose_hits(field: bool, self_known: bool) -> Vec<(Option<f64>, u32)> {
+    let mine = |seq, t| hit(seq, t, 1, 9, 5, 10, 0);
+    let others = |seq, t| hit(seq, t, 2, 9, 5, 10, 0);
+    let mut f = Fights::new(20.0);
+    f.record_fields = true;
+    if field {
+        f.fields.insert(7);
+    }
+    run(&mut f, &[zone(0.0, 7)]);
+    if self_known {
+        run(
+            &mut f,
+            &[ev(Kind::Actor(actor(1, ActorKind::Self_, Some("me"))))],
+        );
+    }
+    run(&mut f, &[mine(1, 0.0), mine(2, 1.0), others(3, 12.0)]);
+    run(&mut f, &[hit(4, 18.0, 9, 1, 5, 10, 0)]);
+    if field && self_known {
+        // The idle time counts from our last hit.
+        assert_eq!(f.current.active, 1.0);
+    }
+    run(&mut f, &[others(5, 30.0), mine(6, 35.0), mine(7, 36.0)]);
+    f.all().map(|x| (x.start, x.hit_count())).collect()
+}
+
+#[test]
+fn in_a_field_only_our_own_hits_keep_a_fight_going() {
+    // 29 s after our last hit: the next hit, whoever's, starts a new fight.
+    assert_eq!(
+        split_by_whose_hits(true, true),
+        [(Some(0.0), 4), (Some(30.0), 3)]
+    );
+}
+
+#[test]
+fn elsewhere_or_while_ours_is_not_known_every_hit_keeps_a_fight_going() {
+    assert_eq!(split_by_whose_hits(false, true), [(Some(0.0), 7)]);
+    assert_eq!(split_by_whose_hits(true, false), [(Some(0.0), 7)]);
+}
+
+#[test]
+fn in_a_field_a_fight_is_over_the_idle_time_after_our_own_last_hit() {
+    let mut f = Fights::new(20.0);
+    f.record_fields = true;
+    f.fields.insert(7);
+    f.set_recording(true);
+    run(
+        &mut f,
+        &[
+            zone(0.0, 7),
+            ev(Kind::Actor(actor(1, ActorKind::Self_, Some("me")))),
+            hit(1, 0.0, 1, 9, 5, 10, 0),
+            hit(2, 2.0, 2, 9, 5, 10, 0),
+            hit(3, 15.0, 2, 9, 5, 10, 0),
+        ],
+    );
+    // One hit of ours, and 20 s since it, others still fighting: dropped.
+    assert!(f.close_idle(21.0));
+    assert!(f.current.is_empty() && f.done.is_empty());
+}
+
 #[test]
 fn a_zone_not_known_is_no_zone() {
     let mut f = Fights::new(20.0);

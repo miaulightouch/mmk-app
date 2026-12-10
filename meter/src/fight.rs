@@ -201,6 +201,8 @@ pub struct Fight {
     pub start: Option<f64>,
     /// Time of the last hit.
     pub last: f64,
+    /// Time of the last hit that keeps the fight going: the idle time counts from it (`Fights::keeps_going`).
+    pub active: f64,
     /// Targets broken, as (seconds since start, target entity): the first of the hits on a broken target
     /// after BREAK_GAP without one.
     pub breaks: Vec<(f64, u64)>,
