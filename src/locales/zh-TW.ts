@@ -19,6 +19,7 @@ const zhTW = {
   'altering.woodProcessing': '木材加工',
 
   // analysis
+  'analysis.actorsLeftOut': '另有 {n} 名未列出',
   'analysis.actual': '實際',
   'analysis.addToTrend': '{name} 畫進走勢圖',
   'analysis.analysis': '分析',
@@ -57,6 +58,7 @@ const zhTW = {
   'analysis.doubleHit': '追擊',
   'analysis.dpsTrend': 'DPS 走勢',
   'analysis.earth': '地',
+  'analysis.effectsLeftOut': '另有 {n} 個狀態效果未追蹤，之後的傷害推算不含它們',
   'analysis.enhance': '強化',
   'analysis.execute': '處決',
   'analysis.fire': '火',
@@ -69,6 +71,7 @@ const zhTW = {
   'analysis.hitDotsHint': '每個點是一擊，點一下看那一擊前後',
   'analysis.hitKindRates': '強擊 {a}・連擊 {b}・追擊 {c}',
   'analysis.hitRatesNote': '命中 {n}。強擊／連擊／追擊占本人命中（不含召喚物與NPC）',
+  'analysis.hitsLeftOut': '另有 {n} 擊未列出',
   'analysis.hitsN': '{n} 擊',
   'analysis.hitsTab': '單擊',
   'analysis.holy': '聖',
@@ -273,6 +276,8 @@ const zhTW = {
   // chart
   'chart.breakMark': '破',
   'chart.breakTime': '破防：{b}',
+  'chart.breaksLeftOut': '另有 {n} 次破防未標出',
+  'chart.castsLeftOut': '另有 {n} 次技能使用未標出',
   'chart.moreItems': '還有 {n} 項',
   'chart.moreSkills': '還有 {n} 招',
 
@@ -495,8 +500,10 @@ const zhTW = {
   'meter.rapidRate': '連擊率',
   'meter.resetHint': '點兩下還原',
   'meter.resizeHint': '拖曳調整高度，雙擊還原',
+  'meter.skillsLeftOut': '另有 {n} 個技能未列出',
   'meter.strongRate': '強擊率',
   'meter.switchBreakdown': '切換技能／目標明細',
+  'meter.targetsLeftOut': '另有 {n} 個目標未列出',
   'meter.teamSkillBreakdown': '全體技能明細',
   'meter.teamTargetBreakdown': '全體目標明細',
   'meter.uses': '次數',

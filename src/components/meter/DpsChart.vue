@@ -12,7 +12,7 @@ import { drawBreaks, drawLane, drawTicks, drawXLabels, drawYGrid, tickWidth } fr
 import { useCanvas } from '@/lib/chart/canvas'
 import { useTimeGestures } from '@/lib/chart/timeGestures'
 import { laneTip, type Tip } from '@/lib/chart/tip'
-import { compact, units } from '@/lib/format'
+import { compact, fmt, units } from '@/lib/format'
 import { at, scaleTop, skillUses, smooth, smoothPoints } from '@/lib/series'
 import { theme } from '@/lib/theme'
 import { SCALE, useChartViewStore } from '@/stores/chartView'
@@ -50,6 +50,9 @@ const lines = computed(() => {
       uses: skillUses(a.casts ?? [], names.skillName),
     }))
 })
+
+const breaksLeftOut = computed(() => meter.view?.breaksLeftOut ?? 0)
+const castsLeftOut = computed(() => lines.value.reduce((s, l) => s + l.a.castsLeftOut, 0))
 
 /** Point i of a line; past its data (a live fight's quiet seconds) the points are 0 damage, still averaged. */
 function valueAt(l: (typeof lines.value)[number], i: number, s: number) {
@@ -238,6 +241,16 @@ onBeforeUnmount(() => {
       <h2 class="card-title">DPS</h2>
       <span v-if="movable" class="hint">{{ t('meter.resetHint') }}</span>
     </div>
+    <!-- What the fight did not keep of the marks drawn (meter/src/fight.rs): a line of its own under the title, each
+         note whole. -->
+    <p v-if="breaksLeftOut || castsLeftOut" flex flex-wrap gap-x-3 px-3 class="hint">
+      <span v-if="breaksLeftOut" whitespace-nowrap data-left-out>{{
+        t('chart.breaksLeftOut', { n: fmt(breaksLeftOut) })
+      }}</span>
+      <span v-if="castsLeftOut" whitespace-nowrap data-left-out>{{
+        t('chart.castsLeftOut', { n: fmt(castsLeftOut) })
+      }}</span>
+    </p>
     <!-- The pointer is handled in src/lib/chart/timeGestures.ts. -->
     <div flex-1 relative min-h-0>
       <canvas
