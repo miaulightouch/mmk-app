@@ -14,8 +14,11 @@ export const useBarterStore = defineStore('barter', () => {
   const needOrder = usePersisted<string[]>('barter.needOrder', [])
   /** The materials are taken apart into base ones (kept on this device only). */
   const expand = usePersisted<boolean>('barter.expand', false)
-  /** For an item made more than one way: the recipe the player picked (index), by item key (this device only). */
-  const recipePick = usePersisted<Record<number, number>>('barter.recipePick', {})
+  /**
+   * For an item made more than one way: the recipe the player picked, as its `recipeId` (what it takes and where it is
+   * made, not its place in the list), by item key (this device only). One that no longer matches is dropped.
+   */
+  const recipePick = usePersisted<Record<number, string>>('barter.recipeChoice', {})
 
   const track = (): BarterTrack => ({
     tracked: tracked.value,
