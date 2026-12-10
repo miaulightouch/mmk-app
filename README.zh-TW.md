@@ -16,7 +16,7 @@ Windows，並安裝 [Npcap](https://npcap.com/)。從 [releases](../../releases)
 
 ## 遠端檢視
 
-設定 → 遠端檢視 → 開啟「啟用遠端檢視」（Windows 防火牆詢問時請允許），再用手機開啟連結：在「用手機開啟」對話框掃 QR code，
+設定 → 遠端檢視 → 開啟「啟用遠端檢視」（Windows 防火牆詢問時請允許），再用手機開啟連結：在「用行動裝置開啟」對話框掃 QR code，
 或從系統匣選單取得。連結帶有存取密鑰，拿到的人都能檢視，請只在信任的網路使用。手機要保持螢幕常亮需要 HTTPS：在電腦與手機安裝
 [Tailscale](https://tailscale.com)，並在其管理後台 DNS 頁開啟 *HTTPS Certificates*，MMK 就會提供 `https://<機器>.<tailnet>.ts.net`。
 「加入主畫面」可全螢幕開啟。檢視端為唯讀。`MMK.exe --web on|off`、`MMK.exe --quit` 可從命令列控制執行中的 MMK。

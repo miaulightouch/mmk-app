@@ -19,7 +19,7 @@ network adapter in Settings → Capture.
 ## Remote view
 
 Settings → Remote view → turn on "Enable remote view" (allow Windows Firewall when asked), then open the link on your phone: scan the
-QR code in the "Open on phone" dialog, or use the tray menu. The link carries an access key; anyone with it can view, so use it
+QR code in the "Open on mobile device" dialog, or use the tray menu. The link carries an access key; anyone with it can view, so use it
 only on networks you trust. For HTTPS, which a phone needs to keep its screen on, install [Tailscale](https://tailscale.com)
 on the PC and the phone and enable *HTTPS Certificates* on the DNS page of its admin console; MMK then serves
 `https://<machine>.<tailnet>.ts.net`. "Add to Home Screen" opens it full-screen. The viewer is read-only.
