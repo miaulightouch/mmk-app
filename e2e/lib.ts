@@ -123,7 +123,7 @@ export async function open(
     region?: 'tw' | 'jp'
     /** The host reads the game's traffic and does not know whose account it is. */
     unidentified?: boolean
-    /** The game data says some tables' rows' opening times were not read (GameData.unread_start_rows). */
+    /** The game data says some entries' opening times were not read (GameData.unread_start_rows). */
     unreadStart?: boolean
   } = {},
 ) {

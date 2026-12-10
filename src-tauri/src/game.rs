@@ -89,13 +89,21 @@ const DYE_UNKNOWN: &str = "dye-unknown.json";
 /// icons not copied yet).
 pub fn dye_unknown_icons(dir: &Path) -> Vec<String> {
     let path = icon_dir(dir).join(DYE_UNKNOWN);
-    let Ok(b) = std::fs::read(&path) else {
-        return Vec::new();
-    };
-    serde_json::from_slice(&b).unwrap_or_else(|e| {
+    read_dye_unknown(&path).unwrap_or_else(|e| {
         crate::log::warn(format_args!("icons: {}: {e}", path.display()));
         Vec::new()
     })
+}
+
+/// The list written by `extract_icons`. Not there yet (icons not extracted) is an empty list; any other read or
+/// parse failure is an error, so the caller logs it instead of passing it off as "no dyed icons".
+fn read_dye_unknown(path: &Path) -> Result<Vec<String>, String> {
+    let b = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.to_string()),
+    };
+    serde_json::from_slice(&b).map_err(|e| e.to_string())
 }
 
 /// Copy the client's icons into the cache unless they are current (the core reads them all once: tens of
@@ -326,8 +334,9 @@ pub struct GameNames {
     pub recipes: HashMap<u32, Vec<Recipe>>,
     /// Gems and runes (`Gear.socketKeys`, `Gear.runeKey`, `SocketableStock.key`) by key.
     pub socketables: HashMap<u32, Socketable>,
-    /// The client's tables whose rows' start times (when they open) were not all read, by table name: how many rows
-    /// (`GameData.unread_start_rows`). An official build left those rows out, a local build kept them.
+    /// The kinds of game data whose entries' start times (when they open) were not all read, by kind
+    /// (`GameData.unread_start_rows`: `raid_schedule`, `shop_product`, …): how many. An official build left those
+    /// entries out, a local build kept them.
     pub unread_start_rows: HashMap<String, u32>,
 }
 
@@ -1183,6 +1192,26 @@ pub(crate) fn icon_response(path: &str) -> tauri::http::Response<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_dye_unknown_list_is_empty_only_when_it_was_never_written() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("dye-unknown.json");
+        assert_eq!(read_dye_unknown(&path), Ok(Vec::new()));
+        std::fs::write(&path, br#"["a","b"]"#).unwrap();
+        assert_eq!(
+            read_dye_unknown(&path),
+            Ok(vec!["a".to_string(), "b".to_string()])
+        );
+        std::fs::write(&path, b"not json").unwrap();
+        assert!(read_dye_unknown(&path).is_err());
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(
+            read_dye_unknown(&path).is_err(),
+            "a folder in its place is a read error, not an empty list"
+        );
+    }
 
     #[test]
     fn the_cache_holds_while_the_version_does() {

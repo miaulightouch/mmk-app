@@ -15,6 +15,19 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
+/// `path` if nothing is there, else the first of `path.2`, `path.3` … that is free: a name that takes no file's place.
+pub fn unused(path: &Path) -> Option<std::path::PathBuf> {
+    (1..10_000u32)
+        .map(|n| {
+            let mut p = path.as_os_str().to_owned();
+            if n > 1 {
+                p.push(format!(".{n}"));
+            }
+            std::path::PathBuf::from(p)
+        })
+        .find(|p| !p.exists())
+}
+
 /// Keep a file whose content could not be read beside it as `<name>.bad` (`<name>.bad.2`, `.3` … when one is there
 /// already: none is replaced), so what is written next does not take its place unseen; both the reason and the
 /// outcome are logged (`what` says whose file it is). Returns where it went, if it was moved.
@@ -23,15 +36,9 @@ pub fn set_aside(
     what: &str,
     why: &dyn std::fmt::Display,
 ) -> Option<std::path::PathBuf> {
-    let named = |n: u32| {
-        let mut bad = path.as_os_str().to_owned();
-        bad.push(".bad");
-        if n > 1 {
-            bad.push(format!(".{n}"));
-        }
-        std::path::PathBuf::from(bad)
-    };
-    let Some(bad) = (1..10_000).map(named).find(|b| !b.exists()) else {
+    let mut bad = path.as_os_str().to_owned();
+    bad.push(".bad");
+    let Some(bad) = unused(Path::new(&bad)) else {
         crate::log::warn(format_args!(
             "{what}: {}: {why}; not set aside: too many kept already",
             path.display()
