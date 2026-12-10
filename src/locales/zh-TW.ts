@@ -468,6 +468,7 @@ const zhTW = {
   'meter.clearFilterTitle': '移除過濾，顯示全體',
   'meter.damageRanking': '輸出排行',
   'meter.doubleRate': '追擊率',
+  'meter.doubleRateNote': '以命中旗標 DoubleHit 計算；它是否就是遊戲的追擊，尚待角色畫面對照確認。',
   'meter.fightTime': '戰鬥時間',
   'meter.markSelf': '標記為自己',
   'meter.ownerSkills': '{name} 的技能明細',

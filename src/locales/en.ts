@@ -472,6 +472,7 @@ export default {
   'meter.clearFilterTitle': 'Remove the filter and show the whole team',
   'meter.damageRanking': 'Damage ranking',
   'meter.doubleRate': 'Double hit rate',
+  'meter.doubleRateNote': 'Counted from the DoubleHit hit flag; whether that is the game\'s double hit is not yet checked against the character screen.',
   'meter.fightTime': 'Fight time',
   'meter.markSelf': 'Mark as you',
   'meter.ownerSkills': '{name}’s skill breakdown',
