@@ -236,6 +236,7 @@ const zhTW = {
   'character.gemRune': '寶石／符文 {key}',
   'character.gloves': '手套',
   'character.head': '頭部',
+  'character.listSep': '、',
   'character.nameUnknown': '（還不知道名字）',
   'character.necklace': '項鍊',
   'character.noBetterGem': '背包裡的寶石沒有比現在更好的換法。',

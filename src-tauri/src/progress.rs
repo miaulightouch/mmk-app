@@ -158,7 +158,6 @@ pub struct SocketableStockState {
     pub key: u32,
     pub count: u32,
     /// What this one gives, its own rolls counted (gems of one key with other rolls are other stocks).
-    #[serde(default)]
     pub effects: Vec<GearEffect>,
 }
 

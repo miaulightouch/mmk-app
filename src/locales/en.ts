@@ -238,6 +238,7 @@ export default {
   'character.gemRune': 'Gem/rune {key}',
   'character.gloves': 'Gloves',
   'character.head': 'Head',
+  'character.listSep': ', ',
   'character.nameUnknown': '(name not known yet)',
   'character.necklace': 'Necklace',
   'character.noBetterGem': 'Nothing in the bag beats what is set now.',

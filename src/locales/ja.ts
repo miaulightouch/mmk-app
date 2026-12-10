@@ -237,6 +237,7 @@ export default {
   'character.gemRune': '宝石／ルーン {key}',
   'character.gloves': '手袋',
   'character.head': '頭',
+  'character.listSep': '、',
   'character.nameUnknown': '（名前はまだ不明）',
   'character.necklace': 'ネックレス',
   'character.noBetterGem': 'バッグの宝石に今より良い組み合わせはありません。',
