@@ -773,8 +773,8 @@ pub fn ranking(v: &mmk_meter::view::MeterView, rows: usize, pets: bool, own: &[S
 pub fn meter(app: &AppHandle, v: &mmk_meter::view::MeterView) {
     let (on, rows, pets, own) = {
         let st = app.state::<App>();
+        let p = st.prefs.lock().clone().unwrap_or_default();
         let c = st.config.lock();
-        let p = c.prefs.clone().unwrap_or_default();
         (
             c.overlay.meter.on,
             c.overlay.meter.rows as usize,
