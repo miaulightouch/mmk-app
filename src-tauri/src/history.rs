@@ -54,7 +54,7 @@ pub struct Meta {
     /// Version of MMK that made it.
     pub app: String,
     /// `mmk_meter::record::RULES_VERSION` of that version.
-    pub rules: u32,
+    pub rules: u64,
     pub id: u32,
     /// Unix seconds of the first hit.
     pub start: f64,
@@ -81,7 +81,7 @@ struct Saved {
     summary: FightSummary,
     /// Codec and rules versions it was made with, its number of events and size.
     codec: u16,
-    rules: u32,
+    rules: u64,
     events: u32,
     bytes: u64,
 }
@@ -516,7 +516,7 @@ impl History {
             }
         }
         h.prune();
-        if h.saved.lock().iter().any(|s| s.rules < RULES_VERSION) {
+        if h.saved.lock().iter().any(|s| s.rules != RULES_VERSION) {
             let h = h.clone();
             std::thread::spawn(move || h.recount());
         }
@@ -560,27 +560,32 @@ impl History {
         }
     }
 
-    /// Work out the summaries of fights saved by earlier rules again.
+    /// Work out the summaries of fights saved by other rules again. One that does not read is left as it was, logged.
     fn recount(&self) {
         let old: Vec<(u32, String)> = self
             .saved
             .lock()
             .iter()
-            .filter(|s| s.rules < RULES_VERSION)
+            .filter(|s| s.rules != RULES_VERSION)
             .map(|s| (s.summary.id, s.file.clone()))
             .collect();
         let mut done = 0;
         for (id, file) in old {
             // Read only: a fight that does not read stays as it is (logged), and keeps its summary.
             let path = self.dir.join(&file);
-            let Some(p) = crate::fs::read("history", &path).and_then(|b| {
-                parse(&b)
-                    .map_err(|e| crate::log::warn(format_args!("history: {}: {e}", path.display())))
-                    .ok()
-            }) else {
+            let Some(b) = crate::fs::read("history", &path) else {
                 continue;
             };
-            let Ok(e) = replay(&p) else { continue };
+            let e = match parse(&b).and_then(|p| replay(&p)) {
+                Ok(e) => e,
+                Err(e) => {
+                    crate::log::warn(format_args!(
+                        "history: {}: not worked out again by the current rules: {e}",
+                        path.display()
+                    ));
+                    continue;
+                }
+            };
             let summary = summary_of(&e, &e.current);
             let mut saved = self.saved.lock();
             if let Some(s) = saved
@@ -1491,6 +1496,73 @@ mod tests {
         assert!(!files(&dir).iter().any(|f| f.ends_with("_1.mmkr")));
     }
 
+    /// What a record file is made of, around its metadata and summary: a change of it (or of `Meta` or `FightSummary`)
+    /// fails here, to be looked at. A changed layout needs a new `CONTAINER_VERSION`; a field more or less in the
+    /// metadata or the summary does not (the bytes below are set to the new ones).
+    #[test]
+    fn a_change_of_the_file_layout_needs_a_new_container_version() {
+        let meta = Meta {
+            app: "1".into(),
+            rules: 2,
+            id: 3,
+            start: 4.0,
+            zone: Some(5),
+            idle: 6.0,
+            record_fields: true,
+            anonymized: false,
+            region: "tw".into(),
+        };
+        let summary = FightSummary {
+            id: 3,
+            start: 4.0,
+            duration: 7.0,
+            total: 8,
+            hits: 9,
+            actors: 1,
+            zone: Some(5),
+            top_actor: None,
+            top_name: None,
+            player: None,
+            current: false,
+            personal_only: false,
+        };
+        let mut b = header(&meta, 2, b"ss");
+        b.extend(block(b"ee", 1, false));
+        b.extend(trailer(&summary, 1));
+        let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
+        assert_eq!(
+            (CONTAINER_VERSION, hex.as_str()),
+            (1, LAYOUT),
+            "see this test's doc"
+        );
+        let p = parse(&b).unwrap();
+        assert_eq!(
+            (
+                p.snapshot.as_slice(),
+                p.events.as_slice(),
+                p.count,
+                p.damaged
+            ),
+            (&b"ss"[..], &b"ee"[..], 1, false)
+        );
+    }
+    const LAYOUT: &str = concat!(
+        "4d4d4b520100020071000000", // MMKR, container 1, codec 2, metadata length
+        "7b22617070223a2231222c2272756c6573223a322c226964223a332c227374617274223a342e302c227a6f6e65223a35", // metadata JSON
+        "2c2269646c65223a362e302c227265636f72644669656c6473223a747275652c22616e6f6e796d697a6564223a66616c",
+        "73652c22726567696f6e223a227477227d",
+        "020000007373",               // snapshot length, snapshot
+        "7d809ae2",                   // header CRC
+        "020000000001000000ee066273", // block: length, flag (raw), count, CRC
+        "6565",                       // events
+        "ffffffff9c000000",           // trailer: marker, summary length
+        "7b226964223a332c227374617274223a342e302c226475726174696f6e223a372e302c22746f74616c223a382c226869", // summary JSON
+        "7473223a392c226163746f7273223a312c227a6f6e65223a352c22746f704163746f72223a6e756c6c2c22746f704e61",
+        "6d65223a6e756c6c2c22706c61796572223a6e756c6c2c2263757272656e74223a66616c73652c22706572736f6e616c",
+        "4f6e6c79223a66616c73657d",
+        "010000004d4d4b45dbf07f89", // count, MMKE, trailer CRC
+    );
+
     #[test]
     fn files_made_to_unpack_without_end_are_cut_short() {
         let meta = Meta {
@@ -1608,7 +1680,7 @@ mod tests {
             [(1, 10), (2, 5)]
         );
         assert!(dir.join(INDEX).exists() && dir.join("1_99.json.zlib").exists());
-        // Saved by earlier rules: worked out again.
+        // Saved by other rules: worked out again.
         drop(again);
         let mut index: Vec<Saved> =
             serde_json::from_slice(&std::fs::read(dir.join(INDEX)).unwrap()).unwrap();

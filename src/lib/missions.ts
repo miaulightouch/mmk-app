@@ -1,7 +1,7 @@
-// Daily and weekly missions as they stand now: past their reset time the game has started them over, whatever was
-// last heard.
+// Daily and weekly missions as the page shows them: as they stand now by the game's rules (src-tauri/src/rules.rs,
+// `MissionList`), with their names.
 import { t as text } from '@/lib/i18n'
-import type { CharacterProgress, MembershipState, MissionInfo, MissionState } from '@/types'
+import type { MissionInfo, MissionList } from '@/types'
 
 export type Kind = 'daily' | 'weekly'
 
@@ -10,7 +10,8 @@ export interface MissionRow {
   title: string
   description: string
   count: number
-  goal: number
+  /** The count it takes; null when the game data does not give it. */
+  goal: number | null
   /** Reached its goal. */
   done: boolean
   /** Its reward was taken. */
@@ -21,7 +22,7 @@ export interface MissionRow {
   locked: boolean
 }
 
-export interface MissionList {
+export interface MissionView {
   rows: MissionRow[]
   /** When they start over next (Unix seconds; 0: not known). */
   reset: number
@@ -33,65 +34,32 @@ export interface MissionList {
 
 const DAY = 86400
 
-/** The account's memberships as last told by any of its characters (they are the account's), or null if none has
- * told them. */
-export function accountMemberships(chars: CharacterProgress[]): MembershipState[] | null {
-  const told = chars.map((c) => c.records).filter((r) => r != null)
-  if (!told.length) return null
-  return told.reduce((a, b) => (b.updated > a.updated ? b : a)).memberships
-}
-
-export interface ListOptions {
-  /** Leave out the missions that need a membership. */
-  noMembership?: boolean
-  /** The account's memberships (null: not known). */
-  memberships?: MembershipState[] | null
-}
-
-/** The list of `kind` for `c` as it stands at `now` (Unix seconds). */
-export function missionList(
-  c: CharacterProgress,
-  kind: Kind,
+/** `list` with the missions' names; `noMembership`: leave out the missions that need a membership. */
+export function missionView(
+  list: MissionList,
   names: Record<number, MissionInfo>,
-  now: number,
-  { noMembership = false, memberships = null }: ListOptions = {},
-): MissionList {
-  const has = (key: number) => !memberships || memberships.some((m) => m.key === key && m.expire > now)
-  const list: MissionState[] = kind === 'daily' ? c.daily : c.weekly
-  const told = kind === 'daily' ? c.dailyReset : c.weeklyReset
-  const stale = told > 0 && now >= told
-  // The next one after `now`: resets come a day (a week) apart.
-  const period = kind === 'daily' ? DAY : 7 * DAY
-  const reset = told > 0 && stale ? told + Math.ceil((now - told + 1) / period) * period : told
-  // A mission not open now (one taking another's place) the game does not show, though the server tells of it.
-  const open = (k: number) => {
-    const n = names[k]
-    return !n || ((!n.start || n.start <= now) && (!n.end || now < n.end))
-  }
-  const rows = list
-    .filter((m) => open(m.key))
+  noMembership = false,
+): MissionView {
+  const rows = list.rows
     .map((m) => {
       const n = names[m.key]
-      const goal = Math.max(n?.goal ?? 1, 1)
-      const count = stale ? 0 : Math.min(m.count, goal)
-      const rewarded = !stale && m.rewarded
       return {
         key: m.key,
         title: n?.title || text('progress.missionN', { n: m.key }),
         description: n?.description ?? '',
-        count,
-        goal,
-        done: count >= goal,
-        rewarded,
-        membership: n?.membership ? n.membershipName || text('progress.member') : '',
-        locked: !!n?.membership && !has(n.membership),
+        count: m.count,
+        goal: m.goal,
+        done: m.done,
+        rewarded: m.rewarded,
+        membership: m.membership ? n?.membershipName || text('progress.member') : '',
+        locked: m.locked,
       }
     })
     .filter((r) => !(noMembership && r.membership))
   return {
     rows,
-    reset,
-    stale,
+    reset: list.reset,
+    stale: list.stale,
     done: rows.filter((r) => r.done).length,
     rewarded: rows.filter((r) => r.rewarded).length,
   }

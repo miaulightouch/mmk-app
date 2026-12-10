@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { byRegion, moveRegion, moveShop, nextReset, shopStock, sortShops } from '@/lib/barter'
+import { byRegion, moveRegion, moveShop, needs, shopView, sortShops } from '@/lib/barter'
 import type { BarterProduct, BarterShop } from '@/types'
 
 const DAY = 86400
@@ -30,58 +30,26 @@ const shop = (cycle: 'daily' | 'weekly', products: BarterProduct[]): BarterShop 
   npcIcon: '',
   products,
 })
-const now = 100 * DAY + 3600
-const told = (barter: { product: number; lastBuy: number; count: number }[]) => ({
-  dailyReset: 101 * DAY,
-  weeklyReset: 105 * DAY,
-  records: { barter } as never,
-})
-
-describe('nextReset', () => {
-  it('is the one told when it is coming, else the next one it leads to', () => {
-    expect(nextReset(200, 100, 150)).toBe(200)
-    expect(nextReset(100, 100, 250)).toBe(300)
-    expect(nextReset(0, 100, 250)).toBe(0)
-  })
-})
-
-describe('shopStock', () => {
-  it('counts an account product by the character that bought it last, a character product by its own', () => {
-    const s = shop('daily', [product(1, 5, { scope: 'account' }), product(2, 5)])
-    const a = told([
-      { product: 1, lastBuy: 100 * DAY + 10, count: 2 },
-      { product: 2, lastBuy: 100 * DAY + 10, count: 2 },
+describe('shopView', () => {
+  // What is left, as the app works it out (src-tauri/src/rules.rs, where the rules are tested).
+  const s = shop('daily', [product(1, 5, { scope: 'account' }), product(2, 5), product(3, 0)])
+  const stock = { shop: 1, rows: [{ key: 1, left: 1 }, { key: 2, left: null }, { key: 3, left: 1 }], reset: 101 * DAY }
+  it("puts each product's name and price beside what is left, keeping to those asked for", () => {
+    const v = shopView(stock, s, new Set([1, 2]))
+    expect(v.rows.map((x) => [x.key, x.item, x.limit, x.left, x.scope])).toEqual([
+      [1, 'i1', 5, 1, 'account'],
+      [2, 'i2', 5, null, 'character'],
     ])
-    const b = told([
-      { product: 1, lastBuy: 100 * DAY + 500, count: 4 },
-      { product: 2, lastBuy: 100 * DAY + 500, count: 4 },
-    ])
-    expect(shopStock(a, s, now, undefined, [a, b]).rows.map((x) => x.left)).toEqual([1, 3])
-    // Alone, as before.
-    expect(shopStock(a, s, now).rows.map((x) => x.left)).toEqual([3, 3])
+    expect(v.reset).toBe(101 * DAY)
+    expect(shopView(stock, s).rows.map((x) => x.key)).toEqual([1, 2, 3])
   })
-  it('counts only what was bought in this cycle', () => {
-    const s = shop('daily', [product(1, 2), product(2, 1), product(3, 0)])
-    const r = shopStock(
-      told([
-        { product: 1, lastBuy: 100 * DAY + 10, count: 1 },
-        { product: 2, lastBuy: 99 * DAY, count: 1 },
-      ]),
-      s,
-      now,
-    )
-    expect(r.rows.map((x) => x.left)).toEqual([1, 1, 1])
-    expect(r.reset).toBe(101 * DAY)
+  it('leaves out a product the shop does not hold', () => {
+    expect(shopView({ ...stock, rows: [{ key: 9, left: 1 }] }, s).rows).toEqual([])
   })
-  it('uses the weekly reset for a weekly shop, and leaves out products not on sale', () => {
-    const s = shop('weekly', [product(1, 1), product(2, 1, { end: 5 }), product(3, 1, { start: now + 10 })])
-    const r = shopStock(told([{ product: 1, lastBuy: 99 * DAY, count: 1 }]), s, now, new Set([1, 2, 3]))
-    expect(r.rows.map((x) => [x.key, x.left])).toEqual([[1, 0]])
-    expect(r.reset).toBe(105 * DAY)
-  })
-  it('keeps to the products asked for', () => {
-    const s = shop('daily', [product(1, 1), product(2, 1)])
-    expect(shopStock(told([]), s, now, new Set([2])).rows.map((x) => x.key)).toEqual([2])
+  it('needs, for one whose amount left is not known, all it can be bought', () => {
+    const paid = shop('daily', [product(2, 5, { price: 3, priceKey: 7 })])
+    const v = shopView({ shop: 1, rows: [{ key: 2, left: null }], reset: 0 }, paid)
+    expect(needs([v], null).map((n) => [n.key, n.need])).toEqual([[7, 15]])
   })
 })
 

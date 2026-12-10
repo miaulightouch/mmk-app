@@ -1174,9 +1174,12 @@ mod tests {
             share: 0.0,
             active: 0.0,
             skills: vec![],
+            skills_left_out: 0,
             targets: vec![],
+            targets_left_out: 0,
             timeline: vec![],
             casts: vec![],
+            casts_left_out: 0,
             hit_timeline: vec![],
         }
     }
@@ -1197,6 +1200,7 @@ mod tests {
             actors,
             zone: None,
             breaks: vec![],
+            breaks_left_out: 0,
             personal_only: false,
         }
     }
