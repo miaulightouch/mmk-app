@@ -813,19 +813,22 @@ fn tailscale_installed() -> bool {
 /// Where the NPCs who give part-time jobs and the moon gates they name stand: those the core ships with and those the
 /// app has seen (places.rs). Asked for again as more are seen.
 #[tauri::command]
-fn place_spots(state: State<'_, App>) -> std::collections::HashMap<String, game::PlaceSpot> {
+fn place_spots(state: State<'_, App>) -> game::PlaceBook {
     let shipped = state
         .game
         .get()
         .map(|g| g.names.place_spots.clone())
         .unwrap_or_default();
-    state
-        .engine
-        .tracker
-        .lock()
-        .character
-        .places
-        .merged(&shipped)
+    let t = state.engine.tracker.lock();
+    let b = &t.character;
+    let at = match (b.now.zone, b.at) {
+        (Some(zone), Some((x, y))) => Some(game::PlaceSpot { zone, x, y }),
+        _ => None,
+    };
+    game::PlaceBook {
+        spots: b.places.merged(&shipped),
+        at,
+    }
 }
 
 /// Display names by table key, empty until read from the game client.
