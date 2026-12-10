@@ -347,10 +347,20 @@ export type HitCalc = {
    */
   variance: number
   /**
-   * Known gaps, in words.
+   * Known gaps.
    */
-  missing: Array<string>
+  missing: Array<CalcGap>
 }
+
+/**
+ * A known gap in a hit's working out. The UI says it in its language (`analysis.gap*`); only the core's own notes
+ * come as text.
+ */
+export type CalcGap =
+  | { kind: 'manyCoefs' }
+  | { kind: 'gradeNotInTable'; grade: number }
+  | { kind: 'gradeUnknown' }
+  | { kind: 'note'; note: string }
 
 export type CalcStep = {
   kind: StepKind

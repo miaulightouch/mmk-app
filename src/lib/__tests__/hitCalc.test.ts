@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { rollPct, triggerName, withinRoll } from '@/lib/hitCalc'
+import { gapText, rollPct, triggerName, withinRoll } from '@/lib/hitCalc'
+import { t } from '@/lib/i18n'
 
 describe('triggerName', () => {
   it('names the skill when it differs from the effect', () => {
@@ -37,5 +38,16 @@ describe('withinRoll', () => {
   it('words the roll as a percentage', () => {
     expect(rollPct(0.05)).toBe('5%')
     expect(rollPct(0.075)).toBe('7.5%')
+  })
+})
+
+describe('a hit calc gap in words', () => {
+  it('says our own gaps in the UI language and the core notes as given', () => {
+    expect(gapText({ kind: 'manyCoefs' })).toBe(t('analysis.gapManyCoefs'))
+    expect(gapText({ kind: 'gradeUnknown' })).toBe(t('analysis.gapGradeUnknown'))
+    const g = gapText({ kind: 'gradeNotInTable', grade: 5 })
+    expect(g).toContain('5')
+    expect(g).not.toContain('{g}')
+    expect(gapText({ kind: 'note', note: 'from the core' })).toBe('from the core')
   })
 })

@@ -7,7 +7,7 @@
 import { computed, ref } from 'vue'
 import IconOrSlot from '@/components/IconOrSlot.vue'
 import { compact, fmt } from '@/lib/format'
-import { STEP_NAME, STEP_NOTE, multiplies, pct, rollPct, times, triggerName, withinRoll, type HitCalc } from '@/lib/hitCalc'
+import { STEP_NAME, STEP_NOTE, gapText, multiplies, pct, rollPct, times, triggerName, withinRoll, type HitCalc } from '@/lib/hitCalc'
 import { useNamesStore } from '@/stores/names'
 import { t } from '@/lib/i18n'
 import type { CalcSource } from '@/types'
@@ -101,7 +101,7 @@ const iconColumn = computed(() => props.calc.steps.some((s) => s.sources.some((x
       </li>
     </ol>
     <ul v-if="calc.missing.length" font-sans text-xs text-muted flex flex-col>
-      <li v-for="(m, i) in calc.missing" :key="i">{{ t('analysis.unresolved', { m }) }}</li>
+      <li v-for="(m, i) in calc.missing" :key="i">{{ t('analysis.unresolved', { m: gapText(m) }) }}</li>
     </ul>
   </section>
 </template>
