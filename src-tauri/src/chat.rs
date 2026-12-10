@@ -149,13 +149,13 @@ fn file(dir: &Path, guild: u64) -> PathBuf {
 impl ChatBook {
     /// The lines kept in `dir` (a service's data folder), by the time they were said. A line a guild's file and
     /// guild 0's both have is the guild's; one it cannot read is left out.
-    pub fn load(dir: &Path) -> Self {
-        let b = Self::load_files(dir);
-        b.compact_unknown(dir);
+    pub fn load(dir: &Path, found: &crate::fs::Found) -> Self {
+        let b = Self::load_files(dir, found);
+        b.compact_unknown(dir, found);
         b
     }
 
-    fn load_files(dir: &Path) -> Self {
+    fn load_files(dir: &Path, found: &crate::fs::Found) -> Self {
         let mut b = Self::default();
         let Some(rd) = crate::fs::read_dir("chat", &dir.join("guild-chat")) else {
             return b;
@@ -173,9 +173,11 @@ impl ChatBook {
         // Guilds first, then the lines told with none.
         files.sort_by_key(|(g, _)| (*g == 0, *g));
         for (guild, path) in files {
-            let Some(text) =
-                crate::fs::read_with("chat", &path, |b| std::str::from_utf8(b).map(str::to_owned))
-            else {
+            // One that is not text is set aside (logged): what comes next is kept in a new file, not after it.
+            let Some(text) = crate::fs::load_with("chat", &path, found, |b| {
+                std::str::from_utf8(b).map(str::to_owned)
+            })
+            .read() else {
                 continue;
             };
             let log = b.guilds.entry(guild).or_default();
@@ -334,11 +336,12 @@ impl ChatBook {
 impl ChatBook {
     /// Keep in guild 0's file only the lines kept under no other guild: those moved to a guild (given theirs later, or
     /// told again with it) leave it, and the file with them when none is left.
-    fn compact_unknown(&self, dir: &Path) {
+    fn compact_unknown(&self, dir: &Path, found: &crate::fs::Found) {
         let path = file(dir, 0);
-        let Some(text) =
-            crate::fs::read_with("chat", &path, |b| std::str::from_utf8(b).map(str::to_owned))
-        else {
+        let Some(text) = crate::fs::load_with("chat", &path, found, |b| {
+            std::str::from_utf8(b).map(str::to_owned)
+        })
+        .read() else {
             return;
         };
         let keep: BTreeSet<&str> = self
@@ -419,6 +422,7 @@ pub fn guilds_of(
     book: &ChatBook,
     regions: &[&str],
     dir_of: impl Fn(&str) -> Option<PathBuf>,
+    found: &crate::fs::Found,
 ) -> ChatGuilds {
     let regions = regions
         .iter()
@@ -427,7 +431,7 @@ pub fn guilds_of(
                 book.guilds()
             } else {
                 dir_of(r)
-                    .map(|d| ChatBook::load(&d).guilds())
+                    .map(|d| ChatBook::load(&d, found).guilds())
                     .unwrap_or_default()
             };
             (*r == active || !guilds.is_empty()).then(|| ChatRegion {
@@ -586,7 +590,7 @@ mod tests {
             .unwrap()
             .write_all(b"not json\n")
             .unwrap();
-        let mut again = ChatBook::load(&dir);
+        let mut again = ChatBook::load(&dir, &crate::fs::Found::default());
         let q = ChatQuery {
             guild: Some("7".into()),
             ..Default::default()
@@ -622,7 +626,7 @@ mod tests {
         std::fs::write(file(&dir, 0), body).unwrap();
         // "3" moves to guild 7: guild 0's file is rewritten, and the unreadable line stays in it.
         append(&dir, 7, Some("甲會"), &[line("3", 3_000)]).unwrap();
-        ChatBook::load(&dir);
+        ChatBook::load(&dir, &crate::fs::Found::default());
         let left = std::fs::read_to_string(file(&dir, 0)).unwrap();
         assert_eq!(left.lines().collect::<Vec<_>>(), vec![bad]);
         let _ = std::fs::remove_dir_all(dir);
@@ -640,7 +644,7 @@ mod tests {
         };
         append(&dir, 0, None, &[line("3", 3_000), line("11", 11_000)]).unwrap();
         append(&dir, 7, Some("甲會"), &[line("3", 3_000)]).unwrap();
-        let b = ChatBook::load(&dir);
+        let b = ChatBook::load(&dir, &crate::fs::Found::default());
         let q = |g: &str| {
             ids(&b.query(&ChatQuery {
                 guild: Some(g.into()),
@@ -663,7 +667,7 @@ mod tests {
         );
         // None left: no file.
         append(&dir, 7, None, &[line("11", 11_000)]).unwrap();
-        let b = ChatBook::load(&dir);
+        let b = ChatBook::load(&dir, &crate::fs::Found::default());
         assert!(
             !file(&dir, 0).exists()
                 && b.query(&ChatQuery {

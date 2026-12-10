@@ -389,6 +389,11 @@ export default {
   // err
   'err.capture.noNic': 'No network adapter selected',
   'err.config.accountUnknown': 'The game account is not known yet: set it once the account is recognised',
+  'err.config.unreadable': 'The settings file could not be opened when MMK started, so it is not written over: close what holds it and start MMK again',
+  'err.kept.setAside': '{file} did not read when MMK opened it (damaged, or of another build): it was kept aside as {aside}, and MMK goes on without it',
+  'err.kept.notSetAside': '{file} did not read and could not be kept aside, so MMK leaves it as it is and does not write over it: look at it and the copies beside it',
+  'err.kept.unreadable': '{file} is there but could not be opened, so MMK does not write over it: close what holds it and start MMK again',
+  'err.barter.unreadable': 'The barter list of this account could not be opened, so it is not written over: close what holds it and try again',
   'err.core.manifestInvalid': 'The core manifest is malformed',
   'err.core.missing': 'An internet connection is needed to get the core',
   'err.dev.replayNeedsDir':
@@ -495,6 +500,7 @@ export default {
   'meter.clearFilterTitle': 'Remove the filter and show the whole team',
   'meter.damageRanking': 'Damage ranking',
   'meter.doubleRate': 'Double hit rate',
+  'meter.immuneHitsNote': 'Attacks on an immune target count as hits of 0 damage, in this rate too. That the game counts them as hits is inferred.',
   'meter.doubleRateNote': 'Counted from the DoubleHit hit flag. Double hit points go with its rate, but the game\'s double hit numbers are not yet matched to it hit by hit, so this is inferred.',
   'meter.fightTime': 'Fight time',
   'meter.markSelf': 'Mark as you',
@@ -563,6 +569,7 @@ export default {
   'notify.hoursAgo': '{n} h ago',
   'notify.justNow': 'just now',
   'notify.minutesAgo': '{n} min ago',
+  'notify.notDeliveredTo': 'Not delivered: {channels}',
   'notify.quietSuffix': ' (quiet hours)',
   'notify.settings': 'Settings',
   'notify.unreadTitle': 'Notifications ({n} unread)',

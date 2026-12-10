@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { setLangPref } from '@/lib/i18n'
-import { ago, clockOf, minutesOf, popsUp, unreadCount, upcomingAt, withNotice } from '@/lib/notify'
+import { ago, channelNames, clockOf, minutesOf, popsUp, unreadCount, upcomingAt, withNotice } from '@/lib/notify'
 import type { Notification } from '@/types'
 
 const n = (id: number, over: Partial<Notification> = {}): Notification => ({
@@ -12,6 +12,7 @@ const n = (id: number, over: Partial<Notification> = {}): Notification => ({
   body: 'b',
   quiet: false,
   channels: ['app', 'remote'],
+  failed: [],
   ...over,
 })
 
@@ -62,5 +63,13 @@ describe('notify', () => {
     expect(clockOf(8 * 60 + 5)).toBe('08:05')
     expect(minutesOf('07:30', 0)).toBe(450)
     expect(minutesOf('', 99)).toBe(99)
+  })
+})
+
+describe('channelNames', () => {
+  beforeEach(() => setLangPref('zh-TW'))
+  it('names each channel as the settings do, in a list', () => {
+    expect(channelNames(['push', 'native'])).toBe('手機推播、Windows 通知')
+    expect(channelNames([])).toBe('')
   })
 })

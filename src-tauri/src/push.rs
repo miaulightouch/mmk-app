@@ -7,7 +7,7 @@
 //! it can send to that phone).
 
 use crate::msg::Msg;
-use crate::notify::{Channel, Device, Notice, Sink};
+use crate::notify::{Channel, Device, Notice, Sink, Undelivered};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use parking_lot::Mutex;
@@ -93,7 +93,6 @@ fn host_ok(host: &str) -> bool {
 }
 
 #[derive(Default, Serialize, Deserialize)]
-#[serde(default)]
 struct File {
     /// The host's signing key (PKCS#8, base64url).
     vapid: String,
@@ -119,6 +118,9 @@ pub struct Push {
     /// The public key (uncompressed): what a browser subscribes against (`applicationServerKey`).
     public: Vec<u8>,
     file: Mutex<File>,
+    /// `path` was there but could not be opened: it is not written over this run (its key and subscriptions would be
+    /// lost). Pushes go with a key of this run only.
+    unreadable: bool,
 }
 
 fn new_pkcs8(rng: &SystemRandom) -> Vec<u8> {
@@ -132,10 +134,14 @@ fn pair_of(pkcs8: &[u8], rng: &SystemRandom) -> Option<ecdsa::EcdsaKeyPair> {
 }
 
 impl Push {
-    /// Read `path`; with no usable key there, make one (the subscriptions made against another key are of no use).
-    pub fn load(path: PathBuf) -> Self {
+    /// Read `path` ([`crate::fs::load_json`]: one that does not read is set aside, one that cannot be opened is left as
+    /// it is and not written over); with no usable key there, make one (the subscriptions made against another key are
+    /// of no use).
+    pub fn load(path: PathBuf, found: &crate::fs::Found) -> Self {
         let rng = SystemRandom::new();
-        let mut file: File = crate::fs::read_json("push", &path).unwrap_or_default();
+        let kept = crate::fs::load_json::<File>("push", &path, found);
+        let unreadable = !kept.writable();
+        let mut file = kept.or_default();
         let mut made = false;
         let pair = B64
             .decode(&file.vapid)
@@ -154,6 +160,7 @@ impl Push {
             pair,
             public,
             file: Mutex::new(file),
+            unreadable,
         };
         if made {
             push.save(&push.file.lock());
@@ -162,9 +169,18 @@ impl Push {
     }
 
     fn save(&self, f: &File) {
-        let Ok(b) = serde_json::to_vec(f) else { return };
-        if let Err(e) = crate::fs::write_atomic(&self.path, &b) {
-            crate::log::warn(format_args!("push: {e}"));
+        if self.unreadable {
+            crate::log::warn(format_args!(
+                "push: {} could not be opened at start; not written over",
+                self.path.display()
+            ));
+            return;
+        }
+        if let Err(e) = serde_json::to_vec(f)
+            .map_err(std::io::Error::other)
+            .and_then(|b| crate::fs::write_atomic(&self.path, &b))
+        {
+            crate::log::warn(format_args!("push: {}: {e}", self.path.display()));
         }
     }
 
@@ -403,41 +419,66 @@ fn message_of(shown: &serde_json::Value, tag: &str, test: bool) -> String {
 pub struct WebPush(pub AppHandle);
 
 impl Sink for WebPush {
-    fn deliver(&self, n: &Notice, _devices: &HashMap<String, Device>) {
+    fn channel(&self) -> Channel {
+        Channel::Push
+    }
+
+    /// To every phone subscribed (or only those of `targets`, the subscriptions not reached before), one after
+    /// another: the notices' own thread waits for the services (`Notifier::tick` runs on a thread of its own). A phone
+    /// the service says is gone is forgotten, not failed.
+    fn deliver(
+        &self,
+        n: &Notice,
+        _devices: &HashMap<String, Device>,
+        targets: Option<&[String]>,
+    ) -> Result<(), Undelivered> {
         if n.quiet || !n.channels.contains(&Channel::Push) {
-            return;
+            return Ok(());
         }
-        let Some(push) = self.0.try_state::<Push>() else {
-            return;
-        };
-        let subs = push.subs();
-        if subs.is_empty() {
-            return;
-        }
-        let (app, notice) = (self.0.clone(), n.clone());
-        // Off this thread: a service may be slow, and the others should not wait for it.
-        std::thread::spawn(move || deliver_to(&app, subs, &notice));
+        let push = self
+            .0
+            .try_state::<Push>()
+            .ok_or_else(|| Undelivered::whole("push not ready"))?;
+        let subs: Vec<_> = push
+            .subs()
+            .into_iter()
+            .filter(|(id, _)| targets.is_none_or(|t| t.contains(id)))
+            .collect();
+        deliver_to(&self.0, &push, subs, n)
     }
 }
 
-fn deliver_to(app: &AppHandle, subs: Vec<(String, Subscription)>, n: &Notice) {
-    let Some(push) = app.try_state::<Push>() else {
-        return;
-    };
-    let Ok(json) = serde_json::to_string(n) else {
-        return;
-    };
+fn deliver_to(
+    app: &AppHandle,
+    push: &Push,
+    subs: Vec<(String, Subscription)>,
+    n: &Notice,
+) -> Result<(), Undelivered> {
+    if subs.is_empty() {
+        return Ok(());
+    }
+    let json = serde_json::to_string(n).map_err(Undelivered::whole)?;
     let agent = agent();
     let now = crate::notify::unix_now() as u64;
+    let mut failed = Undelivered {
+        targets: vec![],
+        why: String::new(),
+    };
     for (id, sub) in subs {
         // The phone's own language, as it is now.
-        let Ok(shown) =
-            serde_json::from_str::<serde_json::Value>(&crate::notice_for(app, Some(&id), &json))
-        else {
-            continue;
+        let message = match serde_json::from_str::<serde_json::Value>(&crate::notice_for(
+            app,
+            Some(&id),
+            &json,
+        )) {
+            Ok(shown) => message_of(&shown, &format!("mmk-{}", n.id), n.id == 0),
+            Err(e) => {
+                failed.targets.push(id);
+                failed.why = e.to_string();
+                continue;
+            }
         };
-        let message = message_of(&shown, &format!("mmk-{}", n.id), n.id == 0);
-        match send(&push, &agent, &sub, message.as_bytes(), now) {
+        match send(push, &agent, &sub, message.as_bytes(), now) {
             Sent::Done => {}
             Sent::Gone => {
                 crate::log::info(format_args!(
@@ -446,8 +487,16 @@ fn deliver_to(app: &AppHandle, subs: Vec<(String, Subscription)>, n: &Notice) {
                 ));
                 push.unsubscribe(&id);
             }
-            Sent::Failed(e) => crate::log::warn(format_args!("push: to {}: {e}", sub.service())),
+            Sent::Failed(e) => {
+                failed.why = format!("to {}: {e}", sub.service());
+                failed.targets.push(id);
+            }
         }
+    }
+    if failed.targets.is_empty() {
+        Ok(())
+    } else {
+        Err(failed)
     }
 }
 
@@ -470,6 +519,8 @@ pub fn try_device(app: &AppHandle, id: &str) -> Result<(), Msg> {
         subject: crate::notify::Subject::Test,
         quiet: false,
         channels: vec![Channel::Push],
+        until: crate::notify::unix_now(),
+        failed: vec![],
     };
     let json = serde_json::to_string(&n).map_err(Msg::text)?;
     let shown: serde_json::Value =
@@ -713,7 +764,7 @@ mod tests {
     fn the_key_and_subscriptions_are_kept_and_a_lost_key_drops_them() {
         let path = temp("keep");
         let phone = Phone::new();
-        let a = Push::load(path.clone());
+        let a = Push::load(path.clone(), &crate::fs::Found::default());
         assert!(a.subscribe(
             "phone-1",
             phone.subscription("https://web.push.apple.com/abc"),
@@ -727,11 +778,16 @@ mod tests {
         assert!(a.status("phone-1").subscribed);
         assert!(!a.status("phone-2").subscribed);
         // Read again: the same key, the same subscription.
-        let b = Push::load(path.clone());
+        let b = Push::load(path.clone(), &crate::fs::Found::default());
         assert_eq!(b.key(), a.key());
         assert_eq!(b.status("phone-1").devices, 1);
         b.unsubscribe("phone-1");
-        assert_eq!(Push::load(path.clone()).status("phone-1").devices, 0);
+        assert_eq!(
+            Push::load(path.clone(), &crate::fs::Found::default())
+                .status("phone-1")
+                .devices,
+            0
+        );
         // The key is not in the text a log would hold, and a damaged key makes a new one (and forgets the phones).
         b.subscribe(
             "phone-1",
@@ -739,9 +795,51 @@ mod tests {
             7.0,
         );
         std::fs::write(&path, br#"{"vapid":"damaged","subs":{}}"#).unwrap();
-        let c = Push::load(path.clone());
+        let c = Push::load(path.clone(), &crate::fs::Found::default());
         assert_ne!(c.key(), a.key());
         assert_eq!(c.status("phone-1").devices, 0);
+        std::fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_file_that_does_not_read_is_set_aside_and_one_that_cannot_be_opened_is_not_written_over() {
+        let path = temp("unread");
+        // Of another shape: set aside whole (its key and phones kept there), a new key made and kept.
+        std::fs::write(&path, br#"{"vapid":"k"}"#).unwrap();
+        let a = Push::load(path.clone(), &crate::fs::Found::default());
+        let bad = path.with_file_name("push.json.bad");
+        assert_eq!(std::fs::read(&bad).unwrap(), br#"{"vapid":"k"}"#);
+        assert_eq!(
+            Push::load(path.clone(), &crate::fs::Found::default()).key(),
+            a.key()
+        );
+        // Cannot be opened (a folder in its place): left as it is, though a key is made for this run.
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let b = Push::load(path.clone(), &crate::fs::Found::default());
+        assert!(b.subscribe(
+            "phone-1",
+            Phone::new().subscription("https://web.push.apple.com/abc"),
+            5.0
+        ));
+        assert!(path.is_dir());
+        std::fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    /// One that does not read and cannot be set aside keeps its key and phones in place: a new key is made for this
+    /// run only, and nothing is written over it (#173 review G1).
+    #[test]
+    fn one_that_cannot_be_set_aside_is_not_written_over() {
+        let path = temp("unmovable");
+        std::fs::write(&path, br#"{"vapid":"k"}"#).unwrap();
+        crate::fs::take_every_aside_name(&path);
+        let push = Push::load(path.clone(), &crate::fs::Found::default());
+        assert!(push.subscribe(
+            "phone-1",
+            Phone::new().subscription("https://web.push.apple.com/abc"),
+            5.0
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), br#"{"vapid":"k"}"#);
         std::fs::remove_dir_all(path.parent().unwrap()).ok();
     }
 
@@ -788,7 +886,7 @@ mod tests {
     #[test]
     fn a_message_goes_to_the_service_signed_and_encrypted_and_a_gone_phone_is_told() {
         let path = temp("send");
-        let push = Push::load(path.clone());
+        let push = Push::load(path.clone(), &crate::fs::Found::default());
         let public = push.public.clone();
         let mut phone = Phone::new();
         let (url, got) = fake_service(201);

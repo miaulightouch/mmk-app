@@ -105,6 +105,18 @@ test('a capture problem is shown in the bar, with its reason', async ({ page }) 
   await expect(page.locator('footer.statusbar')).toContainText('CPU')
 })
 
+// Kept files found not to read before the window was open are asked for when it starts (lib/events.ts): no event
+// of them reached the page, and they are still shown.
+test('a kept file found not to read before the window opened is shown in the bar', async ({ page }) => {
+  await page.addInitScript(() => {
+    ;(window as unknown as { __fixtureKept: unknown[] }).__fixtureKept = [
+      { where: 'kept:config.json', message: { key: 'err.kept.setAside', params: { file: 'config.json', aside: 'config.json.bad' } } },
+    ]
+  })
+  await open(page, { fights: [BOSS] })
+  await expect(page.locator('[data-problem]')).toContainText(L('err.kept.setAside', { file: 'config.json', aside: 'config.json.bad' }))
+})
+
 test('kinds of message moved by a game update are shown in the bar, with how many', async ({ page }) => {
   await open(page, { fights: [BOSS], drift: true })
   const warn = page.locator('footer.statusbar [data-warning]')

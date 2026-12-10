@@ -388,6 +388,11 @@ export default {
   // err
   'err.capture.noNic': 'ネットワークアダプターが選択されていません',
   'err.config.accountUnknown': 'どのゲームアカウントかまだ分かりません。アカウントが分かってから設定してください',
+  'err.config.unreadable': 'MMK の起動時に設定ファイルを開けなかったため、上書きしません。ファイルを使っているものを閉じて MMK を再起動してください',
+  'err.kept.setAside': 'MMK が {file} を読めませんでした（破損、または別のビルドのもの）。{aside} として残し、それなしで続けます',
+  'err.kept.notSetAside': '{file} を読めず、別名で残すこともできなかったため、MMK はそのままにして上書きしません。このファイルと横にある控えを確認してください',
+  'err.kept.unreadable': '{file} はありますが開けないため、MMK は上書きしません。ファイルを使っているものを閉じて MMK を再起動してください',
+  'err.barter.unreadable': 'このアカウントの物々交換リストを開けなかったため、上書きしません。ファイルを使っているものを閉じてからもう一度試してください',
   'err.core.manifestInvalid': 'core マニフェストの形式が正しくありません',
   'err.core.missing': 'コアの取得にはネット接続が必要です',
   'err.dev.replayNeedsDir':
@@ -494,6 +499,7 @@ export default {
   'meter.clearFilterTitle': '絞り込みを解除して全体を表示',
   'meter.damageRanking': 'ダメージランキング',
   'meter.doubleRate': 'ダブルヒット率',
+  'meter.immuneHitsNote': '無敵の対象への攻撃は 0 ダメージの一撃として数え、この率にも含む。ゲームが一撃と数えているかは推定。',
   'meter.doubleRateNote': 'DoubleHit フラグで集計。ダブルヒットのポイントとその率は相関するが、画面のダブルヒット数値とは一撃ずつ未照合のため推定。',
   'meter.fightTime': '戦闘時間',
   'meter.markSelf': '自分としてマーク',
@@ -562,6 +568,7 @@ export default {
   'notify.hoursAgo': '{n} 時間前',
   'notify.justNow': 'たった今',
   'notify.minutesAgo': '{n} 分前',
+  'notify.notDeliveredTo': '未配信：{channels}',
   'notify.quietSuffix': '（おやすみ時間）',
   'notify.settings': '通知設定',
   'notify.unreadTitle': '通知（未読 {n} 件）',

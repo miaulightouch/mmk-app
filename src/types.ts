@@ -988,6 +988,10 @@ export type Notification = {
    * Where it pops up (none for one to come).
    */
   channels: Array<Channel>
+  /**
+   * Where it could not be delivered (being tried again, or given up).
+   */
+  failed: Array<Channel>
 }
 
 /**
@@ -2467,7 +2471,7 @@ export type Character = {
  * What the last look for an update found. Kept here, so a window made again (from the tray) shows it
  * without looking again.
  */
-export type UpdateState = {
+export type UpdaterState = {
   /**
    * A newer version on offer.
    */
@@ -2652,6 +2656,7 @@ export type Command =
   | 'game_names'
   | 'place_spots'
   | 'icons_ready'
+  | 'kept_problems'
   | 'dye_unknown_icons'
   | 'progress'
   | 'progress_now'
