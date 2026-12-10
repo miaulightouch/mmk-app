@@ -24,8 +24,13 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
         .tempfile_in(dir)?;
     tmp.write_all(data)?;
     tmp.as_file().sync_all()?;
-    // On failure the temporary file is removed as the error is dropped.
-    tmp.persist(path).map(drop).map_err(|e| e.error)
+    // Closed before the move, and moved with std's rename rather than tempfile's persist: on Windows both start with
+    // MoveFileEx, which is refused (access denied) while the file is open elsewhere, e.g. read by another thread or
+    // being replaced by another writer; std's rename then replaces it with POSIX semantics (FileRenameInfoEx), which
+    // open handles that allow deletion do not stop. Kept first: on Windows it was made with the temporary attribute,
+    // which would go with it (tempfile's persist clears it the same way).
+    let tmp = tmp.into_temp_path().keep().map_err(|e| e.error)?;
+    std::fs::rename(&tmp, path).inspect_err(|_| remove("write", &tmp, false))
 }
 
 /// `r`'s value; its error, if any, logged with `path` (`what` says whose file it is). For a write whose failure the
