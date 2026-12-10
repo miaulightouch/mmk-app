@@ -23,9 +23,10 @@ export function report(where: string, opts: { show?: boolean } = {}): (e: unknow
   }
 }
 
-/** A failure the backend tells (`problem` event): kept for the status bar like a shown `report`. */
+/** A failure the backend tells (`problem` event; `where` is an `err.…` key): kept for the status bar like a shown
+ * `report`. Told again while it lasts, it stays one entry (the newest), so it does not push the others out. */
 export function showProblem(p: { where: string; message: string }) {
-  problems.value = [...problems.value, { ...p, at: Date.now() }].slice(-KEEP)
+  problems.value = [...problems.value.filter((x) => x.where !== p.where), { ...p, at: Date.now() }].slice(-KEEP)
 }
 
 export function dismissProblems() {

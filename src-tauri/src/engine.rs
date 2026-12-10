@@ -756,8 +756,12 @@ impl Ctx {
                                 &self.app,
                                 "problem",
                                 crate::web::Problem {
-                                    r#where: "progressUnreadable".into(),
-                                    message: path.display().to_string(),
+                                    r#where: "err.progress.unreadable".into(),
+                                    // The file's name only: the path holds the Windows user name, and web clients get it too.
+                                    message: path
+                                        .file_name()
+                                        .map(|n| n.to_string_lossy().into_owned())
+                                        .unwrap_or_default(),
                                 },
                             ),
                         }

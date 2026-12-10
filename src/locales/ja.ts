@@ -377,6 +377,7 @@ export default {
   'err.extra.manifestInvalid': 'extra-latest.json の形式が正しくありません',
   'err.fight.noHitData': 'ヒットごとのデータは戦闘の保存後に利用できます',
   'err.fight.notFound': 'この戦闘の記録が見つかりません',
+  'err.progress.unreadable': '進捗ファイルを開けません。開けるようになるまで書き込まず、開けたらその間の分をまとめて保存します',
   'err.push.badDevice': '端末 ID が正しくありません',
   'err.push.badSubscription': 'このプッシュ通知の登録は使えません',
   'err.push.expired': 'スマホのプッシュ通知が無効になりました。もう一度有効にしてください',
