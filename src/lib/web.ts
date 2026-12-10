@@ -119,6 +119,11 @@ export function createWeb(): Backend {
       fire('names', null)
       if (await invoke<boolean>('icons_ready')) fire('icons', null)
       fire('progress', await invoke('progress'))
+      // Our character, the settings (a page on another device may have changed them) and the guild chat heard while
+      // away: their events were sent to no one.
+      fire('character', await invoke('character'))
+      fire('config', null)
+      fire('guild-chat-missed', null)
       // Notices sent while away.
       fire('notices', null)
       const history = await invoke<{ id: number; current: boolean }[]>('fights')

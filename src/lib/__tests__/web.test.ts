@@ -30,6 +30,7 @@ const answers: Record<string, unknown> = {
   icons_ready: true,
   progress: { characters: [] },
   fights: [],
+  character: { name: 'Mira' },
 }
 const asked: string[] = []
 vi.stubGlobal(
@@ -54,6 +55,25 @@ describe('a viewer whose connection comes back', () => {
     await vi.waitFor(() => expect(got).toContain('history'))
     expect(got).toEqual(['names', 'icons', 'progress', 'history'])
     expect(asked).toEqual(expect.arrayContaining(['icons_ready', 'progress', 'fights']))
+  })
+
+  it('reads our character, the settings and the guild chat again: their events were sent to no one meanwhile', async () => {
+    const web = createWeb()
+    const got: [string, unknown][] = []
+    for (const name of ['character', 'config', 'guild-chat-missed', 'history'])
+      await web.listen(name, (p) => got.push([name, p]))
+    const s = FakeSource.last
+    s.emit('error')
+    s.emit('open')
+    await vi.waitFor(() => expect(got.map((g) => g[0])).toContain('history'))
+    expect(got).toEqual(
+      expect.arrayContaining([
+        ['character', { name: 'Mira' }],
+        ['config', null],
+        ['guild-chat-missed', null],
+      ]),
+    )
+    expect(asked).toContain('character')
   })
 
   it('does not say icons are ready when the app has none yet', async () => {
