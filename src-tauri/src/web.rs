@@ -1145,11 +1145,12 @@ mod tests {
             "dps": 0.0, "share": 1.0, "active": 0.0,
             "skills": [], "targets": [], "timeline": tl, "hitTimeline": hits,
             "casts": [[0.5, 1], [1.9, 2], [2.0, 3], [4.5, 4]],
+            "skillsLeftOut": 0, "targetsLeftOut": 0, "castsLeftOut": 0,
         });
         serde_json::from_value(serde_json::json!({
             "id": id, "start": 0.0, "duration": points as f64 * step, "total": 0, "hits": 0, "crits": 0,
             "dps": 0.0, "actorCount": 1, "step": step, "timeline": tl, "hitTimeline": hits, "zone": null,
-            "breaks": [],
+            "breaks": [], "breaksLeftOut": 0,
             "actors": [actor],
         }))
         .unwrap()
