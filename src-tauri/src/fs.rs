@@ -15,6 +15,70 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
+/// `r`'s value; its error, if any, logged with `path` (`what` says whose file it is). For a write whose failure the
+/// caller goes on without, which must still not go unseen.
+pub fn logged<T>(what: &str, path: &Path, r: std::io::Result<T>) -> Option<T> {
+    r.map_err(|e| crate::log::warn(format_args!("{what}: {}: {e}", path.display())))
+        .ok()
+}
+
+/// `r`'s value, `None` when what it was about is not there; any other failure is logged as [`logged`] does: an
+/// unreadable file is not taken for a missing one unseen.
+pub fn found<T>(what: &str, path: &Path, r: std::io::Result<T>) -> Option<T> {
+    match r {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        r => logged(what, path, r),
+    }
+}
+
+/// The bytes of the file at `path`, if it can be read (see [`found`]; `what` says whose file it is).
+pub fn read(what: &str, path: &Path) -> Option<Vec<u8>> {
+    found(what, path, std::fs::read(path))
+}
+
+/// The entries of the folder `dir`, if it can be listed (see [`found`]).
+pub fn read_dir(what: &str, dir: &Path) -> Option<std::fs::ReadDir> {
+    found(what, dir, std::fs::read_dir(dir))
+}
+
+/// When the file at `path` was last written, if that can be read (see [`found`]).
+pub fn modified(what: &str, path: &Path) -> Option<std::time::SystemTime> {
+    found(
+        what,
+        path,
+        std::fs::metadata(path).and_then(|m| m.modified()),
+    )
+}
+
+/// The file at `path` read and made into a `T` by `parse`; `None` when it is not there, and when it cannot be read
+/// or parsed, which is logged (see [`read`]).
+pub fn read_with<T, E: std::fmt::Display>(
+    what: &str,
+    path: &Path,
+    parse: impl FnOnce(&[u8]) -> Result<T, E>,
+) -> Option<T> {
+    let b = read(what, path)?;
+    parse(&b)
+        .map_err(|e| crate::log::warn(format_args!("{what}: {}: {e}", path.display())))
+        .ok()
+}
+
+/// The JSON file at `path`, as [`read_with`] reads it.
+pub fn read_json<T: serde::de::DeserializeOwned>(what: &str, path: &Path) -> Option<T> {
+    read_with(what, path, |b| serde_json::from_slice(b))
+}
+
+/// Remove the file (or the empty folder: `dir`) at `path`, a failure logged as [`logged`] does, but one that is
+/// already gone is not a failure: something left behind is told, nothing else.
+pub fn remove(what: &str, path: &Path, dir: bool) {
+    let r = if dir {
+        std::fs::remove_dir(path)
+    } else {
+        std::fs::remove_file(path)
+    };
+    found(what, path, r);
+}
+
 /// `path` if nothing is there, else the first of `path.2`, `path.3` … that is free: a name that takes no file's place.
 pub fn unused(path: &Path) -> Option<std::path::PathBuf> {
     (1..10_000u32)
@@ -66,6 +130,53 @@ pub fn set_aside(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn logged_gives_the_value_or_none_on_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("x");
+        assert_eq!(
+            super::logged("test", &p, std::fs::write(&p, b"a")),
+            Some(())
+        );
+        let missing = dir.path().join("no/such/folder/x");
+        assert_eq!(
+            super::logged("test", &missing, std::fs::write(&missing, b"a")),
+            None
+        );
+    }
+
+    #[test]
+    fn read_tells_missing_from_unreadable_and_read_with_parses() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a.json");
+        assert_eq!(super::read("test", &p), None, "not there");
+        // A folder where a file is wanted cannot be read: None too (and logged).
+        assert_eq!(super::read("test", dir.path()), None);
+        std::fs::write(&p, b"[1,2]").unwrap();
+        assert_eq!(super::read_json::<Vec<u32>>("test", &p), Some(vec![1, 2]));
+        std::fs::write(&p, b"{").unwrap();
+        assert_eq!(super::read_json::<Vec<u32>>("test", &p), None, "not parsed");
+        assert!(super::read_dir("test", dir.path()).is_some());
+        assert!(super::read_dir("test", &dir.path().join("none")).is_none());
+    }
+
+    #[test]
+    fn remove_takes_a_file_or_an_empty_folder_and_a_gone_one_is_no_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let (f, d) = (dir.path().join("f"), dir.path().join("d"));
+        std::fs::write(&f, b"a").unwrap();
+        std::fs::create_dir(&d).unwrap();
+        super::remove("test", &f, false);
+        super::remove("test", &d, true);
+        assert!(!f.exists() && !d.exists());
+        super::remove("test", &f, false); // already gone: nothing happens
+        // A folder that is not empty stays (the failure is logged).
+        std::fs::create_dir(&d).unwrap();
+        std::fs::write(d.join("in"), b"a").unwrap();
+        super::remove("test", &d, true);
+        assert!(d.join("in").exists());
+    }
+
     #[test]
     fn a_file_set_aside_keeps_its_bytes_beside_it() {
         let dir = tempfile::tempdir().unwrap();

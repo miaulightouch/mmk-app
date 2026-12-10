@@ -36,12 +36,23 @@ fn pubkey() -> Option<&'static str> {
 
 /// Note that `extra` is not to be installed again (called when it is installed, found, or removed).
 pub(crate) fn mark(data_dir: &Path) {
-    let _ = std::fs::write(data_dir.join(MARKER), b"");
+    let path = data_dir.join(MARKER);
+    crate::fs::logged("extra", &path, std::fs::write(&path, b""));
 }
 
 /// The version of the `extra` zip at `path`: none if it is not there, or not an `extra` extension.
 fn installed(path: &Path) -> Option<String> {
-    let m = mmk_ext::host::zip_manifest(std::fs::File::open(path).ok()?).ok()?;
+    let f = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => {
+            crate::log::warn(format_args!("extra: {}: {e}", path.display()));
+            return None;
+        }
+    };
+    let m = mmk_ext::host::zip_manifest(f)
+        .map_err(|e| crate::log::warn(format_args!("extra: {}: {e}", path.display())))
+        .ok()?;
     (m.id == ID).then_some(m.version)
 }
 

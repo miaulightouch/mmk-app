@@ -217,7 +217,7 @@ fn open_captures_dir(state: State<'_, App>) -> Result<(), Msg> {
 /// can be found and deleted.
 #[tauri::command]
 fn has_captures(state: State<'_, App>) -> bool {
-    std::fs::read_dir(state.captures_dir()).is_ok_and(|mut d| d.next().is_some())
+    crate::fs::read_dir("recordings", &state.captures_dir()).is_some_and(|mut d| d.next().is_some())
 }
 
 #[tauri::command]
@@ -331,9 +331,7 @@ pub(crate) fn profile_changed(app: &AppHandle) {
     };
     if let Some(dir) = dir {
         let path = profile::barter(&dir);
-        let barter: Option<BarterTrack> = std::fs::read(&path)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok());
+        let barter: Option<BarterTrack> = crate::fs::read_json("barter", &path);
         st.config.lock().barter = barter.clone();
         web::emit(app, "barter", barter.unwrap_or_default());
     }
@@ -495,9 +493,15 @@ fn export_fight(app: AppHandle, state: State<'_, App>, id: u32) -> Result<String
         .map_or(0.0, |s| s.start);
     let path = dir.join(format!("MMK-{}-{id}.json", engine::local_stamp(start)));
     std::fs::write(&path, json).map_err(Msg::text)?;
-    let _ = std::process::Command::new("explorer")
+    if let Err(e) = std::process::Command::new("explorer")
         .arg(format!("/select,{}", path.display()))
-        .spawn();
+        .spawn()
+    {
+        crate::log::warn(format_args!(
+            "export: cannot show {} in Explorer: {e}",
+            path.display()
+        ));
+    }
     Ok(path.display().to_string())
 }
 
@@ -677,8 +681,12 @@ fn notice_language(app: &AppHandle, device: Option<&str>) -> Language {
 
 /// A notice (`notify::Notice` as JSON) as `device` shows it, as JSON.
 pub(crate) fn notice_for(app: &AppHandle, device: Option<&str>, notice: &str) -> String {
-    let Ok(n) = serde_json::from_str::<notify::Notice>(notice) else {
-        return "null".into();
+    let n = match serde_json::from_str::<notify::Notice>(notice) {
+        Ok(n) => n,
+        Err(e) => {
+            log::warn(format_args!("notice: not read: {e}"));
+            return "null".into();
+        }
     };
     serde_json::to_string(&n.shown(notice_language(app, device))).unwrap_or_else(|_| "null".into())
 }
@@ -1043,7 +1051,9 @@ fn watch_game(app: AppHandle) {
                 let st = app.state::<App>();
                 if !st.engine.is_running() && st.engine.status.lock().state != engine::State::Error
                 {
-                    let _ = begin(&app);
+                    if let Err(e) = begin(&app) {
+                        crate::log::error(format_args!("replay: cannot start: {e:?}"));
+                    }
                 }
                 was = None;
                 std::thread::sleep(Duration::from_secs(2));
@@ -1310,7 +1320,10 @@ pub fn run() {
                 open_main_window(app.handle(), gpu)?;
             }
             if new_key || remember {
-                let _ = save_config(&app.state::<App>());
+                // A new key not kept changes on the next start: told in the log.
+                if let Err(e) = save_config(&app.state::<App>()) {
+                    log::error(format_args!("config: the new settings were not saved: {e}"));
+                }
             }
             watch_game(app.handle().clone());
             update::watch(app.handle().clone());
@@ -1332,7 +1345,9 @@ pub fn run() {
                     api.prevent_exit();
                     // Where the window was, kept should MMK not get to quit normally.
                     use tauri_plugin_window_state::AppHandleExt;
-                    let _ = app.save_window_state(WINDOW_STATE);
+                    if let Err(e) = app.save_window_state(WINDOW_STATE) {
+                        log::warn(format_args!("window state: {e}"));
+                    }
                 }
             }
             // Keep the fight in progress; let the extensions keep what they keep.
