@@ -158,7 +158,11 @@ export async function createFixture(): Promise<Backend> {
     profile: { known: !params.has('unidentified'), name: params.has('unidentified') ? '' : 'Tester' },
     unidentified: params.has('unidentified'),
     // `?warn`: what the bar shows when recording fails.
-    warnings: params.has('warn') ? [{ kind: 'recording', detail: 'disk full' }] : [],
+    warnings: params.has('warn')
+      ? [{ kind: 'recording', detail: 'disk full' }]
+      : params.has('drift')
+        ? [{ kind: 'drifted', detail: '2' }]
+        : [],
     unreadable: 0,
     usage,
   })

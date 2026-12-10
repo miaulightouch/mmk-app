@@ -490,7 +490,7 @@ export type Warning = {
 /**
  * Something that is wrong while capturing goes on, and that the bar shows until it stops.
  */
-export type WarningKind = 'recording' | 'stalled' | 'unreadable'
+export type WarningKind = 'recording' | 'stalled' | 'unreadable' | 'drifted'
 
 export type Config = {
   /**

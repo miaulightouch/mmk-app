@@ -92,6 +92,8 @@ pub enum WarnKind {
     Stalled,
     /// Some of the core's messages could not be read (a changed game, a damaged stream).
     Unreadable,
+    /// Kinds of message the core reads look moved by a game update (`Status.drifted_kinds`): the core needs one.
+    Drifted,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -706,6 +708,8 @@ impl Ctx {
         let mut history_dirty = true;
         let mut last_emit = Instant::now() - EMIT_MIN;
         let mut last_status = Instant::now();
+        // The kinds the core last said look moved (`Status.drifted_kinds`).
+        let mut drifted: Vec<v1::DriftedKind> = vec![];
         // The status log (`status_log`) could not be written last time: said once until it works again.
         let mut status_log_failed = false;
         let (mut lat_sum, mut lat_n, mut lat_max) = (0.0f64, 0u32, 0.0f64);
@@ -942,6 +946,16 @@ impl Ctx {
                 s.unreadable = core.unreadable;
                 let warn = unreadable_warning(core.unreadable, core.messages);
                 set_warning(&mut s.warnings, WarnKind::Unreadable, warn);
+                if core.drifted_kinds != drifted {
+                    // Which kinds, for whoever reads the log (B6): said each time the list changes.
+                    drifted = core.drifted_kinds.clone();
+                    crate::log::warn(format_args!(
+                        "core: drifted kinds: {}",
+                        drift_list(&drifted)
+                    ));
+                }
+                let drift = drift_warning(drifted.len());
+                set_warning(&mut s.warnings, WarnKind::Drifted, drift);
                 s.latency_avg_ms = if lat_n > 0 {
                     lat_sum / lat_n as f64
                 } else {
@@ -994,6 +1008,30 @@ impl Ctx {
 /// how many unreadable messages a recording of a game this build understands has is unknown (listed in the PR).
 pub(crate) const UNREADABLE_SHARE: u64 = 100;
 
+/// The bar's words for `drifted` kinds of message that look moved (the number), when there are any: the core
+/// judges it (contract `Status.drifted_kinds`), so any is told.
+fn drift_warning(drifted: usize) -> Option<String> {
+    (drifted > 0).then(|| drifted.to_string())
+}
+
+/// The kinds for the log, each with why ("<kind> silent", "<kind> empty"); "none" when the list is empty (the
+/// drift is over).
+fn drift_list(kinds: &[v1::DriftedKind]) -> String {
+    if kinds.is_empty() {
+        return "none".into();
+    }
+    let why = |w: i32| match v1::DriftWhy::try_from(w) {
+        Ok(v1::DriftWhy::Silent) => "silent",
+        Ok(v1::DriftWhy::Empty) => "empty",
+        _ => "unspecified",
+    };
+    kinds
+        .iter()
+        .map(|k| format!("{} {}", k.kind, why(k.why)))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// The bar's words for `unreadable` of `messages` unread ("n / m"), when that is at least 1 in [`UNREADABLE_SHARE`].
 fn unreadable_warning(unreadable: u64, messages: u64) -> Option<String> {
     (unreadable > 0 && unreadable * UNREADABLE_SHARE >= messages.max(1))
@@ -1013,6 +1051,17 @@ mod tests {
 
     #[test]
     fn unread_messages_are_warned_of_from_one_in_a_hundred() {
+        assert_eq!(super::drift_warning(0), None);
+        assert_eq!(super::drift_warning(3), Some("3".into()));
+        assert_eq!(super::drift_list(&[]), "none");
+        let k = |kind: &str, why: v1::DriftWhy| v1::DriftedKind {
+            kind: kind.into(),
+            why: why as i32,
+        };
+        assert_eq!(
+            super::drift_list(&[k("A", v1::DriftWhy::Silent), k("B", v1::DriftWhy::Empty)]),
+            "A silent, B empty"
+        );
         assert_eq!(super::unreadable_warning(0, 0), None);
         assert_eq!(super::unreadable_warning(0, 500), None);
         assert_eq!(super::unreadable_warning(4, 500), None);

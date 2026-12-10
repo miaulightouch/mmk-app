@@ -125,6 +125,8 @@ export async function open(
     unidentified?: boolean
     /** The capture reports a problem (the packets are not being recorded). */
     warn?: boolean
+    /** The core says kinds of the game's messages look moved by an update (Status.drifted_kinds: 2). */
+    drift?: boolean
     /** The game data says some entries' opening times were not read (GameData.unread_start_rows). */
     unreadStart?: boolean
     /** Our two sample characters share one name (told apart by their keys). */
@@ -140,6 +142,7 @@ export async function open(
   if (opts.region) q.set('region', opts.region)
   if (opts.unidentified) q.set('unidentified', '')
   if (opts.warn) q.set('warn', '')
+  if (opts.drift) q.set('drift', '')
   if (opts.unreadStart) q.set('unreadStart', '')
   if (opts.sameName) q.set('sameName', '')
   if (opts.font) await useFont(page, opts.font)
@@ -157,6 +160,7 @@ export async function open(
         .replace('oldui=', 'oldui')
         .replace('unidentified=', 'unidentified')
         .replace('warn=', 'warn')
+        .replace('drift=', 'drift')
         .replace('unreadStart=', 'unreadStart'),
   )
   // The dev server's first page waits for Vite to bundle the dependencies (and may reload once).
