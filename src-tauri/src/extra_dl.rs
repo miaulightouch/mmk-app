@@ -128,10 +128,10 @@ fn check(data_dir: &Path, key: &str) -> Result<Option<(String, bool)>, Msg> {
     // for some version.
     let h = match &have {
         Some(h) => Some(update::version(h).ok_or_else(|| {
-            Msg::text(format!(
-                "{}: version {h:?} is not MAJOR.MINOR.PATCH",
-                zip.display()
-            ))
+            Msg::with(
+                "err.extra.badVersion",
+                &[("path", &zip.display()), ("v", h)],
+            )
         })?),
         None => None,
     };

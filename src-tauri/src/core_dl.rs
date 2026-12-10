@@ -133,11 +133,7 @@ fn newer_offered(have: Option<&str>) -> Result<Option<String>, Msg> {
         return Ok(Some(latest));
     };
     // The loaded core's own word, or a kept file's name (read as a version already).
-    let h = update::version(h).ok_or_else(|| {
-        Msg::text(format!(
-            "core: the core at hand says version {h:?}, not MAJOR.MINOR.PATCH"
-        ))
-    })?;
+    let h = update::version(h).ok_or_else(|| Msg::with("err.core.badVersion", &[("v", &h)]))?;
     Ok((l > h).then_some(latest))
 }
 

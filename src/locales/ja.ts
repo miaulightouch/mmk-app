@@ -388,10 +388,12 @@ export default {
   // err
   'err.capture.noNic': 'ネットワークアダプターが選択されていません',
   'err.config.accountUnknown': 'どのゲームアカウントかまだ分かりません。アカウントが分かってから設定してください',
+  'err.core.badVersion': '手元のコアのバージョン {v} が MAJOR.MINOR.PATCH 形式ではありません',
   'err.core.manifestInvalid': 'core マニフェストの形式が正しくありません',
   'err.core.missing': 'コアの取得にはネット接続が必要です',
   'err.dev.replayNeedsDir':
     'リプレイは MMK_DATA_DIR で別フォルダを指定して起動したときだけ使えます（本物の戦闘記録に書き込まないため）',
+  'err.extra.badVersion': '{path}：バージョン {v} が MAJOR.MINOR.PATCH 形式ではないため、更新しません',
   'err.extra.manifestInvalid': 'extra-latest.json の形式が正しくありません',
   'err.fight.noHitData': 'ヒットごとのデータは戦闘の保存後に利用できます',
   'err.fight.notFound': 'この戦闘の記録が見つかりません',
@@ -414,6 +416,7 @@ export default {
   'err.tailscale.noResponse': 'Tailscale が応答しません：{e}',
   'err.tailscale.notConnected': 'Tailscale にログインしていないか、接続されていません',
   'err.tailscale.notInstalled': 'Tailscale がインストールされていません',
+  'err.update.badBuildVersion': 'このビルドのバージョン {v} が MAJOR.MINOR.PATCH 形式ではありません',
   'err.update.badPublicKey': '公開鍵の形式が正しくありません：{e}',
   'err.update.badSignature': '署名の形式が正しくありません：{e}',
   'err.update.busy': '更新中です',
