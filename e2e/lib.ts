@@ -127,6 +127,8 @@ export async function open(
     unreadStart?: boolean
     /** Our two sample characters share one name (told apart by their keys). */
     sameName?: boolean
+    /** Our character stands 5 m from the first sample job's giver (`place_spots`). */
+    standing?: boolean
   } = {},
 ) {
   const q = new URLSearchParams({ fixture: (opts.fights ?? [BOSS]).join(',') })
@@ -139,6 +141,7 @@ export async function open(
   if (opts.unidentified) q.set('unidentified', '')
   if (opts.unreadStart) q.set('unreadStart', '')
   if (opts.sameName) q.set('sameName', '')
+  if (opts.standing) q.set('standing', '')
   if (opts.font) await useFont(page, opts.font)
   // Icons arrive after the page is laid out, as from the app over the network.
   await page.route('**/__e2e_icon/**', async (route) => {
