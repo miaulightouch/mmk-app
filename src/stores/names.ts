@@ -48,7 +48,6 @@ const EMPTY: GameNames = {
   alteringItems: {},
   alteringFacilities: {},
   alteringFacilityIcons: {},
-  questWords: {},
   questCategories: {},
   uiTerms: {},
   recipes: {},

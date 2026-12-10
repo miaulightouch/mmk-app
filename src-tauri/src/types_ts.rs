@@ -4,17 +4,17 @@ use std::path::PathBuf;
 use ts_rs::{Config, TS};
 
 use crate::character::{
-    Character, EnhanceMaterial, EquipSlot, Gear, Load, RuneEnhance, RuneEnhanceStep,
+    Character, EquipSlot, Gear, Load, RuneEnhance, RuneEnhanceStep, UpgradeMaterial,
 };
 use crate::chat::{ChatGuild, ChatGuilds, ChatHeard, ChatLine, ChatPage, ChatQuery, ChatRegion};
 use crate::dev::{DevRecording, DevReplayInfo};
 use crate::engine::{State, Status, Warn, WarnKind};
 use crate::ext::ExtEvent;
 use crate::game::{
-    AbyssDifficulty, AbyssGroupInfo, AbyssSchedule, AbyssStageInfo, AlteringItem, ArbeitDifficulty,
-    ArbeitInfo, ArbeitKind, BarterCycle, BarterProduct, BarterScope, BarterShop,
-    DimensionHoleLimits, GameNames, GearEffect, GearEffectKind, ItemInfo, MissionInfo, PlaceBook,
-    PlaceSpot, RaidGroupInfo, RaidInfo, RaidSchedule, Rarity, Recipe, RecipeIngredient, Socketable,
+    AbyssDifficulty, AbyssGroupInfo, AbyssSchedule, AbyssStageInfo, AlteringItem, ArbeitInfo,
+    ArbeitKind, BarterCycle, BarterProduct, BarterScope, BarterShop, DimensionHoleLimits,
+    GameNames, GearEffect, GearEffectKind, ItemLabel, MissionEntry, PartTimeLevel, PlaceBook,
+    PlaceSpot, RaidGroupInfo, RaidInfo, RaidRotation, Rarity, Recipe, RecipeIngredient, Socketable,
 };
 use crate::map::{MapView, Mate, Prop, PropKind, Spot};
 use crate::notify::{
@@ -26,10 +26,10 @@ use crate::overlay::{
 };
 use crate::profile::ProfileInfo;
 use crate::progress::{
-    AbyssSeasonState, AbyssStageState, AlteringFacility, AlteringQueueState, AlteringState,
-    AlteringWorkState, ArbeitBoardState, ArbeitJobState, ArbeitStatus, BarterPurchaseState,
+    AbyssSeasonState, AbyssStageState, AlterStation, AlterStationState, AlterStationWork,
+    AlteringQueueState, ArbeitBoardState, ArbeitJobState, ArbeitStatus, BarterPurchaseState,
     CharacterProgress, DimensionState, HeldEquipmentState, InventoryState, ItemPlace,
-    ItemStockState, MembershipState, MissionState, MoneyStockState, Progress, QuestKind,
+    ItemStockState, MembershipState, MissionProgress, MoneyStockState, Progress, QuestKind,
     QuestObjectiveState, QuestState, QuestStatus, RaidGroupState, RaidState, Records,
     SocketableStockState,
 };
@@ -49,7 +49,7 @@ use crate::{
 use mmk_ext::host::{
     HookInfo, Info as ExtensionInfo, Order as HookOrder, Page as ExtensionPage, Ui as ExtensionUi,
 };
-use mmk_meter::calc::{CalcGap, CalcSource, CalcStep, HitCalc, StepKind};
+use mmk_meter::calc::{CalcGap, CalcNote, CalcSource, CalcStep, HitCalc, StepKind};
 use mmk_meter::hits::{EffectSpan, HitLog, HitView};
 use mmk_meter::view::{
     ActorSeries, ActorView, FightSummary, MeterView, Role, SkillSeries, SkillView, TimelineDetail,
@@ -86,6 +86,7 @@ fn generate() -> String {
         HitView,
         HitCalc,
         CalcGap,
+        CalcNote,
         CalcStep,
         StepKind,
         CalcSource,
@@ -131,18 +132,18 @@ fn generate() -> String {
         AccessUrl,
         DeviceInfo,
         GameNames,
-        MissionInfo,
+        MissionEntry,
         RaidGroupInfo,
         RaidInfo,
         AbyssGroupInfo,
         AbyssDifficulty,
         AbyssStageInfo,
         AbyssSchedule,
-        RaidSchedule,
+        RaidRotation,
         DimensionHoleLimits,
         ArbeitInfo,
         ArbeitKind,
-        ArbeitDifficulty,
+        PartTimeLevel,
         PlaceSpot,
         PlaceBook,
         BarterShop,
@@ -150,13 +151,13 @@ fn generate() -> String {
         BarterScope,
         BarterProduct,
         AlteringItem,
-        ItemInfo,
+        ItemLabel,
         Recipe,
         RecipeIngredient,
         Rarity,
         Progress,
         CharacterProgress,
-        MissionState,
+        MissionProgress,
         Records,
         AbyssSeasonState,
         AbyssStageState,
@@ -168,10 +169,10 @@ fn generate() -> String {
         ArbeitJobState,
         ArbeitStatus,
         BarterPurchaseState,
-        AlteringState,
+        AlterStationState,
         AlteringQueueState,
-        AlteringWorkState,
-        AlteringFacility,
+        AlterStationWork,
+        AlterStation,
         InventoryState,
         ItemStockState,
         SocketableStockState,
@@ -211,7 +212,7 @@ fn generate() -> String {
         Gear,
         RuneEnhance,
         RuneEnhanceStep,
-        EnhanceMaterial,
+        UpgradeMaterial,
         Character,
         UpdaterState,
         BuildInfo,
@@ -240,13 +241,13 @@ fn generate() -> String {
         "`skill` of extra damage that belongs to no skill or status effect.",
         "EXTRA_SKILL",
         "",
-        mmk_proto::EXTRA_SKILL.to_string(),
+        mmk_meter::EXTRA_SKILL.to_string(),
     );
     value(
         "Set in `skill` when the damage is a status effect's: the other bits are the effect's key.",
         "EFFECT_SKILL",
         "",
-        mmk_proto::EFFECT_SKILL.to_string(),
+        mmk_meter::EFFECT_SKILL.to_string(),
     );
     value(
         "Seconds of each timeline a partial meter update carries (web.rs).",

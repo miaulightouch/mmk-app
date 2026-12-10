@@ -11,7 +11,7 @@ fn hit(seq: u64, t: f64, src: u64, dst: u64, skill: u32, amount: u64, flags: u64
         t,
         src,
         dst,
-        skill,
+        source: crate::source_of(skill),
         amount,
         flags,
         ..Default::default()
@@ -65,7 +65,10 @@ fn a_skill_named_later_moves_the_hit() {
         &[
             hit(1, 0.0, 1, 9, 0, 50, 1),
             hit(2, 0.1, 1, 9, 0, 60, 0),
-            ev(Kind::HitCorrected(v1::HitCorrected { seq: 2, skill: 77 })),
+            ev(Kind::HitCorrected(v1::HitCorrected {
+                seq: 2,
+                source: crate::source_of(77),
+            })),
         ],
     );
     let a = &f.current.actors[&1];
@@ -79,7 +82,10 @@ fn a_skill_named_later_moves_the_hit() {
         &mut f,
         &[
             hit(3, 30.0, 1, 9, 5, 1, 0),
-            ev(Kind::HitCorrected(v1::HitCorrected { seq: 1, skill: 78 })),
+            ev(Kind::HitCorrected(v1::HitCorrected {
+                seq: 1,
+                source: crate::source_of(78),
+            })),
         ],
     );
     assert_eq!((f.late, f.done[0].actors[&1].skills[&0].total), (1, 50));
@@ -87,14 +93,17 @@ fn a_skill_named_later_moves_the_hit() {
 
 #[test]
 fn hit_kinds_follow_a_hit_named_later() {
-    use mmk_proto::v1::HitFlag as F;
+    use mmk_proto::v1::HitMark as F;
     let (p, d) = (1u64 << F::Powerful as u64, 1u64 << F::DoubleHit as u64);
     let mut f = Fights::new(20.0);
     run(
         &mut f,
         &[
             hit(1, 0.0, 1, 9, 0, 50, p | d),
-            ev(Kind::HitCorrected(v1::HitCorrected { seq: 1, skill: 77 })),
+            ev(Kind::HitCorrected(v1::HitCorrected {
+                seq: 1,
+                source: crate::source_of(77),
+            })),
         ],
     );
     let a = &f.current.actors[&1];
@@ -158,7 +167,10 @@ fn a_new_id_mid_fight_is_the_same_one() {
                 old: 2,
                 new: 12,
             })),
-            ev(Kind::HitCorrected(v1::HitCorrected { seq: 2, skill: 66 })),
+            ev(Kind::HitCorrected(v1::HitCorrected {
+                seq: 2,
+                source: crate::source_of(66),
+            })),
         ],
     );
     assert!(!f.current.actors.contains_key(&1));
@@ -528,7 +540,7 @@ fn timelines_are_per_tick_from_the_first_hit() {
 
 #[test]
 fn powerful_and_rapid_hits_are_counted() {
-    use mmk_proto::v1::HitFlag as F;
+    use mmk_proto::v1::HitMark as F;
     let (p, r) = (1u64 << F::Powerful as u64, 1u64 << F::Rapid as u64);
     let mut f = Fights::new(20.0);
     run(
@@ -545,7 +557,7 @@ fn powerful_and_rapid_hits_are_counted() {
 
 #[test]
 fn hit_kinds_are_counted_per_skill() {
-    use mmk_proto::v1::HitFlag as F;
+    use mmk_proto::v1::HitMark as F;
     let (p, r, d) = (
         1u64 << F::Powerful as u64,
         1u64 << F::Rapid as u64,
@@ -616,7 +628,10 @@ mod records {
             effect(3.1, 9),
             effect(3.1, 8),
             hit(2, 3.2, 4, 9, 0, 10, 4),
-            ev(Kind::HitCorrected(v1::HitCorrected { seq: 2, skill: 66 })),
+            ev(Kind::HitCorrected(v1::HitCorrected {
+                seq: 2,
+                source: crate::source_of(66),
+            })),
             ev(Kind::Actor(v1::Actor {
                 name: Some("you".into()),
                 job: Some(4),
@@ -980,7 +995,7 @@ fn a_boss_killed_ends_its_fight() {
         }))
     };
     let me = ev(Kind::Actor(actor(1, ActorKind::Self_, Some("me"))));
-    let killed = 1u64 << v1::HitFlag::Killed as u64;
+    let killed = 1u64 << v1::HitMark::Killed as u64;
     let mut f = Fights::new(20.0);
     f.bosses.extend([900, 901]);
     f.field_bosses.insert(900);

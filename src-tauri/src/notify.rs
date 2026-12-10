@@ -1303,11 +1303,11 @@ pub fn unix_now() -> f64 {
 mod tests {
     use super::*;
     use crate::game::{
-        AlteringItem, BarterCycle, BarterProduct, BarterScope, BarterShop, MissionInfo,
+        AlteringItem, BarterCycle, BarterProduct, BarterScope, BarterShop, MissionEntry,
     };
     use crate::progress::{
-        AlteringFacility, AlteringQueueState, AlteringState, AlteringWorkState, ArbeitBoardState,
-        ArbeitJobState, BarterPurchaseState, MissionState, QuestState, Records,
+        AlterStation, AlterStationState, AlterStationWork, AlteringQueueState, ArbeitBoardState,
+        ArbeitJobState, BarterPurchaseState, MissionProgress, QuestState, Records,
     };
     use crate::rules::DAY;
 
@@ -1323,24 +1323,24 @@ mod tests {
             },
         );
         n.altering_facilities
-            .insert(AlteringFacility::Metal, "金屬加工".into());
+            .insert(AlterStation::Metal, "金屬加工".into());
         n.missions.insert(
             1,
-            MissionInfo {
+            MissionEntry {
                 goal: 3,
                 ..Default::default()
             },
         );
         n.missions.insert(
             2,
-            MissionInfo {
+            MissionEntry {
                 goal: 1,
                 ..Default::default()
             },
         );
         n.missions.insert(
             3,
-            MissionInfo {
+            MissionEntry {
                 goal: 1,
                 membership: 9,
                 ..Default::default()
@@ -1500,10 +1500,10 @@ mod tests {
 
     #[test]
     fn a_processing_job_is_told_when_it_is_done() {
-        let altering = AlteringState {
+        let altering = AlterStationState {
             queues: vec![AlteringQueueState {
-                facility: AlteringFacility::Metal,
-                works: vec![AlteringWorkState {
+                facility: AlterStation::Metal,
+                works: vec![AlterStationWork {
                     item: 5,
                     start: NOW - 60.0,
                     end: NOW + 600.0,
@@ -1560,12 +1560,12 @@ mod tests {
             characters: vec![with_records(
                 character("甲"),
                 Records {
-                    altering: Some(AlteringState {
+                    altering: Some(AlterStationState {
                         queues: vec![AlteringQueueState {
-                            facility: AlteringFacility::Metal,
+                            facility: AlterStation::Metal,
                             works: ends
                                 .iter()
-                                .map(|e| AlteringWorkState {
+                                .map(|e| AlterStationWork {
                                     item: 5,
                                     start: NOW - 60.0,
                                     end: *e,
@@ -1649,17 +1649,17 @@ mod tests {
     fn missions_left_unfinished_are_told_before_the_reset() {
         let mut c = character("甲");
         c.daily = vec![
-            MissionState {
+            MissionProgress {
                 key: 1,
                 count: 1,
                 rewarded: false,
             },
-            MissionState {
+            MissionProgress {
                 key: 2,
                 count: 1,
                 rewarded: true,
             },
-            MissionState {
+            MissionProgress {
                 key: 3,
                 count: 0,
                 rewarded: false,
@@ -2168,10 +2168,10 @@ mod tests {
         c.daily.channels = vec![Native, Push, App, Native];
         assert_eq!(c.clamped().daily.channels, [App, Native, Push]);
         // None: not made at all, nor listed as to come.
-        let altering = AlteringState {
+        let altering = AlterStationState {
             queues: vec![AlteringQueueState {
-                facility: AlteringFacility::Metal,
-                works: vec![AlteringWorkState {
+                facility: AlterStation::Metal,
+                works: vec![AlterStationWork {
                     item: 5,
                     start: NOW - 60.0,
                     end: NOW + 600.0,
