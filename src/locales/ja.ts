@@ -622,6 +622,8 @@ export default {
   // quests
   'quests.boardRenewed': 'アルバイトが更新されました。このキャラクターがログインすると反映されます。',
   'quests.completed': '完了',
+  'quests.distanceAbout': '約{m}m',
+  'quests.distanceTip': '推定値：ゲームは距離を送らないため、アルバイト掲示板の表示から推定した計算です（5m 単位）。ゲームの表示と異なることがあります。',
   'quests.easy': 'イージー',
   'quests.empty': 'クエストはありません。',
   'quests.epic': 'エピック',
