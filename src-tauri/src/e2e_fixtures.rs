@@ -3,11 +3,15 @@
 //!
 //! ```text
 //! [MMK_CORE_DLL=<mmk_core.dll>] MMK_FIXTURE_IN=<folder of .mmkr files> [MMK_FIXTURE_OUT=<folder>] \
-//!   cargo test -p mmk --lib --features fixture-gen -- --ignored --exact e2e_fixtures::write_e2e_fixtures
+//!   [MMK_FIXTURE_IDS=<id>:<written as>,…] cargo test -p mmk --lib --features fixture-gen -- --ignored --exact e2e_fixtures::write_e2e_fixtures
 //! ```
 //!
 //! Each fight's file holds its summary, its view as played again every [FRAME_EVERY] seconds up to its end
 //! (what `replay_view` answers), its per-skill timeline and the hits of its leading players. What it writes is
+//! MMK_FIXTURE_IDS writes a fight under another id (its file name, `summary.id` and each frame's `view.id`): a fight's
+//! id is only its place in one history, so the same fight recorded again keeps the id the e2e tests know it by.
+//! Every record in MMK_FIXTURE_IN must be read, and each id named there must be among them, or nothing is written.
+//!
 //! the real thing (players' names, the game's keys and names): it goes to `.fixture-raw/` (ignored by git, and a
 //! test fails when anything there is committed) or a folder outside this repository, never anywhere else in it,
 //! and is made up before anything of it is committed.
@@ -72,17 +76,33 @@ fn write_e2e_fixtures() {
     let dir = std::env::temp_dir().join(format!("mmk-e2e-fixtures-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    let mut records = 0;
     for e in std::fs::read_dir(&input).unwrap() {
         let p = e.unwrap().path();
         if p.extension().is_some_and(|x| x == "mmkr") {
             std::fs::copy(&p, dir.join(p.file_name().unwrap())).unwrap();
+            records += 1;
         }
     }
     let found = crate::fs::Found::default();
     let h = History::open(dir.clone(), 100_000, "tw", &found);
-    // A record set aside or not opened would be a fight missing from the fixtures, not one to leave out quietly.
+    // A record not read would be a fight missing from the fixtures, not one to leave out quietly: History::open only
+    // logs a record it cannot read, so count them.
     let problems = found.told();
-    assert!(problems.is_empty(), "records not read: {problems:?}");
+    assert!(problems.is_empty(), "kept files not read: {problems:?}");
+    let saved = h.summaries(vec![]);
+    assert_eq!(
+        saved.len(),
+        records,
+        "records read, of those in MMK_FIXTURE_IN (see the log for the others)"
+    );
+    let ids = written_as(&std::env::var("MMK_FIXTURE_IDS").unwrap_or_default());
+    for id in ids.keys() {
+        assert!(
+            saved.iter().any(|s| s.id == *id),
+            "MMK_FIXTURE_IDS names fight {id}, not in MMK_FIXTURE_IN"
+        );
+    }
     // The game's tables, when the client is installed here: hits are worked out with them.
     // MMK_CORE_DLL: the core to read them with (none: worked out without the tables).
     // SAFETY: named by whoever runs this.
@@ -107,8 +127,9 @@ fn write_e2e_fixtures() {
         ),
     }
     let replays = Replays::default();
-    for summary in h.summaries(vec![]) {
+    for mut summary in saved {
         let id = summary.id;
+        let as_id = ids.get(&id).copied().unwrap_or(id);
         let path = h.path(id).unwrap();
         let end = replays.view(id, &path, f64::MAX, step, chart).unwrap().end;
         let mut frames = vec![];
@@ -120,6 +141,10 @@ fn write_e2e_fixtures() {
             }
             at = (at + FRAME_EVERY).min(end);
         }
+        for f in &mut frames {
+            f.view.id = as_id;
+        }
+        summary.id = as_id;
         let detail = h.load_detail(id, step).unwrap();
         let last = &frames.last().unwrap().view;
         // Each player with their pets, as the analysis page asks for them.
@@ -160,7 +185,7 @@ fn write_e2e_fixtures() {
             })
             .collect();
         let doc = json!({ "summary": summary, "frames": frames, "detail": detail, "hits": hits });
-        let name = format!("{id}.json");
+        let name = format!("{as_id}.json");
         std::fs::write(out.join(&name), serde_json::to_vec(&doc).unwrap()).unwrap();
         println!(
             "{name}: {} frames, end {end:.1}s, hits of {} players",
@@ -169,4 +194,36 @@ fn write_e2e_fixtures() {
         );
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// MMK_FIXTURE_IDS: `<id>:<written as>` pairs, comma-separated.
+fn written_as(spec: &str) -> std::collections::HashMap<u32, u32> {
+    spec.split(',')
+        .filter(|p| !p.trim().is_empty())
+        .map(|p| {
+            let (a, b) = p
+                .split_once(':')
+                .unwrap_or_else(|| panic!("MMK_FIXTURE_IDS: {p:?} is not <id>:<written as>"));
+            let n = |x: &str| {
+                x.trim()
+                    .parse::<u32>()
+                    .unwrap_or_else(|_| panic!("MMK_FIXTURE_IDS: {x:?} is not an id"))
+            };
+            (n(a), n(b))
+        })
+        .collect()
+}
+
+#[test]
+fn ids_are_read_as_pairs() {
+    let m = written_as("21:3, 104:86");
+    assert_eq!(m.get(&21), Some(&3));
+    assert_eq!(m.get(&104), Some(&86));
+    assert!(written_as("").is_empty());
+}
+
+#[test]
+#[should_panic(expected = "is not <id>:<written as>")]
+fn ids_without_a_pair_are_refused() {
+    written_as("21");
 }
