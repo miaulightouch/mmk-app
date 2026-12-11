@@ -100,3 +100,23 @@ test('the overlay tab: the panels’ rate is one of four, 30 at first, and kept 
   await expect.poll(() => page.evaluate(() => location.hash)).not.toBe('#/settings')
   await expect(await settings()).toHaveText(L('settings.overlay.fpsOption', { n: 15 }))
 })
+
+test('the overlay tab: the mouse hook is off at first, and kept once turned on', async ({ page }) => {
+  await open(page)
+  test.skip(await page.evaluate(() => new URLSearchParams(location.search).has('viewer')), 'viewers have no settings')
+  const settings = async () => {
+    await page.evaluate(() => (location.hash = '#/settings'))
+    await page.getByRole('tab', { name: L('settings.overlay.title') }).click()
+    return page.getByRole('switch', { name: L('settings.overlay.mouseHook') })
+  }
+  const hook = await settings()
+  await expect(hook).toHaveAttribute('aria-checked', 'false')
+  // What it does and that its effect on the game's anti-cheat is unknown, beside it.
+  await expect(page.getByText(L('settings.overlay.mouseHookHint'))).toBeVisible()
+  await hook.click()
+  await page.getByRole('button', { name: L('settings.general.save') }).click()
+  await expect(page.getByRole('status').filter({ hasText: L('settings.general.saved') })).toBeVisible()
+  await page.getByRole('button', { name: L('common.close') }).click()
+  await expect.poll(() => page.evaluate(() => location.hash)).not.toBe('#/settings')
+  await expect(await settings()).toHaveAttribute('aria-checked', 'true')
+})

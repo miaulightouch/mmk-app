@@ -757,6 +757,9 @@ export default {
   'settings.overlay.meterOpacity': 'Damage ranking opacity',
   'settings.overlay.fps': 'Overlay refresh rate',
   'settings.overlay.fpsHint': 'How often the overlay is redrawn and gets new data. Lower costs less over the game.',
+  'settings.overlay.mouseHook': 'Instant click check (mouse hook)',
+  'settings.overlay.mouseHookHint':
+    'Decides on every mouse event whether a click goes through the overlay, to keep a click made right as the cursor reaches a panel from reaching the game. Uses a system-wide low-level mouse hook; its effect on the game’s anti-cheat is unknown. When off, it is checked on a timer, and a click made right as the cursor reaches a panel can now and then reach the game.',
   'settings.overlay.fpsOption': '{n} fps',
   'settings.overlay.meterCombatOnly': 'Damage ranking only in a fight',
   'settings.overlay.meterCombatOnlyHint': 'Hide the damage ranking when no fight is going on.',

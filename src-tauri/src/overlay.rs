@@ -4,9 +4,10 @@
 //!
 //! The window lets the mouse through to the game, except where the page says a panel takes it (`overlay_hits`): a panel
 //! being placed (`OverlayFrame::pinned` false: a handle to drag it by, a button to pin it), and what a pinned panel
-//! marks as clickable. Whether the mouse goes through is the whole window's (`set_ignore_cursor_events`), so it is set as
-//! each mouse event comes, before the system picks the window the event goes to (`hook`); a watcher (`watch`) also
-//! looks where the cursor is every `CURSOR_EVERY` and tells the window library the same. A panel's place is kept against the
+//! marks as clickable. Whether the mouse goes through is the whole window's (`set_ignore_cursor_events`), so a watcher
+//! (`watch`) looks where the cursor is every `CURSOR_EVERY` and sets it; with the settings' mouse hook on
+//! (`OverlayConfig::mouse_hook`), it is also set as each mouse event comes, before the system picks the window the
+//! event goes to (`hook`). A panel's place is kept against the
 //! game's drawing area (`OverlayFrame::rel_x`), so it can only be inside it; the window follows the game's once a
 //! frame (`OverlayConfig::fps`), and what the panels show goes to the page at most once a frame. With no game window the window covers the main screen, for the notices.
 //!
@@ -133,6 +134,10 @@ pub struct OverlayConfig {
     pub minimap: MinimapConfig,
     pub meter: MeterConfig,
     pub altering: AlteringConfig,
+    /// Let the mouse through or not by a low level mouse hook (`hook`), as each mouse event comes, so that a click made
+    /// at once on a panel is not lost to the game. Off unless asked (Miau 2026-12-11): what the game's anti-cheat makes
+    /// of a hook on every mouse event is unknown. Off, the cursor watcher alone sets it, every `CURSOR_EVERY`.
+    pub mouse_hook: bool,
 }
 
 impl Default for OverlayConfig {
@@ -145,6 +150,7 @@ impl Default for OverlayConfig {
             minimap: MinimapConfig::default(),
             meter: MeterConfig::default(),
             altering: AlteringConfig::default(),
+            mouse_hook: false,
         }
     }
 }
@@ -517,10 +523,10 @@ fn place(app: &AppHandle, win: &tauri::WebviewWindow, look: &crate::gamewin::Loo
     }
 }
 
-/// Keep the window on the game window, and let the mouse through where no panel takes it; while the app runs. The mouse
-/// hook (`hook`) sets the window's style as each mouse event comes; the cursor watcher here tells the window library
-/// what is set, which writes the style from its own record whenever it changes one of the window's (and sets it
-/// alone if the hook could not be put in).
+/// Keep the window on the game window, and let the mouse through where no panel takes it; while the app runs. The
+/// cursor watcher here sets it through the window library. With the mouse hook in (`hook`), which sets the window's
+/// style as each mouse event comes, the watcher still keeps the library's record in step: the library writes the style
+/// from that record whenever it changes one of the window's.
 fn watch(app: AppHandle) {
     let follower = app.clone();
     std::thread::spawn(move || {
@@ -649,7 +655,9 @@ mod hook {
             return;
         };
         // SAFETY: a hook this thread put in and has not taken out.
-        if unsafe { UnhookWindowsHookEx(o.hook) } == 0 {
+        if unsafe { UnhookWindowsHookEx(o.hook) } != 0 {
+            crate::log::info(format_args!("overlay: mouse hook out"));
+        } else {
             crate::log::warn(format_args!(
                 "overlay: mouse hook: {}",
                 std::io::Error::last_os_error()
@@ -684,6 +692,20 @@ mod hook {
                 }
             }
         }
+    }
+}
+
+/// The mouse hook is in for the window while the settings ask for it (`OverlayConfig::mouse_hook`), and out otherwise.
+fn set_hook(app: &AppHandle, win: &tauri::WebviewWindow) {
+    if !app.state::<App>().config.lock().overlay.mouse_hook {
+        hook::stop(app);
+        return;
+    }
+    match win.hwnd() {
+        Ok(h) => hook::start(app, h.0 as isize),
+        Err(e) => crate::log::warn(format_args!(
+            "overlay: no window handle for the mouse hook: {e}"
+        )),
     }
 }
 
@@ -749,12 +771,7 @@ fn build(app: &AppHandle) -> tauri::Result<()> {
         crate::log::warn(format_args!("overlay: letting the mouse through: {e}"));
     }
     st.taking.store(false, Ordering::SeqCst);
-    match win.hwnd() {
-        Ok(h) => hook::start(app, h.0 as isize),
-        Err(e) => crate::log::warn(format_args!(
-            "overlay: no window handle for the mouse hook: {e}"
-        )),
-    }
+    set_hook(app, &win);
     place(app, &win, &crate::gamewin::look());
     let _ = win.show();
     let handle = app.clone();
@@ -972,7 +989,8 @@ pub fn apply(app: &AppHandle) {
     let on = app.state::<App>().config.lock().overlay.meter.on;
     st.meter_on.store(on, Ordering::Relaxed);
     match (app.get_webview_window(STAGE), wanted(app)) {
-        (Some(_), true) => {
+        (Some(win), true) => {
+            set_hook(app, &win);
             let _ = app.emit_to(STAGE, "overlay", ());
         }
         (Some(win), false) => {
@@ -1181,6 +1199,17 @@ mod tests {
         };
         assert_eq!(stage_rect(&gone, Some(s)), Some(s));
         assert_eq!(stage_rect(&gone, None), None);
+    }
+
+    #[test]
+    fn the_mouse_hook_is_off_unless_asked() {
+        assert!(!OverlayConfig::default().mouse_hook);
+        // Kept as set.
+        let on = OverlayConfig {
+            mouse_hook: true,
+            ..OverlayConfig::default()
+        };
+        assert!(on.clamped().mouse_hook);
     }
 
     #[test]

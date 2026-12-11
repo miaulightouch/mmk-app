@@ -756,6 +756,9 @@ export default {
   'settings.overlay.meterOpacity': 'ダメージランキングの不透明度',
   'settings.overlay.fps': 'オーバーレイの更新レート',
   'settings.overlay.fpsHint': 'オーバーレイを描き直してデータを受け取る頻度です。低いほどゲームへの負担が軽くなります。',
+  'settings.overlay.mouseHook': 'クリックの即時判定（マウスフック）',
+  'settings.overlay.mouseHookHint':
+    'マウス操作のたびに、クリックをオーバーレイの下へ通すかどうかを判定します。カーソルがパネルに乗った直後のクリックがゲームに届かないようにするためのものです。システム全体の低レベルマウスフックを使うため、ゲームのアンチチートへの影響は不明です。オフのときは一定間隔で判定するため、カーソルがパネルに乗った直後のクリックがまれにゲームに届きます。',
   'settings.overlay.fpsOption': '{n} fps',
   'settings.overlay.meterCombatOnly': '戦闘中のみダメージランキングを表示',
   'settings.overlay.meterCombatOnlyHint': '戦闘していないときはダメージランキングを隠します。',
