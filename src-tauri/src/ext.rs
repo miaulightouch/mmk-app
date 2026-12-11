@@ -6,6 +6,7 @@
 //! the window, and from `/ext/<id>/<file>` to other devices (web.rs).
 
 use crate::App;
+use crate::engine::Engine;
 use mmk_ext::host::{Folders, Host, Info, Published};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -120,23 +121,43 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+// The commands that take the extensions' lock run off the main thread (`async`): an extension's backend runs while
+// it is held (`ext_call`, and capturing's hooks), for as long as the extension takes, and the main thread (windows,
+// tray, the other commands) must not wait for it. They take the extensions' lock only, never the tracker's
+// (tracker.rs `Extensions`).
+
 /// The extensions found (loaded or not, and why not); none while they are off.
-#[tauri::command]
-pub fn extensions(st: State<App>) -> Vec<Info> {
-    st.engine.tracker.lock().ext.list()
+#[tauri::command(async)]
+pub fn extensions(st: State<'_, App>) -> Vec<Info> {
+    list(&st.engine)
+}
+
+/// [`extensions`].
+fn list(engine: &Engine) -> Vec<Info> {
+    engine.ext.lock().list()
 }
 
 /// An extension's page asks its backend something; `args` is passed on as JSON.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ext_call(
-    st: State<App>,
+    st: State<'_, App>,
     id: String,
     method: String,
     args: Option<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
+    call(&st.engine, &id, &method, args)
+}
+
+/// [`ext_call`]: extension `id`'s backend answers `method` with `args`.
+fn call(
+    engine: &Engine,
+    id: &str,
+    method: &str,
+    args: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
     let json = serde_json::to_string(&args.unwrap_or(serde_json::Value::Null))
         .map_err(|e| e.to_string())?;
-    let answer = st.engine.tracker.lock().ext.call(&id, &method, &json)?;
+    let answer = engine.ext.lock().call(id, method, &json)?;
     serde_json::from_str(&answer).map_err(|e| format!("{id}.{method}: not JSON: {e}"))
 }
 
@@ -154,15 +175,10 @@ pub fn ext_open_dir(st: State<App>) -> Result<(), String> {
 
 /// Remove extension `id` from the extensions folder (its zip or folder; what it kept in `extension-data` stays).
 /// Takes effect at the next start. `extra` is not installed again after this.
-#[tauri::command]
-pub fn ext_remove(st: State<App>, id: String) -> Result<(), String> {
+#[tauri::command(async)]
+pub fn ext_remove(st: State<'_, App>, id: String) -> Result<(), String> {
     let data_dir = crate::data_folder(&st).to_path_buf();
-    let source = st
-        .engine
-        .tracker
-        .lock()
-        .ext
-        .list()
+    let source = list(&st.engine)
         .into_iter()
         .find(|i| i.id == id)
         .map(|i| PathBuf::from(i.source))
@@ -198,6 +214,43 @@ fn remove_source(extensions: &Path, source: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the extensions' commands do waits for the extensions only: not for the tracker, which capturing holds
+    /// (and, before, the main thread held while an extension ran).
+    #[test]
+    fn the_extensions_commands_do_not_wait_for_the_tracker() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store =
+            crate::profile::Store::open(tmp.path().to_path_buf(), "tw", 30, Default::default());
+        let engine = Engine::new(20.0, store);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            let held = engine.tracker.lock();
+            s.spawn(|| {
+                tx.send((list(&engine).len(), call(&engine, "x", "m", None)))
+                    .unwrap();
+            });
+            let got = rx.recv_timeout(std::time::Duration::from_secs(10));
+            // Let go before checking: a command that waited for the tracker ends, and the test with it.
+            drop(held);
+            assert_eq!(got, Ok((0, Err("no extension x".to_string()))));
+        });
+    }
+
+    /// Every command that takes the extensions' lock runs off the main thread: an extension's backend may run as
+    /// long as it takes while that lock is held.
+    #[test]
+    fn the_extensions_commands_are_not_run_on_the_main_thread() {
+        let src = include_str!("ext.rs");
+        for f in ["extensions", "ext_call", "ext_remove"] {
+            let at = src.find(&format!("pub fn {f}(")).unwrap();
+            let before = src[..at].trim_end();
+            assert!(
+                before.ends_with("#[tauri::command(async)]"),
+                "{f}: not #[tauri::command(async)]"
+            );
+        }
+    }
 
     #[test]
     fn paths_are_decoded() {

@@ -28,7 +28,7 @@ use tauri::{AppHandle, Manager};
 use crate::history::History;
 use crate::profile::Store;
 use crate::sysstat::{Sampler, Usage};
-use crate::tracker::{News, Tracker};
+use crate::tracker::{Extensions, News, Tracker};
 
 /// Minimum spacing of meter events (10 Hz). Each is a snapshot of the fight (mostly the end of its
 /// timelines, see `web`), so this bounds the work and garbage of the UI as well as how often it repaints.
@@ -142,6 +142,8 @@ pub struct Status {
 
 pub struct Engine {
     pub tracker: Arc<Mutex<Tracker>>,
+    /// The extensions, behind their own lock (tracker.rs [`Extensions`]): never taken while holding the tracker's.
+    pub ext: Extensions,
     /// The profiles, and the one in use: its fights saved to disk (each when it closes and when capture stops), world,
     /// missions and guild lines. Locked after the tracker.
     store: Arc<Mutex<Store>>,
@@ -350,6 +352,39 @@ fn start_live<W: Sink>(
     (followed, started)
 }
 
+/// What the recording [`Followed`] changed in `status`: when it switched, the status to show.
+fn followed_status(status: &Mutex<Status>, followed: Followed) -> Option<Status> {
+    let Followed::Switched(failed) = followed else {
+        return None;
+    };
+    let mut s = status.lock();
+    recording_switched(&mut s, &failed);
+    Some(s.clone())
+}
+
+/// What the recording did ([`followed_status`]) shown: the status after a switch sent to the pages; the same
+/// recording going on sends nothing.
+fn show_followed<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    status: &Mutex<Status>,
+    followed: Followed,
+) {
+    if let Some(s) = followed_status(status, followed) {
+        crate::web::emit(app, "status", s);
+    }
+}
+
+/// The recording switched ([`Followed::Switched`]) with `failed`: each failure logged, and the status bar's recording
+/// warning set or taken off ([`warning_after`]).
+fn recording_switched(s: &mut Status, failed: &[(&'static str, String)]) {
+    for (what, e) in failed {
+        crate::log::error(format_args!(
+            "recording: {what} failed, packets are not being saved: {e}"
+        ));
+    }
+    set_warning(&mut s.warnings, WarnKind::Recording, warning_after(failed));
+}
+
 /// The recording's warning once it switched (`failed`: what failed doing it, [`Followed::Switched`]): the new one
 /// not opening; a flush of the one ended that failed is only logged, as that one is over.
 fn warning_after(failed: &[(&'static str, String)]) -> Option<String> {
@@ -386,8 +421,40 @@ fn resume_of(root: &Path, region: &str, found: &crate::fs::Found) -> Option<v1::
     Some(resume)
 }
 
+/// Drop the fights older than `days` from `history` (deleting their files, writing its index) on a thread of its own:
+/// [`Engine::apply`] runs on the main thread (saving the settings), which must not wait for the disk, and with
+/// nothing locked.
+fn prune_fights(history: Arc<History>, days: u32) {
+    let spawned = std::thread::Builder::new()
+        .name("mmk-prune".into())
+        .spawn(move || history.set_keep_days(days));
+    if let Err(e) = spawned {
+        crate::log::warn(format_args!("history: no thread to drop old fights: {e}"));
+    }
+}
+
+/// [`save_world`] in the profile in use: the store is locked only to know where, not while the disk writes. Live,
+/// the capture thread, which calls this, is the one that moves to another profile (`profile::follow`), so the
+/// folder is still the one in use.
+fn keep_world(store: &Mutex<Store>, w: &v1::Resume) {
+    let path = store.lock().world();
+    save_world(&path, w);
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Called as [`save_world`] starts writing (tests: what is locked then).
+    static WRITING_WORLD: std::cell::RefCell<Option<Box<dyn Fn()>>> = Default::default();
+}
+
 /// Write `w` to `path` whole or not at all: a run killed while writing leaves the one before.
 fn save_world(path: &std::path::Path, w: &v1::Resume) {
+    #[cfg(test)]
+    WRITING_WORLD.with(|f| {
+        if let Some(f) = &*f.borrow() {
+            f()
+        }
+    });
     if let Err(e) = crate::fs::write_atomic(path, &w.encode_to_vec()) {
         crate::log::warn(format_args!("world: {e}"));
     }
@@ -410,13 +477,14 @@ impl Engine {
             let mut tracker = self.tracker.lock();
             tracker.fights.idle = c.idle_secs;
             tracker.fights.record_fields = c.record_fields;
-            tracker.ext.set_order(&c.extension_order);
         }
+        self.ext.lock().set_order(&c.extension_order);
         self.throttle.store(c.throttle_ui, Ordering::Relaxed);
         self.step_ms
             .store(crate::config::step_ms(c.chart_step), Ordering::Relaxed);
         self.chart_actors.store(c.chart_actors, Ordering::Relaxed);
-        self.store.lock().set_keep_days(c.history_days);
+        let history = self.store.lock().set_keep_days(c.history_days);
+        prune_fights(history, c.history_days);
     }
 
     /// The fights of the profile in use.
@@ -448,6 +516,7 @@ impl Engine {
             store: Arc::new(Mutex::new(store)),
             resume: Arc::new(Mutex::new(resume)),
             tracker: Arc::new(Mutex::new(tracker)),
+            ext: crate::tracker::no_extensions(),
             throttle: Arc::new(AtomicBool::new(true)),
             step_ms: Arc::new(AtomicU32::new(1000)),
             chart_actors: Arc::new(AtomicU32::new(mmk_meter::view::TIMELINE_ACTORS as u32)),
@@ -469,7 +538,7 @@ impl Engine {
         default_captures: &Path,
     ) -> Self {
         let engine = Self::new(c.idle_secs, store);
-        engine.tracker.lock().ext = ext;
+        *engine.ext.lock() = ext;
         engine.apply(c, default_captures);
         engine
     }
@@ -551,6 +620,7 @@ impl Engine {
             app,
             stop: stop.clone(),
             tracker: self.tracker.clone(),
+            ext: self.ext.clone(),
             store: self.store.clone(),
             throttle: self.throttle.clone(),
             step_ms: self.step_ms.clone(),
@@ -573,6 +643,7 @@ struct Ctx {
     app: AppHandle,
     stop: Arc<AtomicBool>,
     tracker: Arc<Mutex<Tracker>>,
+    ext: Extensions,
     store: Arc<Mutex<Store>>,
     throttle: Arc<AtomicBool>,
     step_ms: Arc<AtomicU32>,
@@ -818,20 +889,6 @@ impl Ctx {
 
     /// Say what the recording did ([`Recorder::follow`]): what failed, in the log; the status bar's warning as
     /// [`warning_after`] says (a recording that failed before is not this one's trouble).
-    fn told(&self, followed: Followed) {
-        let Followed::Switched(failed) = followed else {
-            return;
-        };
-        for (what, e) in &failed {
-            crate::log::error(format_args!(
-                "recording: {what} failed, packets are not being saved: {e}"
-            ));
-        }
-        let mut s = self.status.lock();
-        set_warning(&mut s.warnings, WarnKind::Recording, warning_after(&failed));
-        crate::web::emit(&self.app, "status", s.clone());
-    }
-
     fn set_error(&self, e: Msg) {
         crate::log::error(format_args!("capture: {e}"));
         let mut s = self.status.lock();
@@ -909,18 +966,18 @@ impl Ctx {
     /// Have the core capture on `device` (or be fed the replay's packets), and count what it reads until stopped.
     fn pump(&self, dec: &Core, mut src: Packets, device: Option<String>) {
         // No raw packets yet: a live capture's recording tells the core as it starts (`start_live`).
-        let started = Tracker::connect(&self.tracker, dec, false).and_then(|rx| {
+        let started = Tracker::connect(&self.ext, dec, false).and_then(|rx| {
             if let (Some(d), Some(rec)) = (&device, src.recorder()) {
                 let (followed, started) = start_live(
                     dec,
                     rec,
                     open_live,
                     prune_now,
-                    |tap| Tracker::options(&self.tracker, tap),
+                    |tap| Tracker::options(&self.ext, tap),
                     d,
                     self.port,
                 );
-                self.told(followed);
+                show_followed(&self.app, &self.status, followed);
                 started?;
             }
             Ok(rx)
@@ -1008,7 +1065,8 @@ impl Ctx {
             let mut news = Default::default();
             // Live, a fight over closes when the idle time is up, not only when the next hit comes.
             let now = matches!(&*src, Packets::Live(_)).then(unix_now);
-            let mut applied = self.tracker.lock().apply_at(got, &mut news, now);
+            let mut applied =
+                crate::tracker::apply_at(&self.tracker, &self.ext, got, &mut news, now);
             // Written once the tracker is unlocked: a slow disk does not hold up capturing.
             applied.save(&self.store.lock().history());
             // Whose game it is, told: the profile in use follows (once no fight is being recorded). A move first waits
@@ -1039,7 +1097,7 @@ impl Ctx {
                 // Whose game it is, kept with the world at once: a run ending in any way before the next save
                 // would otherwise leave a world without it, and the next run could not tell whose game it is.
                 if let Some(w) = dec.resume_state() {
-                    save_world(&self.store.lock().world(), &w);
+                    keep_world(&self.store, &w);
                 }
                 crate::profile_changed(&self.app);
             }
@@ -1074,9 +1132,10 @@ impl Ctx {
                 core = st;
             }
             if let Some(rec) = src.recorder() {
-                self.told(rec.follow(open_live, prune_now, |tap| {
-                    set_tap(dec, Tracker::options(&self.tracker, tap))
-                }));
+                let followed = rec.follow(open_live, prune_now, |tap| {
+                    set_tap(dec, Tracker::options(&self.ext, tap))
+                });
+                show_followed(&self.app, &self.status, followed);
                 if let Err(e) = rec.write(raw.iter().map(|p| (p.ts, &p.data[..]))) {
                     self.recording_failed("write", &e);
                 }
@@ -1121,7 +1180,7 @@ impl Ctx {
                 let c = applied.change;
                 dirty |= c.updated;
                 if let Some(w) = (c.world || c.closed).then(|| dec.resume_state()).flatten() {
-                    save_world(&self.store.lock().world(), &w);
+                    keep_world(&self.store, &w);
                 }
                 if let Some(c) = applied.character.take() {
                     crate::web::emit(&self.app, "character", c);
@@ -1486,6 +1545,36 @@ mod tests {
             assert!(!r.is_open());
         }
 
+        /// The extensions loaded at start are the engine's (what the extensions' commands and capturing use).
+        #[test]
+        fn the_extensions_at_start_are_the_engines() {
+            let dir = tempfile::tempdir().unwrap();
+            let exts = dir.path().join("extensions");
+            std::fs::create_dir_all(&exts).unwrap();
+            // Not a zip: listed, with why it did not load.
+            std::fs::write(exts.join("broken.zip"), b"nope").unwrap();
+            let host = mmk_ext::host::Host::load(
+                &mmk_ext::host::Folders {
+                    extensions: &exts,
+                    unpack: &dir.path().join("unpack"),
+                    data: &dir.path().join("data"),
+                },
+                "0.0.0",
+                &crate::texts::languages(),
+                &[],
+                &Default::default(),
+            );
+            let engine = Engine::with_settings(
+                Store::open(dir.path().join("profiles"), "tw", 30, Default::default()),
+                &Config::default(),
+                host,
+                &dir.path().join("captures"),
+            );
+            let listed = engine.ext.lock().list();
+            assert_eq!(listed.len(), 1);
+            assert!(listed[0].error.is_some() && listed[0].source.ends_with("broken.zip"));
+        }
+
         /// The settings at start (`setup`: `Engine::with_settings`) and those saved (`change_config`:
         /// `Engine::apply`) are what the capture follows.
         #[test]
@@ -1663,6 +1752,88 @@ mod tests {
                 warning_after(&[("flush", "disk full".into()), ("open", "denied".into())]),
                 Some("denied".into())
             );
+        }
+
+        /// A switch tells the status bar: a recording that did not open is warned of, one that opened takes the
+        /// warning off; other warnings stay.
+        #[test]
+        fn a_switch_sets_or_clears_the_recording_warning() {
+            let mut s = Status::default();
+            set_warning(&mut s.warnings, WarnKind::Stalled, Some("x".into()));
+            recording_switched(
+                &mut s,
+                &[("flush", "disk full".into()), ("open", "denied".into())],
+            );
+            let kinds = |s: &Status| -> Vec<(WarnKind, String)> {
+                s.warnings
+                    .iter()
+                    .map(|w| (w.kind, w.detail.clone()))
+                    .collect()
+            };
+            assert_eq!(
+                kinds(&s),
+                [
+                    (WarnKind::Stalled, "x".to_string()),
+                    (WarnKind::Recording, "denied".to_string())
+                ]
+            );
+            recording_switched(&mut s, &[]);
+            assert_eq!(kinds(&s), [(WarnKind::Stalled, "x".to_string())]);
+        }
+
+        /// The recording followed (the capture loop): a switch changes the status, which is shown; the same one goes
+        /// on, nothing to show.
+        #[test]
+        fn a_switch_is_shown_and_the_same_recording_is_not() {
+            let status = Mutex::new(Status::default());
+            assert!(followed_status(&status, Followed::Same).is_none());
+            let shown =
+                followed_status(&status, Followed::Switched(vec![("open", "denied".into())]))
+                    .unwrap();
+            assert_eq!(shown.warnings.len(), 1);
+            assert_eq!(status.lock().warnings.len(), 1);
+            let shown = followed_status(&status, Followed::Switched(vec![])).unwrap();
+            assert!(shown.warnings.is_empty() && status.lock().warnings.is_empty());
+        }
+
+        /// A switch's status is sent to the app's window; the same recording going on sends nothing.
+        #[test]
+        fn a_switch_is_sent_to_the_window() {
+            use tauri::Listener;
+            let app = tauri::test::mock_app();
+            let sent = Arc::new(Mutex::new(Vec::<String>::new()));
+            let into = sent.clone();
+            app.listen_any("status", move |e| into.lock().push(e.payload().to_string()));
+            let status = Mutex::new(Status::default());
+            show_followed(app.handle(), &status, Followed::Same);
+            assert!(sent.lock().is_empty());
+            show_followed(
+                app.handle(),
+                &status,
+                Followed::Switched(vec![("open", "denied".into())]),
+            );
+            let sent = sent.lock();
+            assert_eq!(sent.len(), 1, "{sent:?}");
+            assert!(sent[0].contains("denied"), "{sent:?}");
+        }
+
+        /// Recordings older than the days kept are deleted now, the newer kept; other files stay.
+        #[test]
+        fn old_recordings_are_deleted_now() {
+            let tmp = tempfile::tempdir().unwrap();
+            let file = |name: &str, age_days: u64| {
+                let p = tmp.path().join(name);
+                let f = std::fs::File::create(&p).unwrap();
+                f.set_modified(SystemTime::now() - Duration::from_secs(age_days * 86_400))
+                    .unwrap();
+                p
+            };
+            let (old, new, other) = (file("old.pcap", 3), file("new.pcap", 0), file("old.txt", 3));
+            prune_now(&Recording {
+                dir: tmp.path().to_path_buf(),
+                keep: Keep::Days(2),
+            });
+            assert!(!old.exists() && new.exists() && other.exists());
         }
 
         /// A recording that did not open is not tried again each round; asked again (a save), it is.
@@ -2043,6 +2214,91 @@ mod tests {
             "without the account in the world nothing is told from it"
         );
     }
+    /// The world is written with the store unlocked: what waits for the store (the app's commands) does not wait for
+    /// the disk. It goes to the profile in use.
+    #[test]
+    fn the_world_is_written_with_the_store_unlocked() {
+        use mmk_proto::{Message, v1};
+        let tmp = tempfile::tempdir().unwrap();
+        let store = std::sync::Arc::new(parking_lot::Mutex::new(crate::profile::Store::open(
+            tmp.path().to_path_buf(),
+            "tw",
+            30,
+            Default::default(),
+        )));
+        let locked = std::sync::Arc::new(parking_lot::Mutex::new(None));
+        super::WRITING_WORLD.with(|f| {
+            let (store, locked) = (store.clone(), locked.clone());
+            *f.borrow_mut() = Some(Box::new(move || *locked.lock() = Some(store.is_locked())));
+        });
+        let w = v1::Resume {
+            zone: Some(3),
+            ..Default::default()
+        };
+        super::keep_world(&store, &w);
+        super::WRITING_WORLD.with(|f| *f.borrow_mut() = None);
+        assert_eq!(*locked.lock(), Some(false));
+        let path = store.lock().world();
+        let back = v1::Resume::decode(&std::fs::read(path).unwrap()[..]).unwrap();
+        assert_eq!(back.zone, Some(3));
+    }
+
+    /// Saving the settings (the main thread) drops the fights older than the days kept without waiting for it: with
+    /// the history busy, it returns, and the store is not held meanwhile. They are dropped once the history is free.
+    #[test]
+    fn saving_the_days_kept_does_not_wait_for_the_history() {
+        let tmp = tempfile::tempdir().unwrap();
+        let engine = super::Engine::new(
+            20.0,
+            crate::profile::Store::open(tmp.path().to_path_buf(), "tw", 30, Default::default()),
+        );
+        let c = crate::config::Config {
+            history_days: 7,
+            ..Default::default()
+        };
+        let history = engine.history();
+        // A fight long gone (its packets' times are near 0): kept now, not once the days kept are applied.
+        {
+            let mut tracker = engine.tracker.lock();
+            let hit = |seq, t| mmk_proto::v1::Event {
+                kind: Some(mmk_proto::v1::event::Kind::Hit(mmk_proto::v1::Hit {
+                    seq,
+                    t,
+                    src: 1,
+                    dst: 9,
+                    amount: 10,
+                    ..Default::default()
+                })),
+            };
+            tracker.facts(vec![hit(1, 1.0), hit(2, 2.0)]);
+            tracker.finish().save(&history);
+        }
+        history.wait();
+        assert_eq!(history.summaries(vec![]).len(), 1);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            let busy = history.hold();
+            s.spawn(|| {
+                engine.apply(&c, tmp.path());
+                tx.send(()).unwrap();
+            });
+            let returned = rx.recv_timeout(std::time::Duration::from_secs(10)).is_ok();
+            let store_free = engine
+                .store()
+                .try_lock_for(std::time::Duration::from_secs(2))
+                .is_some();
+            // Let go before checking: an apply that waited ends, and the test with it.
+            drop(busy);
+            assert!(returned, "saving the settings waited for the history");
+            assert!(store_free, "the store was held while the history was busy");
+        });
+        let dropped = (0..100).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            history.summaries(vec![]).is_empty()
+        });
+        assert!(dropped, "the fight older than the days kept is still there");
+    }
+
     #[test]
     fn the_world_is_replaced_whole() {
         use mmk_proto::{Message, v1};
