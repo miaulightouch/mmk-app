@@ -6,11 +6,12 @@
 //! to the zone always comes first.
 //! A shipped place seen somewhere else than the core says is counted and logged (a record's layout may have moved
 //! with a game update: the shipped table would then give wrong distances without a word).
+use crate::fs::{Found, Kept};
 use crate::game::PlaceSpot;
 use crate::log;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Two sightings this close (metres) are the same place.
 const SAME: f32 = 3.0;
@@ -37,6 +38,17 @@ impl Learned {
     }
 }
 
+/// What a places file holds, as [`read`] gives it to [`Places::attach`].
+#[derive(Debug, Deserialize)]
+#[serde(transparent)]
+pub struct Saved(HashMap<String, Learned>);
+
+/// Read the places kept in `path` ([`crate::fs::load_json`]: one that does not read is set aside as `.bad`, none
+/// written over, and the status bar is told through `found`). Reads the disk: call it holding no lock.
+pub fn read(path: &Path, found: &Found) -> Kept<Saved> {
+    crate::fs::load_json("places", path, found)
+}
+
 #[derive(Debug, Default)]
 pub struct Places {
     path: Option<PathBuf>,
@@ -51,52 +63,29 @@ pub struct Places {
 }
 
 impl Places {
-    /// Keep in `path` from now on, taking in what is there (what was seen before it was attached stays); `shipped`:
-    /// what the core ships with. A file that cannot be read is moved aside (`.bad`), not written over.
-    pub fn attach(&mut self, path: PathBuf, shipped: HashMap<String, PlaceSpot>) {
+    /// Keep in `path` from now on, taking in what was kept there (`kept`, read by [`read`] before: never under a
+    /// lock); what was seen before it was attached stays. `shipped`: what the core ships with. Nothing is written
+    /// over a file that is there and could not be read ([`Kept::Unreadable`]).
+    pub fn attach(
+        &mut self,
+        path: PathBuf,
+        kept: Kept<Saved>,
+        shipped: HashMap<String, PlaceSpot>,
+    ) {
         self.shipped = shipped;
-        // Only written to once what is there was taken in or moved aside: never written over unread.
-        let writable = match crate::fs::read_file(&path) {
-            Ok(b) => match serde_json::from_slice::<HashMap<String, Learned>>(&b) {
-                Ok(kept) => {
-                    for (k, v) in kept {
-                        self.learned.entry(k).or_insert(v);
-                    }
-                    true
-                }
-                Err(e) => {
-                    let bad = path.with_extension("json.bad");
-                    match std::fs::rename(&path, &bad) {
-                        Ok(()) => {
-                            log::warn(format_args!(
-                                "places: {} is not readable ({e}); moved to {}",
-                                path.display(),
-                                bad.display()
-                            ));
-                            true
-                        }
-                        Err(r) => {
-                            log::warn(format_args!(
-                                "places: {} is not readable ({e}) and could not be moved aside ({r}); \
-                                 places seen are not kept this time",
-                                path.display()
-                            ));
-                            false
-                        }
-                    }
-                }
-            },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
-            Err(e) => {
-                log::warn(format_args!(
-                    "places: {}: {e}; places seen are not kept this time",
-                    path.display()
-                ));
-                false
+        let writable = kept.writable();
+        if let Kept::Read(Saved(kept)) = kept {
+            for (k, v) in kept {
+                self.learned.entry(k).or_insert(v);
             }
-        };
+        }
         if writable {
             self.path = Some(path);
+        } else {
+            log::warn(format_args!(
+                "places: {} is left as it is; places seen are not kept this time",
+                path.display()
+            ));
         }
     }
 
@@ -323,42 +312,80 @@ mod tests {
         assert!(!p.merged(&none).contains_key("Nerys"));
     }
 
+    /// `path` read and attached, as `load_game` does.
+    fn attached(path: &Path, found: &Found) -> Places {
+        let mut p = Places::default();
+        p.attach(path.to_path_buf(), read(path, found), HashMap::new());
+        p
+    }
+
     #[test]
     fn a_bad_file_that_cannot_be_moved_aside_is_not_written_over() {
-        let dir = std::env::temp_dir().join(format!("mmk-places-stuck-{}", std::process::id()));
-        // A folder (with something in it) where the bad file would go: the move fails.
-        std::fs::create_dir_all(dir.join("places-tw.json.bad").join("x")).unwrap();
-        let path = dir.join("places-tw.json");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("places-tw.json");
         std::fs::write(&path, b"not json").unwrap();
-        let mut p = Places::default();
-        p.attach(path.clone(), HashMap::new());
+        // Every name it could be set aside as is taken: the move is refused.
+        crate::fs::take_every_aside_name(&path);
+        let found = Found::default();
+        let mut p = attached(&path, &found);
         assert!(p.path.is_none());
+        assert_eq!(found.told().len(), 1, "the status bar is told");
         p.seen("Nerys", npc(7, 1.0, 2.0));
+        p.visit();
         p.seen("Nerys", npc(7, 1.0, 2.0));
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert_eq!(std::fs::read(&path).unwrap(), b"not json");
         // Still used while the app runs.
         assert!(p.merged(&HashMap::new()).contains_key("Nerys"));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
-    fn it_is_kept_in_the_file_and_a_bad_file_is_moved_aside() {
-        let dir = std::env::temp_dir().join(format!("mmk-places-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("places-tw.json");
+    fn a_file_that_cannot_be_opened_is_not_written_over() {
+        let dir = tempfile::tempdir().unwrap();
+        // A folder where the file should be: there, and not to be opened as one.
+        let path = dir.path().join("places-tw.json");
+        std::fs::create_dir(&path).unwrap();
+        let found = Found::default();
+        let p = attached(&path, &found);
+        assert!(p.path.is_none());
+        assert_eq!(found.told().len(), 1, "the status bar is told");
+        assert!(path.is_dir());
+    }
+
+    #[test]
+    fn a_bad_file_is_set_aside_beside_one_set_aside_before_and_the_status_bar_is_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("places-tw.json");
+        std::fs::write(dir.path().join("places-tw.json.bad"), b"set aside before").unwrap();
         std::fs::write(&path, b"not json").unwrap();
-        let mut p = Places::default();
-        p.attach(path.clone(), HashMap::new());
-        assert!(dir.join("places-tw.json.bad").exists());
+        let found = Found::default();
+        let p = attached(&path, &found);
+        assert_eq!(p.path.as_deref(), Some(path.as_path()));
+        assert_eq!(
+            std::fs::read(dir.path().join("places-tw.json.bad")).unwrap(),
+            b"set aside before"
+        );
+        assert_eq!(
+            std::fs::read(dir.path().join("places-tw.json.bad.2")).unwrap(),
+            b"not json"
+        );
+        assert_eq!(found.told().len(), 1, "the status bar is told");
+    }
+
+    #[test]
+    fn it_is_kept_in_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("places-tw.json");
+        let found = Found::default();
+        let mut p = attached(&path, &found);
+        assert_eq!(p.path.as_deref(), Some(path.as_path()));
         p.seen("Nerys", npc(7, 1.0, 2.0));
         p.visit();
         p.seen("Nerys", npc(7, 1.0, 2.0));
         // The file is written in the background, the latest copy last.
         let mut kept = None;
         for _ in 0..100 {
-            let mut q = Places::default();
-            q.attach(path.clone(), HashMap::new());
+            let q = attached(&path, &found);
             if q.learned.get("Nerys").is_some_and(|l| l.seen == 2) {
                 kept = Some(q);
                 break;
@@ -366,6 +393,9 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         assert_eq!(kept.expect("kept").merged(&HashMap::new())["Nerys"].zone, 7);
-        let _ = std::fs::remove_dir_all(dir);
+        assert!(
+            found.told().is_empty(),
+            "nothing to tell of a file that reads"
+        );
     }
 }
