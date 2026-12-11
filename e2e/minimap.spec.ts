@@ -80,9 +80,19 @@ test('chests and orbs stay off unless the settings ask', async ({ page }) => {
 
 test('the wedge turns the short way round, over the time between headings', async ({ page }) => {
   // The page's clock is the test's: the time between two headings is what the test lets pass, not how long it took.
-  await page.clock.install()
-  await page.clock.resume()
+  // Stopped before the page opens, at a time well ahead (an hour) of the clock's start, so however slow the runner
+  // the pause is never in the past; the page then runs only as far as the test moves the clock.
+  const start = Date.parse('2026-01-01T00:00:00Z')
+  await page.clock.install({ time: start })
+  await page.clock.pauseAt(start + 3_600_000)
   await page.goto('/?fixture=102#/overlay/minimap')
+  // The page's own timers run only as the clock is moved: a frame at a time until the panel is ready.
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(16)
+      return page.evaluate(() => (window as unknown as { __overlayReady?: boolean }).__overlayReady ?? false)
+    })
+    .toBe(true)
   const wedge = page.locator('[data-minimap-wedge]')
   const deg = (d: number) => (d * Math.PI) / 180
   const at = (d: number): MapView => ({ ...view, me: { x: 100, y: 200, heading: deg(d) } })
@@ -95,8 +105,7 @@ test('the wedge turns the short way round, over the time between headings', asyn
     const ms = Number(n) * (unit === 's' ? 1000 : 1)
     return { deg: Math.round((a * 180) / Math.PI), ms }
   }
-  // Stopped before the first heading; then exactly 100 ms between it and the next, by the page's clock.
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000)
+  // Exactly 100 ms between the first heading and the next, by the page's clock.
   await send(page, at(350))
   await expect(wedge).toHaveCount(1)
   // The first heading is drawn at once.
