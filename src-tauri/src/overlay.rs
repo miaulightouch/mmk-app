@@ -4,8 +4,9 @@
 //!
 //! The window lets the mouse through to the game, except where the page says a panel takes it (`overlay_hits`): a panel
 //! being placed (`OverlayFrame::pinned` false: a handle to drag it by, a button to pin it), and what a pinned panel
-//! marks as clickable. Whether the mouse goes through is the whole window's (`set_ignore_cursor_events`), so a watcher
-//! (`watch_cursor`) looks where the cursor is every `CURSOR_EVERY` and sets it. A panel's place is kept against the
+//! marks as clickable. Whether the mouse goes through is the whole window's (`set_ignore_cursor_events`), so it is set as
+//! each mouse event comes, before the system picks the window the event goes to (`hook`); a watcher (`watch`) also
+//! looks where the cursor is every `CURSOR_EVERY` and tells the window library the same. A panel's place is kept against the
 //! game's drawing area (`OverlayFrame::rel_x`), so it can only be inside it; the window follows the game's once a
 //! frame (`OverlayConfig::fps`), and what the panels show goes to the page at most once a frame. With no game window the window covers the main screen, for the notices.
 //!
@@ -516,7 +517,10 @@ fn place(app: &AppHandle, win: &tauri::WebviewWindow, look: &crate::gamewin::Loo
     }
 }
 
-/// Keep the window on the game window, and let the mouse through where no panel takes it; while the app runs.
+/// Keep the window on the game window, and let the mouse through where no panel takes it; while the app runs. The mouse
+/// hook (`hook`) sets the window's style as each mouse event comes; the cursor watcher here tells the window library
+/// what is set, which writes the style from its own record whenever it changes one of the window's (and sets it
+/// alone if the hook could not be put in).
 fn watch(app: AppHandle) {
     let follower = app.clone();
     std::thread::spawn(move || {
@@ -563,6 +567,124 @@ fn watch(app: AppHandle) {
             }
         }
     });
+}
+
+/// The mouse let through or not as each mouse event comes. The cursor watcher alone looks every `CURSOR_EVERY` and asks
+/// the window library to set it on the main thread after that: a click within that time of the cursor coming onto a
+/// panel went to the game (1 in 10 clicks made at once, in the 12/10 measurement on the test machine). A low level mouse
+/// hook is called with each mouse event "about to be posted into a thread input queue" (Microsoft's documentation of
+/// `LowLevelMouseProc`). That the window the event goes to is picked after the hook returns, so that the style set in
+/// it holds for that same event, is inferred from this and not yet measured on Windows.
+///
+/// The hook is put in on the app's main thread, the one that runs the window's messages: the hook is called on the
+/// thread that put it in, and setting a window's style from its own thread does not wait on another thread. What it
+/// needs is kept in that thread's `ON`, since a hook's procedure is given nothing of its own.
+mod hook {
+    use super::Overlay;
+    use std::cell::RefCell;
+    use tauri::{AppHandle, Manager};
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, GWL_EXSTYLE, GetWindowLongPtrW, HC_ACTION, HHOOK, MSLLHOOKSTRUCT,
+        SetWindowLongPtrW, SetWindowsHookExW, UnhookWindowsHookEx, WH_MOUSE_LL, WS_EX_LAYERED,
+        WS_EX_TRANSPARENT,
+    };
+
+    /// The window's extended style `ex` with the mouse let through or not: the two bits the window library sets for it
+    /// (tao `WindowFlags::IGNORE_CURSOR_EVENT`), so that the hook and the library set the same thing.
+    pub(super) fn style(ex: u32, through: bool) -> u32 {
+        const BITS: u32 = WS_EX_TRANSPARENT | WS_EX_LAYERED;
+        if through { ex | BITS } else { ex & !BITS }
+    }
+
+    struct On {
+        app: AppHandle,
+        hwnd: HWND,
+        hook: HHOOK,
+    }
+
+    thread_local! {
+        /// The hook in and the window it sets, on the main thread (the only one that puts it in, takes it out, and is
+        /// called with it).
+        static ON: RefCell<Option<On>> = const { RefCell::new(None) };
+    }
+
+    /// Put the hook in for the window `hwnd` (once: a window made again only changes the window).
+    pub(super) fn start(app: &AppHandle, hwnd: isize) {
+        let a = app.clone();
+        if let Err(e) = app.run_on_main_thread(move || install(a, hwnd as HWND)) {
+            crate::log::warn(format_args!("overlay: mouse hook: {e}"));
+        }
+    }
+
+    /// Take the hook out (the window is gone).
+    pub(super) fn stop(app: &AppHandle) {
+        if let Err(e) = app.run_on_main_thread(remove) {
+            crate::log::warn(format_args!("overlay: mouse hook: {e}"));
+        }
+    }
+
+    fn install(app: AppHandle, hwnd: HWND) {
+        let had = ON.with(|on| on.borrow_mut().as_mut().map(|o| o.hwnd = hwnd).is_some());
+        if had {
+            return;
+        }
+        // SAFETY: `each` is a plain function for the whole run; no module handle is needed for a low level hook of
+        // this process's own code.
+        let hook = unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(each), std::ptr::null_mut(), 0) };
+        if hook.is_null() {
+            crate::log::warn(format_args!(
+                "overlay: mouse hook: {} (the cursor watcher sets the mouse alone)",
+                std::io::Error::last_os_error()
+            ));
+            return;
+        }
+        crate::log::info(format_args!("overlay: mouse hook in"));
+        ON.with(|on| *on.borrow_mut() = Some(On { app, hwnd, hook }));
+    }
+
+    fn remove() {
+        // Taken out of `ON` before the call, so that no borrow is held across it.
+        let Some(o) = ON.with(|on| on.borrow_mut().take()) else {
+            return;
+        };
+        // SAFETY: a hook this thread put in and has not taken out.
+        if unsafe { UnhookWindowsHookEx(o.hook) } == 0 {
+            crate::log::warn(format_args!(
+                "overlay: mouse hook: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+    }
+
+    unsafe extern "system" fn each(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        if code == HC_ACTION as i32 {
+            // SAFETY: with HC_ACTION, `lparam` is the event's MSLLHOOKSTRUCT, alive for this call.
+            let m = unsafe { &*(lparam as *const MSLLHOOKSTRUCT) };
+            ON.with(|on| {
+                if let Some(o) = on.borrow().as_ref() {
+                    o.set((m.pt.x, m.pt.y));
+                }
+            });
+        }
+        // SAFETY: passes the event on unchanged.
+        unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
+    }
+
+    impl On {
+        /// Let the mouse through or not for the cursor at `p`, if the window is not set so already.
+        fn set(&self, p: (i32, i32)) {
+            let takes = self.app.state::<Overlay>().hits.lock().takes(p);
+            // SAFETY: the window's own thread reads and writes its style; a window gone gives 0 and the write fails.
+            unsafe {
+                let ex = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE) as u32;
+                let want = style(ex, !takes);
+                if want != ex {
+                    SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, want as isize);
+                }
+            }
+        }
+    }
 }
 
 fn save(app: &AppHandle) {
@@ -627,11 +749,18 @@ fn build(app: &AppHandle) -> tauri::Result<()> {
         crate::log::warn(format_args!("overlay: letting the mouse through: {e}"));
     }
     st.taking.store(false, Ordering::SeqCst);
+    match win.hwnd() {
+        Ok(h) => hook::start(app, h.0 as isize),
+        Err(e) => crate::log::warn(format_args!(
+            "overlay: no window handle for the mouse hook: {e}"
+        )),
+    }
     place(app, &win, &crate::gamewin::look());
     let _ = win.show();
     let handle = app.clone();
     win.on_window_event(move |e| {
         if let WindowEvent::Destroyed = e {
+            hook::stop(&handle);
             let st = handle.state::<Overlay>();
             for s in &st.slots {
                 s.ready.store(false, Ordering::SeqCst);
@@ -927,16 +1056,21 @@ pub fn overlay_place(
 #[tauri::command]
 pub fn overlay_hits(app: AppHandle, rects: Vec<[f64; 4]>, hold: bool) {
     let st = app.state::<Overlay>();
-    let mut h = st.hits.lock();
+    let n = rects.len();
+    // Swapped under the lock, logged after it: the mouse hook waits on this lock with every mouse event.
+    let changed = {
+        let mut h = st.hits.lock();
+        let changed = h.rects.len() != n || h.hold != hold;
+        (h.rects, h.hold) = (rects, hold);
+        changed
+    };
     // How many parts take the mouse, as it changes (not every move of a drag): to tell when the page said so.
-    if h.rects.len() != rects.len() || h.hold != hold {
+    if changed {
         crate::log::info(format_args!(
-            "overlay: {} part(s) take the mouse{}",
-            rects.len(),
+            "overlay: {n} part(s) take the mouse{}",
             if hold { ", a panel is dragged" } else { "" }
         ));
     }
-    (h.rects, h.hold) = (rects, hold);
 }
 
 /// A pinned notices' panel has nothing to show: the window goes if no other panel needs it.
@@ -1047,6 +1181,23 @@ mod tests {
         };
         assert_eq!(stage_rect(&gone, Some(s)), Some(s));
         assert_eq!(stage_rect(&gone, None), None);
+    }
+
+    #[test]
+    fn the_hook_sets_the_same_two_bits_as_the_window_library() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+        };
+        let other = WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+        let through = other | WS_EX_TRANSPARENT | WS_EX_LAYERED;
+        assert_eq!(hook::style(other, true), through);
+        assert_eq!(hook::style(through, false), other);
+        // Set again, nothing changes; the window's other bits are kept either way.
+        assert_eq!(hook::style(through, true), through);
+        assert_eq!(hook::style(other, false), other);
+        // Half set (the library or the hook wrote one of them alone): both end up set, or both cleared.
+        assert_eq!(hook::style(other | WS_EX_LAYERED, true), through);
+        assert_eq!(hook::style(other | WS_EX_TRANSPARENT, false), other);
     }
 
     #[test]
