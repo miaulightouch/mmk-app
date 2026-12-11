@@ -278,6 +278,20 @@ mod tests {
         assert_eq!(s.start(&c, || Err("no adapter")), Err("no adapter"));
     }
 
+    /// A start that failed with capture still running (the adapter not found, say) did not start the settings
+    /// asked: the next start tries again rather than take the capture running for one with them.
+    #[test]
+    fn a_start_that_failed_while_capture_ran_is_tried_again() {
+        let s = Starter::default();
+        let c = Fake::default();
+        assert_eq!(s.start(&c, || c.begin()), Ok(true));
+        s.changed();
+        assert_eq!(s.start(&c, || Err("no adapter")), Err("no adapter"));
+        assert!(c.is_running(), "the capture before goes on");
+        assert_eq!(s.start(&c, || c.begin()), Ok(true));
+        assert_eq!(c.begins(), 2, "started with the new settings");
+    }
+
     /// `dev_replay`: another source, started even though capture runs with the settings as they are.
     #[test]
     fn a_restart_stops_and_starts_capture_running_as_it_is() {

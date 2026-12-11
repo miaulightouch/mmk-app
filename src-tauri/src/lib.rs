@@ -1413,15 +1413,13 @@ pub fn run() {
                 config.history_days,
                 found.clone(),
             );
-            let engine = Engine::new(config.idle_secs, store);
             let (host, ext_ui) = ext::load(
                 &data_dir,
                 &cache_dir,
                 &config,
                 &app.package_info().version.to_string(),
             );
-            engine.tracker.lock().ext = host;
-            engine.apply(&config, &default_captures_dir);
+            let engine = Engine::with_settings(store, &config, host, &default_captures_dir);
             let game_dir = game::GAME_DIR.get_or_init(|| dirs.game()).clone();
             // The core: kept or downloaded (core_dl.rs); the game data is read through it once it is there.
             {
