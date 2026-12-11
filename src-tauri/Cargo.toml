@@ -26,6 +26,8 @@ tauri-build = { version = "2", features = [] }
 mmk-meter = { path = "../meter", features = ["ts"] }
 mmk-ext = { path = "../ext", features = ["host", "ts"] }
 ts-rs = "12"
+# The app handle without a window (tauri::test::mock_app), for what is sent through it (web.rs).
+tauri = { version = "2", features = ["test"] }
 
 [dependencies]
 # Fights, views and records made from the core's facts (../meter).
