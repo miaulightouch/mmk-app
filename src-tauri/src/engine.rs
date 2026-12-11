@@ -362,6 +362,18 @@ fn followed_status(status: &Mutex<Status>, followed: Followed) -> Option<Status>
     Some(s.clone())
 }
 
+/// What the recording did ([`followed_status`]) shown: the status after a switch sent to the pages; the same
+/// recording going on sends nothing.
+fn show_followed<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    status: &Mutex<Status>,
+    followed: Followed,
+) {
+    if let Some(s) = followed_status(status, followed) {
+        crate::web::emit(app, "status", s);
+    }
+}
+
 /// The recording switched ([`Followed::Switched`]) with `failed`: each failure logged, and the status bar's recording
 /// warning set or taken off ([`warning_after`]).
 fn recording_switched(s: &mut Status, failed: &[(&'static str, String)]) {
@@ -877,12 +889,6 @@ impl Ctx {
 
     /// Say what the recording did ([`Recorder::follow`]): what failed, in the log; the status bar's warning as
     /// [`warning_after`] says (a recording that failed before is not this one's trouble).
-    fn told(&self, followed: Followed) {
-        if let Some(s) = followed_status(&self.status, followed) {
-            crate::web::emit(&self.app, "status", s);
-        }
-    }
-
     fn set_error(&self, e: Msg) {
         crate::log::error(format_args!("capture: {e}"));
         let mut s = self.status.lock();
@@ -971,7 +977,7 @@ impl Ctx {
                     d,
                     self.port,
                 );
-                self.told(followed);
+                show_followed(&self.app, &self.status, followed);
                 started?;
             }
             Ok(rx)
@@ -1126,9 +1132,10 @@ impl Ctx {
                 core = st;
             }
             if let Some(rec) = src.recorder() {
-                self.told(rec.follow(open_live, prune_now, |tap| {
+                let followed = rec.follow(open_live, prune_now, |tap| {
                     set_tap(dec, Tracker::options(&self.ext, tap))
-                }));
+                });
+                show_followed(&self.app, &self.status, followed);
                 if let Err(e) = rec.write(raw.iter().map(|p| (p.ts, &p.data[..]))) {
                     self.recording_failed("write", &e);
                 }
@@ -1787,6 +1794,27 @@ mod tests {
             assert_eq!(status.lock().warnings.len(), 1);
             let shown = followed_status(&status, Followed::Switched(vec![])).unwrap();
             assert!(shown.warnings.is_empty() && status.lock().warnings.is_empty());
+        }
+
+        /// A switch's status is sent to the app's window; the same recording going on sends nothing.
+        #[test]
+        fn a_switch_is_sent_to_the_window() {
+            use tauri::Listener;
+            let app = tauri::test::mock_app();
+            let sent = Arc::new(Mutex::new(Vec::<String>::new()));
+            let into = sent.clone();
+            app.listen_any("status", move |e| into.lock().push(e.payload().to_string()));
+            let status = Mutex::new(Status::default());
+            show_followed(app.handle(), &status, Followed::Same);
+            assert!(sent.lock().is_empty());
+            show_followed(
+                app.handle(),
+                &status,
+                Followed::Switched(vec![("open", "denied".into())]),
+            );
+            let sent = sent.lock();
+            assert_eq!(sent.len(), 1, "{sent:?}");
+            assert!(sent[0].contains("denied"), "{sent:?}");
         }
 
         /// Recordings older than the days kept are deleted now, the newer kept; other files stay.
