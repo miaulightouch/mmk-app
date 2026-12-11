@@ -544,11 +544,61 @@ fn interfaces() -> Vec<(String, std::net::IpAddr)> {
     found
 }
 
+/// What the server is, taken from the hub with each lock let go at once: the interfaces are listed (a system call)
+/// and the QR codes drawn with nothing locked (E21). `None` while the server is off.
+struct Serving {
+    port: u16,
+    error: Option<Msg>,
+    key: String,
+    admin_key: String,
+    /// This PC's name on the tailnet, while the server has Tailscale's certificate.
+    domain: Option<String>,
+    /// Why there is no https link, to show.
+    https_off: Option<Msg>,
+}
+
+fn serving(hub: &Hub) -> Option<Serving> {
+    let (port, error) = {
+        let running = hub.running.lock();
+        let r = running.as_ref()?;
+        (r.port, r.error.lock().clone())
+    };
+    let (domain, https_off) = match hub.https.lock().as_ref() {
+        Some(crate::tailscale::Https::Ready { domain, .. }) => (Some(domain.clone()), None),
+        Some(crate::tailscale::Https::Off(why)) => (None, Some(why.clone())),
+        None => (None, None),
+    };
+    Some(Serving {
+        port,
+        error,
+        key: hub.key.lock().clone(),
+        admin_key: hub.admin_key.lock().clone(),
+        domain,
+        https_off,
+    })
+}
+
 /// Addresses the server can be opened at, one per IPv4 interface.
 pub fn access(app: &AppHandle) -> Access {
-    let hub = app.state::<Hub>();
-    let running = hub.running.lock();
-    let Some(r) = running.as_ref() else {
+    let s = serving(&app.state::<Hub>());
+    let ifaces = if s.is_some() { interfaces() } else { vec![] };
+    access_of(s, ifaces)
+}
+
+fn qr(url: &str) -> String {
+    qrcode::QrCode::new(url.as_bytes())
+        .map(|c| {
+            c.render::<qrcode::render::svg::Color>()
+                .min_dimensions(220, 220)
+                .quiet_zone(true)
+                .build()
+        })
+        .unwrap_or_default()
+}
+
+/// [`access`] of what the server is and the interfaces there are.
+fn access_of(s: Option<Serving>, ifaces: Vec<(String, std::net::IpAddr)>) -> Access {
+    let Some(s) = s else {
         return Access {
             running: false,
             error: None,
@@ -556,36 +606,18 @@ pub fn access(app: &AppHandle) -> Access {
             https_off: None,
         };
     };
-    let error = r.error.lock().clone();
-    let key = hub.key.lock().clone();
-    let admin_key = hub.admin_key.lock().clone();
-    let https = hub.https.lock().clone();
-    let domain = match &https {
-        Some(crate::tailscale::Https::Ready { domain, .. }) => Some(domain.clone()),
-        _ => None,
-    };
-    let urls = interfaces()
+    let urls = ifaces
         .into_iter()
         .map(|(name, ip)| {
             // On the tailnet, at this PC's name there over https; elsewhere over http.
-            let with = |key: &str| match &domain {
+            let with = |key: &str| match &s.domain {
                 Some(d) if crate::tailscale::is_tailnet_ip(&ip) => {
-                    format!("https://{d}:{}/?k={key}", r.port)
+                    format!("https://{d}:{}/?k={key}", s.port)
                 }
-                _ => format!("http://{ip}:{}/?k={key}", r.port),
+                _ => format!("http://{ip}:{}/?k={key}", s.port),
             };
-            let qr = |url: &str| {
-                qrcode::QrCode::new(url.as_bytes())
-                    .map(|c| {
-                        c.render::<qrcode::render::svg::Color>()
-                            .min_dimensions(220, 220)
-                            .quiet_zone(true)
-                            .build()
-                    })
-                    .unwrap_or_default()
-            };
-            let url = with(&key);
-            let admin_url = (!admin_key.is_empty()).then(|| with(&admin_key));
+            let url = with(&s.key);
+            let admin_url = (!s.admin_key.is_empty()).then(|| with(&s.admin_key));
             AccessUrl {
                 name,
                 qr: qr(&url),
@@ -595,15 +627,11 @@ pub fn access(app: &AppHandle) -> Access {
             }
         })
         .collect();
-    let https_off = match https {
-        Some(crate::tailscale::Https::Off(why)) => Some(why),
-        _ => None,
-    };
     Access {
-        running: error.is_none(),
-        error,
+        running: s.error.is_none(),
+        error: s.error,
         urls,
-        https_off,
+        https_off: s.https_off,
     }
 }
 
@@ -619,18 +647,24 @@ pub struct Links {
 
 /// Where the page opens; None while the server is off or could not start.
 pub fn links(app: &AppHandle) -> Option<Links> {
-    let hub = app.state::<Hub>();
-    let running = hub.running.lock();
-    let r = running.as_ref().filter(|r| r.error.lock().is_none())?;
-    let key = hub.key.lock().clone();
-    let base = |host: &str| format!("http://{host}:{}/", r.port);
-    let lan_base = interfaces().first().map(|(_, ip)| base(&ip.to_string()));
+    let s = serving(&app.state::<Hub>()).filter(|s| s.error.is_none())?;
+    Some(links_of(
+        s.port,
+        &s.key,
+        interfaces().first().map(|(_, ip)| *ip),
+    ))
+}
+
+/// [`links`] of the server's port and key, and the first interface's address.
+fn links_of(port: u16, key: &str, lan: Option<std::net::IpAddr>) -> Links {
+    let base = |host: &str| format!("http://{host}:{port}/");
+    let lan_base = lan.map(|ip| base(&ip.to_string()));
     let local_base = base("localhost");
-    Some(Links {
+    Links {
         local: format!("{local_base}?k={key}"),
         lan: lan_base.as_ref().map(|b| format!("{b}?k={key}")),
         shown: lan_base.unwrap_or(local_base),
-    })
+    }
 }
 
 /// How long a certificate is used on after it was last fetched, while fetching fails. `tailscale cert` hands one
@@ -1225,6 +1259,77 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn the_links_lead_with_the_network_and_fall_back_to_this_pc() {
+        let l = links_of(16800, "k1", Some("192.168.1.5".parse().unwrap()));
+        assert_eq!(l.local, "http://localhost:16800/?k=k1");
+        assert_eq!(l.lan.as_deref(), Some("http://192.168.1.5:16800/?k=k1"));
+        assert_eq!(l.shown, "http://192.168.1.5:16800/");
+        let l = links_of(16800, "k1", None);
+        assert_eq!(l.lan, None);
+        assert_eq!(l.shown, "http://localhost:16800/");
+    }
+
+    #[test]
+    fn the_addresses_are_https_on_the_tailnet_and_carry_the_admin_key_when_there_is_one() {
+        let s = |admin_key: &str, domain: Option<&str>| Serving {
+            port: 16800,
+            error: None,
+            key: "view".into(),
+            admin_key: admin_key.into(),
+            domain: domain.map(String::from),
+            https_off: None,
+        };
+        let ifaces = || {
+            vec![
+                ("lan".to_string(), "192.168.1.5".parse().unwrap()),
+                ("ts".to_string(), "100.64.0.1".parse().unwrap()),
+            ]
+        };
+        let a = access_of(Some(s("admin", Some("host.example"))), ifaces());
+        assert!(a.running);
+        let urls: Vec<_> = a
+            .urls
+            .iter()
+            .map(|u| (u.url.as_str(), u.admin_url.as_deref()))
+            .collect();
+        assert_eq!(
+            urls,
+            [
+                (
+                    "http://192.168.1.5:16800/?k=view",
+                    Some("http://192.168.1.5:16800/?k=admin")
+                ),
+                (
+                    "https://host.example:16800/?k=view",
+                    Some("https://host.example:16800/?k=admin")
+                ),
+            ]
+        );
+        assert!(a.urls.iter().all(|u| !u.qr.is_empty()));
+        let a = access_of(Some(s("", None)), ifaces());
+        assert!(
+            a.urls
+                .iter()
+                .all(|u| u.admin_url.is_none() && u.admin_qr.is_none())
+        );
+        assert!(a.urls[1].url.starts_with("http://100.64.0.1:16800/"));
+        let off = access_of(None, ifaces());
+        assert!(!off.running && off.urls.is_empty());
+        // Not serving (the port was taken): said, with why, and why there is no https link.
+        let failed = access_of(
+            Some(Serving {
+                error: Some(Msg::key("err.web.portUnavailable")),
+                https_off: Some(Msg::key("err.tailscale.disabled")),
+                ..s("", None)
+            }),
+            ifaces(),
+        );
+        assert!(!failed.running);
+        assert_eq!(failed.error, Some(Msg::key("err.web.portUnavailable")));
+        assert_eq!(failed.https_off, Some(Msg::key("err.tailscale.disabled")));
+    }
 
     fn view(id: u32, step: f64, points: u64) -> MeterView {
         let tl: Vec<u64> = (1..=points).collect();
