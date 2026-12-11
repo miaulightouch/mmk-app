@@ -52,10 +52,10 @@ jobs:
           files=$(git diff --name-only "$base...HEAD")
           echo "$files"
           # Rust (the app, and the crates it builds with), and what is made from it or checked against it (src/types.ts).
-          if grep -qE '^(src-tauri/|meter/|proto/|ext/|Cargo\.(toml|lock)$|rustfmt\.toml$|src/types\.ts$|src/locales/|tools/gen-rust-locales\.mjs$|\.github/workflows/)' <<< "$files"; then echo rust=true >> "$GITHUB_OUTPUT"; fi
+          if grep -qE '^(src-tauri/|meter/|proto/|ext/|Cargo\.(toml|lock)$|rustfmt\.toml$|rust-toolchain\.toml$|src/types\.ts$|src/locales/|tools/gen-rust-locales\.mjs$|\.github/(workflows|actions)/)' <<< "$files"; then echo rust=true >> "$GITHUB_OUTPUT"; fi
           # Crates that build anywhere: the contract with the core (proto/), fights from its facts (meter/),
           # extensions (ext/).
-          if grep -qE '^(proto/|meter/|ext/|Cargo\.(toml|lock)$|rustfmt\.toml$|\.github/workflows/)' <<< "$files"; then echo crates=true >> "$GITHUB_OUTPUT"; fi
+          if grep -qE '^(proto/|meter/|ext/|Cargo\.(toml|lock)$|rustfmt\.toml$|rust-toolchain\.toml$|\.github/(workflows|actions)/)' <<< "$files"; then echo crates=true >> "$GITHUB_OUTPUT"; fi
           # Anything else that is not only words; and meter/, whose `Feed` the replay test runs (src/lib/__tests__/replay.test.ts).
           if grep -vE '^src-tauri/|^proto/|^ext/|^Cargo\.(toml|lock)$|^rustfmt\.toml$|\.md$|^LICENSE$' <<< "$files" | grep -q .; then echo ui=true >> "$GITHUB_OUTPUT"; fi
           e2e=$(node tools/affected-e2e.mjs "$base" | tr '\n' ' ')
@@ -77,7 +77,8 @@ jobs:
       # ESLint (eslint.config.js): anything it finds fails the job (audit #19).
       - run: npx eslint .
       # The replay test plays its views through the meter's own `Feed` (the mmk-meter example `feed`), built with cargo.
-      - uses: dtolnay/rust-toolchain@stable
+      # rust-toolchain.toml's version and components.
+      - uses: ./.github/actions/rust
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: . -> target
@@ -173,9 +174,8 @@ jobs:
       - run: npm ci
       # The app embeds the built frontend (tauri.conf.json frontendDist); it has to be there to compile.
       - run: npm run build-only
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt
+      # rust-toolchain.toml's version and components.
+      - uses: ./.github/actions/rust
       # Formatting (rustfmt defaults, no rustfmt.toml), of the whole workspace.
       - run: cargo fmt --all --check
       # The app builds without the core's source: it loads mmk_core.dll at run time (src/mmk_core.rs).
@@ -213,9 +213,8 @@ jobs:
       - run: npm ci
       # The app embeds the built frontend (tauri.conf.json frontendDist); it has to be there to compile.
       - run: npm run build-only
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
+      # rust-toolchain.toml's version and components.
+      - uses: ./.github/actions/rust
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: . -> target
@@ -232,9 +231,8 @@ jobs:
         crate: [proto, meter, ext]
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt
+      # rust-toolchain.toml's version and components.
+      - uses: ./.github/actions/rust
       - run: cargo fmt --check -p mmk-${{ matrix.crate }}
       - uses: Swatinem/rust-cache@v2
         with:
