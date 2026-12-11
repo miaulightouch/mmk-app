@@ -637,6 +637,12 @@ impl History {
             .map_or(1, |m| m + 1)
     }
 
+    /// The saved fights' list, held (tests: a history busy, as while it writes or drops fights).
+    #[cfg(test)]
+    pub fn hold(&self) -> impl Sized + '_ {
+        self.saved.lock()
+    }
+
     pub fn set_keep_days(&self, days: u32) {
         self.keep_days.store(days.max(1), Ordering::Relaxed);
         self.prune();
@@ -1252,7 +1258,7 @@ mod tests {
 
     /// Feeds messages as the engine does, handing what is recorded to `h`.
     fn feed(h: &History, tracker: &mut Tracker, msgs: &[(f64, Msg)]) {
-        // As live and rebuild.rs: through Tracker::apply.
+        // As live and rebuild.rs: through tracker::apply.
         for (ts, m) in msgs {
             let b = v1::Events {
                 t: *ts,

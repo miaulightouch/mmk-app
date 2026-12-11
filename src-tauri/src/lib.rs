@@ -1537,7 +1537,7 @@ pub fn run() {
             tauri::RunEvent::Exit => {
                 let st = app.state::<App>();
                 st.engine.shutdown();
-                st.engine.tracker.lock().ext = mmk_ext::host::Host::none();
+                *st.engine.ext.lock() = mmk_ext::host::Host::none();
             }
             _ => {}
         });

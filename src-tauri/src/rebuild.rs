@@ -255,6 +255,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
     let found = std::sync::Arc::new(crate::fs::Found::default());
     let mut store = Store::open(a.out.join(profile::DIR), region, 100_000, found.clone());
     let mut tracker = Tracker::new(idle);
+    let ext = crate::tracker::no_extensions();
     if config.extensions {
         let work = a.out.join(".mmk-ext");
         let folders = mmk_ext::host::Folders {
@@ -262,21 +263,21 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
             unpack: &work.join("unpack"),
             data: &work.join("data"),
         };
-        tracker.ext = mmk_ext::host::Host::load(
+        *ext.lock() = mmk_ext::host::Host::load(
             &folders,
             env!("CARGO_PKG_VERSION"),
             &crate::texts::languages(),
             &config.extensions_off,
             &config.extension_order,
         );
-        for i in tracker.ext.list() {
+        for i in ext.lock().list() {
             match &i.error {
                 None if !i.enabled => say(&format!("extension {} turned off", i.id)),
                 None => say(&format!("extension {} {} loaded", i.id, i.version)),
                 Some(e) => return Err(format!("extension {}: {e}", i.source)),
             }
         }
-        let order = tracker.ext.order();
+        let order = ext.lock().order();
         say(&format!(
             "preprocessors: {:?}; middleware: {:?}",
             order.preprocessor, order.middleware
@@ -319,7 +320,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
     // A core as the app's at its start.
     let ready =
         |dec: &Core, resume: v1::Resume| -> Result<std::sync::mpsc::Receiver<v1::Events>, String> {
-            let rx = Tracker::connect(&tracker, dec, false)?;
+            let rx = Tracker::connect(&ext, dec, false)?;
             if let Some(g) = &game {
                 dec.ask(request::Kind::UseGameData(v1::UseGameData {
                     game: Some(g.clone()),
@@ -363,7 +364,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
                 // the game's connection shows it is the same one; until then, as live, the zone is not known.
                 // The packets fed end first, as capturing stops when the app quits: the core hands over what it
                 // held back.
-                let got = hand_over(&dec, &rx, &tracker, &mut news)?;
+                let got = hand_over(&dec, &rx, &tracker, &ext, &mut news)?;
                 keep(&mut store, &tracker, got);
                 let world = dec
                     .resume_state()
@@ -382,14 +383,14 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
         let fed = dec.feed(ts, data, start, port);
         lost(&dec, say);
         fed?;
-        let got = tracker.lock().apply(rx.try_iter(), &mut news);
+        let got = crate::tracker::apply(&tracker, &ext, rx.try_iter(), &mut news);
         keep(&mut store, &tracker, got);
         if let Some(e) = news.ended.take() {
             return Err(e);
         }
     }
     // The last recording ends as capturing does: the core hands over what it held back.
-    let got = hand_over(&dec, &rx, &tracker, &mut news)?;
+    let got = hand_over(&dec, &rx, &tracker, &ext, &mut news)?;
     keep(&mut store, &tracker, got);
     let got = tracker.lock().finish();
     keep(&mut store, &tracker, got);
@@ -432,10 +433,11 @@ fn hand_over(
     dec: &impl EndFeed,
     rx: &Receiver<v1::Events>,
     tracker: &Mutex<Tracker>,
+    ext: &Mutex<mmk_ext::host::Host>,
     news: &mut News,
 ) -> Result<Applied, String> {
     dec.end_feed()?;
-    Ok(tracker.lock().apply(rx.try_iter(), news))
+    Ok(crate::tracker::apply(tracker, ext, rx.try_iter(), news))
 }
 
 fn keep(store: &mut Store, tracker: &Mutex<Tracker>, mut got: Applied) {
@@ -542,12 +544,26 @@ mod tests {
     fn what_the_core_held_back_is_taken_in_once_fed_packets_end() {
         let (tx, rx) = channel();
         let tracker = Mutex::new(Tracker::new(20.0));
+        let ext = Mutex::new(mmk_ext::host::Host::none());
         let mut news = News::default();
-        let got = hand_over(&HeldBack(tx.clone(), Ok(())), &rx, &tracker, &mut news).unwrap();
+        let got = hand_over(
+            &HeldBack(tx.clone(), Ok(())),
+            &rx,
+            &tracker,
+            &ext,
+            &mut news,
+        )
+        .unwrap();
         assert_eq!(got.last_t, Some(5.0));
         assert_eq!(tracker.lock().fights.zone, Some(3));
         // The core refusing it is the rebuild's failure.
-        let e = hand_over(&HeldBack(tx, Err("no".into())), &rx, &tracker, &mut news);
+        let e = hand_over(
+            &HeldBack(tx, Err("no".into())),
+            &rx,
+            &tracker,
+            &ext,
+            &mut news,
+        );
         assert_eq!(e.err().as_deref(), Some("no"));
     }
 

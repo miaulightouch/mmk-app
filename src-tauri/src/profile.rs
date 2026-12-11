@@ -474,9 +474,11 @@ impl Store {
         }
     }
 
-    pub fn set_keep_days(&mut self, days: u32) {
+    /// Fights older than `days` are not kept, in this profile and those it moves to: the history in use, to drop
+    /// those it has ([`History::set_keep_days`], which deletes files) once the store is unlocked.
+    pub fn set_keep_days(&mut self, days: u32) -> Arc<History> {
         self.keep_days = days;
-        self.history.set_keep_days(days);
+        self.history.clone()
     }
 
     /// The first id for fights of this run: after every fight any profile of the service kept, so fights moved from one to another never share one.
@@ -641,6 +643,17 @@ pub fn follow(store: &mut Store, tracker: &mut Tracker) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The days kept are the store's, for the profiles it opens later too ([`Store::reopen`]); the history in use
+    /// is handed back to drop what is older.
+    #[test]
+    fn the_days_kept_are_kept_for_the_profiles_opened_later() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut s = Store::open(tmp.path().to_path_buf(), "tw", 30, Default::default());
+        let history = s.set_keep_days(7);
+        assert!(Arc::ptr_eq(&history, &s.history()));
+        assert_eq!(s.keep_days, 7);
+    }
     use crate::progress::{CharacterProgress, Progress};
 
     fn chars(names: &[(&str, f64)]) -> Progress {
@@ -1072,7 +1085,8 @@ mod tests {
                         let _ = engine.history().summaries(vec![]);
                         let _ = engine.tracker.lock().progress.progress.clone();
                         if i == 0 {
-                            engine.store().lock().set_keep_days(30);
+                            let history = engine.store().lock().set_keep_days(30);
+                            history.set_keep_days(30);
                         }
                     }
                 })
