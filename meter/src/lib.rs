@@ -409,7 +409,29 @@ impl Fights {
                     self.late += 1;
                 }
             }
-            _ => {}
+            // Nothing for the fights in these (an effect only while recording, above): each kind listed, so a kind
+            // added to the contract is decided here (it does not compile until it is).
+            Some(
+                Kind::Effect(_)
+                | Kind::Status(_)
+                | Kind::RawPacket(_)
+                | Kind::Joined(_)
+                | Kind::Missions(_)
+                | Kind::Records(_)
+                | Kind::CaptureEnded(_)
+                | Kind::GuildChat(_)
+                | Kind::Character(_)
+                | Kind::SelfIdentity(_)
+                | Kind::Positions(_)
+                | Kind::PartyRoster(_)
+                | Kind::MapObject(_)
+                | Kind::MapObjectGone(_)
+                | Kind::PlaceSeen(_)
+                | Kind::PositionGone(_),
+            ) => {}
+            // The app drops an event of a kind it does not know as it comes from the core (counted and logged), and
+            // record::decode refuses one: none is given here.
+            None => unreachable!("an event with no kind"),
         }
         c
     }

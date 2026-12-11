@@ -265,14 +265,17 @@ pub(crate) fn encode(events: &[v1::Event]) -> Vec<u8> {
     b
 }
 
-/// The events in `b`.
+/// The events in `b`. One of a kind this build does not know (no kind once decoded) is an error: the app drops those
+/// as they come from the core (counted and logged), so a record never holds one, and none is read past.
 pub fn decode(mut b: &[u8]) -> Result<Vec<v1::Event>, String> {
     let mut v = vec![];
     while !b.is_empty() {
-        v.push(
-            v1::Event::decode_length_delimited(&mut b)
-                .map_err(|e| format!("event {}: {e}", v.len()))?,
-        );
+        let e = v1::Event::decode_length_delimited(&mut b)
+            .map_err(|e| format!("event {}: {e}", v.len()))?;
+        if e.kind.is_none() {
+            return Err(format!("event {}: of a kind not known", v.len()));
+        }
+        v.push(e);
     }
     Ok(v)
 }
@@ -347,7 +350,34 @@ pub fn trim(snapshot: &[u8], events: &[u8]) -> Result<Vec<u8>, String> {
                 used.insert(a.id);
             }
             Some(Kind::IdChanged(x)) => used.extend([x.old, x.new]),
-            _ => {}
+            // Who takes part is told by the above alone: each kind listed, so a kind added to the contract is
+            // decided here (it does not compile until it is).
+            Some(
+                Kind::Actor(_)
+                | Kind::Status(_)
+                | Kind::Zone(_)
+                | Kind::HitCorrected(_)
+                | Kind::Effect(_)
+                | Kind::EffectEnd(_)
+                | Kind::SkillGrades(_)
+                | Kind::RawPacket(_)
+                | Kind::Joined(_)
+                | Kind::SelfNamed(_)
+                | Kind::Missions(_)
+                | Kind::Records(_)
+                | Kind::CaptureEnded(_)
+                | Kind::GuildChat(_)
+                | Kind::Character(_)
+                | Kind::SelfIdentity(_)
+                | Kind::Positions(_)
+                | Kind::PartyRoster(_)
+                | Kind::MapObject(_)
+                | Kind::MapObjectGone(_)
+                | Kind::PlaceSeen(_)
+                | Kind::PositionGone(_)
+                | Kind::CoreReset(_),
+            ) => {}
+            None => unreachable!("decode refuses an event with no kind"),
         }
     }
     // Pets of those taking part, and the owners of pets that do.
@@ -363,7 +393,34 @@ pub fn trim(snapshot: &[u8], events: &[u8]) -> Result<Vec<u8>, String> {
         .filter(|e| match &e.kind {
             Some(Kind::Actor(a)) => used.contains(&a.id),
             Some(Kind::Effect(x)) => used.contains(&x.entity),
-            _ => true,
+            // Kept whoever they are about: each kind listed, as above.
+            Some(
+                Kind::Status(_)
+                | Kind::Zone(_)
+                | Kind::IdChanged(_)
+                | Kind::Hit(_)
+                | Kind::HitCorrected(_)
+                | Kind::Cast(_)
+                | Kind::EffectEnd(_)
+                | Kind::SkillGrades(_)
+                | Kind::RawPacket(_)
+                | Kind::Joined(_)
+                | Kind::SelfNamed(_)
+                | Kind::Missions(_)
+                | Kind::Records(_)
+                | Kind::CaptureEnded(_)
+                | Kind::GuildChat(_)
+                | Kind::Character(_)
+                | Kind::SelfIdentity(_)
+                | Kind::Positions(_)
+                | Kind::PartyRoster(_)
+                | Kind::MapObject(_)
+                | Kind::MapObjectGone(_)
+                | Kind::PlaceSeen(_)
+                | Kind::PositionGone(_)
+                | Kind::CoreReset(_),
+            ) => true,
+            None => unreachable!("decode refuses an event with no kind"),
         })
         .collect();
     Ok(encode(&kept))
@@ -395,6 +452,21 @@ mod time_tests {
             None
         );
         assert_eq!(time(&v1::Event { kind: None }), None);
+    }
+
+    /// An event of a kind not known (here one with no kind at all, as one of a newer contract decodes) is not read
+    /// past: the record is an error, saying which event.
+    #[test]
+    fn an_event_of_a_kind_not_known_is_an_error() {
+        let zone = v1::Event {
+            kind: Some(Kind::Zone(v1::Zone { t: 1.0, zone: 3 })),
+        };
+        assert_eq!(
+            decode(&encode(std::slice::from_ref(&zone))),
+            Ok(vec![zone.clone()])
+        );
+        let b = encode(&[zone, v1::Event { kind: None }]);
+        assert_eq!(decode(&b), Err("event 1: of a kind not known".to_string()));
     }
 }
 
