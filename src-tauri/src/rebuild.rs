@@ -6,8 +6,8 @@
 //!
 //! ```text
 //! MMK.exe --rebuild <file.pcap | folder>... --out <folder>
-//!         [--config <config.json>] [--starts <starts.json>] [--first-id <n>] [--idle <seconds>] [--fields on|off]
-//!         [--region tw|jp]
+//!         --region tw|jp [--config <config.json>] [--starts <starts.json>] [--first-id <n>] [--idle <seconds>]
+//!         [--fields on|off]
 //! ```
 //!
 //! - Captures are read oldest first (a folder: its .pcap files in name order, which is time order). Packets a file
@@ -21,8 +21,11 @@
 //! - Settings: the app's config.json (`--config` for another), else its defaults: the idle seconds that end a
 //!   fight (`--idle` instead), whether open-world fights are kept (`--fields` instead; leaving them out needs the
 //!   game's field zones, so the game client installed here) and the game's port.
-//! - The game's service the captures are of (`--region`, default tw): its client's game data is read, and the
-//!   fights carry it.
+//! - The game's service the captures are of (`--region`, needed: the packets do not tell it, and fights of one
+//!   service must not be kept as another's): its client's game data is read, and the fights carry it. Captures of
+//!   both services are rebuilt in two runs.
+//! - Every path given is checked before anything is read: a capture, folder (with at least one .pcap), config or
+//!   starts file that is not there is an error at once.
 //! - The app's starts: its starts.json (`--starts` for another).
 //! - Extensions: as the settings say, from the app's extensions folder; unpacked into, and their data kept in,
 //!   `.mmk-ext` inside the output folder, so the app's own are left alone.
@@ -52,7 +55,7 @@ pub struct Args {
     pub first_id: Option<u32>,
     pub idle: Option<f64>,
     pub fields: Option<bool>,
-    /// `region::REGIONS`; empty: tw.
+    /// One of `region::REGIONS` (needed).
     pub region: String,
 }
 
@@ -102,6 +105,11 @@ fn parse(rest: &[String]) -> Result<Args, String> {
     if a.captures.is_empty() {
         return Err("no capture given".into());
     }
+    if a.region.is_empty() {
+        return Err(
+            "--region tw|jp is needed: the captures do not tell which service they are of".into(),
+        );
+    }
     Ok(a)
 }
 
@@ -149,9 +157,20 @@ pub fn main(a: Args) -> i32 {
 }
 
 /// The captures named, in order: a folder's .pcap files by name.
-fn captures(named: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+/// The capture files `named` (a folder: its .pcap files), every one there; and the other files named are there too:
+/// a path given that is not there is an error before anything is read.
+fn captures(named: &[PathBuf], others: &[&Path]) -> Result<Vec<PathBuf>, String> {
+    let there = |p: &Path| match p.try_exists() {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(format!("{}: not there", p.display())),
+        Err(e) => Err(format!("{}: {e}", p.display())),
+    };
+    for p in others {
+        there(p)?;
+    }
     let mut v = vec![];
     for p in named {
+        there(p)?;
         if p.is_dir() {
             let mut f: Vec<PathBuf> = std::fs::read_dir(p)
                 .map_err(|e| format!("{}: {e}", p.display()))?
@@ -160,6 +179,9 @@ fn captures(named: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
                 .filter(|p| p.extension().is_some_and(|x| x == "pcap"))
                 .collect();
             f.sort();
+            if f.is_empty() {
+                return Err(format!("{}: no .pcap in it", p.display()));
+            }
             v.extend(f);
         } else {
             v.push(p.clone());
@@ -177,14 +199,20 @@ fn same_place(a: &Path, b: &Path) -> bool {
 
 fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
     let data_dir = app_dir().ok_or("the app's folder is not known (LOCALAPPDATA)")?;
-    let region = crate::region::known(&a.region).unwrap_or("tw");
+    let region = crate::region::known(&a.region).ok_or("--region tw|jp is needed")?;
     if own_data(&a.out, &data_dir) {
         return Err(format!(
             "{} is the app's own data: rebuild into another folder",
             a.out.display()
         ));
     }
-    let pcaps = captures(&a.captures)?;
+    let others: Vec<&Path> = a
+        .config
+        .iter()
+        .chain(&a.starts)
+        .map(PathBuf::as_path)
+        .collect();
+    let pcaps = captures(&a.captures, &others)?;
     say(&format!(
         "MMK {} (commit {}): {} captures → {}",
         env!("CARGO_PKG_VERSION"),
@@ -559,15 +587,54 @@ mod tests {
                 "--out",
                 "o",
                 "a.pcap",
+                "--region",
+                "tw",
             ]))
             .unwrap()
             .err();
             assert_eq!(e, Some(format!("unknown option {opt}")));
         }
-        let a = args(&s(&["MMK.exe", "--rebuild", "./-j", "--out", "o"]))
-            .unwrap()
-            .unwrap();
+        let a = args(&s(&[
+            "MMK.exe",
+            "--rebuild",
+            "./-j",
+            "--out",
+            "o",
+            "--region",
+            "tw",
+        ]))
+        .unwrap()
+        .unwrap();
         assert_eq!(a.captures, [PathBuf::from("./-j")]);
+    }
+
+    /// Every path given is there before anything is read: a capture, a folder of captures (with one at least), and
+    /// the config and starts files named.
+    #[test]
+    fn a_path_given_that_is_not_there_is_an_error_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let (a, b) = (d.join("a.pcap"), d.join("caps"));
+        std::fs::write(&a, b"").unwrap();
+        std::fs::create_dir(&b).unwrap();
+        std::fs::write(b.join("2.pcap"), b"").unwrap();
+        std::fs::write(b.join("1.pcap"), b"").unwrap();
+        std::fs::write(b.join("notes.txt"), b"").unwrap();
+        let config = d.join("config.json");
+        std::fs::write(&config, b"{}").unwrap();
+        assert_eq!(
+            captures(&[a.clone(), b.clone()], &[&config]),
+            Ok(vec![a.clone(), b.join("1.pcap"), b.join("2.pcap")])
+        );
+        let gone = d.join("gone.pcap");
+        let e = captures(&[a.clone(), gone], &[]).unwrap_err();
+        assert!(e.contains("gone.pcap"), "{e}");
+        let e = captures(std::slice::from_ref(&a), &[&d.join("starts.json")]).unwrap_err();
+        assert!(e.contains("starts.json"), "{e}");
+        let empty = d.join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        let e = captures(&[a, empty], &[]).unwrap_err();
+        assert!(e.contains("no .pcap"), "{e}");
     }
 
     #[test]
@@ -587,6 +654,8 @@ mod tests {
             "7",
             "--fields",
             "off",
+            "--region",
+            "jp",
         ]))
         .unwrap()
         .unwrap();
@@ -595,15 +664,28 @@ mod tests {
             vec![PathBuf::from("a.pcap"), PathBuf::from("caps")]
         );
         assert_eq!(
-            (a.out, a.starts, a.first_id, a.fields, a.idle),
+            (
+                a.out,
+                a.starts,
+                a.first_id,
+                a.fields,
+                a.idle,
+                a.region.as_str()
+            ),
             (
                 PathBuf::from("o"),
                 Some(PathBuf::from("s.json")),
                 Some(7),
                 Some(false),
-                None
+                None,
+                "jp"
             )
         );
+        // The service is not guessed (captures of jp were kept as tw's): without --region, an error.
+        let e = args(&s(&["MMK.exe", "--rebuild", "a.pcap", "--out", "o"]))
+            .unwrap()
+            .unwrap_err();
+        assert!(e.contains("--region"), "{e}");
         assert!(
             args(&s(&["MMK.exe", "--rebuild", "a.pcap"]))
                 .unwrap()

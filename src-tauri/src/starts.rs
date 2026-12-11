@@ -81,7 +81,7 @@ pub fn record(dir: &Path, found: &crate::fs::Found) {
     };
     let kept = crate::fs::load_json::<Starts>("starts", &path, found);
     let noted = kept.writable() && {
-        let was_missed = crate::fs::read_file(&missed).is_ok();
+        let was_missed = marked(&missed);
         let r = serde_json::to_vec(&Starts::with(kept.read(), now, was_missed))
             .map_err(std::io::Error::other)
             .and_then(|b| crate::fs::write_atomic(&path, &b));
@@ -97,12 +97,28 @@ pub fn record(dir: &Path, found: &crate::fs::Found) {
     }
 }
 
+/// Whether the mark of a start missed ([`MISSED`]) is at `path`. One that is there but cannot be read is taken as
+/// there (and logged): a start missed is never taken for none.
+fn marked(path: &Path) -> bool {
+    match crate::fs::read_file(path) {
+        Ok(_) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => {
+            crate::log::warn(format_args!(
+                "starts: {}: {e}; taken as a start missed",
+                path.display()
+            ));
+            true
+        }
+    }
+}
+
 /// The record in `path`, only read: `--rebuild` leaves the app's data folder as it is.
 pub fn read(path: &Path) -> Result<Starts, String> {
     let bytes = crate::fs::read_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut s: Starts =
         serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    s.missed = crate::fs::read_file(path.with_file_name(MISSED)).is_ok();
+    s.missed = marked(&path.with_file_name(MISSED));
     Ok(s)
 }
 
@@ -252,6 +268,27 @@ mod tests {
         assert!(!kept(dir.path()).missed);
         std::fs::write(dir.path().join(MISSED), b"").unwrap();
         assert!(kept(dir.path()).missed);
+    }
+
+    /// A mark that is there but cannot be read (here a folder in its place) is taken as there, and logged.
+    #[test]
+    fn a_mark_that_cannot_be_read_is_taken_as_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let found = crate::fs::Found::default();
+        record(dir.path(), &found);
+        std::fs::create_dir(dir.path().join(MISSED)).unwrap();
+        crate::log::take_logged();
+        assert!(kept(dir.path()).missed);
+        record(dir.path(), &found);
+        let s = kept(dir.path());
+        assert_eq!((s.at.len(), s.since), (2, s.at[1]));
+        let logged = crate::log::take_logged();
+        assert!(
+            logged
+                .iter()
+                .any(|l| l.starts_with("WARN") && l.contains("taken as a start missed")),
+            "{logged:?}"
+        );
     }
 
     #[test]
