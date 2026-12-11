@@ -1,4 +1,4 @@
-//! Where the game's window is: floating windows keep their place and size against it.
+//! Where the game's window is (the panels over the game keep their place and size against it), and the cursor.
 
 use std::mem::zeroed;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
@@ -62,8 +62,8 @@ unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> i32 {
 pub struct Look {
     /// Its client area; none when it is not running, hidden or minimized.
     pub rect: Option<Rect>,
-    /// What the user has in front is the game (or this app, whose own windows must not make the others go): not another
-    /// program's window over it.
+    /// What the user has in front is the game: not another program's window, and not one of this app's own (its main
+    /// window in front hides the panels too).
     pub front: bool,
 }
 
@@ -91,17 +91,40 @@ pub fn look() -> Look {
     unsafe { EnumWindows(Some(each), &mut s as *mut Search as LPARAM) };
     let mut front_pid = 0u32;
     // SAFETY: plain Win32 calls; no foreground window is a null handle, which gives pid 0.
-    unsafe {
-        GetWindowThreadProcessId(GetForegroundWindow(), &mut front_pid);
-        let ours = windows_sys::Win32::System::Threading::GetCurrentProcessId();
-        Look {
-            rect: s.best,
-            front: front_pid != 0 && (front_pid == ours || pids.contains(&front_pid)),
-        }
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut front_pid) };
+    Look {
+        rect: s.best,
+        front: game_in_front(front_pid, &pids),
     }
 }
 
-/// The game's client area now; none when it is not running, hidden or minimized.
-pub fn client() -> Option<Rect> {
-    look().rect
+/// The foreground window (its process) is one of the game's. This app's own windows do not count: with its main window
+/// in front the panels stay hidden. Clicking a panel does not take the game out of front, since the window the panels
+/// are on never takes focus (`focusable(false)`, overlay.rs).
+fn game_in_front(front_pid: u32, game: &[u32]) -> bool {
+    front_pid != 0 && game.contains(&front_pid)
+}
+
+/// Where the cursor is on the desktop (pixels); none if it cannot be told (a secure desktop is in front).
+pub fn cursor() -> Option<(i32, i32)> {
+    let mut p = POINT { x: 0, y: 0 };
+    // SAFETY: writes only `p`.
+    (unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut p) } != 0)
+        .then_some((p.x, p.y))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::game_in_front;
+
+    #[test]
+    fn only_the_game_in_front_counts() {
+        let game = [4100, 4200];
+        assert!(game_in_front(4200, &game));
+        // Another program, this app itself (any pid not the game's), or no foreground window at all.
+        assert!(!game_in_front(9999, &game));
+        assert!(!game_in_front(std::process::id(), &game));
+        assert!(!game_in_front(0, &game));
+        assert!(!game_in_front(0, &[0]));
+    }
 }

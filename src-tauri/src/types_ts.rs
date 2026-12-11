@@ -24,6 +24,7 @@ use crate::notify::{
 };
 use crate::overlay::{
     AlteringConfig, MeterConfig, MinimapConfig, OverlayConfig, OverlayFrame, RankRow, Ranking,
+    StageView,
 };
 use crate::profile::ProfileInfo;
 use crate::progress::{
@@ -114,6 +115,7 @@ fn generate() -> String {
         MeterConfig,
         Ranking,
         RankRow,
+        StageView,
         MapView,
         Mate,
         Prop,

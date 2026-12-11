@@ -788,28 +788,26 @@ export type NotifyConfig = {
 }
 
 /**
- * Where a floating window is and how it is held.
+ * Where a panel is and how it is held.
  */
 export type OverlayFrame = {
   /**
-   * The handle is hidden and the mouse goes through the window.
+   * No handle; the mouse goes through it but for what it marks as clickable.
    */
   pinned: boolean
   /**
-   * Its top left corner on the desktop (pixels); none: not placed yet.
-   */
-  x: number | null
-  y: number | null
-  /**
-   * Size, percent.
+   * Size, percent (at the game's height of `ref_h`).
    */
   scale: number
   /**
-   * Pinned: where the window is in the game's window (fractions of its width and height), and the game window's
-   * height then; the window follows the game and grows or shrinks with it. None: not tied to the game.
+   * Its top left corner in the game's drawing area, as fractions of its width and height; none: not placed yet
+   * (the page puts it in its corner).
    */
   relX: number | null
   relY: number | null
+  /**
+   * The drawing area's height (pixels) when it was placed: the panel grows and shrinks with it.
+   */
   refH: number | null
 }
 
@@ -873,7 +871,7 @@ export type MeterConfig = {
 }
 
 /**
- * The ranking window's view (`ranking` event).
+ * The ranking panel's view (`ranking` event).
  */
 export type Ranking = {
   /**
@@ -901,6 +899,22 @@ export type RankRow = {
    */
   mine: boolean
   pet: boolean
+}
+
+/**
+ * What the page is told of the game (`stage` event, and `overlay_stage`).
+ */
+export type StageView = {
+  /**
+   * The game is in front: the panels that show the game's view are shown (a notice is for the user wherever they are,
+   * and a panel being placed is shown so it can be).
+   */
+  front: boolean
+  /**
+   * The window's height (pixels): the panels grow and shrink with it. The page's own height in css pixels is
+   * rounded, so it cannot tell this exactly.
+   */
+  height: number
 }
 
 /**
@@ -2695,8 +2709,9 @@ export type Command =
   | 'push_test'
   | 'overlay_take'
   | 'overlay_edit'
-  | 'overlay_pin'
-  | 'overlay_fit'
+  | 'overlay_place'
+  | 'overlay_stage'
+  | 'overlay_hits'
   | 'overlay_idle'
   | 'notify_try'
   | 'extensions'
@@ -2795,8 +2810,6 @@ export const DEFAULT_CONFIG: Config = {
   overlay: {
     notice: {
       pinned: false,
-      x: null,
-      y: null,
       scale: 100,
       relX: null,
       relY: null,
@@ -2807,8 +2820,6 @@ export const DEFAULT_CONFIG: Config = {
       on: false,
       frame: {
         pinned: false,
-        x: null,
-        y: null,
         scale: 100,
         relX: null,
         relY: null,
@@ -2823,8 +2834,6 @@ export const DEFAULT_CONFIG: Config = {
       on: false,
       frame: {
         pinned: false,
-        x: null,
-        y: null,
         scale: 100,
         relX: null,
         relY: null,
@@ -2837,8 +2846,6 @@ export const DEFAULT_CONFIG: Config = {
       on: false,
       frame: {
         pinned: false,
-        x: null,
-        y: null,
         scale: 100,
         relX: null,
         relY: null,

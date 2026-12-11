@@ -32,9 +32,10 @@ import type {
   UpdaterState,
   WebAccess,
   PlaceBook,
+  StageView,
 } from '@/types'
 
-/** The floating windows over the game (src/overlay/). */
+/** The panels over the game (src/overlay/). */
 export type OverlayWidget = 'notice' | 'minimap' | 'meter' | 'altering'
 
 export interface Backend {
@@ -140,15 +141,18 @@ export const api = {
   /** Show what a notice looks like where `channels` say (the settings' 試發): not kept. */
   /** Where it could not be delivered (none: it went everywhere asked). */
   notifyTry: (channels: Channel[]) => call<Channel[]>('notify_try', { channels }),
-  /** The floating notice window (the app's own): the notices that came before its page listened. */
+  /** A panel over the game (the app's own): what came before its part of the page listened. */
   overlayTake: (widget: OverlayWidget) => call<string[]>('overlay_take', { widget }),
-  /** Open it to be placed: not pinned, with its handle. */
+  /** Show a panel to be placed: not pinned, with its handle. */
   overlayEdit: (widget: OverlayWidget) => call<void>('overlay_edit', { widget }),
-  /** Pin it where it is (the mouse goes through it), or let it be moved. */
-  overlayPin: (widget: OverlayWidget, pinned: boolean) => call<void>('overlay_pin', { widget, pinned }),
-  /** The page needs this much room (css pixels, before the scale). */
-  overlayFit: (widget: OverlayWidget, width: number, height: number) => call<void>('overlay_fit', { widget, width, height }),
-  /** Pinned with nothing to show: the window goes until the next notice. */
+  /** A panel was put here: its top left corner as fractions of the game's drawing area, which was `refH` pixels high. */
+  overlayPlace: (widget: OverlayWidget, pinned: boolean, relX: number, relY: number, refH: number) =>
+    call<void>('overlay_place', { widget, pinned, relX, relY, refH }),
+  /** Whether the game is in front, as the panels' page starts (later: `stage` events). */
+  overlayStage: () => call<StageView>('overlay_stage'),
+  /** What of the panels' page takes the mouse ([x, y, width, height], css pixels), and whether a panel is being dragged. */
+  overlayHits: (rects: Array<[number, number, number, number]>, hold: boolean) => call<void>('overlay_hits', { rects, hold }),
+  /** The pinned notices' panel has nothing to show: the window goes if no other panel needs it. */
   overlayIdle: () => call<void>('overlay_idle'),
   /** The key this phone subscribes to Web Push against (the host's own). */
   pushKey: () => call<string>('push_key'),
