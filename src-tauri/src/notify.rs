@@ -2194,10 +2194,15 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         let n = Notifier::new(dir.clone(), vec![], &crate::fs::Found::default());
         assert!(!n.writable);
+        // Not written even where it could be now (the folder gone, as a lock let go of): nothing is tried.
+        std::fs::remove_dir(&dir).unwrap();
         let rules = NotifyConfig::default();
         n.tick(&[planned("a", NOW, NOW + 100.0)], &rules, NOW, false);
-        std::thread::sleep(std::time::Duration::from_millis(100));
-        assert!(dir.is_dir());
+        // A write handed over is marked as going on before `tick` returns, and until it is done.
+        while n.writing.lock().1 {
+            std::thread::yield_now();
+        }
+        assert!(!dir.exists());
     }
 
     #[test]
