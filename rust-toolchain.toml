@@ -1,0 +1,7 @@
+# The Rust toolchain every build of this repository uses: CI (.github/actions/rust installs it and checks cargo runs
+# it), the release and a local build alike (rustup reads this file and installs the version where it is missing).
+# The same version as the core's, which loads into this app. Change it in a pull request of its own.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

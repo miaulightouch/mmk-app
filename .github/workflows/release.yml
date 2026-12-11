@@ -61,7 +61,8 @@ jobs:
           node-version: 24
           cache: npm
 
-      - uses: dtolnay/rust-toolchain@stable
+      # rust-toolchain.toml's version and components.
+      - uses: ./.github/actions/rust
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: . -> target

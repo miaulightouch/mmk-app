@@ -1,0 +1,14 @@
+name: Rust toolchain
+description: Install rust-toolchain.toml's toolchain (its components too) and check that it is what cargo runs.
+runs:
+  using: composite
+  steps:
+    - name: Rust toolchain (rust-toolchain.toml)
+      shell: bash
+      run: |
+        want=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+        [ -n "$want" ] || { echo "no channel in rust-toolchain.toml"; exit 1; }
+        # With no name: the toolchain rust-toolchain.toml names, with its components and profile.
+        rustup toolchain install
+        rustc -vV
+        rustc -V | grep -q "^rustc $want " || { echo "rustc is not $want: $(rustc -V)"; exit 1; }
