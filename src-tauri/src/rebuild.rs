@@ -12,6 +12,12 @@
 //!
 //! - Captures are read oldest first (a folder: its .pcap files in name order, which is time order). Packets a file
 //!   shares with the one before (captures made at the same time) are skipped.
+//! - Each file is read as a capture of its own (the core starts reading afresh at its first packet). A recording
+//!   also ends while capture goes on: when its folder is changed in the settings, the next file goes on in the new
+//!   folder, and is still read as a new capture. A fight across that cut can come out slightly differently from
+//!   one recorded in one file (measured: 0 to 8 facts different at a cut). Recording turned off and on again leaves
+//!   out the packets in between, so the file after is a new capture indeed. Only how many recordings are kept
+//!   changing does not cut the file (engine.rs, `Recorder::follow`).
 //! - The app starts a new capture each time it starts capturing, which is not always a new run of the app (the
 //!   game started again, say): one capture goes on from the one before, a fight going on included, unless the
 //!   app's record of its starts (starts.rs) has one between the two. Then it goes on as the app starts: the fight
