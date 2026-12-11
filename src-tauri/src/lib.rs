@@ -1510,6 +1510,7 @@ pub fn run() {
                     vec![
                         ("config", st.config.is_locked()),
                         ("tracker", st.engine.tracker.is_locked()),
+                        ("extensions", st.engine.ext.is_locked()),
                         ("store", st.engine.store().is_locked()),
                         ("status", st.engine.status.is_locked()),
                     ]
@@ -1559,7 +1560,7 @@ pub fn run() {
             tauri::RunEvent::Exit => {
                 let st = app.state::<App>();
                 st.engine.shutdown();
-                st.engine.tracker.lock().ext = mmk_ext::host::Host::none();
+                *st.engine.ext.lock() = mmk_ext::host::Host::none();
             }
             _ => {}
         });
