@@ -180,6 +180,8 @@ export async function createFixture(): Promise<Backend> {
         ? [{ kind: 'drifted', detail: '2' }]
         : [],
     unreadable: 0,
+    // `?coreResets`: the core started over twice after faults of its own (CoreReset).
+    coreResets: params.has('coreResets') ? 2 : 0,
     usage,
   })
 

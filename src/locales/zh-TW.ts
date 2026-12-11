@@ -821,6 +821,8 @@ const zhTW = {
   'status.barTitle': '狀態列，點一下看說明',
   'status.captureLatency': '擷取延遲',
   'status.capturing': '擷取中',
+  'status.coreResets': '核心重來 {n} 次',
+  'status.coreResetsTip': '核心出錯後重新開始了 {n} 次，之後才重新認得人物與戰鬥歸屬',
   'status.cpu': '主程式 {app}% + 介面 {ui}%',
   'status.detectingNic': '偵測網路卡中',
   'status.error': '錯誤',

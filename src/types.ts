@@ -522,6 +522,11 @@ export type Status = {
    */
   unreadable: number
   /**
+   * Times the core started over after a fault of its own (`CoreReset`) since capturing began: who is who is known
+   * again only from each of them on.
+   */
+  coreResets: number
+  /**
    * What is wrong, if anything (see [`WarnKind`]).
    */
   warnings: Array<Warning>
