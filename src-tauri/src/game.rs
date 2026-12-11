@@ -151,9 +151,33 @@ fn still_missing<'a>(
         .collect()
 }
 
+/// What the cache's stamp says when it is current: the client's icons (`version`) are the same, and so is every icon
+/// asked for (`names`, sorted: a newer app asks for others, or the same number of others), with the dyeable ones drawn
+/// with no dye listed. A stamp of any other form (one an older build wrote) is not current: all are asked for again.
+fn icons_stamp(version: &str, names: &[(v1::IconKind, &str)]) -> String {
+    let mut h = ring::digest::Context::new(&ring::digest::SHA256);
+    for (k, n) in names {
+        h.update(&(*k as i32).to_le_bytes());
+        h.update(n.as_bytes());
+        h.update(&[0]);
+    }
+    let hex: String = h
+        .finish()
+        .as_ref()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!("icons 2:{version}:{hex}:dye")
+}
+
 /// Copy the client's icons into the cache unless they are current (the core reads them all once: tens of
 /// seconds). Returns how many were written.
 pub fn extract_icons(dec: &Core, game: &v1::GameData, dir: &Path) -> Result<usize, String> {
+    icons_from(dec, game, dir)
+}
+
+/// [`extract_icons`], from any core (a test's in place of the real one).
+fn icons_from(dec: &impl Requests, game: &v1::GameData, dir: &Path) -> Result<usize, String> {
     let dir = icon_dir(dir);
     let stamp = dir.join("stamp");
     if game.icons_version.is_empty() {
@@ -238,9 +262,7 @@ pub fn extract_icons(dec: &Core, game: &v1::GameData, dir: &Path) -> Result<usiz
     );
     names.sort_unstable();
     names.dedup();
-    // Current when the client's icons are the same and so are those asked for (a newer app asks for more), and the
-    // dyeable ones drawn with no dye are listed (`dye`).
-    let want = format!("{}:{}:dye", game.icons_version, names.len());
+    let want = icons_stamp(&game.icons_version, &names);
     let missed_path = dir.join(MISSED);
     let current = crate::fs::read("icon cache", &stamp).is_some_and(|s| s == want.as_bytes());
     // Current: only those the core did not give last time are asked for again (the others are kept).
@@ -249,7 +271,18 @@ pub fn extract_icons(dec: &Core, game: &v1::GameData, dir: &Path) -> Result<usiz
             Ok(b) => {
                 serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", missed_path.display()))?
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+            // Written before the stamp, so not there only if taken away since: which were given is not known, so
+            // every one is asked for again.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                crate::log::warn(format_args!(
+                    "icons: {} is not there; all asked for again",
+                    missed_path.display()
+                ));
+                names
+                    .iter()
+                    .map(|(k, n)| (*k as i32, n.to_string()))
+                    .collect()
+            }
             Err(e) => return Err(format!("{}: {e}", missed_path.display())),
         };
         (
@@ -1520,6 +1553,130 @@ mod tests {
         ];
         assert_eq!(still_missing(&names, &missed), [(Item, "a")]);
         assert!(still_missing(&names, &[]).is_empty());
+    }
+
+    /// A core that gives each icon named in `given` as a PNG of its name, answers `odd` with something not an
+    /// image and the rest with an error; what was asked for is kept, in order.
+    struct Icons {
+        given: Vec<&'static str>,
+        asked: Mutex<Vec<String>>,
+    }
+
+    impl Requests for Icons {
+        fn call(&self, k: request::Kind) -> Result<response::Kind, String> {
+            let request::Kind::GetIcon(g) = k else {
+                return Err("not an icon".into());
+            };
+            self.asked.lock().push(g.name.clone());
+            if self.given.contains(&g.name.as_str()) {
+                Ok(response::Kind::Png(v1::Png {
+                    data: g.name.into_bytes(),
+                    dye_unknown: false,
+                }))
+            } else if g.name == "odd" {
+                Ok(response::Kind::Ack(Default::default()))
+            } else {
+                Err("no such icon".into())
+            }
+        }
+    }
+
+    fn icons(given: &[&'static str]) -> Icons {
+        Icons {
+            given: given.to_vec(),
+            asked: Mutex::default(),
+        }
+    }
+
+    fn skills(version: &str, names: &[&str]) -> v1::GameData {
+        v1::GameData {
+            icons_version: version.into(),
+            skill_icons: names
+                .iter()
+                .enumerate()
+                .map(|(i, n)| (i as u32, n.to_string()))
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    fn asked(c: &Icons) -> Vec<String> {
+        let mut v = std::mem::take(&mut *c.asked.lock());
+        v.sort();
+        v
+    }
+
+    /// Those given are kept; those not (an error, or not an image) are asked for again at the next start, and only
+    /// they while the stamp is current.
+    #[test]
+    fn icons_not_given_are_asked_for_again_and_only_they() {
+        let tmp = tempfile::tempdir().unwrap();
+        let game = skills("v1", &["a", "b", "odd"]);
+        let core = icons(&["a"]);
+        assert_eq!(icons_from(&core, &game, tmp.path()), Ok(1));
+        assert_eq!(asked(&core), ["a", "b", "odd"]);
+        let dir = icon_dir(tmp.path());
+        assert_eq!(std::fs::read(dir.join("skill/a.png")).unwrap(), b"a");
+        assert!(!dir.join("skill/b.png").exists());
+        let names = [
+            (v1::IconKind::Skill, "a"),
+            (v1::IconKind::Skill, "b"),
+            (v1::IconKind::Skill, "odd"),
+        ];
+        assert_eq!(
+            std::fs::read_to_string(dir.join("stamp")).unwrap(),
+            icons_stamp("v1", &names)
+        );
+        // Next start: only the two missed; b given now, odd still not.
+        let core = icons(&["b"]);
+        assert_eq!(icons_from(&core, &game, tmp.path()), Ok(1));
+        assert_eq!(asked(&core), ["b", "odd"]);
+        // And then only odd.
+        let core = icons(&[]);
+        assert_eq!(icons_from(&core, &game, tmp.path()), Ok(0));
+        assert_eq!(asked(&core), ["odd"]);
+    }
+
+    /// The stamp is current only when it says the same: another version, other names (also as many), or a stamp of
+    /// an older form, and every icon is asked for again; so too when the list of those missed is gone.
+    #[test]
+    fn icons_are_all_asked_for_again_unless_the_stamp_says_the_same() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = icon_dir(tmp.path());
+        let all = ["a", "b"];
+        let game = skills("v1", &all);
+        assert_eq!(icons_from(&icons(&all), &game, tmp.path()), Ok(2));
+        let again = |game: &v1::GameData| {
+            let core = icons(&all);
+            icons_from(&core, game, tmp.path()).unwrap();
+            asked(&core)
+        };
+        assert!(again(&game).is_empty());
+        assert_eq!(again(&skills("v2", &all)), all);
+        // As many names, others: c in place of b.
+        assert_eq!(again(&skills("v2", &["a", "c"])), ["a", "c"]);
+        assert_eq!(again(&skills("v2", &all)), all);
+        // A stamp an older build wrote (the version, how many, `dye`).
+        std::fs::write(dir.join("stamp"), "v2:2:dye").unwrap();
+        assert_eq!(again(&skills("v2", &all)), all);
+        // Current, but which were missed is not known.
+        std::fs::remove_file(dir.join(MISSED)).unwrap();
+        assert_eq!(again(&skills("v2", &all)), all);
+        assert!(again(&skills("v2", &all)).is_empty());
+    }
+
+    /// The stamp is written last: a run that stops partway (here: an icon that cannot be written) leaves none, so
+    /// all are asked for again.
+    #[test]
+    fn a_run_that_stops_partway_leaves_no_stamp() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = icon_dir(tmp.path());
+        std::fs::create_dir_all(&dir).unwrap();
+        // A file where the skill icons' folder goes.
+        std::fs::write(dir.join("skill"), b"").unwrap();
+        let game = skills("v1", &["a"]);
+        assert!(icons_from(&icons(&["a"]), &game, tmp.path()).is_err());
+        assert!(!dir.join("stamp").exists());
     }
 
     #[test]

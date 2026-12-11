@@ -1049,8 +1049,12 @@ mod tests {
         b.save(&p);
         assert!(p.is_dir());
         assert!(!tmp.path().join("progress.json.bad").exists());
-        // Once it reads (here: gone), it is written again.
+        // Not written even where it could be now (the folder gone, as a lock let go of): what it held is not known
+        // until it is read again, so nothing is tried.
         std::fs::remove_dir(&p).unwrap();
+        b.save(&p);
+        assert!(!p.exists());
+        // Once it reads (here: gone), it is written again.
         let b = Book::new(load(&p, &crate::fs::Found::default()));
         b.save(&p);
         assert!(p.is_file());
