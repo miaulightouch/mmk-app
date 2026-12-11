@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 const FILE: &str = "game.pb";
 
@@ -1272,13 +1272,12 @@ pub(crate) fn load_game(
             }
         }
         {
+            // What was seen of the places is kept per service, beside the game data; read before taking the lock.
+            let path = dir.join(format!("places-{region}.json"));
+            let kept = crate::places::read(&path, &app.state::<Arc<crate::fs::Found>>());
             let mut t = tracker.lock();
             t.use_game(&g);
-            // What was seen of the places is kept per service, beside the game data.
-            t.character.places.attach(
-                dir.join(format!("places-{region}.json")),
-                shipped_places(&g),
-            );
+            t.character.places.attach(path, kept, shipped_places(&g));
         }
         let game = Arc::new(Game::from(g));
         let _ = slot.set(game.clone());
