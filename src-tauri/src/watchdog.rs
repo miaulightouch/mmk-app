@@ -11,7 +11,7 @@ use crate::engine::{Status, WarnKind, set_warning};
 use parking_lot::Mutex;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::AppHandle;
 
 /// A loop round takes at most a few hundred ms (it waits 50 ms for events), so this is far beyond a slow one.
@@ -202,15 +202,12 @@ pub fn main_thread(
     let spawned = std::thread::Builder::new()
         .name("mmk-main-watchdog".into())
         .spawn(move || {
-            watch_main(&MAIN, post, |said| match said {
+            watch_main(&MAIN, post, std::thread::sleep, |said| match said {
                 Said::Stalled(silent) => {
-                    let (now, free): (Held, Held) = held().into_iter().partition(|(_, h)| *h);
-                    let names = |v: &Held| v.iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", ");
+                    let (now, free) = held_names(held());
                     crate::log::error(format_args!(
-                        "watchdog: the window's thread has not run for {} s; locks held now: [{}], free: [{}]",
-                        silent.as_secs(),
-                        names(&now),
-                        names(&free)
+                        "watchdog: the window's thread has not run for {} s; locks held now: [{now}], free: [{free}]",
+                        silent.as_secs()
                     ));
                     report_deadlocks();
                 }
@@ -236,18 +233,60 @@ pub fn main_thread(
     }
 }
 
+/// The names of the locks held, and of those free, each joined for the log.
+fn held_names(held: Held) -> (String, String) {
+    let (now, free): (Held, Held) = held.into_iter().partition(|(_, h)| *h);
+    let names = |v: &Held| v.iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", ");
+    (names(&now), names(&free))
+}
+
+/// When the window's thread last beat, on a clock that never goes back or jumps with the system time.
+struct MainBeat {
+    start: Instant,
+    /// Ms since `start`.
+    last: AtomicU64,
+}
+
+impl MainBeat {
+    fn new() -> Self {
+        Self {
+            start: Instant::now(),
+            last: AtomicU64::new(0),
+        }
+    }
+
+    fn beat(&self) {
+        self.last
+            .store(self.start.elapsed().as_millis() as u64, Ordering::Relaxed);
+    }
+
+    fn silent_for(&self) -> Duration {
+        let now = self.start.elapsed().as_millis() as u64;
+        Duration::from_millis(now.saturating_sub(self.last.load(Ordering::Relaxed)))
+    }
+}
+
 /// Ask the thread to beat (one task at a time: a stuck thread is not handed a pile of them) and say what its
-/// silence calls for, until `post` fails.
+/// silence calls for, until `post` fails. `pause` waits between rounds.
+///
+/// A round that came long after the one before (past the stall) means the watch itself did not run: the PC slept,
+/// or the whole process was held. The window's thread did not run either, through no fault of its own: its silence
+/// is counted again from then.
 fn watch_main(
     l: &MainLimits,
     post: impl Fn(Box<dyn FnOnce() + Send>) -> bool,
+    mut pause: impl FnMut(Duration),
     mut say: impl FnMut(Said),
 ) {
-    let hb = Arc::new(Heartbeat::default());
+    let hb = Arc::new(MainBeat::new());
     let asked = Arc::new(AtomicBool::new(false));
-    hb.beat();
     let mut silence = Silence::default();
+    let mut round = Instant::now();
     loop {
+        if round.elapsed() >= l.stall {
+            hb.beat();
+        }
+        round = Instant::now();
         if !asked.swap(true, Ordering::AcqRel) {
             let (hb, asked) = (hb.clone(), asked.clone());
             let task: Box<dyn FnOnce() + Send> = Box::new(move || {
@@ -258,10 +297,10 @@ fn watch_main(
                 return;
             }
         }
-        if let Some(said) = silence.step(hb.silent_for(), l) {
+        if let Some(said) = silence.step(Some(hb.silent_for()), l) {
             say(said);
         }
-        std::thread::sleep(l.ping);
+        pause(l.ping);
     }
 }
 
@@ -360,7 +399,9 @@ mod tests {
         // Over: the next silence is said again from the start.
         assert_eq!(s.step(Some(ms(5)), &QUICK), None);
         assert_eq!(s.step(Some(ms(120)), &QUICK), Some(Said::Stalled(ms(120))));
-        assert_eq!(s.step(Some(ms(10)), &QUICK), Some(Said::Again(ms(120))));
+        // Dumped again: each silence gets its own.
+        assert_eq!(s.step(Some(ms(300)), &QUICK), Some(Said::Dump(ms(300))));
+        assert_eq!(s.step(Some(ms(10)), &QUICK), Some(Said::Again(ms(300))));
     }
 
     /// The window's thread, faked: runs what it is handed while `stuck` is false; handed tasks wait meanwhile.
@@ -395,6 +436,7 @@ mod tests {
             watch_main(
                 &QUICK,
                 |task| started.elapsed() < Duration::from_millis(1500) && post(task),
+                std::thread::sleep,
                 |x| s.lock().push(x),
             )
         });
@@ -431,5 +473,56 @@ mod tests {
         ]);
         assert_eq!(beyond_kept(all, 3), names(&["hang-0000000000001.dmp"]));
         assert!(beyond_kept(names(&["hang-1.dmp", "other.dmp"]), 3).is_empty());
+        // Only `hang-*.dmp` is ever picked, however few are kept.
+        assert_eq!(
+            beyond_kept(
+                names(&["a.dmp", "hang-1.dmp", "hang-0.txt", "hang-2.dmp"]),
+                1
+            ),
+            names(&["hang-1.dmp"])
+        );
+    }
+
+    #[test]
+    fn the_locks_held_and_the_free_ones_are_named_apart() {
+        let (now, free) = held_names(vec![
+            ("config", false),
+            ("tracker", true),
+            ("store", true),
+            ("status", false),
+        ]);
+        assert_eq!(now, "tracker, store");
+        assert_eq!(free, "config, status");
+        assert_eq!(held_names(vec![]), (String::new(), String::new()));
+    }
+
+    #[test]
+    fn a_pc_that_slept_is_not_a_stuck_window_thread() {
+        // Asleep, neither the watch nor the window's thread runs: faked by holding both for 400 ms at once. On
+        // waking the watch looks first, before the window's thread has run its task (it is let go only after).
+        let stuck = Arc::new(AtomicBool::new(false));
+        let post = fake_main(stuck.clone(), Arc::new(AtomicU64::new(0)));
+        let said = Arc::new(Mutex::new(vec![]));
+        let s = said.clone();
+        let started = std::time::Instant::now();
+        let mut slept = false;
+        watch_main(
+            &QUICK,
+            |task| started.elapsed() < Duration::from_millis(900) && post(task),
+            |d| {
+                if slept {
+                    stuck.store(false, Ordering::Relaxed);
+                } else if started.elapsed() >= Duration::from_millis(200) {
+                    slept = true;
+                    stuck.store(true, Ordering::Relaxed);
+                    std::thread::sleep(Duration::from_millis(400));
+                    return;
+                }
+                std::thread::sleep(d);
+            },
+            |x| s.lock().push(x),
+        );
+        assert!(slept);
+        assert!(said.lock().is_empty(), "{:?}", said.lock());
     }
 }
