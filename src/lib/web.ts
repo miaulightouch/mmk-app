@@ -129,8 +129,8 @@ export async function createWeb(): Promise<Backend> {
       fire('character', await invoke('character'))
       fire('config', null)
       fire('guild-chat-missed', null)
-      // Problems standing now: those told while away, and not those over meanwhile (MMK may have started again).
-      fire('problems', await invoke('problems'))
+      // Problems told or over while away (MMK may have started again): the page asks for those standing now.
+      fire('problems-missed', null)
       // Notices sent while away.
       fire('notices', null)
       const history = await invoke<{ id: number; current: boolean }[]>('fights')

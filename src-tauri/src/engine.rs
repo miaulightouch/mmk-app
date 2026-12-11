@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::history::History;
 use crate::profile::Store;
@@ -1109,22 +1109,10 @@ impl Ctx {
                         Some(crate::msg::Msg::key("err.progress.unwritable"))
                     }
                 };
-                if let Some(over) = progress_problem
-                    .as_ref()
-                    .filter(|m| Some(*m) != trouble.as_ref())
-                {
-                    crate::web::problem_over(&self.app, &crate::web::Problem::kind(over));
-                }
-                if let Some(m) = &trouble {
-                    // No path in it: it holds the Windows user name, and web clients get it too.
-                    crate::web::tell_problem(
-                        &self.app,
-                        crate::web::Problem {
-                            r#where: crate::web::Problem::kind(m),
-                            message: m.clone(),
-                        },
-                    );
-                }
+                // No path in it: it holds the Windows user name, and web clients get it too.
+                self.app
+                    .state::<crate::web::Standing>()
+                    .change(progress_problem.as_ref(), trouble.as_ref());
                 progress_problem = trouble;
                 crate::overlay::progress(&self.app, &p);
                 crate::web::emit(&self.app, "progress", p);

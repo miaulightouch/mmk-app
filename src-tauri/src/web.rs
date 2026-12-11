@@ -66,8 +66,6 @@ pub struct Hub {
     web: Mutex<Feed>,
     /// HTTPS through Tailscale (src/tailscale.rs); None until first looked up.
     https: Mutex<Option<crate::tailscale::Https>>,
-    /// Problems told and not over yet.
-    standing: Standing,
 }
 
 struct Running {
@@ -93,64 +91,90 @@ impl Hub {
             window: Mutex::new(Feed::default()),
             web: Mutex::new(Feed::default()),
             https: Mutex::new(None),
-            standing: Standing::default(),
         }
     }
 }
 
+/// What sends `problem` and `problem-gone` (event name, payload).
+type ProblemOut = dyn Fn(&str, serde_json::Value) + Send + Sync;
+
 /// Problems told and not over yet, one of each kind (`where`), for a page that starts or comes back while they last
-/// (the `problems` command); a page that listens all along hears `problem` and `problem-gone` as they come.
+/// (the `problems` command, with the kept files `fs::Found` found); a page that listens all along hears `problem` and
+/// `problem-gone` as they come. Managed from the start of setup, before anything can tell one, so none is told without
+/// being kept; the pages are told once it [`listen`](Standing::listen)s (before that, none can listen).
 #[derive(Default)]
-struct Standing(Mutex<Vec<Problem>>);
+pub struct Standing {
+    kept: Mutex<Vec<Problem>>,
+    /// Where `problem` and `problem-gone` go: the pages ([`emit`]), or what a test keeps.
+    out: std::sync::OnceLock<Box<ProblemOut>>,
+}
 
 impl Standing {
-    fn tell(&self, p: &Problem) {
-        let mut s = self.0.lock();
-        s.retain(|x| x.r#where != p.r#where);
-        s.push(p.clone());
+    /// Tell the pages from now on.
+    pub fn listen(&self, app: &AppHandle) {
+        let app = app.clone();
+        self.send_to(move |name, v| emit(&app, name, v));
     }
 
-    /// Whether one of `kind` was standing.
-    fn over(&self, kind: &str) -> bool {
-        let mut s = self.0.lock();
-        let n = s.len();
-        s.retain(|x| x.r#where != kind);
-        s.len() < n
+    fn send_to(&self, out: impl Fn(&str, serde_json::Value) + Send + Sync + 'static) {
+        let _ = self.out.set(Box::new(out));
     }
 
-    fn all(&self) -> Vec<Problem> {
-        self.0.lock().clone()
+    fn send(&self, name: &str, v: impl Serialize) {
+        if let (Some(out), Ok(v)) = (self.out.get(), serde_json::to_value(v)) {
+            out(name, v);
+        }
     }
-}
 
-/// Tell the pages of `p`, and keep it for those that start or come back until [`problem_over`] its kind.
-pub fn tell_problem(app: &AppHandle, p: Problem) {
-    if let Some(hub) = app.try_state::<Hub>() {
-        hub.standing.tell(&p);
+    /// Tell the pages of `p`, and keep it for those that start or come back until its kind is [`over`](Self::over).
+    pub fn tell(&self, p: Problem) {
+        {
+            let mut s = self.kept.lock();
+            s.retain(|x| x.r#where != p.r#where);
+            s.push(p.clone());
+        }
+        self.send("problem", p);
     }
-    emit(app, "problem", p);
-}
 
-/// The problem of kind `kind` (its `where`) is over: the pages drop it. Nothing is told when none was standing.
-pub fn problem_over(app: &AppHandle, kind: &str) {
-    if app
-        .try_state::<Hub>()
-        .is_some_and(|hub| hub.standing.over(kind))
-    {
-        emit(app, "problem-gone", kind);
+    /// The problem of kind `kind` (its `where`) is over: the pages drop it. Nothing is told when none was standing.
+    pub fn over(&self, kind: &str) {
+        let was = {
+            let mut s = self.kept.lock();
+            let n = s.len();
+            s.retain(|x| x.r#where != kind);
+            s.len() < n
+        };
+        if was {
+            self.send("problem-gone", kind);
+        }
     }
-}
 
-/// The problems told and not over yet ([`tell_problem`]).
-pub fn standing_problems(app: &AppHandle) -> Vec<Problem> {
-    app.try_state::<Hub>()
-        .map(|hub| hub.standing.all())
-        .unwrap_or_default()
+    /// One source's problem, told as its message's key (`Problem::kind`): `now` in place of `was` (None: none). The one
+    /// before is over when it is not the same; the one now is told (again: a page may have missed it).
+    pub fn change(&self, was: Option<&crate::msg::Msg>, now: Option<&crate::msg::Msg>) {
+        if let Some(was) = was.filter(|w| Some(*w) != now) {
+            self.over(&Problem::kind(was));
+        }
+        if let Some(m) = now {
+            self.tell(Problem {
+                r#where: Problem::kind(m),
+                message: m.clone(),
+            });
+        }
+    }
+
+    /// Those standing now, after the kept files found not to read or open (`found`): what a page that starts or comes
+    /// back shows.
+    pub fn with_found(&self, found: &crate::fs::Found) -> Vec<Problem> {
+        let mut all = found.told();
+        all.extend(self.kept.lock().iter().cloned());
+        all
+    }
 }
 
 /// A failure the user is to see (the status bar): `where` names its kind (the page keeps one of each, and drops it on
 /// `problem-gone`), `message` is what is shown (the page puts it in its language). No paths: web clients get it too.
-/// Told with [`tell_problem`] (or by [`crate::fs::Found`], for kept files), so that a page that starts or comes back
+/// Told with [`Standing`] (or by [`crate::fs::Found`], for kept files), so that a page that starts or comes back
 /// later gets those still standing.
 #[derive(Clone, Debug, Serialize)]
 pub struct Problem {
@@ -1223,34 +1247,130 @@ mod tests {
         .unwrap()
     }
 
-    #[test]
-    fn a_standing_problem_is_kept_once_of_each_kind_until_over() {
+    /// What a test `Standing` sent, in order, as `(event, where)`.
+    type Sent = Arc<Mutex<Vec<(String, String)>>>;
+
+    /// A `Standing` whose `problem` and `problem-gone` are kept ([`Sent`]).
+    fn standing() -> (Standing, Sent) {
         let s = Standing::default();
-        let p = |w: &str, m: &str| Problem {
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let to = sent.clone();
+        s.send_to(move |name, v| {
+            let kind = match &v {
+                serde_json::Value::String(k) => k.clone(),
+                v => v["where"].as_str().unwrap_or_default().to_string(),
+            };
+            to.lock().push((name.to_string(), kind));
+        });
+        (s, sent)
+    }
+
+    fn told(w: &str, m: &str) -> Problem {
+        Problem {
             r#where: w.into(),
             message: Msg::text(m),
-        };
-        s.tell(&p("startLive", "no driver"));
-        s.tell(&p("diskFull", "full"));
-        // Told again: the newest, still one.
-        s.tell(&p("startLive", "no adapter"));
-        let kinds = |s: &Standing| {
-            s.all()
-                .into_iter()
-                .map(|p| (p.r#where, Problem::kind(&p.message)))
-                .collect::<Vec<_>>()
-        };
+        }
+    }
+
+    fn kinds(list: Vec<Problem>) -> Vec<(String, String)> {
+        list.into_iter()
+            .map(|p| (p.r#where, Problem::kind(&p.message)))
+            .collect()
+    }
+
+    fn sent(of: &Mutex<Vec<(String, String)>>) -> Vec<(String, String)> {
+        std::mem::take(&mut *of.lock())
+    }
+
+    fn ev(name: &str, kind: &str) -> (String, String) {
+        (name.into(), kind.into())
+    }
+
+    #[test]
+    fn a_problem_told_is_sent_and_kept_once_of_each_kind_until_over() {
+        let (s, out) = standing();
+        let none = crate::fs::Found::default();
+        s.tell(told("startLive", "no driver"));
+        s.tell(told("diskFull", "full"));
+        // Told again: sent again, and kept once (the newest).
+        s.tell(told("startLive", "no adapter"));
         assert_eq!(
-            kinds(&s),
+            sent(&out),
+            [
+                ev("problem", "startLive"),
+                ev("problem", "diskFull"),
+                ev("problem", "startLive")
+            ]
+        );
+        assert_eq!(
+            kinds(s.with_found(&none)),
             [
                 ("diskFull".into(), "full".into()),
                 ("startLive".into(), "no adapter".into())
             ]
         );
-        assert!(s.over("startLive"));
-        // Not standing (any more): nothing to tell.
-        assert!(!s.over("startLive"));
-        assert_eq!(kinds(&s).len(), 1);
+        s.over("startLive");
+        assert_eq!(sent(&out), [ev("problem-gone", "startLive")]);
+        // Not standing (any more): nothing is sent.
+        s.over("startLive");
+        s.over("neverTold");
+        assert_eq!(sent(&out), []);
+        assert_eq!(kinds(s.with_found(&none)).len(), 1);
+    }
+
+    /// Told before anything listens (no page yet): kept all the same, for the pages that ask once they start.
+    #[test]
+    fn a_problem_told_before_the_pages_listen_is_kept() {
+        let s = Standing::default();
+        s.tell(told("startLive", "no driver"));
+        assert_eq!(
+            kinds(s.with_found(&crate::fs::Found::default())),
+            [("startLive".into(), "no driver".into())]
+        );
+    }
+
+    /// One source's problem (progress.json's): told as its key, the one before over when another comes or none.
+    #[test]
+    fn a_change_of_one_sources_problem_ends_the_one_before() {
+        let (s, out) = standing();
+        let (unreadable, unwritable) = (
+            Msg::key("err.progress.unreadable"),
+            Msg::key("err.progress.unwritable"),
+        );
+        let (first, second) = (Problem::kind(&unreadable), Problem::kind(&unwritable));
+        s.change(None, Some(&unreadable));
+        assert_eq!(sent(&out), [ev("problem", &first)]);
+        // The same again: told again, not ended.
+        s.change(Some(&unreadable), Some(&unreadable));
+        assert_eq!(sent(&out), [ev("problem", &first)]);
+        s.change(Some(&unreadable), Some(&unwritable));
+        assert_eq!(
+            sent(&out),
+            [ev("problem-gone", &first), ev("problem", &second)]
+        );
+        s.change(Some(&unwritable), None);
+        assert_eq!(sent(&out), [ev("problem-gone", &second)]);
+        s.change(None, None);
+        assert_eq!(sent(&out), []);
+        assert!(s.with_found(&crate::fs::Found::default()).is_empty());
+    }
+
+    /// What a page that starts or comes back is given: the kept files found not to read, and those told and not over.
+    #[test]
+    fn the_problems_standing_are_the_kept_files_found_and_those_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        std::fs::write(&path, b"{damaged").unwrap();
+        let found = crate::fs::Found::default();
+        let _ = crate::fs::load_json::<serde_json::Value>("config", &path, &found);
+        let s = Standing::default();
+        s.tell(told("startLive", "no driver"));
+        let wheres: Vec<_> = s
+            .with_found(&found)
+            .into_iter()
+            .map(|p| p.r#where)
+            .collect();
+        assert_eq!(wheres, ["kept:config.json", "startLive"]);
     }
 
     #[test]
