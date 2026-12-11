@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { TURN_MAX_MS, turnMs, turnTo } from '../heading'
+import { TURN_MAX_MS, frameMs, turnAt, turnMs, turnTo } from '../heading'
 
 const deg = (d: number) => (d * Math.PI) / 180
 const asDeg = (r: number) => Math.round(((r * 180) / Math.PI) * 1000) / 1000
@@ -47,5 +47,47 @@ describe('turnMs', () => {
   })
   it('never goes below zero', () => {
     expect(turnMs(1000, 900)).toBe(0)
+  })
+})
+
+describe('frameMs', () => {
+  it('is the time between two frames at each rate', () => {
+    expect(frameMs('10')).toBe(100)
+    expect(frameMs('15')).toBeCloseTo(66.667, 3)
+    expect(frameMs('30')).toBeCloseTo(33.333, 3)
+    expect(frameMs('60')).toBeCloseTo(16.667, 3)
+  })
+})
+
+describe('turnAt', () => {
+  const t = { from: 0, to: 100, at: 1000, ms: 100 }
+  it('starts where the turn starts', () => {
+    expect(turnAt(t, 1000, 25)).toBe(0)
+  })
+  it('moves only once a frame: between frames it stays where the last one put it', () => {
+    expect(turnAt(t, 1023, 25)).toBe(0)
+    expect(turnAt(t, 1025, 25)).toBe(25)
+    expect(turnAt(t, 1048, 25)).toBe(25)
+    expect(turnAt(t, 1050, 25)).toBe(50)
+  })
+  it('draws a frame whose timer fires a little early (rounded to the millisecond)', () => {
+    expect(turnAt(t, 1000 + 33, 100 / 3)).toBeCloseTo(100 / 3, 9)
+  })
+  it('ends where the turn ends, and stays there', () => {
+    expect(turnAt(t, 1100, 25)).toBe(100)
+    expect(turnAt(t, 5000, 25)).toBe(100)
+    // Frames that do not end on the turn's end: past it, the wedge is at the end, never beyond it or short of it.
+    expect(turnAt(t, 1110, 30)).toBe(100)
+    expect(turnAt(t, 1130, 30)).toBe(100)
+  })
+  it('jumps for a turn of no time (the first heading)', () => {
+    expect(turnAt({ ...t, ms: 0 }, 1000, 25)).toBe(100)
+  })
+  it('turns back as well as forward', () => {
+    expect(turnAt({ from: 10, to: -20, at: 0, ms: 30 }, 10, 10)).toBe(0)
+  })
+  it('takes more steps at a higher rate', () => {
+    const steps = (frame: number) => new Set(Array.from({ length: 101 }, (_, i) => turnAt(t, 1000 + i, frame))).size
+    expect(steps(100 / 3)).toBeLessThan(steps(100 / 6))
   })
 })

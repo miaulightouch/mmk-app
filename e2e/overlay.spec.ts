@@ -52,7 +52,10 @@ test('the notices panel: placed by its handle, pinned, then only the notices', a
   const toasts = panel.locator('[data-overlay-toast]')
   await expect(toasts).toHaveCount(2)
   await expect(panel.locator('[data-overlay-sample]')).toHaveCount(0)
-  await toasts.first().getByRole('button', { name: L('common.close') }).click()
+  await toasts
+    .first()
+    .getByRole('button', { name: L('common.close') })
+    .click()
   await expect(toasts).toHaveCount(1)
   // Not pinned: the whole panel takes the mouse.
   const box = (await panel.boundingBox())!
@@ -67,7 +70,10 @@ test('the notices panel: placed by its handle, pinned, then only the notices', a
   expect((await toasts.first().boundingBox())!.y).toBe(top)
   await expect(toasts).toHaveCount(1)
   // Pinned: only the close button takes the mouse.
-  const close = (await toasts.first().getByRole('button', { name: L('common.close') }).boundingBox())!
+  const close = (await toasts
+    .first()
+    .getByRole('button', { name: L('common.close') })
+    .boundingBox())!
   await expect
     .poll(async () => (await hits(page))[0])
     .toEqual([[close.x, close.y, close.width, close.height].map((v) => expect.closeTo(v, 0))])
@@ -138,4 +144,29 @@ test('a notice goes after the seconds the settings say', async ({ page }) => {
   await expect(page.locator('[data-overlay-toast]')).toHaveCount(1)
   await page.clock.fastForward(9000)
   await expect(page.locator('[data-overlay-toast]')).toHaveCount(0)
+})
+
+test('the ranking set to show only in a fight goes while none is going on', async ({ page }) => {
+  // Not the altering panel: on a small window its corner overlaps the ranking's pin.
+  await page.goto('/?fixture=102&overlayOn=meter,minimap#/overlay/stage')
+  await ready(page)
+  const meter = page.locator('[data-panel="meter"]')
+  await meter.locator('[data-overlay-pin]').click()
+  await page.evaluate(() => (window as unknown as W).__fixtureEmit('stage', { front: true, combat: false, height: 0 }))
+  await expect(meter).toBeVisible()
+  // The setting, saved as the settings page saves it; the app then tells the panels.
+  await page.evaluate(async () => {
+    // The module the page runs (the dev server serves it once per page), as e2e/lib.ts app() reaches the stores.
+    const path = '/src/lib/backend.ts'
+    const { api } = (await import(/* @vite-ignore */ path)) as typeof import('../src/lib/backend')
+    const c = await api.getConfig()
+    await api.setConfig({ overlay: { ...c.overlay, meter: { ...c.overlay.meter, combatOnly: true } } })
+    ;(window as unknown as W).__fixtureEmit('overlay', null)
+  })
+  await expect(meter).toHaveCount(0)
+  await expect(page.locator('[data-panel="minimap"]')).toBeVisible()
+  await page.evaluate(() => (window as unknown as W).__fixtureEmit('stage', { front: true, combat: true, height: 0 }))
+  await expect(meter).toBeVisible()
+  await page.evaluate(() => (window as unknown as W).__fixtureEmit('stage', { front: true, combat: false, height: 0 }))
+  await expect(meter).toHaveCount(0)
 })
