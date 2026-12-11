@@ -707,6 +707,9 @@ onMounted(async () => {
         <SettingRow :title="t('settings.overlay.fps')" :hint="t('settings.overlay.fpsHint')">
           <Select v-model="form.overlay.fps" :options="FPS" :label="t('settings.overlay.fps')" w-40 />
         </SettingRow>
+        <SettingRow :title="t('settings.overlay.mouseHook')" :hint="t('settings.overlay.mouseHookHint')" toggle>
+          <Toggle v-model="form.overlay.mouseHook" :label="t('settings.overlay.mouseHook')" />
+        </SettingRow>
         <SettingRow :title="t('settings.overlay.noticePosition')">
           <button type="button" class="btn" @click="api.overlayEdit('notice')">
             {{ t('settings.notify.overlayAdjust') }}

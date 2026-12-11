@@ -752,6 +752,9 @@ const zhTW = {
   'settings.overlay.meterOpacity': '傷害排行透明度',
   'settings.overlay.fps': '懸浮窗更新率',
   'settings.overlay.fpsHint': '懸浮窗重繪與接收資料的頻率；越低對遊戲的負擔越小。',
+  'settings.overlay.mouseHook': '即時判斷點擊（滑鼠 hook）',
+  'settings.overlay.mouseHookHint':
+    '每個滑鼠動作都即時判斷點擊要不要穿過懸浮窗，用來避免游標剛移到面板上就點時點到遊戲。使用全系統的低階滑鼠 hook，對遊戲反作弊的影響未知。關閉時改為定時判斷，游標剛移到面板上就點，偶爾會點到遊戲。',
   'settings.overlay.fpsOption': '{n} fps',
   'settings.overlay.meterCombatOnly': '傷害排行只在戰鬥中顯示',
   'settings.overlay.meterCombatOnlyHint': '不在戰鬥時隱藏傷害排行。',

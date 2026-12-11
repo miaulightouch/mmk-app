@@ -838,6 +838,12 @@ export type OverlayConfig = {
   minimap: MinimapConfig
   meter: MeterConfig
   altering: AlteringConfig
+  /**
+   * Let the mouse through or not by a low level mouse hook (`hook`), as each mouse event comes, so that a click made
+   * at once on a panel is not lost to the game. Off unless asked (Miau 2026-12-11): what the game's anti-cheat makes
+   * of a hook on every mouse event is unknown. Off, the cursor watcher alone sets it, every `CURSOR_EVERY`.
+   */
+  mouseHook: boolean
 }
 
 /**
@@ -2878,6 +2884,7 @@ export const DEFAULT_CONFIG: Config = {
         refH: null,
       },
     },
+    mouseHook: false,
   },
 }
 
