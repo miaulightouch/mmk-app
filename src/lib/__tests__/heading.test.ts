@@ -76,6 +76,9 @@ describe('turnAt', () => {
   it('ends where the turn ends, and stays there', () => {
     expect(turnAt(t, 1100, 25)).toBe(100)
     expect(turnAt(t, 5000, 25)).toBe(100)
+    // Frames that do not end on the turn's end: past it, the wedge is at the end, never beyond it or short of it.
+    expect(turnAt(t, 1110, 30)).toBe(100)
+    expect(turnAt(t, 1130, 30)).toBe(100)
   })
   it('jumps for a turn of no time (the first heading)', () => {
     expect(turnAt({ ...t, ms: 0 }, 1000, 25)).toBe(100)

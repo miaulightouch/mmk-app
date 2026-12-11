@@ -78,3 +78,25 @@ test('the extension tab: an extension’s name and hooks are its own texts, in t
   // No key in their place.
   await expect(row).not.toContainText(/\ba1\.about\b/)
 })
+
+test('the overlay tab: the panels’ rate is one of four, 30 at first, and kept once saved', async ({ page }) => {
+  await open(page)
+  test.skip(await page.evaluate(() => new URLSearchParams(location.search).has('viewer')), 'viewers have no settings')
+  const settings = async () => {
+    await page.evaluate(() => (location.hash = '#/settings'))
+    await page.getByRole('tab', { name: L('settings.overlay.title') }).click()
+    return page.getByRole('combobox', { name: L('settings.overlay.fps') })
+  }
+  const fps = await settings()
+  await expect(fps).toHaveText(L('settings.overlay.fpsOption', { n: 30 }))
+  await fps.click()
+  const rates = page.getByRole('option')
+  await expect(rates).toHaveText([10, 15, 30, 60].map((n) => L('settings.overlay.fpsOption', { n })))
+  await rates.filter({ hasText: L('settings.overlay.fpsOption', { n: 15 }) }).click()
+  await page.getByRole('button', { name: L('settings.general.save') }).click()
+  await expect(page.getByRole('status').filter({ hasText: L('settings.general.saved') })).toBeVisible()
+  // Away and back: the page reads the settings again.
+  await page.getByRole('button', { name: L('common.close') }).click()
+  await expect.poll(() => page.evaluate(() => location.hash)).not.toBe('#/settings')
+  await expect(await settings()).toHaveText(L('settings.overlay.fpsOption', { n: 15 }))
+})
