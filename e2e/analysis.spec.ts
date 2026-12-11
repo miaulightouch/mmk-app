@@ -272,9 +272,30 @@ test(`fight ${CALC}: a hit's damage as a receipt, whole, with the tabs still the
   await expect(icons).toHaveCount(await sources.count())
   await expect(receipt.locator('img[data-icon=source][src*="/rune/"]').first()).toBeVisible()
   await expect(receipt.locator('img[data-icon=source][src*="/buff/"]').first()).toBeVisible()
+  // Every line's icon, or the room kept for none, starts at the same x and is as wide as the others.
+  const column = async () => {
+    const boxes = await icons.evaluateAll((l) =>
+      l.map((e) => {
+        const r = e.getBoundingClientRect()
+        return { x: Math.round(r.x), w: Math.round(r.width) }
+      }),
+    )
+    const xs = boxes.map((b) => b.x)
+    const ws = boxes.map((b) => b.w)
+    expect(new Set(xs).size, `icon column: ${xs}`).toBe(1)
+    expect(new Set(ws).size, `icon widths: ${ws}`).toBe(1)
+    expect(ws[0], 'icon width').toBeGreaterThan(0)
+  }
+  await column()
+  // Another hit, one of whose sources has no icon (the measured one): it keeps the room.
+  const plain = log.hits.find((h) => Math.abs(h.t - 15.517) < 0.001 && h.amount === 894212)!
+  const at = (await plotOf(page.locator('main [role=tabpanel][data-state=active] canvas'))).at(plain.t, plain.amount)
+  if (isPhone(page)) await page.touchscreen.tap(at.x, at.y)
+  else await page.mouse.click(at.x, at.y)
+  await expect(receipt).toContainText('894,212')
   await expect(receipt.locator('i[data-icon=none]').first()).toBeAttached()
-  const xs = await icons.evaluateAll((l) => l.map((e) => Math.round(e.getBoundingClientRect().x)))
-  expect(new Set(xs).size, `icon column: ${xs}`).toBe(1)
+  await expect(icons).toHaveCount(await sources.count())
+  await column()
   const tabs = (await page.getByRole('tablist').boundingBox())!
   expect(tabs.height, 'tabs squeezed').toBeGreaterThan(20)
   await checkPage(page, 'receipt')

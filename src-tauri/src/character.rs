@@ -271,7 +271,15 @@ impl Book {
             Some(Kind::PlaceSeen(p)) => {
                 // Kept, not shown: the character page does not change with it.
                 if let Some(z) = c.zone {
-                    self.places.seen(z, &p.name, p.x, p.y);
+                    self.places.seen(
+                        &p.name,
+                        crate::game::PlaceSpot {
+                            zone: z,
+                            x: p.x,
+                            y: p.y,
+                            gate: p.gate,
+                        },
+                    );
                 }
                 return false;
             }
@@ -353,6 +361,29 @@ mod tests {
 
     fn ev(k: Kind) -> v1::Event {
         v1::Event { kind: Some(k) }
+    }
+
+    #[test]
+    fn a_moon_gate_seen_is_kept_as_one() {
+        let mut b = Book::default();
+        b.event(&ev(Kind::Zone(v1::Zone {
+            zone: 7,
+            ..Default::default()
+        })));
+        let seen = |name: &str, gate| {
+            ev(Kind::PlaceSeen(v1::PlaceSeen {
+                name: name.into(),
+                x: 1.0,
+                y: 2.0,
+                gate,
+                ..Default::default()
+            }))
+        };
+        b.event(&seen("Gate", true));
+        b.event(&seen("Giver", false));
+        let m = b.places.merged(&Default::default());
+        assert!(m["Gate"].gate && !m["Giver"].gate);
+        assert_eq!(m["Gate"].zone, 7);
     }
 
     fn me(name: &str, job: u32) -> v1::Event {

@@ -6,22 +6,33 @@
 //!
 //! ```text
 //! MMK.exe --rebuild <file.pcap | folder>... --out <folder>
-//!         [--config <config.json>] [--log <mmk.log>]... [--first-id <n>] [--idle <seconds>] [--fields on|off]
-//!         [--region tw|jp]
+//!         --region tw|jp [--config <config.json>] [--starts <starts.json>] [--first-id <n>] [--idle <seconds>]
+//!         [--fields on|off]
 //! ```
 //!
 //! - Captures are read oldest first (a folder: its .pcap files in name order, which is time order). Packets a file
 //!   shares with the one before (captures made at the same time) are skipped.
+//! - Each file is read as a capture of its own (the core starts reading afresh at its first packet). A recording
+//!   also ends while capture goes on: when its folder is changed in the settings, the next file goes on in the new
+//!   folder, and is still read as a new capture. A fight across that cut can come out slightly differently from
+//!   one recorded in one file (measured: 0 to 8 facts different at a cut). Recording turned off and on again leaves
+//!   out the packets in between, so the file after is a new capture indeed. Only how many recordings are kept
+//!   changing does not cut the file (engine.rs, `Recorder::follow`).
 //! - The app starts a new capture each time it starts capturing, which is not always a new run of the app (the
 //!   game started again, say): one capture goes on from the one before, a fight going on included, unless the
-//!   app's log says the app started between the two. Then it goes on as the app starts: the fight going on closes,
-//!   and who is who (the zone too) is taken over as the run before left it, as world.pb does.
+//!   app's record of its starts (starts.rs) has one between the two. Then it goes on as the app starts: the fight
+//!   going on closes, and who is who (the zone too) is taken over as the run before left it, as world.pb does. Two
+//!   captures from before the record begins are an error: whether the app started again between them is not known.
+//!   So are two after the last start kept when a start since was not noted (`starts.missed` beside the record).
 //! - Settings: the app's config.json (`--config` for another), else its defaults: the idle seconds that end a
 //!   fight (`--idle` instead), whether open-world fights are kept (`--fields` instead; leaving them out needs the
 //!   game's field zones, so the game client installed here) and the game's port.
-//! - The game's service the captures are of (`--region`, default tw): its client's game data is read, and the
-//!   fights carry it.
-//! - The log: the app's mmk.log and mmk.old.log (`--log` for others).
+//! - The game's service the captures are of (`--region`, needed: the packets do not tell it, and fights of one
+//!   service must not be kept as another's): its client's game data is read, and the fights carry it. Captures of
+//!   both services are rebuilt in two runs.
+//! - Every path given is checked before anything is read: a capture, folder (with at least one .pcap), config or
+//!   starts file that is not there is an error at once.
+//! - The app's starts: its starts.json (`--starts` for another).
 //! - Extensions: as the settings say, from the app's extensions folder; unpacked into, and their data kept in,
 //!   `.mmk-ext` inside the output folder, so the app's own are left alone.
 //! - The core: as the app finds it (core_dl.rs: `MMK_CORE_DLL`, beside the exe, or the one downloaded).
@@ -29,7 +40,7 @@
 //! It runs without a window and leaves the running MMK alone; it will not write into the app's own data folder. What
 //! it does goes to `rebuild.log` in the output folder (no account's number), and the exit code is 0 when it finished.
 use crate::config::Config;
-use crate::mmk_core::Core;
+use crate::mmk_core::{Core, EndFeed};
 use crate::profile::{self, Store};
 use crate::tracker::{Applied, News, Tracker};
 use mmk_proto::v1::{self, request, response};
@@ -37,6 +48,7 @@ use parking_lot::Mutex;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::mpsc::Receiver;
 
 const IDENTIFIER: &str = "net.lightouch.mmk";
 
@@ -45,11 +57,11 @@ pub struct Args {
     pub captures: Vec<PathBuf>,
     pub out: PathBuf,
     pub config: Option<PathBuf>,
-    pub logs: Vec<PathBuf>,
+    pub starts: Option<PathBuf>,
     pub first_id: Option<u32>,
     pub idle: Option<f64>,
     pub fields: Option<bool>,
-    /// `region::REGIONS`; empty: tw.
+    /// One of `region::REGIONS` (needed).
     pub region: String,
 }
 
@@ -68,7 +80,7 @@ fn parse(rest: &[String]) -> Result<Args, String> {
         match x.as_str() {
             "--out" => out = Some(PathBuf::from(val("--out")?)),
             "--config" => a.config = Some(PathBuf::from(val("--config")?)),
-            "--log" => a.logs.push(PathBuf::from(val("--log")?)),
+            "--starts" => a.starts = Some(PathBuf::from(val("--starts")?)),
             "--region" => {
                 a.region = crate::region::known(&val("--region")?)
                     .ok_or("--region: tw or jp")?
@@ -89,13 +101,20 @@ fn parse(rest: &[String]) -> Result<Args, String> {
                     v => return Err(format!("--fields: on or off, not {v}")),
                 })
             }
-            _ if x.starts_with("--") => return Err(format!("unknown option {x}")),
+            // Any other option is refused, not taken for a capture's path (`-j 1` was read as two paths, E19): a
+            // capture whose name starts with `-` is given as `./-name`.
+            _ if x.starts_with('-') => return Err(format!("unknown option {x}")),
             _ => a.captures.push(PathBuf::from(x)),
         }
     }
     a.out = out.ok_or("--out <folder> is needed")?;
     if a.captures.is_empty() {
         return Err("no capture given".into());
+    }
+    if a.region.is_empty() {
+        return Err(
+            "--region tw|jp is needed: the captures do not tell which service they are of".into(),
+        );
     }
     Ok(a)
 }
@@ -144,9 +163,20 @@ pub fn main(a: Args) -> i32 {
 }
 
 /// The captures named, in order: a folder's .pcap files by name.
-fn captures(named: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+/// The capture files `named` (a folder: its .pcap files), every one there; and the other files named are there too:
+/// a path given that is not there is an error before anything is read.
+fn captures(named: &[PathBuf], others: &[&Path]) -> Result<Vec<PathBuf>, String> {
+    let there = |p: &Path| match p.try_exists() {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(format!("{}: not there", p.display())),
+        Err(e) => Err(format!("{}: {e}", p.display())),
+    };
+    for p in others {
+        there(p)?;
+    }
     let mut v = vec![];
     for p in named {
+        there(p)?;
         if p.is_dir() {
             let mut f: Vec<PathBuf> = std::fs::read_dir(p)
                 .map_err(|e| format!("{}: {e}", p.display()))?
@@ -155,6 +185,9 @@ fn captures(named: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
                 .filter(|p| p.extension().is_some_and(|x| x == "pcap"))
                 .collect();
             f.sort();
+            if f.is_empty() {
+                return Err(format!("{}: no .pcap in it", p.display()));
+            }
             v.extend(f);
         } else {
             v.push(p.clone());
@@ -172,14 +205,20 @@ fn same_place(a: &Path, b: &Path) -> bool {
 
 fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
     let data_dir = app_dir().ok_or("the app's folder is not known (LOCALAPPDATA)")?;
-    let region = crate::region::known(&a.region).unwrap_or("tw");
+    let region = crate::region::known(&a.region).ok_or("--region tw|jp is needed")?;
     if own_data(&a.out, &data_dir) {
         return Err(format!(
             "{} is the app's own data: rebuild into another folder",
             a.out.display()
         ));
     }
-    let pcaps = captures(&a.captures)?;
+    let others: Vec<&Path> = a
+        .config
+        .iter()
+        .chain(&a.starts)
+        .map(PathBuf::as_path)
+        .collect();
+    let pcaps = captures(&a.captures, &others)?;
     say(&format!(
         "MMK {} (commit {}): {} captures → {}",
         env!("CARGO_PKG_VERSION"),
@@ -291,25 +330,25 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
         };
     let mut rx = ready(&dec, v1::Resume::default())?;
     let mut dec = dec;
-    let starts = app_starts(
-        if a.logs.is_empty() {
-            vec![data_dir.join("mmk.log"), data_dir.join("mmk.old.log")]
-        } else {
-            a.logs.clone()
-        },
-        say,
-    );
+    let starts_path = a
+        .starts
+        .clone()
+        .unwrap_or_else(|| data_dir.join(crate::starts::FILE));
+    let starts = crate::starts::read(&starts_path)?;
+    say(&format!(
+        "app starts from {}: {}",
+        starts_path.display(),
+        starts.at.len()
+    ));
     let mut files = crate::pcap::Files::new(pcaps)?;
     let mut news = News::default();
-    // The last packet's time, once one was read.
-    let mut last: Option<f64> = None;
+    let mut joins = Joins::new(&starts);
     while let Some((ts, data, start)) = files.next_packet()? {
-        if let (true, Some(prev)) = (start, last) {
+        if let Some((prev, restarted)) = joins.next(ts, start)? {
             let (a, b) = (
                 crate::engine::local_stamp(prev),
                 crate::engine::local_stamp(ts),
             );
-            let restarted = starts.iter().any(|s| a <= *s && *s <= b);
             say(&format!(
                 "{a} → {b}: {}",
                 if restarted {
@@ -324,8 +363,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
                 // the game's connection shows it is the same one; until then, as live, the zone is not known.
                 // The packets fed end first, as capturing stops when the app quits: the core hands over what it
                 // held back.
-                dec.end_feed()?;
-                let got = tracker.lock().apply(rx.try_iter(), &mut news);
+                let got = hand_over(&dec, &rx, &tracker, &mut news)?;
                 keep(&mut store, &tracker, got);
                 let world = dec
                     .resume_state()
@@ -341,7 +379,6 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
                 dec = next;
             }
         }
-        last = Some(last.map_or(ts, |l| l.max(ts)));
         let fed = dec.feed(ts, data, start, port);
         lost(&dec, say);
         fed?;
@@ -352,8 +389,7 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
         }
     }
     // The last recording ends as capturing does: the core hands over what it held back.
-    dec.end_feed()?;
-    let got = tracker.lock().apply(rx.try_iter(), &mut news);
+    let got = hand_over(&dec, &rx, &tracker, &mut news)?;
     keep(&mut store, &tracker, got);
     let got = tracker.lock().finish();
     keep(&mut store, &tracker, got);
@@ -391,6 +427,17 @@ fn run(a: &Args, say: &mut dyn FnMut(&str)) -> Result<usize, String> {
 }
 
 /// What the facts made, saved in the profile in use; then the profile follows whose game it is, as live.
+/// The packets fed end (as capturing stops): the core hands over what it held back, taken in here.
+fn hand_over(
+    dec: &impl EndFeed,
+    rx: &Receiver<v1::Events>,
+    tracker: &Mutex<Tracker>,
+    news: &mut News,
+) -> Result<Applied, String> {
+    dec.end_feed()?;
+    Ok(tracker.lock().apply(rx.try_iter(), news))
+}
+
 fn keep(store: &mut Store, tracker: &Mutex<Tracker>, mut got: Applied) {
     got.save(&store.history());
     profile::follow(store, &mut tracker.lock());
@@ -411,41 +458,46 @@ fn own_data(out: &Path, data_dir: &Path) -> bool {
         })
 }
 
-/// When the app started, as its logs tell, as local times YYYYMMDD-HHMMSS (`engine::local_stamp`), sorted. A log
-/// not there is left out (mmk.old.log is there only once mmk.log grew past its size).
+/// Where one capture is followed by another, in packets' order: whether the app started again between them.
+struct Joins<'a> {
+    starts: &'a crate::starts::Starts,
+    /// The latest packet's time so far.
+    last: Option<f64>,
+}
+
+impl<'a> Joins<'a> {
+    fn new(starts: &'a crate::starts::Starts) -> Self {
+        Self { starts, last: None }
+    }
+
+    /// For a packet at `ts` (`start`: the first of its capture): at a capture following another, the time the one
+    /// before ended and whether the app started again since; an error when the record of starts does not tell (it
+    /// begins after that). `None` within a capture, and at the first.
+    fn next(&mut self, ts: f64, start: bool) -> Result<Option<(f64, bool)>, String> {
+        let prev = self.last;
+        self.last = Some(prev.map_or(ts, |l| l.max(ts)));
+        match (start, prev) {
+            (true, Some(prev)) => self
+                .starts
+                .between(prev, ts)
+                .map(|r| Some((prev, r)))
+                .map_err(|e| {
+                    format!(
+                        "{} → {}: {e}",
+                        crate::engine::local_stamp(prev),
+                        crate::engine::local_stamp(ts)
+                    )
+                }),
+            _ => Ok(None),
+        }
+    }
+}
+
 /// What the core's callbacks could not pass on since last told, said (rebuild.log and stderr).
 fn lost(dec: &Core, say: &mut dyn FnMut(&str)) {
     for l in dec.lost_news() {
         say(&format!("core callback: {l}"));
     }
-}
-
-fn app_starts(logs: Vec<PathBuf>, say: &mut dyn FnMut(&str)) -> Vec<String> {
-    let mut v = vec![];
-    for p in logs {
-        match crate::fs::read_file(&p) {
-            Ok(text) => v.extend(
-                String::from_utf8_lossy(&text)
-                    .lines()
-                    .filter_map(start_stamp),
-            ),
-            Err(e) => say(&format!("log {}: {e}", p.display())),
-        }
-    }
-    v.sort();
-    say(&format!("app starts in the log: {}", v.len()));
-    v
-}
-
-/// The local time of a log line telling the app started (log.rs: "MMK <version> started"), as YYYYMMDD-HHMMSS.
-fn start_stamp(line: &str) -> Option<String> {
-    // "<YYYY-MM-DD HH:MM:SS.mmm> <LEVEL> <message>"
-    let (time, msg) = (line.get(..19)?, line.get(24..)?.split_once(' ')?.1);
-    if !(msg.starts_with("MMK ") && msg.ends_with(" started")) {
-        return None;
-    }
-    let d: String = time.chars().filter(char::is_ascii_digit).collect();
-    (d.len() == 14).then(|| format!("{}-{}", &d[..8], &d[8..]))
 }
 
 /// The settings captures are read with, as live: `path` (which has to be there when `named`), else the app's
@@ -465,18 +517,130 @@ fn settings(path: PathBuf, named: bool, say: &mut dyn FnMut(&str)) -> Result<Con
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::mpsc::{Sender, channel};
+
+    /// A core whose held-back facts (a zone at `t` 5) come when fed packets end.
+    struct HeldBack(Sender<v1::Events>, Result<(), String>);
+
+    impl EndFeed for HeldBack {
+        fn end_feed(&self) -> Result<(), String> {
+            let zone = v1::Event {
+                kind: Some(v1::event::Kind::Zone(v1::Zone { t: 5.0, zone: 3 })),
+            };
+            self.0
+                .send(v1::Events {
+                    t: 5.0,
+                    events: vec![zone],
+                    message: None,
+                })
+                .unwrap();
+            self.1.clone()
+        }
+    }
 
     #[test]
-    fn app_starts_are_read_from_the_log() {
+    fn what_the_core_held_back_is_taken_in_once_fed_packets_end() {
+        let (tx, rx) = channel();
+        let tracker = Mutex::new(Tracker::new(20.0));
+        let mut news = News::default();
+        let got = hand_over(&HeldBack(tx.clone(), Ok(())), &rx, &tracker, &mut news).unwrap();
+        assert_eq!(got.last_t, Some(5.0));
+        assert_eq!(tracker.lock().fights.zone, Some(3));
+        // The core refusing it is the rebuild's failure.
+        let e = hand_over(&HeldBack(tx, Err("no".into())), &rx, &tracker, &mut news);
+        assert_eq!(e.err().as_deref(), Some("no"));
+    }
+
+    /// A capture that follows another is a restart when the record of starts has one between them, goes on when it
+    /// has none, and is an error when the record begins after the one before ended (#18: it was taken as going on).
+    #[test]
+    fn a_capture_after_another_is_told_by_the_record_of_starts() {
+        let starts = crate::starts::Starts {
+            since: 10_000,
+            at: vec![10_000, 20_500],
+            missed: false,
+        };
+        let mut j = Joins::new(&starts);
+        // The first capture: no join; within it, none either.
+        assert_eq!(j.next(11.0, true), Ok(None));
+        assert_eq!(j.next(12.0, false), Ok(None));
+        // Packets of recordings made at once may come a little out of order: the latest ends the capture.
+        assert_eq!(j.next(19.0, false), Ok(None));
+        assert_eq!(j.next(18.0, false), Ok(None));
+        assert_eq!(j.next(20.0, true), Ok(Some((19.0, false))));
+        assert_eq!(j.next(21.0, true), Ok(Some((20.0, true))));
+        let before = crate::starts::Starts {
+            since: 30_000,
+            at: vec![30_000],
+            missed: false,
+        };
+        let mut j = Joins::new(&before);
+        assert_eq!(j.next(29.0, true), Ok(None));
+        let e = j.next(31.0, true).unwrap_err();
+        assert!(e.contains(crate::starts::FILE), "{e}");
+    }
+
+    /// An option it does not know is an error, with one dash or two (E19: `-j 1` was taken for two capture paths).
+    #[test]
+    fn an_unknown_option_is_refused() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        for opt in ["-j", "--jobs", "-"] {
+            let e = args(&s(&[
+                "MMK.exe",
+                "--rebuild",
+                opt,
+                "1",
+                "--out",
+                "o",
+                "a.pcap",
+                "--region",
+                "tw",
+            ]))
+            .unwrap()
+            .err();
+            assert_eq!(e, Some(format!("unknown option {opt}")));
+        }
+        let a = args(&s(&[
+            "MMK.exe",
+            "--rebuild",
+            "./-j",
+            "--out",
+            "o",
+            "--region",
+            "tw",
+        ]))
+        .unwrap()
+        .unwrap();
+        assert_eq!(a.captures, [PathBuf::from("./-j")]);
+    }
+
+    /// Every path given is there before anything is read: a capture, a folder of captures (with one at least), and
+    /// the config and starts files named.
+    #[test]
+    fn a_path_given_that_is_not_there_is_an_error_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let (a, b) = (d.join("a.pcap"), d.join("caps"));
+        std::fs::write(&a, b"").unwrap();
+        std::fs::create_dir(&b).unwrap();
+        std::fs::write(b.join("2.pcap"), b"").unwrap();
+        std::fs::write(b.join("1.pcap"), b"").unwrap();
+        std::fs::write(b.join("notes.txt"), b"").unwrap();
+        let config = d.join("config.json");
+        std::fs::write(&config, b"{}").unwrap();
         assert_eq!(
-            start_stamp("2026-12-07 11:35:31.042 INFO MMK 0.1.0 started").as_deref(),
-            Some("20261207-113531")
+            captures(&[a.clone(), b.clone()], &[&config]),
+            Ok(vec![a.clone(), b.join("1.pcap"), b.join("2.pcap")])
         );
-        assert_eq!(
-            start_stamp("2026-12-07 11:35:31.042 INFO build: commit abc, pid 1"),
-            None
-        );
-        assert_eq!(start_stamp("short"), None);
+        let gone = d.join("gone.pcap");
+        let e = captures(&[a.clone(), gone], &[]).unwrap_err();
+        assert!(e.contains("gone.pcap"), "{e}");
+        let e = captures(std::slice::from_ref(&a), &[&d.join("starts.json")]).unwrap_err();
+        assert!(e.contains("starts.json"), "{e}");
+        let empty = d.join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        let e = captures(&[a, empty], &[]).unwrap_err();
+        assert!(e.contains("no .pcap"), "{e}");
     }
 
     #[test]
@@ -490,12 +654,14 @@ mod tests {
             "caps",
             "--out",
             "o",
-            "--log",
-            "x.log",
+            "--starts",
+            "s.json",
             "--first-id",
             "7",
             "--fields",
             "off",
+            "--region",
+            "jp",
         ]))
         .unwrap()
         .unwrap();
@@ -504,15 +670,28 @@ mod tests {
             vec![PathBuf::from("a.pcap"), PathBuf::from("caps")]
         );
         assert_eq!(
-            (a.out, a.logs, a.first_id, a.fields, a.idle),
+            (
+                a.out,
+                a.starts,
+                a.first_id,
+                a.fields,
+                a.idle,
+                a.region.as_str()
+            ),
             (
                 PathBuf::from("o"),
-                vec![PathBuf::from("x.log")],
+                Some(PathBuf::from("s.json")),
                 Some(7),
                 Some(false),
-                None
+                None,
+                "jp"
             )
         );
+        // The service is not guessed (captures of jp were kept as tw's): without --region, an error.
+        let e = args(&s(&["MMK.exe", "--rebuild", "a.pcap", "--out", "o"]))
+            .unwrap()
+            .unwrap_err();
+        assert!(e.contains("--region"), "{e}");
         assert!(
             args(&s(&["MMK.exe", "--rebuild", "a.pcap"]))
                 .unwrap()

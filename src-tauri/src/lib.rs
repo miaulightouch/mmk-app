@@ -5,9 +5,14 @@ mod config;
 mod core_dl;
 mod debugging;
 mod dev;
+// The raw material of the e2e test data, from saved fights (a test, run by hand: e2e_fixtures.rs).
+#[cfg(all(test, feature = "fixture-gen"))]
+mod e2e_fixtures;
 mod engine;
 mod ext;
 mod extra_dl;
+#[cfg(test)]
+mod fixture_shape;
 mod fs;
 mod game;
 mod gamewin;
@@ -28,6 +33,8 @@ mod rebuild;
 mod region;
 mod replay;
 mod rules;
+mod starter;
+mod starts;
 mod sysstat;
 mod tailscale;
 mod texts;
@@ -40,7 +47,7 @@ mod watchdog;
 mod web;
 
 use crate::msg::Msg;
-use engine::{Engine, Recording, Source, Status};
+use engine::{Engine, Source, Status};
 use mmk_meter::view::{self, FightSummary};
 use mmk_proto::v1::{self, request};
 use parking_lot::Mutex;
@@ -145,17 +152,14 @@ struct App {
     ext_ui: std::collections::HashMap<String, PathBuf>,
     /// What the game's rules could not work out so far, logged once each (`rules::Drift`).
     drift: Mutex<rules::Drift>,
+    /// Capture is started one start at a time (`start_capture`).
+    starter: starter::Starter,
 }
 
 impl App {
     /// The folder recordings are saved to now.
     fn captures_dir(&self) -> PathBuf {
-        let c = self.config.lock();
-        if c.capture_dir.is_empty() {
-            self.default_captures_dir.clone()
-        } else {
-            PathBuf::from(&c.capture_dir)
-        }
+        self.config.lock().captures_dir(&self.default_captures_dir)
     }
 }
 
@@ -289,7 +293,7 @@ fn change_config(
     };
     // Failing to keep them, they still take effect this run (and the failure is told).
     let saved = save_config(state);
-    state.engine.apply(&config);
+    state.engine.apply(&config, &state.default_captures_dir);
     web::apply(
         app,
         config.web_enabled,
@@ -312,21 +316,23 @@ fn change_config(
     if follow != state.region.region {
         log::info(format_args!("service: {} set; starting again", follow));
         update::restart(app);
-    } else if before.restarts_capture(&config)
-        || state.engine.status.lock().state != engine::State::Live
-    {
+    } else {
+        // The recording follows its settings without capture starting again (`Engine::apply`, above).
+        let live = state.engine.status.lock().state == engine::State::Live;
+        if !state
+            .starter
+            .after_save(before.restarts_capture(&config), live)
+        {
+            return Ok(config);
+        }
         let a = app.clone();
         tauri::async_runtime::spawn(async move {
             if let Err(e) = start_live(a.clone()).await {
                 log::warn(format_args!("capture: {e}"));
-                web::emit(
-                    &a,
-                    "problem",
-                    web::Problem {
-                        r#where: "startLive".into(),
-                        message: e,
-                    },
-                );
+                a.state::<web::Standing>().tell(web::Problem {
+                    r#where: START_LIVE.into(),
+                    message: e,
+                });
             }
         });
     }
@@ -428,77 +434,105 @@ fn profile(state: State<'_, App>) -> profile::ProfileInfo {
     state.engine.store().lock().info()
 }
 
+/// The kind of problem a start of capturing that failed is told as (`change_config`); over once capture runs
+/// (`start_capture`).
+const START_LIVE: &str = "startLive";
+
 /// Start capturing again (after the settings changed: `change_config`).
 async fn start_live(app: AppHandle) -> Result<(), Msg> {
     let a = app.clone();
-    tauri::async_runtime::spawn_blocking(move || begin(&a))
+    tauri::async_runtime::spawn_blocking(move || start_capture(&a))
         .await
         .map_err(Msg::text)?
         .map(|_| ())
 }
 
-/// Start capturing if the game runs, detecting the adapter unless one was picked by hand.
-/// Ok(false): not started yet (no game, or no game traffic seen); worth retrying.
-fn begin(app: &AppHandle) -> Result<bool, Msg> {
-    let st = app.state::<App>();
-    let port = st.config.lock().port;
+/// Every start of capture: [`begin`] is private here, so nothing starts capture but through the starter.
+mod capture {
+    use super::*;
+
+    /// [`begin`], one at a time ([`starter`]): asked while another start runs, it runs once more after that one if the
+    /// settings capture uses changed meanwhile, else not at all. Ok(true): capture runs with the settings as they are.
+    pub(crate) fn start_capture(app: &AppHandle) -> Result<bool, Msg> {
+        let st = app.state::<App>();
+        runs(app, st.starter.start(&st.engine, || begin(app)))
+    }
+
+    /// Stop capture and start it again from another source (`dev_replay`), through the starter like any start.
     #[cfg(feature = "dev")]
-    if let Some((path, speed)) = replay() {
-        st.engine
-            .start(app.clone(), Source::Replay { path, speed }, port);
-        return Ok(true);
+    pub(crate) fn restart_capture(app: &AppHandle) -> Result<bool, Msg> {
+        let st = app.state::<App>();
+        runs(app, st.starter.restart(&st.engine, || begin(app)))
     }
-    #[cfg(not(feature = "dev"))]
-    let _ = port;
-    if mmk_core::get().is_none() {
-        st.engine.wait_for_game(app, mmk_core::missing());
-        return Ok(false);
+
+    /// What a start came to (`r`); Ok(true): capture runs, so a start that failed before ([`START_LIVE`]) is over.
+    fn runs(app: &AppHandle, r: Result<bool, Msg>) -> Result<bool, Msg> {
+        if matches!(r, Ok(true)) {
+            app.state::<web::Standing>().over(START_LIVE);
+        }
+        r
     }
-    let running = region::running();
-    if !running.contains(&st.region.region) {
-        let msg = match running.first() {
-            None => Msg::key("status.waitingForGameStart"),
-            Some(&"jp") => Msg::key("status.regionJpRunning"),
-            Some(_) => Msg::key("status.regionTwRunning"),
-        };
-        st.engine.wait_for_game(app, msg);
-        return Ok(false);
-    }
-    let mut c = st.config.lock().clone();
-    if !(c.device_manual && c.device.is_some()) {
-        st.engine
-            .wait_for_game(app, Msg::key("status.detectingNic"));
-        let Some(d) = find_devices(c.port)?.into_iter().next() else {
-            return Ok(false);
-        };
-        let mut cfg = st.config.lock();
-        if cfg.device_manual {
+
+    /// Start capturing if the game runs (only through the starter: private to this module), detecting the adapter unless one was picked by hand.
+    /// Ok(false): not started yet (no game, or no game traffic seen); worth retrying.
+    fn begin(app: &AppHandle) -> Result<bool, Msg> {
+        let st = app.state::<App>();
+        let port = st.config.lock().port;
+        #[cfg(feature = "dev")]
+        if let Some((path, speed)) = replay() {
+            st.engine
+                .start(app.clone(), Source::Replay { path, speed }, port);
+            return Ok(true);
+        }
+        #[cfg(not(feature = "dev"))]
+        let _ = port;
+        if mmk_core::get().is_none() {
+            st.engine.wait_for_game(app, mmk_core::missing());
             return Ok(false);
         }
-        (cfg.device, cfg.device_description) = (Some(d.name), Some(d.description));
-        c = cfg.clone();
+        let running = region::running();
+        if !running.contains(&st.region.region) {
+            let msg = match running.first() {
+                None => Msg::key("status.waitingForGameStart"),
+                Some(&"jp") => Msg::key("status.regionJpRunning"),
+                Some(_) => Msg::key("status.regionTwRunning"),
+            };
+            st.engine.wait_for_game(app, msg);
+            return Ok(false);
+        }
+        let mut c = st.config.lock().clone();
+        if !(c.device_manual && c.device.is_some()) {
+            st.engine
+                .wait_for_game(app, Msg::key("status.detectingNic"));
+            let Some(d) = find_devices(c.port)?.into_iter().next() else {
+                return Ok(false);
+            };
+            let mut cfg = st.config.lock();
+            if cfg.device_manual {
+                return Ok(false);
+            }
+            (cfg.device, cfg.device_description) = (Some(d.name), Some(d.description));
+            c = cfg.clone();
+        }
+        let device = c.device.clone().ok_or(Msg::key("err.capture.noNic"))?;
+        let description = c
+            .device_description
+            .clone()
+            .unwrap_or_else(|| device.clone());
+        st.engine.start(
+            app.clone(),
+            Source::Live {
+                device,
+                description,
+            },
+            c.port,
+        );
+        Ok(true)
     }
-    let device = c.device.clone().ok_or(Msg::key("err.capture.noNic"))?;
-    let description = c
-        .device_description
-        .clone()
-        .unwrap_or_else(|| device.clone());
-    // Raw packets are kept in dev builds only.
-    let record = (cfg!(feature = "dev") && c.save_captures).then(|| Recording {
-        dir: st.captures_dir(),
-        keep: c.keep(),
-    });
-    st.engine.start(
-        app.clone(),
-        Source::Live {
-            device,
-            description,
-            record,
-        },
-        c.port,
-    );
-    Ok(true)
 }
+#[cfg(feature = "dev")]
+use capture::restart_capture;
+use capture::start_capture;
 
 #[tauri::command]
 fn status(state: State<'_, App>) -> Status {
@@ -912,11 +946,15 @@ fn dye_unknown_icons() -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Kept files found not to read or open since MMK started ([`fs::Found::told`]), for the status bar of a page that
-/// starts after they were found.
+/// The problems standing, for the status bar of a page that starts or comes back after they were told: kept files
+/// found not to read or open since MMK started ([`fs::Found::told`]), and those told and not over yet
+/// ([`web::Standing`]).
 #[tauri::command]
-fn kept_problems(found: State<'_, Arc<fs::Found>>) -> Vec<web::Problem> {
-    found.told()
+fn problems(
+    found: State<'_, Arc<fs::Found>>,
+    standing: State<'_, web::Standing>,
+) -> Vec<web::Problem> {
+    standing.with_found(&found)
 }
 
 /// Whether skill and job icons can be loaded from icon://.
@@ -960,7 +998,7 @@ fn place_spots(state: State<'_, App>) -> game::PlaceBook {
     let t = state.engine.tracker.lock();
     let b = &t.character;
     let at = match (b.now.zone, b.at) {
-        (Some(zone), Some((x, y))) => Some(game::PlaceSpot { zone, x, y }),
+        (Some(zone), Some((x, y))) => Some(game::Standing { zone, x, y }),
         _ => None,
     };
     game::PlaceBook {
@@ -1012,8 +1050,9 @@ commands::commands! {
     game_names => |app, args| commands::ok(game_names(app.state())),
     place_spots => |app, args| commands::ok(place_spots(app.state())),
     icons_ready => |app, args| commands::ok(icons_ready(app.state())),
-    // Kept files found not to read or open since start (fs.rs), for the status bar of a page that starts later.
-    kept_problems => |app, _args| commands::ok(kept_problems(app.state())),
+    // The problems standing (kept files found not to read or open, and those told and not over), for the status bar
+    // of a page that starts or comes back later.
+    problems => |app, _args| commands::ok(problems(app.state(), app.state())),
     dye_unknown_icons,
     progress => |app, args| commands::ok(progress(app.state())),
     progress_now => |app, args| commands::ok(progress_now(app.state())),
@@ -1169,7 +1208,7 @@ fn watch_game(app: AppHandle) {
                 let st = app.state::<App>();
                 if !st.engine.is_running() && st.engine.status.lock().state != engine::State::Error
                 {
-                    if let Err(e) = begin(&app) {
+                    if let Err(e) = start_capture(&app) {
                         crate::log::error(format_args!("replay: cannot start: {e:?}"));
                     }
                 }
@@ -1192,7 +1231,7 @@ fn watch_game(app: AppHandle) {
             }
             let failed = st.engine.status.lock().state == engine::State::Error;
             if up && (started || !failed) && !st.engine.is_running() {
-                if let Err(e) = begin(&app) {
+                if let Err(e) = start_capture(&app) {
                     crate::log::warn(format_args!("capture: {e}"));
                 }
             }
@@ -1324,11 +1363,13 @@ pub fn run() {
             }
             let data_dir = data_dir(app.handle())?;
             log::init(&data_dir);
-            // Kept files found not to read or open, from the first read on: told to pages as they are found, and
-            // asked for by those that start later (`kept_problems`).
-            let found = Arc::new(fs::Found::default());
+            let found = open_data(&data_dir);
             found.listen(app.handle());
             app.manage(found.clone());
+            // Problems told from now on are kept for the pages that ask later, and told to those listening.
+            let standing = web::Standing::default();
+            standing.listen(app.handle());
+            app.manage(standing);
             if let Some(line) = debugging::told(&debugging) {
                 log::warn(format_args!("{line}"));
             }
@@ -1379,15 +1420,13 @@ pub fn run() {
                 config.history_days,
                 found.clone(),
             );
-            let engine = Engine::new(config.idle_secs, store);
             let (host, ext_ui) = ext::load(
                 &data_dir,
                 &cache_dir,
                 &config,
                 &app.package_info().version.to_string(),
             );
-            engine.tracker.lock().ext = host;
-            engine.apply(&config);
+            let engine = Engine::with_settings(store, &config, host, &default_captures_dir);
             let game_dir = game::GAME_DIR.get_or_init(|| dirs.game()).clone();
             // The core: kept or downloaded (core_dl.rs); the game data is read through it once it is there.
             {
@@ -1458,6 +1497,7 @@ pub fn run() {
                 replays: Default::default(),
                 ext_ui,
                 drift: Default::default(),
+                starter: Default::default(),
             };
             app.manage(st);
             // Only now: requests from pages left open (the app restarting) use the state above.
@@ -1509,9 +1549,150 @@ pub fn run() {
         });
 }
 
+/// What this run keeps in `data_dir` is begun: kept files found not to read or open, from the first read on, are kept
+/// in the `Found` returned (told to pages once it listens, and asked for by those that start later: `problems`),
+/// and the start is noted for `--rebuild`, which tells by it whether the app started again between two captures.
+fn open_data(data_dir: &std::path::Path) -> Arc<fs::Found> {
+    let found = Arc::new(fs::Found::default());
+    starts::record(data_dir, &found);
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every start of capture goes through the starter, so two never run at once: the game watch and a save each
+    /// starting it was capture starting twice after every save. `begin` is private to the `capture` module (the
+    /// compiler holds that); here: no file starts the engine but that module, with a source made anywhere else.
+    #[test]
+    fn capture_is_started_only_through_the_starter() {
+        // The code of a file, comments, spaces and its tests left out (the tests name what is looked for).
+        let code = |src: &str| -> String {
+            let src = src.split("#[cfg(test)]\nmod tests {").next().unwrap_or(src);
+            src.lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .flat_map(|l| l.chars().filter(|c| !c.is_whitespace()))
+                .collect()
+        };
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let (mut files, mut dirs) = (Vec::new(), vec![dir.clone()]);
+        while let Some(d) = dirs.pop() {
+            for e in std::fs::read_dir(&d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    dirs.push(p);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    files.push(p);
+                }
+            }
+        }
+        assert!(files.len() > 20, "the sources: {}", dir.display());
+        // `mod capture` in lib.rs: from its start to the `use` after it.
+        let lib = code(include_str!("lib.rs"));
+        let from = lib.find("modcapture{").expect("mod capture");
+        let module = from..from + lib[from..].find("usecapture::").expect("use capture::");
+        let (mut inside, mut outside) = (0, Vec::new());
+        for f in &files {
+            let name = f.strip_prefix(&dir).unwrap().to_string_lossy().to_string();
+            // The engine itself takes the source; anywhere else, one is made (or the engine started) to start it.
+            if name == "engine.rs" {
+                continue;
+            }
+            let src = code(&std::fs::read_to_string(f).unwrap());
+            for needle in ["engine.start(", "Source::Live{", "Source::Replay{"] {
+                for (at, _) in src.match_indices(needle) {
+                    if name == "lib.rs" && module.contains(&at) {
+                        inside += 1;
+                    } else {
+                        outside.push((name.clone(), needle));
+                    }
+                }
+            }
+        }
+        assert_eq!(outside, [], "capture started outside `mod capture`");
+        // `engine.start(` and its source: the live one and the dev replay, in `begin`.
+        assert_eq!(inside, 4);
+    }
+
+    /// Problems reach the pages only through `web::Standing`, so a page that starts or comes back is given those still
+    /// standing (the `problems` command) and not those over; what it does is tested in web.rs, and here that each source
+    /// is wired to it: a start of capturing that failed is told, and is over once capture runs (a start or a restart
+    /// through the starter); progress.json's problem changes as the file does. Whatever tells or ends a problem
+    /// by an event of its own (`emit` of `problem` / `problem-gone`), or drops one of these calls, fails here. The kept
+    /// files found (fs.rs) are told by `fs::Found`, which the `problems` command gives as well.
+    #[test]
+    fn problems_are_told_and_ended_through_the_standing_ones() {
+        let code = |src: &str| -> String {
+            let src = src.split("#[cfg(test)]\nmod tests {").next().unwrap_or(src);
+            src.lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .flat_map(|l| l.chars().filter(|c| !c.is_whitespace()))
+                .collect()
+        };
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let (mut files, mut dirs) = (Vec::new(), vec![src.clone()]);
+        while let Some(d) = dirs.pop() {
+            for e in std::fs::read_dir(&d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    dirs.push(p);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    files.push(p);
+                }
+            }
+        }
+        for f in files {
+            let name = f.strip_prefix(&src).unwrap().to_string_lossy().into_owned();
+            if name == "web.rs" || name == "fs.rs" {
+                continue;
+            }
+            let c = code(&std::fs::read_to_string(&f).unwrap());
+            assert!(
+                !c.contains("\"problem\"") && !c.contains("\"problem-gone\""),
+                "{name} tells or ends a problem by an event of its own, not through web::Standing"
+            );
+        }
+        let lib = code(include_str!("lib.rs"));
+        let one = |needle: &str| assert_eq!(lib.matches(needle).count(), 1, "{needle}");
+        // Kept and told from the start.
+        one(
+            "letstanding=web::Standing::default();standing.listen(app.handle());app.manage(standing);",
+        );
+        // A start that failed after the settings were saved.
+        one("a.state::<web::Standing>().tell(web::Problem{r#where:START_LIVE.into(),message:e,});");
+        // Over once capture runs, whichever way a start (or a restart) came to Ok(true).
+        one(
+            "fnruns(app:&AppHandle,r:Result<bool,Msg>)->Result<bool,Msg>{ifmatches!(r,Ok(true)){app.state::<web::Standing>().over(START_LIVE);}r}",
+        );
+        one("runs(app,st.starter.start(&st.engine,||begin(app)))");
+        one("runs(app,st.starter.restart(&st.engine,||begin(app)))");
+        one(".over(START_LIVE)");
+        // The command a page asks with gives both.
+        one("standing.with_found(&found)");
+        let engine = code(include_str!("engine.rs"));
+        assert_eq!(
+            engine
+                .matches(".state::<crate::web::Standing>().change(progress_problem.as_ref(),trouble.as_ref());progress_problem=trouble;")
+                .count(),
+            1
+        );
+    }
+
+    /// Each start of the app is noted where `--rebuild` reads it.
+    #[test]
+    fn opening_the_data_folder_notes_the_start() {
+        let dir = tempfile::tempdir().unwrap();
+        open_data(dir.path());
+        open_data(dir.path());
+        assert_eq!(
+            starts::read(&dir.path().join(starts::FILE))
+                .unwrap()
+                .at
+                .len(),
+            2
+        );
+    }
 
     #[test]
     fn the_build_says_its_core_version() {

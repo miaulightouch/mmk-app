@@ -117,8 +117,9 @@ export const api = {
   gameNames: () => call<GameNames | null>('game_names'),
   placeSpots: () => call<PlaceBook>('place_spots'),
   iconsReady: () => call<boolean>('icons_ready'),
-  /** Kept files found not to read or open since MMK started (the status bar shows them; later ones come as `problem` events). */
-  keptProblems: () => call<{ where: string; message: unknown }[]>('kept_problems'),
+  /** The problems standing, for the status bar: kept files found not to read or open since MMK started, and those
+   * told and not over yet (later ones come as `problem` and `problem-gone` events). */
+  problems: () => call<{ where: string; message: unknown }[]>('problems'),
   /** Item icons drawn in grey with no dye though dyeable: their colours are not known. */
   dyeUnknownIcons: () => call<string[]>('dye_unknown_icons'),
   /** Our characters' daily and weekly missions as last heard (changes: `progress` events). */

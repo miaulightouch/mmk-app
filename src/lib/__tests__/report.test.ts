@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { dismissProblems, problemGone, problems, report, showProblem } from '../report'
+import { askStanding, dismissProblems, problemGone, problems, report, showProblem, type Told } from '../report'
 
 afterEach(() => {
   dismissProblems()
@@ -38,4 +38,44 @@ test('a failure the backend says is over leaves the list, the others stay', () =
   showProblem({ where: 'err.progress.unreadable', message: 'progress.json' })
   problemGone('err.progress.unreadable')
   expect(problems.value.map((p) => p.where)).toEqual(['save'])
+})
+
+/** An answer to the `problems` command that comes when `answer` is called. */
+function later() {
+  let answer!: (t: Told[]) => void
+  const asked = new Promise<Told[]>((r) => (answer = r))
+  return { ask: () => asked, answer }
+}
+
+test('a problem over while the ones standing are asked for is not shown again by the answer', async () => {
+  showProblem({ where: 'startLive', message: 'no capture driver' })
+  const { ask, answer } = later()
+  const done = askStanding(ask)
+  // Over after the backend answered, before the answer is here.
+  problemGone('startLive')
+  answer([{ where: 'startLive', message: 'no capture driver' }])
+  await done
+  expect(problems.value).toEqual([])
+})
+
+test('a problem told while the ones standing are asked for stays, though the answer was made before it', async () => {
+  const { ask, answer } = later()
+  const done = askStanding(ask)
+  showProblem({ where: 'err.progress.unwritable', message: 'not written' })
+  answer([])
+  await done
+  expect(problems.value.map((p) => p.where)).toEqual(['err.progress.unwritable'])
+  // Heard while that ask was under way only: a later answer without it drops it.
+  await askStanding(async () => [])
+  expect(problems.value).toEqual([])
+})
+
+test('a failed ask leaves the problems shown and is logged', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  showProblem({ where: 'startLive', message: 'no capture driver' })
+  await askStanding(async () => {
+    throw new Error('lost')
+  })
+  expect(problems.value.map((p) => p.where)).toEqual(['startLive'])
+  expect(warn).toHaveBeenCalledOnce()
 })

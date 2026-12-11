@@ -303,7 +303,7 @@ export async function createFixture(): Promise<Backend> {
     // `?standing`: our character stands 5 m from the first sample job's giver (NpcA).
     place_spots: () =>
       params.has('standing')
-        ? { spots: { NpcA: { zone: 1, x: 3, y: 4 } }, at: { zone: 1, x: 0, y: 0 } }
+        ? { spots: { NpcA: { zone: 1, x: 3, y: 4, gate: false } }, at: { zone: 1, x: 0, y: 0 } }
         : { spots: {}, at: null },
     game_names: () => ({
       ...names,
@@ -363,8 +363,9 @@ export async function createFixture(): Promise<Backend> {
     guild_chat_guilds: () => LOCAL_CHAT?.guilds ?? sampleGuilds(),
     character: () => LOCAL_CHARACTER ?? sampleCharacter(),
     icons_ready: () => true,
-    // Kept files the app found not to read before the page started; the e2e tests set them (__fixtureKept).
-    kept_problems: () => (window as unknown as { __fixtureKept?: unknown[] }).__fixtureKept ?? [],
+    // Problems standing before the page started (kept files found not to read, ...); the e2e tests set them
+    // (__fixtureProblems).
+    problems: () => (window as unknown as { __fixtureProblems?: unknown[] }).__fixtureProblems ?? [],
     dye_unknown_icons: () => SAMPLE_DYE_UNKNOWN,
     region_info: () => ({ active: params.get('region') === 'jp' ? 'jp' : 'tw', setting: 'auto', running: [params.get('region') === 'jp' ? 'jp' : 'tw'] }),
     web_access: () => ({ running: false, error: null, urls: [] }),

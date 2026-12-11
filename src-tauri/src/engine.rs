@@ -7,7 +7,7 @@
 //! - The UI gets an event only when numbers changed, so idle costs nothing; with `throttle` on,
 //!   at most every `EMIT_MIN`, so a burst of hits is coalesced into one repaint.
 
-use crate::mmk_core::{self, Core};
+use crate::mmk_core::{self, Core, Requests};
 use crate::msg::Msg;
 use crate::pcap::{self as pcapfile, LINKTYPE_ETHERNET};
 use mmk_meter::view::{meter_view, summaries, unix_now};
@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::history::History;
 use crate::profile::Store;
@@ -41,12 +41,8 @@ const KEEP_IN_MEMORY: usize = 4;
 /// Where packets come from.
 #[derive(Clone, Debug)]
 pub enum Source {
-    /// A network adapter; `record`: also save the raw packets as a .pcap.
-    Live {
-        device: String,
-        description: String,
-        record: Option<Recording>,
-    },
+    /// A network adapter; the raw packets are also saved as a .pcap while the settings say so ([`recording_of`]).
+    Live { device: String, description: String },
     /// A recording played at `speed` times its pace, as if live (`MMK_REPLAY`, for measuring and
     /// testing; dev builds only, see the `dev` feature). A folder plays its recordings one after
     /// another, waiting at most `MAX_GAP_SECS` between them.
@@ -55,7 +51,7 @@ pub enum Source {
 }
 
 /// Where live captures are saved, and how many are kept.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Recording {
     pub dir: PathBuf,
     pub keep: Keep,
@@ -159,6 +155,208 @@ pub struct Engine {
     pub status: Arc<Mutex<Status>>,
     /// Who-is-who kept from the last run, until the core has it.
     resume: Arc<Mutex<Option<v1::Resume>>>,
+    /// The recording asked for ([`Engine::apply`]); the capture running follows it ([`Recorder`]).
+    recording: Arc<Mutex<Wanted>>,
+}
+
+/// The recording asked for, and how many times that changed (the capture loop follows it when it did).
+#[derive(Default)]
+struct Wanted {
+    generation: u64,
+    recording: Option<Recording>,
+}
+
+impl Wanted {
+    /// Ask for `r` (`None`: no recording); true if that changed what was asked.
+    fn set(&mut self, r: Option<Recording>) -> bool {
+        if self.recording == r {
+            return false;
+        }
+        self.recording = r;
+        self.generation += 1;
+        true
+    }
+}
+
+/// Raw packets are recorded by dev builds only (the `dev` feature).
+const RECORDS: bool = cfg!(feature = "dev");
+
+/// Where live packets are recorded with the settings `c` (`None`: not recorded); `default_dir`: the data folder's
+/// `captures`, used when the settings name no folder.
+pub(crate) fn recording_of(c: &crate::config::Config, default_dir: &Path) -> Option<Recording> {
+    (RECORDS && c.save_captures).then(|| Recording {
+        dir: c.captures_dir(default_dir),
+        keep: c.keep(),
+    })
+}
+
+/// Where packets are written: the .pcap ([`pcapfile::Writer`]; a buffer in tests).
+trait Sink {
+    fn write(&mut self, ts: f64, data: &[u8]) -> std::io::Result<()>;
+    fn flush(&mut self) -> std::io::Result<()>;
+}
+
+impl<W: std::io::Write> Sink for pcapfile::Writer<W> {
+    fn write(&mut self, ts: f64, data: &[u8]) -> std::io::Result<()> {
+        pcapfile::Writer::write(self, ts, data)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        pcapfile::Writer::flush(self)
+    }
+}
+
+/// The recording a live capture writes, following the one asked for ([`Wanted`]) while capture goes on.
+struct Recorder<W> {
+    wanted: Arc<Mutex<Wanted>>,
+    /// The generation of [`Wanted`] followed last (`None`: not yet).
+    seen: Option<u64>,
+    /// The recording `out` was opened for.
+    asked: Option<Recording>,
+    out: Option<W>,
+}
+
+/// What [`Recorder::follow`] did.
+#[derive(Debug, PartialEq)]
+enum Followed {
+    /// The same recording goes on (at most, older recordings beyond a new limit were deleted).
+    Same,
+    /// The one open (if any) ended and the one asked for (if any) was opened; what failed doing it (`flush` of the
+    /// one ended, `open` of the new one), with why.
+    Switched(Vec<(&'static str, String)>),
+}
+
+impl<W: Sink> Recorder<W> {
+    fn new(wanted: Arc<Mutex<Wanted>>) -> Self {
+        Self {
+            wanted,
+            seen: None,
+            asked: None,
+            out: None,
+        }
+    }
+
+    /// Follow the recording asked for, if that changed since last time: a recording asked in another folder, or
+    /// asked for or no more, ends the one open and opens the new one (`open`), and `set_tap` is told whether one is
+    /// open now (the core hands over raw packets only then). Only how many to keep changed: the recording goes on
+    /// in the same file, older ones beyond the new limit deleted (`prune`); a new file would start mid-fight, and
+    /// a fight split across two files may rebuild slightly differently from one recorded in one.
+    fn follow(
+        &mut self,
+        open: impl FnOnce(&Recording) -> Result<W, String>,
+        prune: impl FnOnce(&Recording),
+        set_tap: impl FnOnce(bool),
+    ) -> Followed {
+        let (generation, want) = {
+            let w = self.wanted.lock();
+            (w.generation, w.recording.clone())
+        };
+        if self.seen == Some(generation) {
+            return Followed::Same;
+        }
+        self.seen = Some(generation);
+        if let (Some(was), Some(now), Some(_)) = (&self.asked, &want, &self.out)
+            && was.dir == now.dir
+        {
+            if was.keep != now.keep {
+                prune(now);
+            }
+            self.asked = want;
+            return Followed::Same;
+        }
+        let mut failed = Vec::new();
+        if let Some(mut w) = self.out.take()
+            && let Err(e) = w.flush()
+        {
+            failed.push(("flush", e.to_string()));
+        }
+        self.out = want
+            .as_ref()
+            .and_then(|r| open(r).map_err(|e| failed.push(("open", e))).ok());
+        self.asked = want;
+        set_tap(self.out.is_some());
+        Followed::Switched(failed)
+    }
+
+    /// Write `packets` (stamp, bytes) to the recording open, if any; it ends at the first that fails.
+    fn write<'a>(
+        &mut self,
+        packets: impl IntoIterator<Item = (f64, &'a [u8])>,
+    ) -> Result<(), String> {
+        let Some(w) = &mut self.out else {
+            return Ok(());
+        };
+        let r = packets
+            .into_iter()
+            .try_for_each(|(ts, data)| w.write(ts, data))
+            .map_err(|e| e.to_string());
+        if r.is_err() {
+            self.out = None;
+        }
+        r
+    }
+
+    /// Flush the recording open, if any; it ends if that fails.
+    fn flush(&mut self) -> Result<(), String> {
+        let Some(w) = &mut self.out else {
+            return Ok(());
+        };
+        let r = w.flush().map_err(|e| e.to_string());
+        if r.is_err() {
+            self.out = None;
+        }
+        r
+    }
+
+    #[cfg(test)]
+    fn is_open(&self) -> bool {
+        self.out.is_some()
+    }
+}
+
+/// Open the recording `r` of a live capture (a new .pcap, older ones beyond its limit deleted).
+fn open_live(r: &Recording) -> Result<pcapfile::Writer<BufWriter<File>>, String> {
+    open_recording(r, LINKTYPE_ETHERNET)
+}
+
+/// Delete recordings beyond the limit of `r`, now.
+fn prune_now(r: &Recording) {
+    prune(&r.dir, r.keep, SystemTime::now())
+}
+
+/// Tell the core whether to hand over raw packets (`options`, from [`Tracker::options`]).
+fn set_tap(dec: &impl Requests, options: v1::SetOptions) {
+    if let Err(e) = dec.ask(request::Kind::SetOptions(options)) {
+        crate::log::warn(format_args!("core: options: {e}"));
+    }
+}
+
+/// Have the core capture on `device`: first the recording asked for opens ([`Recorder::follow`]) and the core is
+/// told whether to hand over raw packets (`options`), so a recording has the capture's packets from the first. What
+/// the recording did, and whether the capture started.
+fn start_live<W: Sink>(
+    dec: &impl Requests,
+    rec: &mut Recorder<W>,
+    open: impl FnOnce(&Recording) -> Result<W, String>,
+    prune: impl FnOnce(&Recording),
+    options: impl FnOnce(bool) -> v1::SetOptions,
+    device: &str,
+    port: u16,
+) -> (Followed, Result<(), String>) {
+    let followed = rec.follow(open, prune, |tap| set_tap(dec, options(tap)));
+    let started = dec.ask(request::Kind::StartCapture(v1::StartCapture {
+        device: device.to_string(),
+        port: port as u32,
+    }));
+    (followed, started)
+}
+
+/// The recording's warning once it switched (`failed`: what failed doing it, [`Followed::Switched`]): the new one
+/// not opening; a flush of the one ended that failed is only logged, as that one is over.
+fn warning_after(failed: &[(&'static str, String)]) -> Option<String> {
+    failed
+        .iter()
+        .find(|(what, _)| *what == "open")
+        .map(|(_, e)| e.clone())
 }
 
 /// Older saved worlds are not resumed.
@@ -203,8 +401,11 @@ fn chart(step_ms: &AtomicU32, actors: &AtomicU32) -> (f64, usize) {
 }
 
 impl Engine {
-    /// Take the settings that apply while running (at start, and when they are saved).
-    pub fn apply(&self, c: &crate::config::Config) {
+    /// Take the settings that apply while running (at start, and when they are saved); `default_captures`: the data
+    /// folder's `captures` ([`recording_of`]). The capture running follows a recording asked otherwise
+    /// ([`Recorder::follow`]) without starting again.
+    pub fn apply(&self, c: &crate::config::Config, default_captures: &Path) {
+        self.recording.lock().set(recording_of(c, default_captures));
         {
             let mut tracker = self.tracker.lock();
             tracker.fights.idle = c.idle_secs;
@@ -255,7 +456,22 @@ impl Engine {
                 state: State::Idle,
                 ..Default::default()
             })),
+            recording: Default::default(),
         }
+    }
+
+    /// The engine at the app's start: `ext` the extensions loaded, and the settings `c` applied ([`Engine::apply`];
+    /// `default_captures`: see there), the recording asked for among them.
+    pub fn with_settings(
+        store: Store,
+        c: &crate::config::Config,
+        ext: mmk_ext::host::Host,
+        default_captures: &Path,
+    ) -> Self {
+        let engine = Self::new(c.idle_secs, store);
+        engine.tracker.lock().ext = ext;
+        engine.apply(c, default_captures);
+        engine
     }
 
     pub fn stop(&self) {
@@ -343,6 +559,7 @@ impl Engine {
             port,
             resume: self.resume.clone(),
             heartbeat: Arc::new(Default::default()),
+            recording: self.recording.clone(),
         };
         let h = std::thread::Builder::new()
             .name("mmk-capture".into())
@@ -365,16 +582,26 @@ struct Ctx {
     resume: Arc<Mutex<Option<v1::Resume>>>,
     /// Beaten by the capture loop; the watchdog says when it stops.
     heartbeat: Arc<crate::watchdog::Heartbeat>,
+    recording: Arc<Mutex<Wanted>>,
 }
 
 /// Where packets come from: the core's own capture (and the recording made of it), or a recording played.
 enum Packets {
-    Live(Option<pcapfile::Writer<BufWriter<File>>>),
+    Live(Recorder<pcapfile::Writer<BufWriter<File>>>),
     #[cfg(feature = "dev")]
     Replay(Replay),
 }
 
 impl Packets {
+    /// The recording made of live packets (`None`: a replay).
+    fn recorder(&mut self) -> Option<&mut Recorder<pcapfile::Writer<BufWriter<File>>>> {
+        match self {
+            Packets::Live(rec) => Some(rec),
+            #[cfg(feature = "dev")]
+            Packets::Replay(_) => None,
+        }
+    }
+
     /// When a packet stamped `ts` reached us: its stamp, but for a replay, when it was let out.
     fn arrived(&self, ts: f64) -> f64 {
         match self {
@@ -589,6 +816,22 @@ impl Ctx {
         crate::web::emit(&self.app, "status", s.clone());
     }
 
+    /// Say what the recording did ([`Recorder::follow`]): what failed, in the log; the status bar's warning as
+    /// [`warning_after`] says (a recording that failed before is not this one's trouble).
+    fn told(&self, followed: Followed) {
+        let Followed::Switched(failed) = followed else {
+            return;
+        };
+        for (what, e) in &failed {
+            crate::log::error(format_args!(
+                "recording: {what} failed, packets are not being saved: {e}"
+            ));
+        }
+        let mut s = self.status.lock();
+        set_warning(&mut s.warnings, WarnKind::Recording, warning_after(&failed));
+        crate::web::emit(&self.app, "status", s.clone());
+    }
+
     fn set_error(&self, e: Msg) {
         crate::log::error(format_args!("capture: {e}"));
         let mut s = self.status.lock();
@@ -636,18 +879,9 @@ impl Ctx {
             crate::log::warn(format_args!("capture: resume: {e}"));
         }
         match source {
-            Source::Live { device, record, .. } => {
-                let out = record.as_ref().and_then(|rec| {
-                    open_recording(rec, LINKTYPE_ETHERNET)
-                        .map_err(|e| self.recording_failed("open", &e))
-                        .ok()
-                });
-                if out.is_some() || record.is_none() {
-                    // A recording that failed in an earlier run is not this run's trouble.
-                    let mut s = self.status.lock();
-                    set_warning(&mut s.warnings, WarnKind::Recording, None);
-                }
-                self.pump(&dec, Packets::Live(out), Some(device))
+            Source::Live { device, .. } => {
+                let rec = Recorder::new(self.recording.clone());
+                self.pump(&dec, Packets::Live(rec), Some(device))
             }
             #[cfg(feature = "dev")]
             Source::Replay { path, speed } => {
@@ -674,13 +908,20 @@ impl Ctx {
 
     /// Have the core capture on `device` (or be fed the replay's packets), and count what it reads until stopped.
     fn pump(&self, dec: &Core, mut src: Packets, device: Option<String>) {
-        let tap = matches!(src, Packets::Live(Some(_)));
-        let started = Tracker::connect(&self.tracker, dec, tap).and_then(|rx| {
-            if let Some(d) = &device {
-                dec.ask(request::Kind::StartCapture(v1::StartCapture {
-                    device: d.clone(),
-                    port: self.port as u32,
-                }))?;
+        // No raw packets yet: a live capture's recording tells the core as it starts (`start_live`).
+        let started = Tracker::connect(&self.tracker, dec, false).and_then(|rx| {
+            if let (Some(d), Some(rec)) = (&device, src.recorder()) {
+                let (followed, started) = start_live(
+                    dec,
+                    rec,
+                    open_live,
+                    prune_now,
+                    |tap| Tracker::options(&self.tracker, tap),
+                    d,
+                    self.port,
+                );
+                self.told(followed);
+                started?;
             }
             Ok(rx)
         });
@@ -696,11 +937,11 @@ impl Ctx {
             crate::log::warn(format_args!("core: stop: {e}"));
         }
         Tracker::disconnect(dec);
-        if let Packets::Live(Some(w)) = &mut src
-            && let Err(e) = w.flush()
+        if let Some(rec) = src.recorder()
+            && let Err(e) = rec.flush()
         {
             // The last second of the recording is lost; this run's recording stops here anyway.
-            self.recording_failed("flush", &e.to_string());
+            self.recording_failed("flush", &e);
         }
     }
 
@@ -735,7 +976,7 @@ impl Ctx {
                 let stop = match &*src {
                     Packets::Live(_) => dec.ask(request::Kind::StopCapture(v1::StopCapture {})),
                     #[cfg(feature = "dev")]
-                    Packets::Replay(_) => dec.end_feed(),
+                    Packets::Replay(_) => mmk_core::EndFeed::end_feed(&*dec),
                 };
                 if let Err(e) = stop {
                     crate::log::warn(format_args!("core: stop: {e}"));
@@ -832,19 +1073,18 @@ impl Ctx {
             if let Some(st) = status {
                 core = st;
             }
-            if let Packets::Live(Some(w)) = &mut *src
-                && let Some(e) = raw.iter().find_map(|p| w.write(p.ts, &p.data).err())
-            {
-                self.recording_failed("write", &e.to_string());
-                *src = Packets::Live(None);
-            }
-            if let Packets::Live(Some(w)) = &mut *src
-                && last_flush.elapsed() >= Duration::from_secs(1)
-            {
-                last_flush = Instant::now();
-                if let Err(e) = w.flush() {
-                    self.recording_failed("flush", &e.to_string());
-                    *src = Packets::Live(None);
+            if let Some(rec) = src.recorder() {
+                self.told(rec.follow(open_live, prune_now, |tap| {
+                    set_tap(dec, Tracker::options(&self.tracker, tap))
+                }));
+                if let Err(e) = rec.write(raw.iter().map(|p| (p.ts, &p.data[..]))) {
+                    self.recording_failed("write", &e);
+                }
+                if last_flush.elapsed() >= Duration::from_secs(1) {
+                    last_flush = Instant::now();
+                    if let Err(e) = rec.flush() {
+                        self.recording_failed("flush", &e);
+                    }
                 }
             }
             // A fight dropped once idle comes with no packet.
@@ -869,23 +1109,10 @@ impl Ctx {
                         Some(crate::msg::Msg::key("err.progress.unwritable"))
                     }
                 };
-                if let Some(over) = progress_problem
-                    .as_ref()
-                    .filter(|m| Some(*m) != trouble.as_ref())
-                {
-                    crate::web::emit(&self.app, "problem-gone", crate::web::Problem::kind(over));
-                }
-                if let Some(m) = &trouble {
-                    // No path in it: it holds the Windows user name, and web clients get it too.
-                    crate::web::emit(
-                        &self.app,
-                        "problem",
-                        crate::web::Problem {
-                            r#where: crate::web::Problem::kind(m),
-                            message: m.clone(),
-                        },
-                    );
-                }
+                // No path in it: it holds the Windows user name, and web clients get it too.
+                self.app
+                    .state::<crate::web::Standing>()
+                    .change(progress_problem.as_ref(), trouble.as_ref());
                 progress_problem = trouble;
                 crate::overlay::progress(&self.app, &p);
                 crate::web::emit(&self.app, "progress", p);
@@ -1070,6 +1297,418 @@ fn in_combat(current: &mmk_meter::Fight, idle: f64, now: f64) -> bool {
 mod tests {
     use mmk_proto::{Message, v1};
     use std::time::{Duration, SystemTime};
+
+    mod recording {
+        use super::super::*;
+        use crate::config::Config;
+        use std::cell::{Cell, RefCell};
+
+        /// A recording in memory: what was written, whether it was flushed, and a flush that fails.
+        #[derive(Default)]
+        struct Buf {
+            name: String,
+            packets: Vec<f64>,
+            flushed: Rc<Cell<usize>>,
+            fail_flush: bool,
+            fail_write: bool,
+        }
+        use std::rc::Rc;
+
+        impl Sink for Buf {
+            fn write(&mut self, ts: f64, _: &[u8]) -> std::io::Result<()> {
+                if self.fail_write {
+                    return Err(std::io::Error::other("disk full"));
+                }
+                self.packets.push(ts);
+                Ok(())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                self.flushed.set(self.flushed.get() + 1);
+                if self.fail_flush {
+                    return Err(std::io::Error::other("disk full"));
+                }
+                Ok(())
+            }
+        }
+
+        fn rec(dir: &str, keep: Keep) -> Option<Recording> {
+            Some(Recording {
+                dir: PathBuf::from(dir),
+                keep,
+            })
+        }
+
+        /// One step of the capture loop: what it opened, pruned and told the core.
+        struct Step {
+            followed: Followed,
+            opened: Vec<PathBuf>,
+            pruned: Vec<Keep>,
+            tap: Option<bool>,
+        }
+
+        fn step(r: &mut Recorder<Buf>, flushed: &Rc<Cell<usize>>) -> Step {
+            let opened = RefCell::new(Vec::new());
+            let pruned = RefCell::new(Vec::new());
+            let tap = Cell::new(None);
+            let followed = r.follow(
+                |x| {
+                    opened.borrow_mut().push(x.dir.clone());
+                    if x.dir.ends_with("unwritable") {
+                        return Err("denied".into());
+                    }
+                    Ok(Buf {
+                        name: x.dir.display().to_string(),
+                        flushed: flushed.clone(),
+                        ..Default::default()
+                    })
+                },
+                |x| pruned.borrow_mut().push(x.keep),
+                |t| tap.set(Some(t)),
+            );
+            Step {
+                followed,
+                opened: opened.into_inner(),
+                pruned: pruned.into_inner(),
+                tap: tap.get(),
+            }
+        }
+
+        #[test]
+        fn asking_the_same_recording_again_changes_nothing() {
+            let mut w = Wanted::default();
+            assert!(w.set(rec("a", Keep::Days(7))));
+            assert_eq!(w.generation, 1);
+            assert!(!w.set(rec("a", Keep::Days(7))));
+            assert_eq!(w.generation, 1, "not followed again");
+            assert!(w.set(rec("a", Keep::Days(3))));
+            assert!(w.set(None));
+            assert_eq!((w.generation, w.recording.clone()), (3, None));
+        }
+
+        /// Turned on, moved and turned off mid-capture (a dev build: the maintainer's own runs record): each
+        /// time the file open ends, the one asked for opens, and the core is told whether to hand over raw
+        /// packets, all without capture starting again.
+        #[test]
+        fn a_capture_running_follows_the_recording_asked_for() {
+            let wanted = Arc::new(Mutex::new(Wanted::default()));
+            let flushed = Rc::new(Cell::new(0));
+            let mut r = Recorder::<Buf>::new(wanted.clone());
+            // At start, none asked for.
+            let s = step(&mut r, &flushed);
+            assert_eq!(s.followed, Followed::Switched(vec![]));
+            assert_eq!((s.opened.len(), s.tap), (0, Some(false)));
+            assert!(r.write([(1.0, &b"x"[..])]).is_ok(), "nothing to write to");
+
+            wanted.lock().set(rec("a", Keep::Days(7)));
+            let s = step(&mut r, &flushed);
+            assert_eq!(s.followed, Followed::Switched(vec![]));
+            assert_eq!(s.opened, [PathBuf::from("a")]);
+            assert_eq!(s.tap, Some(true), "the core hands over raw packets");
+            r.write([(2.0, &b"x"[..]), (3.0, &b"y"[..])]).unwrap();
+            assert_eq!(r.out.as_ref().unwrap().packets, [2.0, 3.0]);
+
+            // Nothing changed: the same file goes on.
+            let s = step(&mut r, &flushed);
+            assert_eq!(
+                (s.followed, s.opened.len(), s.tap),
+                (Followed::Same, 0, None)
+            );
+
+            wanted.lock().set(rec("b", Keep::Days(7)));
+            let s = step(&mut r, &flushed);
+            assert_eq!(s.followed, Followed::Switched(vec![]));
+            assert_eq!(flushed.get(), 1, "the one in `a` ended whole");
+            assert_eq!(s.opened, [PathBuf::from("b")]);
+            assert_eq!(s.tap, Some(true));
+            assert_eq!(r.out.as_ref().unwrap().name, "b");
+
+            wanted.lock().set(None);
+            let s = step(&mut r, &flushed);
+            assert_eq!(s.followed, Followed::Switched(vec![]));
+            assert_eq!(flushed.get(), 2);
+            assert_eq!(
+                (s.opened.len(), s.tap),
+                (0, Some(false)),
+                "no more raw packets"
+            );
+            assert!(!r.is_open());
+        }
+
+        /// How many to keep changed: older ones go, the file open goes on (a new one would split a fight).
+        #[test]
+        fn only_a_new_limit_keeps_the_same_file() {
+            let wanted = Arc::new(Mutex::new(Wanted::default()));
+            let flushed = Rc::new(Cell::new(0));
+            let mut r = Recorder::<Buf>::new(wanted.clone());
+            wanted.lock().set(rec("a", Keep::Days(7)));
+            step(&mut r, &flushed);
+            r.write([(1.0, &b"x"[..])]).unwrap();
+            wanted.lock().set(rec("a", Keep::Count(5)));
+            let s = step(&mut r, &flushed);
+            assert_eq!(s.followed, Followed::Same);
+            assert_eq!(s.pruned, [Keep::Count(5)]);
+            assert_eq!((s.opened.len(), s.tap, flushed.get()), (0, None, 0));
+            r.write([(2.0, &b"x"[..])]).unwrap();
+            assert_eq!(r.out.as_ref().unwrap().packets, [1.0, 2.0], "one file");
+            // Then moved: the limit it was given goes with it.
+            wanted.lock().set(rec("b", Keep::Count(5)));
+            let s = step(&mut r, &flushed);
+            assert_eq!(s.opened, [PathBuf::from("b")]);
+            assert_eq!(s.pruned, [], "opening prunes (open_recording)");
+        }
+
+        /// What fails is told, and the core is told no recording is open.
+        #[test]
+        fn a_recording_that_fails_is_told() {
+            let wanted = Arc::new(Mutex::new(Wanted::default()));
+            let flushed = Rc::new(Cell::new(0));
+            let mut r = Recorder::<Buf>::new(wanted.clone());
+            wanted.lock().set(rec("a", Keep::Days(7)));
+            step(&mut r, &flushed);
+            r.out.as_mut().unwrap().fail_flush = true;
+            wanted.lock().set(rec("unwritable", Keep::Days(7)));
+            let s = step(&mut r, &flushed);
+            assert_eq!(
+                s.followed,
+                Followed::Switched(vec![
+                    ("flush", "disk full".into()),
+                    ("open", "denied".into())
+                ])
+            );
+            assert_eq!(s.tap, Some(false));
+            // Another folder saved: recording again.
+            wanted.lock().set(rec("a", Keep::Days(7)));
+            let s = step(&mut r, &flushed);
+            assert_eq!((s.opened, s.tap), (vec![PathBuf::from("a")], Some(true)));
+            // A flush that fails ends the recording.
+            r.out.as_mut().unwrap().fail_flush = true;
+            assert_eq!(r.flush(), Err("disk full".into()));
+            assert!(!r.is_open());
+        }
+
+        /// The settings at start (`setup`: `Engine::with_settings`) and those saved (`change_config`:
+        /// `Engine::apply`) are what the capture follows.
+        #[test]
+        fn the_settings_applied_ask_for_the_recording() {
+            let dir = tempfile::tempdir().unwrap();
+            let default = dir.path().join("captures");
+            let mut c = Config {
+                save_captures: true,
+                ..Default::default()
+            };
+            let engine = Engine::with_settings(
+                Store::open(dir.path().join("data"), "tw", 30, Default::default()),
+                &c,
+                Default::default(),
+                &default,
+            );
+            let generation = || engine.recording.lock().generation;
+            let asked = engine.recording.lock().recording.clone();
+            if !RECORDS {
+                assert_eq!(asked, None, "release builds do not record");
+                return;
+            }
+            assert_eq!(
+                asked,
+                Some(Recording {
+                    dir: default.clone(),
+                    keep: c.keep()
+                }),
+                "recording from the start"
+            );
+            let g = generation();
+            // Saved again as it is (a notification setting changed, say): nothing to follow.
+            engine.apply(&c, &default);
+            assert_eq!(generation(), g);
+            c.capture_dir = dir.path().join("elsewhere").display().to_string();
+            engine.apply(&c, &default);
+            assert_eq!(generation(), g + 1);
+            assert_eq!(
+                engine
+                    .recording
+                    .lock()
+                    .recording
+                    .as_ref()
+                    .map(|r| r.dir.clone()),
+                Some(dir.path().join("elsewhere"))
+            );
+            c.save_captures = false;
+            engine.apply(&c, &default);
+            assert_eq!(
+                (generation(), engine.recording.lock().recording.clone()),
+                (g + 2, None)
+            );
+        }
+
+        /// A core that keeps what it is asked, and refuses to start capturing if told to.
+        #[derive(Default)]
+        struct Asked {
+            requests: RefCell<Vec<request::Kind>>,
+            refuse_start: bool,
+        }
+
+        impl Requests for Asked {
+            fn call(&self, k: request::Kind) -> Result<v1::response::Kind, String> {
+                let refuse = self.refuse_start && matches!(k, request::Kind::StartCapture(_));
+                self.requests.borrow_mut().push(k);
+                if refuse {
+                    return Err("no adapter".into());
+                }
+                Ok(v1::response::Kind::Ack(Default::default()))
+            }
+        }
+
+        /// What was asked of the core: whether raw packets are handed over, and the capture.
+        fn started(core: &Asked) -> Vec<String> {
+            core.requests
+                .borrow()
+                .iter()
+                .map(|k| match k {
+                    request::Kind::SetOptions(o) => format!("tap {}", o.tap),
+                    request::Kind::StartCapture(s) => format!("capture {} {}", s.device, s.port),
+                    k => format!("{k:?}"),
+                })
+                .collect()
+        }
+
+        fn start(
+            core: &Asked,
+            r: &mut Recorder<Buf>,
+            flushed: &Rc<Cell<usize>>,
+        ) -> (Followed, Result<(), String>) {
+            start_live(
+                core,
+                r,
+                |x| {
+                    if x.dir.ends_with("unwritable") {
+                        return Err("denied".into());
+                    }
+                    Ok(Buf {
+                        name: x.dir.display().to_string(),
+                        flushed: flushed.clone(),
+                        ..Default::default()
+                    })
+                },
+                |_| (),
+                |tap| v1::SetOptions {
+                    tap,
+                    ..Default::default()
+                },
+                "nic",
+                16000,
+            )
+        }
+
+        /// Capture starting with a recording asked for: it opens first, and the core hands over raw packets from
+        /// the capture's first packet (the recording is not left with only its header).
+        #[test]
+        fn a_recording_asked_for_has_the_capture_from_its_start() {
+            let wanted = Arc::new(Mutex::new(Wanted::default()));
+            wanted.lock().set(rec("a", Keep::Days(7)));
+            let flushed = Rc::new(Cell::new(0));
+            let mut r = Recorder::<Buf>::new(wanted.clone());
+            let core = Asked::default();
+            assert_eq!(
+                start(&core, &mut r, &flushed),
+                (Followed::Switched(vec![]), Ok(()))
+            );
+            assert!(r.is_open());
+            assert_eq!(started(&core), ["tap true", "capture nic 16000"]);
+            // The capture loop's first round: nothing changed, nothing told again.
+            assert_eq!(step(&mut r, &flushed).tap, None);
+        }
+
+        #[test]
+        fn a_capture_with_no_recording_has_no_raw_packets() {
+            let wanted = Arc::new(Mutex::new(Wanted::default()));
+            let flushed = Rc::new(Cell::new(0));
+            let mut r = Recorder::<Buf>::new(wanted.clone());
+            let core = Asked::default();
+            assert_eq!(start(&core, &mut r, &flushed).0, Followed::Switched(vec![]));
+            assert_eq!(started(&core), ["tap false", "capture nic 16000"]);
+            // Not opened (or told) again each round of the capture loop: release builds never record.
+            let s = step(&mut r, &flushed);
+            assert_eq!(
+                (s.followed, s.opened.len(), s.tap),
+                (Followed::Same, 0, None)
+            );
+        }
+
+        /// The recording opened or failed is said even when the capture does not start.
+        #[test]
+        fn a_capture_that_does_not_start_still_says_its_recording() {
+            let wanted = Arc::new(Mutex::new(Wanted::default()));
+            wanted.lock().set(rec("unwritable", Keep::Days(7)));
+            let flushed = Rc::new(Cell::new(0));
+            let mut r = Recorder::<Buf>::new(wanted.clone());
+            let core = Asked {
+                refuse_start: true,
+                ..Default::default()
+            };
+            let (followed, ok) = start(&core, &mut r, &flushed);
+            assert_eq!(
+                followed,
+                Followed::Switched(vec![("open", "denied".into())])
+            );
+            assert_eq!(ok, Err("no adapter".into()));
+            assert_eq!(started(&core), ["tap false", "capture nic 16000"]);
+        }
+
+        /// The status bar: the new recording not opening is shown; the old one failing its last flush only logged.
+        #[test]
+        fn only_a_recording_that_does_not_open_is_warned_of() {
+            assert_eq!(warning_after(&[]), None);
+            assert_eq!(warning_after(&[("flush", "disk full".into())]), None);
+            assert_eq!(
+                warning_after(&[("flush", "disk full".into()), ("open", "denied".into())]),
+                Some("denied".into())
+            );
+        }
+
+        /// A recording that did not open is not tried again each round; asked again (a save), it is.
+        #[test]
+        fn a_recording_that_did_not_open_waits_for_the_next_ask() {
+            let wanted = Arc::new(Mutex::new(Wanted::default()));
+            let flushed = Rc::new(Cell::new(0));
+            let mut r = Recorder::<Buf>::new(wanted.clone());
+            wanted.lock().set(rec("unwritable", Keep::Days(7)));
+            assert_eq!(step(&mut r, &flushed).opened.len(), 1);
+            let s = step(&mut r, &flushed);
+            assert_eq!(
+                (s.followed, s.opened.len(), s.tap),
+                (Followed::Same, 0, None)
+            );
+        }
+
+        /// The limit changed twice: each change prunes, against the limit asked last.
+        #[test]
+        fn each_new_limit_prunes() {
+            let wanted = Arc::new(Mutex::new(Wanted::default()));
+            let flushed = Rc::new(Cell::new(0));
+            let mut r = Recorder::<Buf>::new(wanted.clone());
+            wanted.lock().set(rec("a", Keep::Days(7)));
+            step(&mut r, &flushed);
+            wanted.lock().set(rec("a", Keep::Count(5)));
+            assert_eq!(step(&mut r, &flushed).pruned, [Keep::Count(5)]);
+            wanted.lock().set(rec("a", Keep::Days(7)));
+            assert_eq!(step(&mut r, &flushed).pruned, [Keep::Days(7)]);
+            assert_eq!(flushed.get(), 0, "one file all along");
+        }
+
+        /// A write that fails ends the recording (said once, not at every packet after).
+        #[test]
+        fn a_write_that_fails_ends_the_recording() {
+            let wanted = Arc::new(Mutex::new(Wanted::default()));
+            let flushed = Rc::new(Cell::new(0));
+            let mut r = Recorder::<Buf>::new(wanted.clone());
+            wanted.lock().set(rec("a", Keep::Days(7)));
+            step(&mut r, &flushed);
+            r.out.as_mut().unwrap().fail_write = true;
+            assert_eq!(r.write([(1.0, &b"x"[..])]), Err("disk full".into()));
+            assert!(!r.is_open());
+            assert_eq!(r.write([(2.0, &b"x"[..])]), Ok(()));
+        }
+    }
 
     #[test]
     fn unread_messages_are_warned_of_from_one_in_a_hundred() {
