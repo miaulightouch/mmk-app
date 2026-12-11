@@ -48,7 +48,7 @@ vi.stubGlobal(
 )
 
 const { createWeb } = await import('@/lib/web')
-const { problems, problemGone, report, showProblem, showStanding } = await import('@/lib/report')
+const { problems, report, watchProblems } = await import('@/lib/report')
 
 describe('a viewer whose connection comes back', () => {
   it('reads names, icons and characters again: MMK may follow the other service now', async () => {
@@ -82,55 +82,64 @@ describe('a viewer whose connection comes back', () => {
     expect(asked).toContain('character')
   })
 
-  it('is told the problems standing now: kept files found not to read while it was away (MMK may have started again)', async () => {
-    const told = { where: 'kept:config.json', message: { key: 'err.kept.setAside', params: { file: 'config.json' } } }
-    answers.problems = [told]
+  /** The page's problems as lib/events.ts wires them (`watchProblems`), over this viewer's connection; resolves once
+   * the first answer is shown. */
+  async function watched() {
+    problems.value = []
     const web = await createWeb()
-    const got: unknown[] = []
-    await web.listen<unknown[]>('problems', (p) => got.push(...p))
-    await web.listen('history', () => got.push('history'))
+    let caughtUp = 0
+    await web.listen('history', () => caughtUp++)
+    await watchProblems(web.listen, () => web.invoke('problems'))
     const s = FakeSource.last
-    s.emit('error')
-    s.emit('open')
-    await vi.waitFor(() => expect(got).toContain('history'))
-    expect(got).toContainEqual(told)
+    /** Lost and back; resolves once it has caught up. */
+    const away = async () => {
+      const n = caughtUp
+      s.emit('error')
+      s.emit('open')
+      await vi.waitFor(() => expect(caughtUp).toBe(n + 1))
+      // The problems are asked for after `problems-missed` (fired before `history`): let that answer land.
+      await vi.waitFor(() => expect(asked.filter((a) => a === 'problems').length).toBeGreaterThan(0))
+      await new Promise((r) => setTimeout(r, 0))
+    }
+    return { s, away }
+  }
+
+  it('is told the problems standing when it starts: kept files found not to read before it opened', async () => {
+    answers.problems = [
+      { where: 'kept:config.json', message: { key: 'err.kept.setAside', params: { file: 'config.json' } } },
+    ]
+    await watched()
+    expect(problems.value.map((p) => p.where)).toEqual(['kept:config.json'])
     answers.problems = []
   })
 
   it('drops a problem told before it went away that ended while it was away', async () => {
-    problems.value = []
-    const web = await createWeb()
-    // As lib/events.ts listens.
-    await web.listen('problem', showProblem)
-    await web.listen('problem-gone', problemGone)
-    await web.listen('problems', showStanding)
-    let caughtUp = false
-    await web.listen('history', () => (caughtUp = true))
-    const s = FakeSource.last
+    const { s, away } = await watched()
     s.emit('problem', { where: 'startLive', message: 'no capture driver' })
     expect(problems.value.map((p) => p.where)).toEqual(['startLive'])
     // Lost; meanwhile the capture started (its problem-gone went to no one); back.
-    s.emit('error')
-    s.emit('open')
-    await vi.waitFor(() => expect(caughtUp).toBe(true))
+    await away()
     expect(problems.value).toEqual([])
   })
 
   it('shows a problem told while it was away, and keeps what the page found itself', async () => {
-    problems.value = []
-    const web = await createWeb()
-    await web.listen('problem', showProblem)
-    await web.listen('problems', showStanding)
-    let caughtUp = false
-    await web.listen('history', () => (caughtUp = true))
+    const { away } = await watched()
     report('web.meter', { show: true })(new Error('timed out'))
     answers.problems = [{ where: 'err.progress.unwritable', message: { key: 'err.progress.unwritable' } }]
-    const s = FakeSource.last
-    s.emit('error')
-    s.emit('open')
-    await vi.waitFor(() => expect(caughtUp).toBe(true))
+    await away()
     expect(problems.value.map((p) => p.where)).toEqual(['web.meter', 'err.progress.unwritable'])
     answers.problems = []
+  })
+
+  it('drops a problem it was given on coming back once that one ends while it is away again', async () => {
+    const { away } = await watched()
+    answers.problems = [{ where: 'startLive', message: 'no capture driver' }]
+    await away()
+    expect(problems.value.map((p) => p.where)).toEqual(['startLive'])
+    // Over while it was away the second time: its problem-gone went to no one.
+    answers.problems = []
+    await away()
+    expect(problems.value).toEqual([])
   })
 
   it('does not say icons are ready when the app has none yet', async () => {
