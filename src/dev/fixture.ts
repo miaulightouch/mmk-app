@@ -103,6 +103,21 @@ const ICONS = '/__e2e_icon/'
 /** What the page shows when the address names no fights. */
 const DEFAULT = { fixture: '102,3,123,200', live: '106' }
 
+/** The panels' settings the page's address asks for (see `overlay` in `createFixture`). */
+function overlayFixture(): Config['overlay'] {
+  const params = new URLSearchParams(location.search)
+  const d = DEFAULT_CONFIG.overlay
+  const on = params.has('overlayAll') ? ['minimap', 'meter', 'altering'] : (params.get('overlayOn')?.split(',') ?? [])
+  const marks = !params.has('minimapOn')
+  if (params.has('minimapOn')) on.push('minimap')
+  return {
+    ...d,
+    minimap: { ...d.minimap, on: on.includes('minimap'), chests: marks, orbs: marks },
+    meter: { ...d.meter, on: on.includes('meter') },
+    altering: { ...d.altering, on: on.includes('altering') },
+  }
+}
+
 export async function createFixture(): Promise<Backend> {
   const params = new URLSearchParams(location.search)
   if (!params.has('fixture')) for (const [k, v] of Object.entries(DEFAULT)) if (!params.has(k)) params.set(k, v)
@@ -143,14 +158,9 @@ export async function createFixture(): Promise<Backend> {
     saveCaptures: false,
     webAdmin: params.has('hostSettings'),
     extensions: true,
-    // The minimap window (#/overlay/minimap) with everything it can mark.
-    overlay: params.has('minimapAll')
-      ? {
-          ...DEFAULT_CONFIG.overlay,
-          minimap: { ...DEFAULT_CONFIG.overlay.minimap, on: true, chests: true, orbs: true },
-          meter: { ...DEFAULT_CONFIG.overlay.meter, on: true },
-        }
-      : DEFAULT_CONFIG.overlay,
+    // The panels over the game (#/overlay/stage): all on (`overlayAll`), or those listed (`overlayOn=meter,altering`);
+    // the minimap with everything it can mark, or as it comes (`minimapOn`: chests and orbs off).
+    overlay: overlayFixture(),
   }
   // The display preferences and the barter list, kept apart from the settings as the app does.
   let keptPrefs: Prefs | null = null
@@ -394,15 +404,22 @@ export async function createFixture(): Promise<Backend> {
       const w = window as unknown as { __fixturePushTests?: string[] }
       ;(w.__fixturePushTests ||= []).push(String(id))
     },
-    // The floating notice window: the page opened by itself (#/overlay/notice) shows what `notify` events bring.
-    // The page is up and listening once it asks (a window's own page asks last): the tests wait for this.
+    // The window over the game: the page opened by itself (#/overlay/stage) shows what `notify` and other events bring.
+    // A panel is up and listening once it asks (after it listens): the tests wait for this.
     overlay_take: () => {
       ;(window as unknown as { __overlayReady?: boolean }).__overlayReady = true
       return []
     },
     overlay_edit: () => {},
-    overlay_pin: () => {},
-    overlay_fit: () => {},
+    // As the app: kept in the settings (the page set them already); what the tests look at.
+    overlay_place: (a) => {
+      const w = window as unknown as { __overlayPlaced?: unknown[] }
+      ;(w.__overlayPlaced ||= []).push(a)
+    },
+    overlay_stage: () => ({ front: !params.has('gameBehind'), height: 0 }),
+    overlay_hits: (a) => {
+      ;(window as unknown as { __overlayHits?: unknown }).__overlayHits = a
+    },
     overlay_idle: () => {},
     // As the app: shown, not kept.
     notify_try: ({ channels }) => {

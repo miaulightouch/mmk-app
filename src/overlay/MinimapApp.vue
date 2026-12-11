@@ -1,10 +1,10 @@
 <script setup lang="ts">
-// The minimap's floating window (src-tauri/src/overlay.rs makes the window; this is its page): marks over the game's own
+// The minimap's panel over the game (on StageApp.vue's page): marks over the game's own
 // minimap, which it is placed on. Drawn from where we are (the centre) and where our party and the chests and orbs in view
 // are (src-tauri/src/map.rs): north up, a metre as far as the setting's radius says the circle reaches; one beyond it sits
 // on its edge, the way it is from us. Not pinned: a ring to line it up with the game's, a handle under it, a pin button.
 // Pinned: only the marks, and the mouse goes through them.
-import { computed, ref, useTemplateRef, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { turnMs, turnTo } from '@/lib/heading'
 import type { MapView } from '@/types'
 import OverlayHandle from './OverlayHandle.vue'
@@ -18,10 +18,7 @@ const WEDGE = { half: Math.PI / 6, len: 34 }
 const RING = HALF - 4
 
 const view = ref<MapView | null>(null)
-const root = useTemplateRef('root')
 const { cfg, pinned, pin } = useOverlay({
-  root,
-  widget: 'minimap',
   pick: (o) => o.minimap,
   event: 'minimap',
   on: (v: MapView) => (view.value = v),
@@ -98,7 +95,7 @@ watch(
 </script>
 
 <template>
-  <div ref="root" data-minimap w-50 flex flex-col>
+  <div data-minimap w-50 flex flex-col>
     <svg w-50 h-50 :viewBox="`${-HALF} ${-HALF} ${HALF * 2} ${HALF * 2}`" aria-hidden="true">
       <!-- To line it up with the game's minimap. -->
       <circle
@@ -169,7 +166,7 @@ watch(
         </g>
       </template>
     </svg>
-    <!-- Below what it shows: pinning takes it away without moving what is shown (the window keeps its top). -->
-    <OverlayHandle v-if="!pinned" @pin="pin(true)" />
+    <!-- Below what it shows: pinning takes it away without moving what is shown (the panel keeps its top). -->
+    <OverlayHandle v-if="!pinned" @pin="pin()" />
   </div>
 </template>
