@@ -52,17 +52,14 @@ const dyeUnknown = (g: Gear) => {
 }
 /** The wallet: the moneys chosen to show (here, or on the settings page), as the game names them. */
 const moneyName = (m: { money: number; name: string }) => m.name || t('common.currencyLabel', { key: m.money })
-const moneyIcon = (m: { icon: string; rune: boolean }) =>
-  names.iconsReady && m.icon ? iconUrl(m.rune ? 'rune' : 'item', m.icon) : undefined
 const money = computed(() =>
   wallet(records.value?.inventory, names.names.moneys ?? {}).filter((m) => !prefs.hiddenMoneys.includes(m.money)),
 )
 const moneyChoices = ref(false)
-const gearName = (g: Gear) => names.names.equipment[g.key] || t('character.equipment', { key: g.key })
 /** Everything known of a piece, for its tooltip. */
 const gearTip = (g: Gear) =>
   [
-    gearName(g),
+    names.gearName(g.key),
     g.enhance ? `+${g.enhance}` : null,
     dyeUnknown(g) ? t('character.dyeUnknown') : null,
     t('character.attributeBase', { n: g.attribute.toLocaleString(), base: g.baseAttribute.toLocaleString() }),
@@ -146,7 +143,7 @@ const gearTip = (g: Gear) =>
               <span min-w-0 flex-1>
                 <span class="hint" block truncate>{{ t(SLOT_NAMES[s.slot]) }}</span>
                 <template v-if="s.gear">
-                  <span block text-sm break-words data-gear-name>{{ gearName(s.gear) }}</span>
+                  <span block text-sm break-words data-gear-name>{{ names.gearName(s.gear.key) }}</span>
                   <span flex items-center gap-1.5 text-xs>
                     <b v-if="s.gear.enhance" text-accent tabular-nums data-enhance>+{{ s.gear.enhance }}</b>
                     <span v-if="s.gear.sockets" class="hint" tabular-nums data-sockets
@@ -195,8 +192,9 @@ const gearTip = (g: Gear) =>
                 overflow-hidden
                 data-portrait
               >
-                <img v-if="jobIcon" :src="jobIcon" alt="" w-14 h-14 object-contain />
-                <Icon v-else name="person" :size="36" />
+                <IconOrSlot :src="jobIcon" w-14 h-14 object-contain>
+                  <Icon name="person" :size="36" />
+                </IconOrSlot>
               </span>
               <span
                 v-if="c?.level != null"
@@ -234,7 +232,7 @@ const gearTip = (g: Gear) =>
           <p v-if="c && !c.equipmentKnown" class="hint" data-gear-unknown>{{ t('character.equipmentAfterZone') }}</p>
           <ul v-if="extra.length" class="hint" data-other-gear>
             <li v-for="g in extra" :key="g.key">
-              {{ gearName(g) }}<template v-if="g.enhance"> +{{ g.enhance }}</template>
+              {{ names.gearName(g.key) }}<template v-if="g.enhance"> +{{ g.enhance }}</template>
             </li>
           </ul>
         </div>
@@ -270,7 +268,7 @@ const gearTip = (g: Gear) =>
           data-money
           :data-key="m.money"
         >
-          <IconOrSlot :src="moneyIcon(m)" w-5 h-5 object-contain>
+          <IconOrSlot :src="names.itemIcon(m)" w-5 h-5 object-contain>
             <span class="hint">{{ moneyName(m) }}</span>
           </IconOrSlot>
           <span tabular-nums>{{ m.amount.toLocaleString() }}</span>

@@ -58,3 +58,27 @@ test('two characters of one name are picked by their keys', async ({ page }) => 
   await expect(buttons.nth(0)).toHaveAttribute('aria-pressed', 'false')
   await expect(daily.getByText(L('progress.resetPending'))).toHaveCount(1)
 })
+
+test('records: a tile whose picture does not load is laid out as one without', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => (location.hash = '#/progress'))
+  const holes = page.locator('[data-black-hole]')
+  await expect(holes).toHaveCount(2)
+  // The picture inside the ring, and the count on a line of its own under the name.
+  await expect(holes.first().locator('img')).toHaveCount(1)
+  await expect(holes.first().locator('svg ~ [data-count]')).toHaveCount(0)
+  // Not a picture (asked for after the page opens, so this answer comes before the usual one): no broken image, the
+  // count back inside the ring.
+  await open(page)
+  await page.route('**/__e2e_icon/field/sample_hole.png', (route) =>
+    route.fulfill({ contentType: 'image/png', body: 'not a picture' }),
+  )
+  await page.evaluate(() => (location.hash = '#/progress'))
+  await expect(holes).toHaveCount(2)
+  await expect(holes.first().locator('img')).toHaveCount(0)
+  await expect(holes.first().locator('[data-count]')).toHaveCount(1)
+  // Where the tiles are rings (not the one-line form some sizes switch to), the count is inside the ring.
+  if (await holes.first().locator('svg').count()) {
+    await expect(holes.first().locator('svg ~ [data-count]')).toHaveCount(1)
+  }
+})

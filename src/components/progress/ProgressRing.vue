@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import IconOrSlot from '@/components/IconOrSlot.vue'
 import { vFit } from '@/lib/fit'
 import { t } from '@/lib/i18n'
+import { useNamesStore } from '@/stores/names'
 
 // One tile of the progress page, laid out like the game's life skill grid: a framed tile with a ring for how far
 // it is, the count (or a picture) inside it and the name under it. Taken rewards grey out, keeping their count;
@@ -33,6 +36,10 @@ const props = defineProps<{
    * (and the line under it, muted, after it) and the count, with a bar along the bottom edge for how far it is. */
   compact?: boolean
 }>()
+
+const names = useNamesStore()
+/** The picture, unless it did not load (`IconOrSlot`): then the tile is laid out as one without. */
+const shown = computed(() => (names.iconShown(props.image) ? props.image : undefined))
 
 const R = 23
 const C = 2 * Math.PI * R
@@ -79,10 +86,9 @@ const ring = () => (props.color ? '' : props.rewarded ? 'stroke-muted' : done() 
       >M</span
     >
     <div flex-1 min-w-0 flex items-center gap-1.5 :class="locked || rewarded ? 'opacity-40' : ''">
-      <img
-        v-if="image"
-        :src="image"
-        alt=""
+      <IconOrSlot
+        v-if="shown"
+        :src="shown"
         shrink-0
         size-5
         rounded-full
@@ -154,10 +160,9 @@ const ring = () => (props.color ? '' : props.rewarded ? 'stroke-muted' : done() 
     >
     <div w-full flex flex-col items-center gap-1 :class="locked || rewarded ? 'opacity-40' : ''">
       <div relative size-18 shrink-0>
-        <div v-if="image" absolute class="inset-[9.5%]" rounded-full overflow-hidden>
-          <img
-            :src="image"
-            alt=""
+        <div v-if="shown" absolute class="inset-[9.5%]" rounded-full overflow-hidden>
+          <IconOrSlot
+            :src="shown"
             size-full
             :class="imagePos === 'glyph' ? 'object-contain p-3 opacity-80' : 'object-cover'"
             :style="imagePos && imagePos !== 'glyph' ? { objectPosition: imagePos } : undefined"
@@ -179,7 +184,7 @@ const ring = () => (props.color ? '' : props.rewarded ? 'stroke-muted' : done() 
           />
         </svg>
         <span
-          v-if="!image"
+          v-if="!shown"
           absolute
           inset-0
           grid
@@ -209,7 +214,7 @@ const ring = () => (props.color ? '' : props.rewarded ? 'stroke-muted' : done() 
         >{{ sub }}</span
       >
       <span
-        v-if="image"
+        v-if="shown"
         v-fit
         block
         w-full
