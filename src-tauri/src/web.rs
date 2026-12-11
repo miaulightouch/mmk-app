@@ -37,7 +37,7 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tokio::sync::{broadcast, watch};
 
 const WEB_EVERY: Duration = Duration::from_millis(250);
@@ -111,7 +111,7 @@ pub struct Standing {
 
 impl Standing {
     /// Tell the pages from now on.
-    pub fn listen(&self, app: &AppHandle) {
+    pub fn listen<R: Runtime>(&self, app: &AppHandle<R>) {
         let app = app.clone();
         self.send_to(move |name, v| emit(&app, name, v));
     }
@@ -193,7 +193,7 @@ impl Problem {
 }
 
 /// Send an event to the app's window and to web clients.
-pub fn emit<S: Serialize + Clone>(app: &AppHandle, name: &str, payload: S) {
+pub fn emit<R: Runtime, S: Serialize + Clone>(app: &AppHandle<R>, name: &str, payload: S) {
     if let Some(hub) = app.try_state::<Hub>()
         && hub.tx.receiver_count() > 0
         && let Ok(json) = serde_json::to_string(&payload)
@@ -1421,6 +1421,25 @@ mod tests {
         s.over("neverTold");
         assert_eq!(sent(&out), []);
         assert_eq!(kinds(s.with_found(&none)).len(), 1);
+    }
+
+    /// Once it listens, what is told and over reaches the pages: here a web client's, through the app's hub.
+    #[test]
+    fn a_problem_told_once_it_listens_reaches_the_pages() {
+        let app = tauri::test::mock_app();
+        app.manage(Hub::new());
+        let mut rx = app.state::<Hub>().tx.subscribe();
+        let s = Standing::default();
+        s.listen(app.handle());
+        s.tell(told("startLive", "no driver"));
+        s.over("startLive");
+        let got: Vec<(String, String)> = std::iter::from_fn(|| rx.try_recv().ok())
+            .map(|m| (m.0.clone(), m.1.clone()))
+            .collect();
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert_eq!(got[0].0, "problem");
+        assert!(got[0].1.contains("startLive"), "{got:?}");
+        assert_eq!(got[1], ("problem-gone".into(), "\"startLive\"".into()));
     }
 
     /// Told before anything listens (no page yet): kept all the same, for the pages that ask once they start.

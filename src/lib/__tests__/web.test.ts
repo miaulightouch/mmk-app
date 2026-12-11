@@ -113,6 +113,14 @@ describe('a viewer whose connection comes back', () => {
     answers.problems = []
   })
 
+  it('drops a problem the app says is over, and keeps the others', async () => {
+    const { s } = await watched()
+    s.emit('problem', { where: 'startLive', message: 'no capture driver' })
+    s.emit('problem', { where: 'err.progress.unwritable', message: { key: 'err.progress.unwritable' } })
+    s.emit('problem-gone', 'startLive')
+    expect(problems.value.map((p) => p.where)).toEqual(['err.progress.unwritable'])
+  })
+
   it('drops a problem told before it went away that ended while it was away', async () => {
     const { s, away } = await watched()
     s.emit('problem', { where: 'startLive', message: 'no capture driver' })
