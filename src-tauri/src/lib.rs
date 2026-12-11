@@ -1493,6 +1493,22 @@ pub fn run() {
                 starter: Default::default(),
             };
             app.manage(st);
+            // The window's thread, which runs the windows, the tray and the commands that are not async, is watched:
+            // stuck, the log says so with the locks held then, and a dump shows where every thread is.
+            let (post, probe) = (app.handle().clone(), app.handle().clone());
+            watchdog::main_thread(
+                move |task| post.run_on_main_thread(task).is_ok(),
+                move || {
+                    let st = probe.state::<App>();
+                    vec![
+                        ("config", st.config.is_locked()),
+                        ("tracker", st.engine.tracker.is_locked()),
+                        ("store", st.engine.store().is_locked()),
+                        ("status", st.engine.status.is_locked()),
+                    ]
+                },
+                data_dir.join("hangs"),
+            );
             // Only now: requests from pages left open (the app restarting) use the state above.
             web::apply(app.handle(), web.0, web.1, &web.2, &web.3, web.4);
             tray::create(app.handle())?;
