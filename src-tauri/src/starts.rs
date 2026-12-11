@@ -45,8 +45,10 @@ impl Starts {
         let ms = |s: u64| s as f64 / 1000.0;
         if a < ms(self.since) {
             return Err(format!(
-                "{FILE} begins at {} (unix seconds), after {a}: whether the app started again then is not known",
-                ms(self.since)
+                "{FILE} begins at {} (local time), after {}: whether the app started again then is not known; \
+                 captures before it cannot be rebuilt",
+                crate::engine::local_stamp(ms(self.since)),
+                crate::engine::local_stamp(a)
             ));
         }
         if self.at.iter().any(|&s| a <= ms(s) && ms(s) <= b) {
@@ -54,9 +56,9 @@ impl Starts {
         }
         match self.at.last() {
             Some(&l) if self.missed && b >= ms(l) => Err(format!(
-                "a start after {} (unix seconds) was not noted in {FILE} ({MISSED} is beside it): whether the app \
+                "a start after {} (local time) was not noted in {FILE} ({MISSED} is beside it): whether the app \
                  started again then is not known",
-                ms(l)
+                crate::engine::local_stamp(ms(l))
             )),
             _ => Ok(false),
         }
@@ -303,7 +305,15 @@ mod tests {
         assert_eq!(s.between(10.0, 20.4), Ok(true));
         assert_eq!(s.between(10.1, 20.4), Ok(false));
         assert_eq!(s.between(20.6, 99.0), Ok(false));
-        assert!(s.between(9.9, 30.0).unwrap_err().contains(FILE));
+        let e = s.between(9.9, 30.0).unwrap_err();
+        assert!(e.contains(FILE), "{e}");
+        assert!(
+            e.contains(&format!(
+                "begins at {} (local time)",
+                crate::engine::local_stamp(10.0)
+            )),
+            "{e}"
+        );
     }
 
     #[test]
