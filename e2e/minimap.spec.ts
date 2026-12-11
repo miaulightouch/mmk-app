@@ -94,7 +94,11 @@ test('the wedge turns the short way round, over the time between headings', asyn
         await page.clock.runFor(16)
         return page.evaluate(() => (window as unknown as { __overlayReady?: boolean }).__overlayReady ?? false)
       },
-      { intervals: [50], timeout: 30_000 },
+      {
+        message: 'the panel was not ready after 30 s of checks, each moving the stopped clock one 16 ms frame',
+        intervals: [50],
+        timeout: 30_000,
+      },
     )
     .toBe(true)
   const wedge = page.locator('[data-minimap-wedge]')
