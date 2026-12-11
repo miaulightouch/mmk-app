@@ -175,7 +175,8 @@ impl Silence {
             let was = std::mem::take(self);
             return was.stalled.then_some(Said::Again(was.longest));
         }
-        self.longest = self.longest.max(silent);
+        // A silence only grows until the next beat: the last seen is the longest.
+        self.longest = silent;
         if !self.stalled {
             self.stalled = true;
             return Some(Said::Stalled(silent));
