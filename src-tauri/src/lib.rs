@@ -1503,6 +1503,7 @@ pub fn run() {
                     vec![
                         ("config", st.config.is_locked()),
                         ("tracker", st.engine.tracker.is_locked()),
+                        ("extensions", st.engine.ext.is_locked()),
                         ("store", st.engine.store().is_locked()),
                         ("status", st.engine.status.is_locked()),
                     ]
