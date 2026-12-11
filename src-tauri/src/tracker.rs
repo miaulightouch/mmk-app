@@ -59,6 +59,8 @@ pub struct News {
     pub raw: Vec<v1::RawPacket>,
     /// Capturing ended with this error.
     pub ended: Option<String>,
+    /// Times the core started over after a fault of its own (`CoreReset`).
+    pub core_resets: u64,
 }
 
 /// What [`apply`] changed, and what it leaves to save once the tracker is unlocked ([`Applied::save`]).
@@ -375,6 +377,7 @@ pub fn apply_at(
             Some(Kind::CoreReset(r)) => {
                 // Kept for the meter and the minimap: each forgets who is who.
                 crate::log::warn(format_args!("core: started over: {}", r.error));
+                news.core_resets += 1;
                 true
             }
             _ => true,
@@ -672,6 +675,7 @@ mod tests {
         );
         assert!(a.change.closed && a.change.world);
         assert_eq!(t.fights.zone, None);
+        assert_eq!(news.core_resets, 1, "counted for the status bar");
         // Alone in its batch: who is who changed all the same (worth saving).
         let reset = v1::Event {
             kind: Some(Kind::CoreReset(v1::CoreReset::default())),
@@ -685,6 +689,7 @@ mod tests {
             &mut news,
         );
         assert!(a.change.world);
+        assert_eq!(news.core_resets, 2);
     }
 
     #[test]

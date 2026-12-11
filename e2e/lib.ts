@@ -131,6 +131,8 @@ export async function open(
     drift?: boolean
     /** The game data says some entries' opening times were not read (GameData.unread_start_rows). */
     unreadStart?: boolean
+    /** The core started over twice after faults of its own (CoreReset; Status.coreResets: 2). */
+    coreResets?: boolean
     /** Our two sample characters share one name (told apart by their keys). */
     sameName?: boolean
     /** Our character stands 5 m from the first sample job's giver (`place_spots`). */
@@ -150,6 +152,7 @@ export async function open(
   if (opts.warn) q.set('warn', '')
   if (opts.drift) q.set('drift', '')
   if (opts.unreadStart) q.set('unreadStart', '')
+  if (opts.coreResets) q.set('coreResets', '')
   if (opts.sameName) q.set('sameName', '')
   if (opts.standing) q.set('standing', '')
   if (opts.notifyFails) q.set('notifyFails', opts.notifyFails.join(','))

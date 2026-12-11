@@ -833,6 +833,8 @@ export default {
   'status.barTitle': 'ステータスバー。タップで説明を表示',
   'status.captureLatency': 'キャプチャ遅延',
   'status.capturing': 'キャプチャ中',
+  'status.coreResets': 'コア再開 {n} 回',
+  'status.coreResetsTip': 'コアでエラーが起き {n} 回やり直しました。人物と戦闘の帰属はそれ以降に分かった分だけです',
   'status.cpu': '本体 {app}% + UI {ui}%',
   'status.detectingNic': 'ネットワークアダプターを検出中',
   'status.error': 'エラー',

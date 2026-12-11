@@ -125,6 +125,9 @@ pub struct Status {
     pub gaps: u64,
     /// Messages of the game the core could not read.
     pub unreadable: u64,
+    /// Times the core started over after a fault of its own (`CoreReset`) since capturing began: who is who is known
+    /// again only from each of them on.
+    pub core_resets: u64,
     /// What is wrong, if anything (see [`WarnKind`]).
     pub warnings: Vec<Warn>,
     /// Capture→decode latency over the last second, ms.
@@ -1101,7 +1104,15 @@ impl Ctx {
                 }
                 crate::profile_changed(&self.app);
             }
-            let News { status, raw, ended } = news;
+            let News {
+                status,
+                raw,
+                ended,
+                core_resets,
+            } = news;
+            if core_resets > 0 {
+                self.status.lock().core_resets += core_resets;
+            }
             if !applied.chat.is_empty() {
                 let (region, dir) = {
                     let s = self.store.lock();

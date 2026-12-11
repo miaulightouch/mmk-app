@@ -86,6 +86,7 @@ const rows = computed(() => {
   for (const w of warnings.value) out.push([t('status.status'), w])
   if (loss.value) out.push([t('status.packetLoss'), LOSS_TEXT.value])
   if (s.value.unreadable) out.push([t('status.unreadable'), String(s.value.unreadable)])
+  if (s.value.coreResets) out.push([t('status.status'), t('status.coreResetsTip', { n: fmt(s.value.coreResets) })])
   out.push([t('status.captureLatency'), `${LATENCY_TEXT.value}${t('common.colon')}${latency.value}`])
   if (unreadStart.value) out.push([t('status.gameData'), t('status.unreadStart', { kinds: unreadStart.value })])
   if (u.value) out.push(['CPU', cpuText.value!], ['RAM', ramText.value!])
@@ -142,6 +143,7 @@ const rows = computed(() => {
         <span v-if="profileName" min-w-0 truncate text-text data-account>{{ profileName }}</span>
         <span v-if="s.state === 'error' && s.error" min-w-0 truncate text-bad>{{ host(s.error) }}</span>
         <span v-for="w in warnings" :key="w" min-w-0 truncate text-warn font-bold data-warning :title="w">⚠ {{ w }}</span>
+        <span v-if="s.coreResets" class="text-warn" shrink-0 data-core-resets :title="t('status.coreResetsTip', { n: fmt(s.coreResets) })">⚠ {{ t('status.coreResets', { n: fmt(s.coreResets) }) }}</span>
         <span v-if="unreadStart" class="text-warn" shrink-0 data-unread-start :title="t('status.unreadStart', { kinds: unreadStart })">⚠ {{ t('status.unreadStartShort') }}</span>
         <span v-if="loss" :title="LOSS_TEXT">
           {{ t('status.packetLoss') }} <b font-mono font-medium text-text>{{ fmt(s.dropped || 0) }} / {{ fmt(s.gaps || 0) }}</b>

@@ -157,6 +157,25 @@ test('the status bar tells of game data rows whose opening times were not read',
   )
 })
 
+// The core started over after faults of its own (CoreReset): how many times, in the bar in the warning colour and
+// in the details. None: nothing of it.
+test('the status bar tells how many times the core started over', async ({ page }) => {
+  await open(page, { fights: [BOSS], coreResets: true })
+  const bar = page.locator('footer.statusbar')
+  const mark = bar.locator('[data-core-resets]')
+  await expect(mark).toBeVisible()
+  await expect(mark).toHaveClass(/text-warn/)
+  await expect(mark).toContainText(L('status.coreResets', { n: 2 }))
+  await bar.click()
+  await expect(page.locator('.pop')).toContainText(L('status.coreResetsTip', { n: 2 }))
+})
+
+test('no word of core restarts when the core never started over', async ({ page }) => {
+  await open(page, { fights: [BOSS] })
+  await expect(page.locator('footer.statusbar')).toBeVisible()
+  await expect(page.locator('[data-core-resets]')).toHaveCount(0)
+})
+
 test('no word of unread rows when every opening time was read', async ({ page }) => {
   await open(page, { fights: [BOSS] })
   await expect(page.locator('footer.statusbar')).toBeVisible()

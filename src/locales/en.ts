@@ -834,6 +834,8 @@ export default {
   'status.barTitle': 'Status bar; tap for details',
   'status.captureLatency': 'Capture latency',
   'status.capturing': 'Capturing',
+  'status.coreResets': 'Core restarted {n}×',
+  'status.coreResetsTip': 'The core hit an error and started over {n} times; who is who is known again only from then on',
   'status.cpu': 'App {app}% + UI {ui}%',
   'status.detectingNic': 'Detecting the network adapter',
   'status.error': 'Error',
