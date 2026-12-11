@@ -2,7 +2,7 @@
 // The runes and gems on the gear worn, what they give in all, those held, and what putting a held one in a socket
 // would do to the damage of our latest fights (worked out hit by hit: lib/runePlan.ts).
 import { computed, onMounted, ref } from 'vue'
-import { iconUrl } from '@/lib/backend'
+import IconOrSlot from '@/components/IconOrSlot.vue'
 import { fmt } from '@/lib/format'
 import { SLOT_NAMES } from '@/lib/character'
 import { N, t, type Key } from '@/lib/i18n'
@@ -21,15 +21,7 @@ const names = useNamesStore()
 const sockets = computed(() => names.names.socketables ?? {})
 const info = (key: number): Socketable | undefined => sockets.value[key]
 const label = (key: number) => info(key)?.name || t('character.gemRune', { key })
-const broken = ref(new Set<string>())
-const iconOf = (key: number) => {
-  const x = info(key)
-  const url = names.iconsReady && x?.icon ? iconUrl(x.rune ? 'rune' : 'item', x.icon) : undefined
-  return url && !broken.value.has(url) ? url : undefined
-}
-const failed = (url: string | undefined) => {
-  if (url) broken.value = new Set(broken.value).add(url)
-}
+const iconOf = (key: number) => names.itemIcon(info(key))
 
 /** Worn gear that has something in a socket, a carved rune or an enchantment. */
 const worn = computed(() =>
@@ -41,7 +33,6 @@ const effectText = (effects: readonly GearEffect[] | undefined) =>
     .map((e) => e.text)
     .filter(Boolean)
     .join(t('common.listSeparator'))
-const gearName = (g: Gear) => names.names.equipment[g.key] || t('character.equipment', { key: g.key })
 
 const KIND_NAME: Record<GearEffectKind, Key | ''> = {
   text: '',
@@ -111,21 +102,13 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
       <ul v-if="worn.length" class="grid gap-2" data-worn>
         <li v-for="g in worn" :key="g.slot" rounded-lg border border-line bg-raised p-2 data-worn-gear>
           <p text-sm font-semibold>
-            {{ gearName(g) }} <span class="hint" font-normal>{{ t(SLOT_NAMES[g.slot]) }}</span>
+            {{ names.gearName(g.key) }} <span class="hint" font-normal>{{ t(SLOT_NAMES[g.slot]) }}</span>
           </p>
           <ul class="grid gap-1" mt-1>
             <li v-for="(k, i) in g.socketKeys" :key="i" flex items-start gap-2 text-sm data-socket>
-              <img
-                v-if="k && iconOf(k)"
-                :src="iconOf(k)"
-                alt=""
-                w-6
-                h-6
-                shrink-0
-                object-contain
-                @error="failed(iconOf(k))"
-              />
-              <span v-else w-6 shrink-0 text-center class="hint" aria-hidden="true">◆</span>
+              <IconOrSlot :src="k ? iconOf(k) : undefined" w-6 h-6 shrink-0 object-contain>
+                <span w-6 shrink-0 text-center class="hint" aria-hidden="true">◆</span>
+              </IconOrSlot>
               <span min-w-0 break-words>
                 <template v-if="k">
                   {{ label(k) }}
@@ -135,17 +118,9 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
               </span>
             </li>
             <li v-if="g.runeKey" flex items-start gap-2 text-sm data-carved>
-              <img
-                v-if="iconOf(g.runeKey)"
-                :src="iconOf(g.runeKey)"
-                alt=""
-                w-6
-                h-6
-                shrink-0
-                object-contain
-                @error="failed(iconOf(g.runeKey))"
-              />
-              <span v-else w-6 shrink-0 text-center class="hint" aria-hidden="true">✦</span>
+              <IconOrSlot :src="iconOf(g.runeKey)" w-6 h-6 shrink-0 object-contain>
+                <span w-6 shrink-0 text-center class="hint" aria-hidden="true">✦</span>
+              </IconOrSlot>
               <span min-w-0 break-words>
                 {{ label(g.runeKey) }}<template v-if="g.enhance"> +{{ g.enhance }}</template>
                 <span class="hint">{{ effectText(g.runeEffects) }}</span>
@@ -167,16 +142,7 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
         <p class="hint">{{ t('common.bag') }}</p>
         <ul class="grid gap-1" mt-1>
           <li v-for="h in heldRows" :key="h.key" flex items-start gap-2 text-sm data-held-row>
-            <img
-              v-if="iconOf(h.key)"
-              :src="iconOf(h.key)"
-              alt=""
-              w-6
-              h-6
-              shrink-0
-              object-contain
-              @error="failed(iconOf(h.key))"
-            />
+            <IconOrSlot :src="iconOf(h.key)" w-6 h-6 shrink-0 object-contain />
             <span min-w-0 break-words>
               {{ t('common.countOf', { name: label(h.key), n: fmt(h.count) }) }}
               <span class="hint">{{ effectText(shownEffects(h.effects, h.key, sockets)) }}</span>
@@ -201,7 +167,7 @@ const gearOfKey = (key: number) => props.gear.find((g) => g.key === key)
         <ul v-else class="grid gap-1" mt-1>
           <li v-for="(s, i) in tips" :key="i" flex items-start justify-between gap-2 text-sm data-tip>
             <span min-w-0 break-words>
-              {{ gearOfKey(s.gearKey) ? gearName(gearOfKey(s.gearKey)!) : '' }}
+              {{ gearOfKey(s.gearKey) ? names.gearName(s.gearKey) : '' }}
               {{
                 t('character.tipSwap', {
                   n: s.socket + 1,

@@ -284,11 +284,12 @@ export function sampleProgress(now = Date.now() / 1000): Progress {
 }
 
 /** Made-up names for the records above. */
-/** Gems and a rune of the sample (`GameNames.socketables`): a damage gem, a better one, and one that is words only. */
+/** Gems and a rune of the sample (`GameNames.socketables`): a damage gem, a better one, and one that is words only. The
+ * first gem and the rune have pictures, the others none. */
 export const SAMPLE_SOCKETABLES: GameNames['socketables'] = {
   900101: {
     name: '樣本寶石甲',
-    icon: '',
+    icon: 'sample_gem',
     rune: false,
     rarity: 'unknown',
     effects: [{ text: '傷害 +2%', kind: 'damage', value: 0.02 }],
@@ -312,7 +313,7 @@ export const SAMPLE_SOCKETABLES: GameNames['socketables'] = {
   },
   900104: {
     name: '樣本符文',
-    icon: '',
+    icon: 'sample_rune',
     rune: true,
     rarity: 'unknown',
     effects: [{ text: '攻擊力 +4%', kind: 'attack', value: 0.04 }],
@@ -328,6 +329,10 @@ export const SAMPLE_RECORD_NAMES = {
     21: { group: 2, difficulty: '普通' },
   },
   npcs: { NpcA: '商人甲' },
+  // The black holes' picture (`GameNames.dimensionHoleIcon`); the summoning barrier's left out, to show a tile with none.
+  dimensionHoleIcon: 'sample_hole',
+  // The sample character's job's picture (src/dev/character.ts).
+  jobIcons: { 100005: 'sample_job' },
   arbeitRenewMinutes: 720,
   // Side_Test is a guide quest, Side_Open a repeating one (by the client's side quest category); the others are not side quests.
   questCategories: { Side_Test: 'Guide', Side_Open: 'Repeat' },
@@ -400,7 +405,7 @@ export const SAMPLE_RECORD_NAMES = {
       { ingredients: [{ key: 14, amount: 3 }], amount: 5, facility: 0, start: 0 },
     ],
   },
-  moneys: { 99: { name: '代幣甲', icon: '', rune: false, rarity: 'unknown' } },
+  moneys: { 99: { name: '代幣甲', icon: 'sample_coin', rune: false, rarity: 'unknown' } },
   socketables: SAMPLE_SOCKETABLES,
 }
 

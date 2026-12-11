@@ -4,7 +4,6 @@
 import { computed, ref } from 'vue'
 import DyeUnknownMark from '@/components/character/DyeUnknownMark.vue'
 import IconOrSlot from '@/components/IconOrSlot.vue'
-import { iconUrl } from '@/lib/backend'
 import { type Place, heldItems, known, loadShare, loadText } from '@/lib/character'
 import { useCurrentCharacter } from '@/lib/currentCharacter'
 import { N, t, type Key } from '@/lib/i18n'
@@ -13,10 +12,6 @@ import { useNamesStore } from '@/stores/names'
 
 const names = useNamesStore()
 const { c, records } = useCurrentCharacter()
-
-/** Its icon (where the app has none, or it does not load, the item's name stands in: `IconOrSlot`). */
-const itemIcon = (x: { icon: string; rune: boolean }) =>
-  names.iconsReady && x.icon ? iconUrl(x.rune ? 'rune' : 'item', x.icon) : undefined
 
 const tab = ref<Place>('bag')
 const TABS: { key: Place; text: Key }[] = [
@@ -106,10 +101,10 @@ const barTone = (s: number | null) =>
                 data-tile
                 :data-rarity="x.rarity"
               >
-                <IconOrSlot :src="itemIcon(x)" w-full h-full object-contain>
+                <IconOrSlot :src="names.itemIcon(x)" w-full h-full object-contain>
                   <span text-xs text-muted truncate px-0.5>{{ itemName(x).slice(0, 2) }}</span>
                 </IconOrSlot>
-                <DyeUnknownMark v-if="names.iconShown(itemIcon(x)) && names.dyeUnknown.has(x.icon)" />
+                <DyeUnknownMark v-if="names.iconShown(names.itemIcon(x)) && names.dyeUnknown.has(x.icon)" />
                 <b
                   absolute
                   right-0.5

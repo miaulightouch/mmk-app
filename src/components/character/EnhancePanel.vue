@@ -4,7 +4,7 @@
 import { computed } from 'vue'
 import { SLOT_NAMES } from '@/lib/character'
 import { type Need, plans } from '@/lib/enhancePlan'
-import { iconUrl } from '@/lib/backend'
+import IconOrSlot from '@/components/IconOrSlot.vue'
 import { t } from '@/lib/i18n'
 import { useNamesStore } from '@/stores/names'
 import type { Gear, InventoryState } from '@/types'
@@ -12,12 +12,8 @@ import type { Gear, InventoryState } from '@/types'
 const props = defineProps<{ gear: Gear[]; inventory: InventoryState | null | undefined }>()
 const names = useNamesStore()
 const rows = computed(() => plans(props.gear, props.inventory))
-const gearName = (g: Gear) => names.names.equipment[g.key] || t('character.equipment', { key: g.key })
 const itemName = (key: number) => names.names.items[key]?.name || t('character.item', { key })
-const itemIcon = (key: number) => {
-  const i = names.names.items[key]
-  return names.iconsReady && i?.icon ? iconUrl(i.rune ? 'rune' : 'item', i.icon) : undefined
-}
+const itemIcon = (key: number) => names.itemIcon(names.names.items[key])
 const heldText = (n: Need) =>
   [t('barter.bag', { n: n.bag.toLocaleString() }), t('barter.storage', { n: n.storage.toLocaleString() })].join(
     t('common.listSeparator'),
@@ -35,7 +31,7 @@ const pct = (v: number) => `${(Math.round(v * 1000) / 10).toString()}%`
       <ul v-else class="grid gap-2">
         <li v-for="p in rows" :key="p.gear.slot" rounded-lg border border-line bg-raised p-2 data-enhance-row>
           <p text-sm font-semibold>
-            {{ gearName(p.gear) }} <span class="hint" font-normal>{{ t(SLOT_NAMES[p.gear.slot]) }}</span>
+            {{ names.gearName(p.gear.key) }} <span class="hint" font-normal>{{ t(SLOT_NAMES[p.gear.slot]) }}</span>
           </p>
           <p text-sm data-step>
             {{ t('character.enhanceStep', { from: p.gear.enhance, to: p.step.step, n: pct(p.step.success) }) }}
@@ -46,7 +42,7 @@ const pct = (v: number) => `${(Math.round(v * 1000) / 10).toString()}%`
           <p class="hint" text-xs data-estimate>{{ t('character.barEstimate') }}</p>
           <ul class="grid gap-1" mt-1>
             <li v-for="n in p.needs" :key="n.key" flex items-start gap-2 text-sm data-need>
-              <img v-if="itemIcon(n.key)" :src="itemIcon(n.key)" alt="" w-6 h-6 shrink-0 object-contain />
+              <IconOrSlot :src="itemIcon(n.key)" w-6 h-6 shrink-0 object-contain />
               <span min-w-0 break-words>
                 {{ t('common.countOf', { name: itemName(n.key), n: n.amount.toLocaleString() }) }}
                 <span class="hint">{{ heldText(n) }}</span>
@@ -56,15 +52,7 @@ const pct = (v: number) => `${(Math.round(v * 1000) / 10).toString()}%`
               </span>
             </li>
             <li v-if="p.catalyst" flex items-start gap-2 text-sm data-catalyst>
-              <img
-                v-if="itemIcon(p.catalyst.key)"
-                :src="itemIcon(p.catalyst.key)"
-                alt=""
-                w-6
-                h-6
-                shrink-0
-                object-contain
-              />
+              <IconOrSlot :src="itemIcon(p.catalyst.key)" w-6 h-6 shrink-0 object-contain />
               <span min-w-0 break-words>
                 {{ t('common.countOf', { name: itemName(p.catalyst.key), n: p.catalyst.amount.toLocaleString() }) }}
                 <span class="hint">{{ t('character.optionalHeld', { held: heldText(p.catalyst) }) }}</span>

@@ -146,6 +146,11 @@ export const useNamesStore = defineStore('names', () => {
     const i = iconsReady.value ? iconOfEffect(names.value, key, hiddenBuffs.value) : null
     return i ? iconUrl(i.kind, i.name) : undefined
   }
+  /** A piece of gear: as the game names it, else its key with the word for one. */
+  const gearName = (key: number) => names.value.equipment[key] || t('character.equipment', { key })
+  /** An item's, rune's or money's icon, by its label (`ItemLabel`, `Socketable`, `HeldItem`, `HeldMoney`). */
+  const itemIcon = (x: { icon: string; rune: boolean } | null | undefined) =>
+    iconsReady.value && x?.icon ? iconUrl(x.rune ? 'rune' : 'item', x.icon) : undefined
   const jobIcon = (a: ActorView) => {
     const n = iconsReady.value && a.job != null ? names.value.jobIcons[a.job] : undefined
     return n ? iconUrl('job', n) : undefined
@@ -158,6 +163,8 @@ export const useNamesStore = defineStore('names', () => {
     iconBroken,
     iconLoaded,
     iconShown,
+    gearName,
+    itemIcon,
     dyeUnknown,
     loadDyeUnknown,
     load,
