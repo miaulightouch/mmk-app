@@ -78,3 +78,17 @@ export function inside(p: { x: number; y: number }, stage: Size, size: Size): { 
     y: Math.max(0, Math.min(p.y, stage.h - size.h)),
   }
 }
+
+/** What the app last told of the game: it is in front, a fight is going on. */
+export type Now = { front: boolean; combat: boolean }
+
+/**
+ * A panel the settings ask for is shown now: one being placed always (so it can be); a pinned one that shows the game's
+ * view only while the game is in front, and the ranking set to show only in a fight only while one is going on.
+ */
+export function showsNow(c: OverlayConfig, p: (typeof PANELS)[number], now: Now): boolean {
+  if (!isOn(c, p.widget)) return false
+  if (!frameOf(c, p.widget).pinned) return true
+  if (p.needsGame && !now.front) return false
+  return !(p.widget === 'meter' && c.meter.combatOnly && !now.combat)
+}

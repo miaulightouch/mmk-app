@@ -4,8 +4,8 @@
 // are (src-tauri/src/map.rs): north up, a metre as far as the setting's radius says the circle reaches; one beyond it sits
 // on its edge, the way it is from us. Not pinned: a ring to line it up with the game's, a handle under it, a pin button.
 // Pinned: only the marks, and the mouse goes through them.
-import { computed, ref, watch } from 'vue'
-import { turnMs, turnTo } from '@/lib/heading'
+import { computed, onUnmounted, ref, watch } from 'vue'
+import { type Turn, frameMs, turnAt, turnMs, turnTo } from '@/lib/heading'
 import type { MapView } from '@/types'
 import OverlayHandle from './OverlayHandle.vue'
 import { useOverlay } from './useOverlay'
@@ -18,7 +18,7 @@ const WEDGE = { half: Math.PI / 6, len: 34 }
 const RING = HALF - 4
 
 const view = ref<MapView | null>(null)
-const { cfg, pinned, pin } = useOverlay({
+const { cfg, fps, pinned, pin } = useOverlay({
   pick: (o) => o.minimap,
   event: 'minimap',
   on: (v: MapView) => (view.value = v),
@@ -75,23 +75,39 @@ const wedge = (() => {
 /**
  * The way we face as the wedge turns to it (radians, clockwise from north): the short way round from the last one
  * (`turnTo`), over the time since the last one came (`turnMs`), so it moves steadily at the rate the game tells it.
+ * Drawn frame by frame at the panels' rate (`turnAt`), not by a transition at the screen's rate: the whole window over
+ * the game is drawn again each time (Miau 2026-12-10). Before the settings are read it jumps.
  */
-const turn = ref<{ angle: number; ms: number } | null>(null)
+const angle = ref<number | null>(null)
+let turn: Turn | null = null
 let headingAt: number | null = null
+let timer: ReturnType<typeof setTimeout> | undefined
+function draw() {
+  timer = undefined
+  if (!turn) return
+  const frame = fps.value ? frameMs(fps.value) : 0
+  angle.value = frame ? turnAt(turn, performance.now(), frame) : turn.to
+  if (angle.value !== turn.to) timer = setTimeout(draw, frame)
+}
 watch(
   () => view.value?.me?.heading ?? null,
   (h) => {
+    clearTimeout(timer)
     if (h == null) {
-      turn.value = null
+      turn = null
+      angle.value = null
       headingAt = null
       return
     }
     const now = performance.now()
-    turn.value = { angle: turnTo(turn.value?.angle ?? null, h), ms: turnMs(headingAt, now) }
+    const to = turnTo(turn?.to ?? null, h)
+    turn = { from: angle.value ?? to, to, at: now, ms: turnMs(headingAt, now) }
     headingAt = now
+    draw()
   },
   { immediate: true },
 )
+onUnmounted(() => clearTimeout(timer))
 </script>
 
 <template>
@@ -109,12 +125,12 @@ watch(
       />
       <template v-if="view?.me">
         <path
-          v-if="turn"
+          v-if="angle != null"
           data-minimap-wedge
           :d="wedge"
-          class="fill-self/40 stroke-self motion-reduce:transition-none"
+          class="fill-self/40 stroke-self"
           stroke-width="1"
-          :style="{ transform: `rotate(${turn.angle}rad)`, transition: `transform ${turn.ms}ms linear` }"
+          :style="{ transform: `rotate(${angle}rad)` }"
         />
         <circle r="4" class="fill-self stroke-black" stroke-width="1" />
         <!-- A chest: its lid, its body and the lock. -->

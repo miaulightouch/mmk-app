@@ -25,7 +25,7 @@ import { useMeterStore } from '@/stores/meter'
 import { usePrefsStore } from '@/stores/prefs'
 import { useUpdateStore } from '@/stores/update'
 import { CHANNEL_NAMES, channelNames, clockOf, deviceId, minutesOf } from '@/lib/notify'
-import type { Channel, Config, DeviceInfo } from '@/types'
+import type { Channel, Config, DeviceInfo, Fps } from '@/types'
 import { host, N, t, type LangPref } from '@/lib/i18n'
 import { useLanguage } from '@/lib/language'
 import { report } from '@/lib/report'
@@ -59,7 +59,9 @@ const TABS: readonly SettingsTab[] = [
 const HOST_ONLY: string[] = ['web', 'ext', 'dev', 'about']
 const tab = useQueryTab(TABS, 'capture')
 /** The dev tab in dev builds (where `dev` is known), and in others while recordings are left to find. */
-const tabs = computed(() => TABS.filter((x) => (x.key !== 'dev' || dev.value || hasCaptures.value) && (x.key !== 'overlay' || !remote)))
+const tabs = computed(() =>
+  TABS.filter((x) => (x.key !== 'dev' || dev.value || hasCaptures.value) && (x.key !== 'overlay' || !remote)),
+)
 
 /** Tailscale is installed here, so its integration can be turned on; asked when the 遠端檢視 tab opens. */
 const tailscale = ref(false)
@@ -85,7 +87,9 @@ watch(tab, (now) => {
 const updateText = computed(() => {
   if (update.reopen) return t('settings.update.done', { v: update.latest ?? '' })
   if (update.installing)
-    return update.progress === null ? t('settings.update.downloading') : t('settings.update.progress', { n: Math.round(update.progress * 100) })
+    return update.progress === null
+      ? t('settings.update.downloading')
+      : t('settings.update.progress', { n: Math.round(update.progress * 100) })
   if (update.error) return host(update.error)
   if (update.checking) return t('settings.update.checking')
   if (update.latest) return t('settings.update.available', { v: update.latest })
@@ -104,8 +108,13 @@ const REGIONS = computed(() => [
 const regionHint = computed(() => {
   const r = region.value
   if (!r) return t('settings.general.regionAutoHint')
-  const running = r.running.length ? t('settings.general.regionRunning', { names: r.running.map(regionName).join(t('common.listSeparator')) }) : ''
-  const change = form.value && form.value.region !== r.setting ? t('settings.general.regionRestartAfterSave') : t('settings.general.regionRestartOnSwitch')
+  const running = r.running.length
+    ? t('settings.general.regionRunning', { names: r.running.map(regionName).join(t('common.listSeparator')) })
+    : ''
+  const change =
+    form.value && form.value.region !== r.setting
+      ? t('settings.general.regionRestartAfterSave')
+      : t('settings.general.regionRestartOnSwitch')
   return t('settings.general.regionFollowing', {
     name: regionName(r.active),
     running,
@@ -309,8 +318,17 @@ const deviceOptions = computed(() => [
   { value: '', text: t('settings.capture.nicAuto') },
   ...devices.value.map((d) => ({ value: d.name, text: d.description || d.name })),
 ])
-const STEPS = computed(() => [1, 0.5, 0.25, 0.2, 0.1].map((s) => ({ value: s, text: t('settings.fights.stepOption', { n: s }) })))
+const STEPS = computed(() =>
+  [1, 0.5, 0.25, 0.2, 0.1].map((s) => ({ value: s, text: t('settings.fights.stepOption', { n: s }) })),
+)
 const SMOOTH = computed(() => [...[0.25, 0.5, 1, 3, 5].map((n) => ({ value: n, text: t('common.secondsN', { n }) }))])
+/** The panels' rates, every one the type has (one it gains fails to compile here until listed). */
+const FPS = computed(() =>
+  (Object.keys({ '10': 0, '15': 0, '30': 0, '60': 0 } satisfies Record<Fps, 0>) as Fps[]).map((n) => ({
+    value: n,
+    text: t('settings.overlay.fpsOption', { n }),
+  })),
+)
 const UNITS = computed<{ value: Units; text: string }[]>(() => [
   { value: 'cjk', text: t('common.cjkUnits') },
   { value: 'en', text: t('common.enUnits') },
@@ -359,7 +377,12 @@ const CHANNELS = computed(() => [
   { value: 'app' as Channel, text: t(CHANNEL_NAMES.app), icon: 'window' as const },
   { value: 'remote' as Channel, text: t(CHANNEL_NAMES.remote), icon: 'globe' as const },
   { value: 'native' as Channel, text: t(CHANNEL_NAMES.native), icon: 'desktop' as const },
-  { value: 'push' as Channel, text: t(CHANNEL_NAMES.push), icon: 'phone' as const, note: pushDevices.value ? undefined : t('settings.notify.noPhone') },
+  {
+    value: 'push' as Channel,
+    text: t(CHANNEL_NAMES.push),
+    icon: 'phone' as const,
+    note: pushDevices.value ? undefined : t('settings.notify.noPhone'),
+  },
   { value: 'overlay' as Channel, text: t(CHANNEL_NAMES.overlay), icon: 'pin' as const },
 ])
 /** Where the rules send notices now (as set here, saved or not): where a try goes. */
@@ -409,7 +432,11 @@ const recordingOptions = computed(() => {
   const twice = new Set(list.filter((r, i) => list.findIndex((o) => o.name === r.name) !== i).map((r) => r.name))
   const dir = dev.value?.dataDir
   return list.map((r) => {
-    const where = twice.has(r.name) ? (dir && r.path.startsWith(dir) ? t('settings.packets.thisRunFolder') : t('settings.packets.usualFolder')) : ''
+    const where = twice.has(r.name)
+      ? dir && r.path.startsWith(dir)
+        ? t('settings.packets.thisRunFolder')
+        : t('settings.packets.usualFolder')
+      : ''
     return {
       value: r.path,
       text: t('settings.packets.fileOption', { name: r.name, mb: (r.bytes / 1048576).toFixed(1), where }),
@@ -492,7 +519,14 @@ onMounted(async () => {
 
       <template v-else-if="tb.key === 'display'">
         <SettingRow :title="t('settings.general.language')" :hint="t('settings.general.languageHint')">
-          <Select v-model="language" :options="LANG_OPTIONS" :label="t('settings.general.language')" min-w-40 w-max max-w-full />
+          <Select
+            v-model="language"
+            :options="LANG_OPTIONS"
+            :label="t('settings.general.language')"
+            min-w-40
+            w-max
+            max-w-full
+          />
         </SettingRow>
         <SettingRow :title="t('settings.general.units')">
           <Select v-model="form.units" :options="UNITS" :label="t('settings.general.units')" w-40 />
@@ -513,7 +547,13 @@ onMounted(async () => {
 
       <template v-else-if="tb.key === 'combat'">
         <SettingRow :title="t('settings.fights.split')" :hint="t('settings.fights.splitHint')">
-          <NumberField v-model="form.idleSecs" :unit="t('settings.fights.unitSeconds')" :min="1" :max="600" :label="t('settings.fights.split')" />
+          <NumberField
+            v-model="form.idleSecs"
+            :unit="t('settings.fights.unitSeconds')"
+            :min="1"
+            :max="600"
+            :label="t('settings.fights.split')"
+          />
         </SettingRow>
         <SettingRow :title="t('settings.fights.keep')">
           <NumberField
@@ -570,13 +610,15 @@ onMounted(async () => {
           <Toggle v-model="form.notify.enabled" :label="t('settings.notify.enable')" />
         </SettingRow>
         <SettingRow v-if="!wide" :title="t('settings.notify.where')" :off="!form.notify.enabled" below>
-          <span v-for="c in CHANNELS" :key="c.value" flex items-center gap-1.5 text-sm text-muted><Icon :name="c.icon" :size="16" />{{ c.text }}</span>
+          <span v-for="c in CHANNELS" :key="c.value" flex items-center gap-1.5 text-sm text-muted
+            ><Icon :name="c.icon" :size="16" />{{ c.text }}</span
+          >
         </SettingRow>
         <SettingRow
           v-for="r in NOTICE_ROWS"
           :key="r.key"
           :title="t(r.title)"
-                            :off="!form.notify.enabled"
+          :off="!form.notify.enabled"
           :below="wide"
           :keep="!wide"
         >
@@ -598,7 +640,10 @@ onMounted(async () => {
             :class="wide ? '' : 'ml-auto'"
           />
         </SettingRow>
-        <SettingRow :title="t('settings.notify.channelPush')" :hint="t('settings.notify.pushHint', { n: pushDevices })" />
+        <SettingRow
+          :title="t('settings.notify.channelPush')"
+          :hint="t('settings.notify.pushHint', { n: pushDevices })"
+        />
         <SettingRow
           :title="t('settings.notify.quiet')"
           :hint="t('settings.notify.quietHint')"
@@ -626,11 +671,7 @@ onMounted(async () => {
           />
           <Toggle v-model="form.notify.quiet.on" :label="t('settings.notify.quiet')" />
         </SettingRow>
-        <SettingRow
-          :title="t('settings.notify.testTitle')"
-          :off="!form.notify.enabled || !chosenChannels.length"
-          wrap
-        >
+        <SettingRow :title="t('settings.notify.testTitle')" :off="!form.notify.enabled || !chosenChannels.length" wrap>
           <span v-if="tried" text-xs text-muted role="status">{{ t('settings.notify.sent') }}</span>
           <button
             type="button"
@@ -645,11 +686,7 @@ onMounted(async () => {
 
       <template v-else-if="tb.key === 'ext'">
         <fieldset class="contents" :disabled="remote">
-          <SettingRow
-            :title="t('settings.extensions.load')"
-            :hint="t('settings.extensions.loadHint')"
-            toggle
-          >
+          <SettingRow :title="t('settings.extensions.load')" :hint="t('settings.extensions.loadHint')" toggle>
             <Toggle v-model="form.extensions" />
           </SettingRow>
           <SettingRow v-if="!remote" :title="t('settings.extensions.folder')">
@@ -667,59 +704,148 @@ onMounted(async () => {
       </template>
 
       <template v-else-if="tb.key === 'overlay'">
+        <SettingRow :title="t('settings.overlay.fps')" :hint="t('settings.overlay.fpsHint')">
+          <Select v-model="form.overlay.fps" :options="FPS" :label="t('settings.overlay.fps')" w-40 />
+        </SettingRow>
         <SettingRow :title="t('settings.overlay.noticePosition')">
-          <button type="button" class="btn" @click="api.overlayEdit('notice')">{{ t('settings.notify.overlayAdjust') }}</button>
+          <button type="button" class="btn" @click="api.overlayEdit('notice')">
+            {{ t('settings.notify.overlayAdjust') }}
+          </button>
         </SettingRow>
         <SettingRow :title="t('settings.overlay.noticeDuration')">
-          <NumberField v-model="form.overlay.noticeSecs" :unit="t('settings.fights.unitSeconds')" :min="0" :max="300" :label="t('settings.overlay.noticeDuration')" />
+          <NumberField
+            v-model="form.overlay.noticeSecs"
+            :unit="t('settings.fights.unitSeconds')"
+            :min="0"
+            :max="300"
+            :label="t('settings.overlay.noticeDuration')"
+          />
         </SettingRow>
         <SettingRow :title="t('settings.overlay.noticeSize')">
-          <NumberField v-model="form.overlay.notice.scale" unit="%" :min="50" :max="300" :label="t('settings.overlay.noticeSize')" />
+          <NumberField
+            v-model="form.overlay.notice.scale"
+            unit="%"
+            :min="50"
+            :max="300"
+            :label="t('settings.overlay.noticeSize')"
+          />
         </SettingRow>
         <SettingRow :title="t('settings.overlay.meter')" :hint="t('settings.overlay.meterHint')" toggle>
           <Toggle v-model="form.overlay.meter.on" :label="t('settings.overlay.meter')" />
         </SettingRow>
         <SettingRow :title="t('settings.overlay.meterPosition')" :off="!form.overlay.meter.on">
-          <button type="button" class="btn" :disabled="!form.overlay.meter.on" @click="api.overlayEdit('meter')">{{ t('settings.notify.overlayAdjust') }}</button>
+          <button type="button" class="btn" :disabled="!form.overlay.meter.on" @click="api.overlayEdit('meter')">
+            {{ t('settings.notify.overlayAdjust') }}
+          </button>
         </SettingRow>
         <SettingRow :title="t('settings.overlay.meterSize')" :off="!form.overlay.meter.on">
-          <NumberField v-model="form.overlay.meter.frame.scale" unit="%" :min="50" :max="300" :label="t('settings.overlay.meterSize')" :disabled="!form.overlay.meter.on" />
+          <NumberField
+            v-model="form.overlay.meter.frame.scale"
+            unit="%"
+            :min="50"
+            :max="300"
+            :label="t('settings.overlay.meterSize')"
+            :disabled="!form.overlay.meter.on"
+          />
         </SettingRow>
         <SettingRow :title="t('settings.overlay.meterRows')" :off="!form.overlay.meter.on">
-          <NumberField v-model="form.overlay.meter.rows" unit="" :min="1" :max="10" :label="t('settings.overlay.meterRows')" :disabled="!form.overlay.meter.on" />
+          <NumberField
+            v-model="form.overlay.meter.rows"
+            unit=""
+            :min="1"
+            :max="10"
+            :label="t('settings.overlay.meterRows')"
+            :disabled="!form.overlay.meter.on"
+          />
         </SettingRow>
         <SettingRow :title="t('settings.overlay.meterOpacity')" :off="!form.overlay.meter.on">
-          <NumberField v-model="form.overlay.meter.opacity" unit="%" :min="30" :max="100" :label="t('settings.overlay.meterOpacity')" :disabled="!form.overlay.meter.on" />
+          <NumberField
+            v-model="form.overlay.meter.opacity"
+            unit="%"
+            :min="30"
+            :max="100"
+            :label="t('settings.overlay.meterOpacity')"
+            :disabled="!form.overlay.meter.on"
+          />
+        </SettingRow>
+        <SettingRow
+          :title="t('settings.overlay.meterCombatOnly')"
+          :hint="t('settings.overlay.meterCombatOnlyHint')"
+          :off="!form.overlay.meter.on"
+          toggle
+        >
+          <Toggle
+            v-model="form.overlay.meter.combatOnly"
+            :label="t('settings.overlay.meterCombatOnly')"
+            :disabled="!form.overlay.meter.on"
+          />
         </SettingRow>
         <SettingRow :title="t('settings.overlay.altering')" :hint="t('settings.overlay.alteringHint')" toggle>
           <Toggle v-model="form.overlay.altering.on" :label="t('settings.overlay.altering')" />
         </SettingRow>
         <SettingRow :title="t('settings.overlay.alteringPosition')" :off="!form.overlay.altering.on">
-          <button type="button" class="btn" :disabled="!form.overlay.altering.on" @click="api.overlayEdit('altering')">{{ t('settings.notify.overlayAdjust') }}</button>
+          <button type="button" class="btn" :disabled="!form.overlay.altering.on" @click="api.overlayEdit('altering')">
+            {{ t('settings.notify.overlayAdjust') }}
+          </button>
         </SettingRow>
         <SettingRow :title="t('settings.overlay.alteringSize')" :off="!form.overlay.altering.on">
-          <NumberField v-model="form.overlay.altering.frame.scale" unit="%" :min="50" :max="300" :label="t('settings.overlay.alteringSize')" :disabled="!form.overlay.altering.on" />
+          <NumberField
+            v-model="form.overlay.altering.frame.scale"
+            unit="%"
+            :min="50"
+            :max="300"
+            :label="t('settings.overlay.alteringSize')"
+            :disabled="!form.overlay.altering.on"
+          />
         </SettingRow>
         <SettingRow :title="t('settings.overlay.minimap')" :hint="t('settings.overlay.minimapHint')" toggle>
           <Toggle v-model="form.overlay.minimap.on" :label="t('settings.overlay.minimap')" />
         </SettingRow>
         <SettingRow :title="t('settings.overlay.minimapPosition')" :off="!form.overlay.minimap.on">
-          <button type="button" class="btn" :disabled="!form.overlay.minimap.on" @click="api.overlayEdit('minimap')">{{ t('settings.notify.overlayAdjust') }}</button>
+          <button type="button" class="btn" :disabled="!form.overlay.minimap.on" @click="api.overlayEdit('minimap')">
+            {{ t('settings.notify.overlayAdjust') }}
+          </button>
         </SettingRow>
         <SettingRow :title="t('settings.overlay.minimapSize')" :off="!form.overlay.minimap.on">
-          <NumberField v-model="form.overlay.minimap.frame.scale" unit="%" :min="50" :max="300" :label="t('settings.overlay.minimapSize')" :disabled="!form.overlay.minimap.on" />
+          <NumberField
+            v-model="form.overlay.minimap.frame.scale"
+            unit="%"
+            :min="50"
+            :max="300"
+            :label="t('settings.overlay.minimapSize')"
+            :disabled="!form.overlay.minimap.on"
+          />
         </SettingRow>
         <SettingRow :title="t('settings.overlay.minimapRange')" :off="!form.overlay.minimap.on">
-          <NumberField v-model="form.overlay.minimap.radius" unit="m" :min="10" :max="100" :label="t('settings.overlay.minimapRange')" :disabled="!form.overlay.minimap.on" />
+          <NumberField
+            v-model="form.overlay.minimap.radius"
+            unit="m"
+            :min="10"
+            :max="100"
+            :label="t('settings.overlay.minimapRange')"
+            :disabled="!form.overlay.minimap.on"
+          />
         </SettingRow>
         <SettingRow :title="t('settings.overlay.markParty')" :off="!form.overlay.minimap.on" toggle>
-          <Toggle v-model="form.overlay.minimap.party" :label="t('settings.overlay.markParty')" :disabled="!form.overlay.minimap.on" />
+          <Toggle
+            v-model="form.overlay.minimap.party"
+            :label="t('settings.overlay.markParty')"
+            :disabled="!form.overlay.minimap.on"
+          />
         </SettingRow>
         <SettingRow :title="t('settings.overlay.markChests')" :off="!form.overlay.minimap.on" toggle>
-          <Toggle v-model="form.overlay.minimap.chests" :label="t('settings.overlay.markChests')" :disabled="!form.overlay.minimap.on" />
+          <Toggle
+            v-model="form.overlay.minimap.chests"
+            :label="t('settings.overlay.markChests')"
+            :disabled="!form.overlay.minimap.on"
+          />
         </SettingRow>
         <SettingRow :title="t('settings.overlay.markQuestOrbs')" :off="!form.overlay.minimap.on" toggle>
-          <Toggle v-model="form.overlay.minimap.orbs" :label="t('settings.overlay.markQuestOrbs')" :disabled="!form.overlay.minimap.on" />
+          <Toggle
+            v-model="form.overlay.minimap.orbs"
+            :label="t('settings.overlay.markQuestOrbs')"
+            :disabled="!form.overlay.minimap.on"
+          />
         </SettingRow>
       </template>
 
@@ -728,7 +854,11 @@ onMounted(async () => {
           <SettingRow :title="t('settings.remote.enable')" :hint="t('settings.remote.enableHint')" toggle>
             <Toggle v-model="form.webEnabled" />
           </SettingRow>
-          <SettingRow :title="t('settings.remote.port')" :hint="t('settings.remote.firewallHint')" :off="!form.webEnabled">
+          <SettingRow
+            :title="t('settings.remote.port')"
+            :hint="t('settings.remote.firewallHint')"
+            :off="!form.webEnabled"
+          >
             <input
               v-model.number="form.webPort"
               class="field"
@@ -843,9 +973,7 @@ onMounted(async () => {
             :title="t('settings.packets.replay')"
             :hint="
               replayMsg ||
-              (dev.dataDir
-                ? t('settings.packets.dataDir', { dir: dev.dataDir })
-                : t('settings.packets.replayNeedsDir'))
+              (dev.dataDir ? t('settings.packets.dataDir', { dir: dev.dataDir }) : t('settings.packets.replayNeedsDir'))
             "
             :error="replayFailed"
             below
@@ -872,7 +1000,12 @@ onMounted(async () => {
       <template v-else-if="tb.key === 'about'">
         <BuildRows />
         <fieldset class="contents" :disabled="remote">
-          <SettingRow :title="t('settings.update.title')" :hint="updateText" live :error="!!update.error && !update.installing">
+          <SettingRow
+            :title="t('settings.update.title')"
+            :hint="updateText"
+            live
+            :error="!!update.error && !update.installing"
+          >
             <button
               v-if="update.latest"
               type="button"
@@ -904,7 +1037,11 @@ onMounted(async () => {
       </button>
     </template>
     <template #extra>
-      <Modal v-model:open="picking" :title="t('settings.capture.nicChoose')" :description="t('settings.capture.nicChooseHint')">
+      <Modal
+        v-model:open="picking"
+        :title="t('settings.capture.nicChoose')"
+        :description="t('settings.capture.nicChooseHint')"
+      >
         <p text-xs text-muted wrap-anywhere>{{ msg() }}</p>
         <ul grid max-h-80 overflow-auto rounded-lg border border-line divide-y divide-line>
           <li v-for="o in deviceOptions" :key="o.value">

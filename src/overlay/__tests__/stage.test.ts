@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_CONFIG } from '@/types'
 import type { OverlayFrame } from '@/types'
-import { PANELS, cornerAt, frameOf, inside, isOn, zoomOf } from '../stage'
+import { PANELS, cornerAt, frameOf, inside, isOn, showsNow, zoomOf } from '../stage'
 
 const frame = (f: Partial<OverlayFrame>): OverlayFrame => ({ ...DEFAULT_CONFIG.overlay.notice, ...f })
 
@@ -40,5 +40,43 @@ describe('a panel over the game', () => {
     }
     // The notices are for the user wherever they are; the others show the game's view.
     expect(PANELS.filter((p) => !p.needsGame).map((p) => p.widget)).toEqual(['notice'])
+  })
+})
+
+describe('which panels are shown now', () => {
+  const panel = (w: string) => PANELS.find((p) => p.widget === w)!
+  const config = (meter: Partial<typeof DEFAULT_CONFIG.overlay.meter>) => ({
+    ...DEFAULT_CONFIG.overlay,
+    meter: { ...DEFAULT_CONFIG.overlay.meter, on: true, frame: frame({ pinned: true }), ...meter },
+  })
+  const all = [
+    { front: true, combat: true },
+    { front: true, combat: false },
+    { front: false, combat: true },
+    { front: false, combat: false },
+  ]
+
+  it('shows the ranking set to show only in a fight only while the game is in front and a fight is going on', () => {
+    const c = config({ combatOnly: true })
+    expect(all.map((n) => showsNow(c, panel('meter'), n))).toEqual([true, false, false, false])
+  })
+  it('shows the ranking not so set whenever the game is in front', () => {
+    const c = config({ combatOnly: false })
+    expect(all.map((n) => showsNow(c, panel('meter'), n))).toEqual([true, true, false, false])
+  })
+  it('shows a ranking being placed (not pinned) whatever happens, so it can be placed', () => {
+    const c = config({ combatOnly: true, frame: frame({ pinned: false }) })
+    expect(all.every((n) => showsNow(c, panel('meter'), n))).toBe(true)
+  })
+  it('leaves the others alone: the notices always, the minimap by the game being in front only', () => {
+    const c = {
+      ...config({ combatOnly: true }),
+      minimap: { ...DEFAULT_CONFIG.overlay.minimap, on: true, frame: frame({ pinned: true }) },
+    }
+    expect(all.map((n) => showsNow(c, panel('notice'), n))).toEqual([true, true, true, true])
+    expect(all.map((n) => showsNow(c, panel('minimap'), n))).toEqual([true, true, false, false])
+  })
+  it('shows no panel the settings do not ask for', () => {
+    expect(showsNow(config({ on: false }), panel('meter'), all[0]!)).toBe(false)
   })
 })

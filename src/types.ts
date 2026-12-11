@@ -812,9 +812,19 @@ export type OverlayFrame = {
 }
 
 /**
+ * How often the panels are redrawn: what they show goes to the page at most this often, and the window follows the
+ * game's at this rate (Miau 2026-12-10: over the game, the panels' rate matters as much as the game's own).
+ */
+export type Fps = '10' | '15' | '30' | '60'
+
+/**
  * The floating windows' settings.
  */
 export type OverlayConfig = {
+  /**
+   * The panels' rate.
+   */
+  fps: Fps
   notice: OverlayFrame
   /**
    * Seconds a notice stays (0: until closed).
@@ -868,6 +878,10 @@ export type MeterConfig = {
    * How opaque the window is, percent.
    */
   opacity: number
+  /**
+   * Shown only while a fight is going on (the engine's `in_combat`).
+   */
+  combatOnly: boolean
 }
 
 /**
@@ -915,6 +929,11 @@ export type StageView = {
    * rounded, so it cannot tell this exactly.
    */
   height: number
+  /**
+   * A fight is going on (the engine's status, `in_combat`): a panel set to show only then (`MeterConfig::combat_only`)
+   * goes when it is over.
+   */
+  combat: boolean
 }
 
 /**
@@ -2808,6 +2827,7 @@ export const DEFAULT_CONFIG: Config = {
     },
   },
   overlay: {
+    fps: '30',
     notice: {
       pinned: false,
       scale: 100,
@@ -2841,6 +2861,7 @@ export const DEFAULT_CONFIG: Config = {
       },
       rows: 6,
       opacity: 90,
+      combatOnly: false,
     },
     altering: {
       on: false,
