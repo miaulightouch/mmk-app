@@ -336,6 +336,15 @@ impl Config {
         self
     }
 
+    /// The folder recordings are saved to: `capture_dir`, or `default` (`captures` in the data folder) if none.
+    pub(crate) fn captures_dir(&self, default: &Path) -> PathBuf {
+        if self.capture_dir.is_empty() {
+            default.to_path_buf()
+        } else {
+            PathBuf::from(&self.capture_dir)
+        }
+    }
+
     pub(crate) fn keep(&self) -> Keep {
         match self.capture_limit_by {
             LimitBy::Days => Keep::Days(self.capture_days.max(1)),
@@ -354,7 +363,7 @@ pub struct Setting {
     /// floating windows on this PC's own screen.
     pub remote: bool,
     /// Capture starts again when it changes: what is captured (the adapter, the port). The recording's settings are
-    /// not among them: a capture running follows them (`Engine::set_recording`).
+    /// not among them: a capture running follows them (`Engine::apply`, `Recorder::follow`).
     pub restarts_capture: bool,
 }
 
@@ -584,15 +593,23 @@ mod remote_tests {
         assert!(c.restarts_capture(&with(serde_json::json!({ "deviceManual": true }))));
         assert!(c.restarts_capture(&with(serde_json::json!({ "device": "nic" }))));
         assert!(!c.restarts_capture(&with(serde_json::json!({ "idleSecs": 30.0 }))));
-        // The recording follows its settings while capture goes on (`Engine::set_recording`).
+        // The recording follows its settings while capture goes on (`Engine::apply`, `Recorder::follow`).
+        // An absolute folder of the system running the test: another is cleared as it is taken (`capture_dir`).
+        let dir = std::env::temp_dir().join("captures-elsewhere");
         for v in [
             serde_json::json!({ "captureDays": 3 }),
             serde_json::json!({ "captureCount": 3 }),
             serde_json::json!({ "captureLimitBy": "count" }),
             serde_json::json!({ "saveCaptures": !c.save_captures }),
-            serde_json::json!({ "captureDir": "C:\\x" }),
+            serde_json::json!({ "captureDir": dir }),
         ] {
-            assert!(!c.restarts_capture(&with(v.clone())), "{v}");
+            let after = with(v.clone());
+            assert_ne!(
+                serde_json::to_value(&after).unwrap(),
+                serde_json::to_value(&c).unwrap(),
+                "{v} changes the settings"
+            );
+            assert!(!c.restarts_capture(&after), "{v}");
         }
         // The settings that only notices use (the change seen restarting capture in 0.1.0 399f607).
         let mut notify = c.notify.clone();
