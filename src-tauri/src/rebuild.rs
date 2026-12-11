@@ -716,4 +716,53 @@ mod tests {
             .is_err()
         );
     }
+
+    /// A region not known is refused, not taken for one (the service is not guessed).
+    #[test]
+    fn a_region_not_known_is_refused() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let e = args(&s(&[
+            "MMK.exe",
+            "--rebuild",
+            "a.pcap",
+            "--out",
+            "o",
+            "--region",
+            "xx",
+        ]))
+        .unwrap()
+        .unwrap_err();
+        assert!(e.contains("--region"), "{e}");
+    }
+
+    /// The config and starts files named are there before anything is read, as the captures are (the app's folder
+    /// comes from LOCALAPPDATA, there on Windows; elsewhere give it to the test run).
+    #[test]
+    fn the_config_and_starts_named_are_there_before_anything_is_read() {
+        assert!(app_dir().is_some(), "LOCALAPPDATA is needed");
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let pcap = d.join("a.pcap");
+        std::fs::write(&pcap, b"").unwrap();
+        let (config, starts) = (d.join("config.json"), d.join("starts.json"));
+        std::fs::write(&config, b"{}").unwrap();
+        std::fs::write(&starts, b"").unwrap();
+        let a = |config: &Path, starts: &Path| Args {
+            out: d.join("out"),
+            captures: vec![pcap.clone()],
+            config: Some(config.to_path_buf()),
+            starts: Some(starts.to_path_buf()),
+            region: "tw".into(),
+            ..Args::default()
+        };
+        let mut said = vec![];
+        for (args, gone) in [
+            (a(&d.join("gone-config.json"), &starts), "gone-config.json"),
+            (a(&config, &d.join("gone-starts.json")), "gone-starts.json"),
+        ] {
+            let e = run(&args, &mut |m| said.push(m.to_string())).unwrap_err();
+            assert!(e.contains(gone), "{e}");
+        }
+        assert!(said.is_empty(), "{said:?}");
+    }
 }

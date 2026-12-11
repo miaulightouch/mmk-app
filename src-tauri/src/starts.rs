@@ -263,7 +263,13 @@ mod tests {
         };
         assert_eq!(s.between(20.0, 21.0), Ok(true));
         assert_eq!(s.between(10.1, 20.4), Ok(false));
-        assert!(s.between(20.6, 30.0).unwrap_err().contains(MISSED));
+        let e = s.between(20.6, 30.0).unwrap_err();
+        assert!(e.contains(MISSED), "{e}");
+        let last = crate::engine::local_stamp(20.5);
+        assert!(
+            e.contains(&format!("a start after {last} (local time)")),
+            "{e}"
+        );
         // As read: the mark beside the record.
         let dir = tempfile::tempdir().unwrap();
         record(dir.path(), &crate::fs::Found::default());
@@ -307,11 +313,12 @@ mod tests {
         assert_eq!(s.between(20.6, 99.0), Ok(false));
         let e = s.between(9.9, 30.0).unwrap_err();
         assert!(e.contains(FILE), "{e}");
+        let (since, a) = (
+            crate::engine::local_stamp(10.0),
+            crate::engine::local_stamp(9.9),
+        );
         assert!(
-            e.contains(&format!(
-                "begins at {} (local time)",
-                crate::engine::local_stamp(10.0)
-            )),
+            e.contains(&format!("begins at {since} (local time), after {a}:")),
             "{e}"
         );
     }
