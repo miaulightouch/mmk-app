@@ -444,6 +444,11 @@ impl<T: Serialize + DeserializeOwned + Default> KeptFile<T> {
         self.value.lock()
     }
 
+    /// Someone holds it now (the watchdog's report of a stuck window thread).
+    pub fn is_locked(&self) -> bool {
+        self.value.is_locked()
+    }
+
     pub fn path(&self) -> &Path {
         self.file.path()
     }
