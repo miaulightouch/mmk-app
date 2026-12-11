@@ -67,12 +67,18 @@ test('where our character stands counts for it alone, not for another of its nam
   await page.evaluate(() => (location.hash = '#/quests'))
   const jobs = page.locator('[data-kind="arbeit"]')
   const buttons = page.locator('[data-character-picker] [data-character]')
+  // A quest has no distance, even where our character stands: the label is the jobs' alone.
+  await expect(page.locator('[data-kind="quests"] [data-quest]').first()).toBeAttached()
+  await expect(page.locator('[data-kind="quests"] [data-distance]')).toHaveCount(0)
   if ((page.viewportSize()?.width ?? 1280) < 640) await page.getByRole('tab', { name: /兼職/ }).click()
   // The one the game tells of now (by its key): the distance to the job's giver.
-  await expect(jobs.getByText(/・5m$/).first()).toBeVisible()
+  // An estimate, and said so in its tip.
+  const far = jobs.locator('[data-distance]').filter({ hasText: /^約 5m$/ }).first()
+  await expect(far).toBeVisible()
+  await expect(far).toHaveAttribute('title', /推估/)
   // The other, of the same name: not where it stands.
   await buttons.nth(1).click()
   await expect(buttons.nth(1)).toHaveAttribute('aria-pressed', 'true')
   await expect(jobs.locator('[data-quest]').first()).toBeVisible()
-  await expect(jobs.getByText(/・5m$/)).toHaveCount(0)
+  await expect(jobs.locator('[data-distance]')).toHaveCount(0)
 })

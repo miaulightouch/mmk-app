@@ -18,8 +18,8 @@ class FakeSource {
   addEventListener(name: string, h: (e: unknown) => void) {
     this.handlers.set(name, [...(this.handlers.get(name) ?? []), h])
   }
-  emit(name: string) {
-    for (const h of this.handlers.get(name) ?? []) h({ data: 'null' })
+  emit(name: string, payload: unknown = null) {
+    for (const h of this.handlers.get(name) ?? []) h({ data: JSON.stringify(payload) })
   }
 }
 vi.stubGlobal('EventSource', FakeSource)
@@ -31,7 +31,8 @@ const answers: Record<string, unknown> = {
   icons_ready: true,
   progress: { characters: [] },
   fights: [],
-  kept_problems: [],
+  character: { name: 'Mira' },
+  problems: [],
 }
 const asked: string[] = []
 /** Every address the page asked for, and the key header it gave, in order. */
@@ -47,6 +48,7 @@ vi.stubGlobal(
 )
 
 const { createWeb } = await import('@/lib/web')
+const { problems, report, watchProblems } = await import('@/lib/report')
 
 describe('a viewer whose connection comes back', () => {
   it('reads names, icons and characters again: MMK may follow the other service now', async () => {
@@ -61,19 +63,83 @@ describe('a viewer whose connection comes back', () => {
     expect(asked).toEqual(expect.arrayContaining(['icons_ready', 'progress', 'fights']))
   })
 
-  it('shows the kept files found not to read while it was away (MMK may have started again)', async () => {
-    const told = { where: 'kept:config.json', message: { key: 'err.kept.setAside', params: { file: 'config.json' } } }
-    answers.kept_problems = [told]
+  it('reads our character, the settings and the guild chat again: their events were sent to no one meanwhile', async () => {
     const web = await createWeb()
-    const got: unknown[] = []
-    await web.listen('problem', (p) => got.push(p))
-    await web.listen('history', () => got.push('history'))
+    const got: [string, unknown][] = []
+    for (const name of ['character', 'config', 'guild-chat-missed', 'history'])
+      await web.listen(name, (p) => got.push([name, p]))
     const s = FakeSource.last
     s.emit('error')
     s.emit('open')
-    await vi.waitFor(() => expect(got).toContain('history'))
-    expect(got).toContainEqual(told)
-    answers.kept_problems = []
+    await vi.waitFor(() => expect(got.map((g) => g[0])).toContain('history'))
+    expect(got).toEqual(
+      expect.arrayContaining([
+        ['character', { name: 'Mira' }],
+        ['config', null],
+        ['guild-chat-missed', null],
+      ]),
+    )
+    expect(asked).toContain('character')
+  })
+
+  /** The page's problems as lib/events.ts wires them (`watchProblems`), over this viewer's connection; resolves once
+   * the first answer is shown. */
+  async function watched() {
+    problems.value = []
+    const web = await createWeb()
+    let caughtUp = 0
+    await web.listen('history', () => caughtUp++)
+    await watchProblems(web.listen, () => web.invoke('problems'))
+    const s = FakeSource.last
+    /** Lost and back; resolves once it has caught up. */
+    const away = async () => {
+      const n = caughtUp
+      s.emit('error')
+      s.emit('open')
+      await vi.waitFor(() => expect(caughtUp).toBe(n + 1))
+      // The problems are asked for after `problems-missed` (fired before `history`): let that answer land.
+      await vi.waitFor(() => expect(asked.filter((a) => a === 'problems').length).toBeGreaterThan(0))
+      await new Promise((r) => setTimeout(r, 0))
+    }
+    return { s, away }
+  }
+
+  it('is told the problems standing when it starts: kept files found not to read before it opened', async () => {
+    answers.problems = [
+      { where: 'kept:config.json', message: { key: 'err.kept.setAside', params: { file: 'config.json' } } },
+    ]
+    await watched()
+    expect(problems.value.map((p) => p.where)).toEqual(['kept:config.json'])
+    answers.problems = []
+  })
+
+  it('drops a problem told before it went away that ended while it was away', async () => {
+    const { s, away } = await watched()
+    s.emit('problem', { where: 'startLive', message: 'no capture driver' })
+    expect(problems.value.map((p) => p.where)).toEqual(['startLive'])
+    // Lost; meanwhile the capture started (its problem-gone went to no one); back.
+    await away()
+    expect(problems.value).toEqual([])
+  })
+
+  it('shows a problem told while it was away, and keeps what the page found itself', async () => {
+    const { away } = await watched()
+    report('web.meter', { show: true })(new Error('timed out'))
+    answers.problems = [{ where: 'err.progress.unwritable', message: { key: 'err.progress.unwritable' } }]
+    await away()
+    expect(problems.value.map((p) => p.where)).toEqual(['web.meter', 'err.progress.unwritable'])
+    answers.problems = []
+  })
+
+  it('drops a problem it was given on coming back once that one ends while it is away again', async () => {
+    const { away } = await watched()
+    answers.problems = [{ where: 'startLive', message: 'no capture driver' }]
+    await away()
+    expect(problems.value.map((p) => p.where)).toEqual(['startLive'])
+    // Over while it was away the second time: its problem-gone went to no one.
+    answers.problems = []
+    await away()
+    expect(problems.value).toEqual([])
   })
 
   it('does not say icons are ready when the app has none yet', async () => {

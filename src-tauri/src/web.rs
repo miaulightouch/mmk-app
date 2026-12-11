@@ -28,6 +28,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use mmk_meter::feed::{Feed, Packed};
 use mmk_meter::view::MeterView;
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -40,9 +41,9 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{broadcast, watch};
 
 const WEB_EVERY: Duration = Duration::from_millis(250);
-/// Both are also in src/types.ts (types_ts.rs), for the UI's test of the receiving end.
-pub(crate) const TAIL_SECS: f64 = 3.0;
-pub(crate) const FULL_EVERY: u32 = 40;
+/// Both are also in src/types.ts (types_ts.rs, a test), for the UI's receiving end.
+#[cfg(test)]
+pub(crate) use mmk_meter::feed::{FULL_EVERY, TAIL_SECS};
 /// The app's own window. Events are sent to it by label, and it listens for its own label only
 /// (src/lib/backend.ts), so windows added later do not get them. Note that a JS listener with no
 /// target (`listen` from @tauri-apps/api/event) gets events sent to any window.
@@ -94,8 +95,87 @@ impl Hub {
     }
 }
 
+/// What sends `problem` and `problem-gone` (event name, payload).
+type ProblemOut = dyn Fn(&str, serde_json::Value) + Send + Sync;
+
+/// Problems told and not over yet, one of each kind (`where`), for a page that starts or comes back while they last
+/// (the `problems` command, with the kept files `fs::Found` found); a page that listens all along hears `problem` and
+/// `problem-gone` as they come. Managed from the start of setup, before anything can tell one, so none is told without
+/// being kept; the pages are told once it [`listen`](Standing::listen)s (before that, none can listen).
+#[derive(Default)]
+pub struct Standing {
+    kept: Mutex<Vec<Problem>>,
+    /// Where `problem` and `problem-gone` go: the pages ([`emit`]), or what a test keeps.
+    out: std::sync::OnceLock<Box<ProblemOut>>,
+}
+
+impl Standing {
+    /// Tell the pages from now on.
+    pub fn listen(&self, app: &AppHandle) {
+        let app = app.clone();
+        self.send_to(move |name, v| emit(&app, name, v));
+    }
+
+    fn send_to(&self, out: impl Fn(&str, serde_json::Value) + Send + Sync + 'static) {
+        let _ = self.out.set(Box::new(out));
+    }
+
+    fn send(&self, name: &str, v: impl Serialize) {
+        if let (Some(out), Ok(v)) = (self.out.get(), serde_json::to_value(v)) {
+            out(name, v);
+        }
+    }
+
+    /// Tell the pages of `p`, and keep it for those that start or come back until its kind is [`over`](Self::over).
+    pub fn tell(&self, p: Problem) {
+        {
+            let mut s = self.kept.lock();
+            s.retain(|x| x.r#where != p.r#where);
+            s.push(p.clone());
+        }
+        self.send("problem", p);
+    }
+
+    /// The problem of kind `kind` (its `where`) is over: the pages drop it. Nothing is told when none was standing.
+    pub fn over(&self, kind: &str) {
+        let was = {
+            let mut s = self.kept.lock();
+            let n = s.len();
+            s.retain(|x| x.r#where != kind);
+            s.len() < n
+        };
+        if was {
+            self.send("problem-gone", kind);
+        }
+    }
+
+    /// One source's problem, told as its message's key (`Problem::kind`): `now` in place of `was` (None: none). The one
+    /// before is over when it is not the same; the one now is told (again: a page may have missed it).
+    pub fn change(&self, was: Option<&crate::msg::Msg>, now: Option<&crate::msg::Msg>) {
+        if let Some(was) = was.filter(|w| Some(*w) != now) {
+            self.over(&Problem::kind(was));
+        }
+        if let Some(m) = now {
+            self.tell(Problem {
+                r#where: Problem::kind(m),
+                message: m.clone(),
+            });
+        }
+    }
+
+    /// Those standing now, after the kept files found not to read or open (`found`): what a page that starts or comes
+    /// back shows.
+    pub fn with_found(&self, found: &crate::fs::Found) -> Vec<Problem> {
+        let mut all = found.told();
+        all.extend(self.kept.lock().iter().cloned());
+        all
+    }
+}
+
 /// A failure the user is to see (the status bar): `where` names its kind (the page keeps one of each, and drops it on
 /// `problem-gone`), `message` is what is shown (the page puts it in its language). No paths: web clients get it too.
+/// Told with [`Standing`] (or by [`crate::fs::Found`], for kept files), so that a page that starts or comes back
+/// later gets those still standing.
 #[derive(Clone, Debug, Serialize)]
 pub struct Problem {
     pub r#where: String,
@@ -178,7 +258,7 @@ pub fn emit_meter(app: &AppHandle, v: MeterView) {
     if web {
         *hub.pending.lock() = Some(v.clone());
     }
-    let u = hub.window.lock().pack(v);
+    let u = Update::of(hub.window.lock().pack(v));
     let _ = app.emit_to(MAIN_WINDOW, "meter", u);
 }
 
@@ -230,11 +310,7 @@ pub fn meter_wanted() -> bool {
 /// for `window_closed`.
 pub fn window_opened(app: &AppHandle) -> u64 {
     if let Some(hub) = app.try_state::<Hub>() {
-        let mut f = hub.window.lock();
-        *f = Feed {
-            seq: f.seq,
-            ..Feed::default()
-        };
+        hub.window.lock().start_over();
     }
     WINDOW.opened()
 }
@@ -270,87 +346,11 @@ async fn tick(app: AppHandle) {
         let Some(v) = hub.pending.lock().take() else {
             continue;
         };
-        let u = hub.web.lock().pack(v);
+        let u = Update::of(hub.web.lock().pack(v));
         if let Ok(json) = serde_json::to_string(&u) {
             let _ = hub.tx.send(Arc::new(("meter".to_string(), json)));
         }
     }
-}
-
-/// Damage and (hits, critical hits) per point.
-type Lines = (Vec<u64>, Vec<(u32, u32)>);
-
-/// One stream of meter updates (to the window, or to web clients). The first of a fight or of a
-/// chart resolution goes whole, and every `FULL_EVERY`th; the rest carry the end of the timelines.
-/// What a tail leaves out must be as in the update before: whatever changed before the tail goes whole.
-/// src/lib/__tests__/replay.test.ts has a copy of it (to play recorded views through): change both.
-#[derive(Default)]
-struct Feed {
-    /// Fight and chart resolution of the last update.
-    of: Option<(u32, f64)>,
-    sent: u32,
-    /// Number of the last update.
-    seq: u64,
-    /// The timelines of the last update, and of its actors that had one (with their skill uses).
-    lines: Lines,
-    actors: HashMap<u64, Sent>,
-}
-
-/// An actor as the last update had it.
-type Sent = (Lines, Vec<(f64, u32)>);
-
-impl Feed {
-    /// `v` as the next update of the stream.
-    fn pack(&mut self, mut v: MeterView) -> Update {
-        // From the last `TAIL_SECS`, and never past the last point of the update before: hits land on
-        // that point and the ones after it, so a receiver that has the update before misses nothing.
-        let from = tail_start(&v).min(self.lines.0.len().saturating_sub(1));
-        let whole = self.of != Some((v.id, v.step))
-            || self.sent % FULL_EVERY == 0
-            // Changed before the tail (who is on our side can change after the fact).
-            || !kept(&self.lines.0, &v.timeline, from)
-            || !kept(&self.lines.1, &v.hit_timeline, from);
-        let tail_from = (!whole).then_some(from);
-        self.of = Some((v.id, v.step));
-        self.sent = if whole { 1 } else { self.sent.wrapping_add(1) };
-        self.seq += 1;
-        self.lines = (v.timeline.clone(), v.hit_timeline.clone());
-        let before = std::mem::replace(
-            &mut self.actors,
-            v.actors
-                .iter()
-                .filter(|a| !a.timeline.is_empty())
-                .map(|a| {
-                    (
-                        a.id,
-                        (
-                            (a.timeline.clone(), a.hit_timeline.clone()),
-                            a.casts.clone(),
-                        ),
-                    )
-                })
-                .collect(),
-        );
-        let whole_actors = tail_from.map(|from| cut(&mut v, from, &before));
-        Update {
-            view: v,
-            tail_from,
-            whole_actors,
-            seq: Some(self.seq),
-            stream: stream_id(),
-        }
-    }
-}
-
-/// Whether `new`, cut at `from`, joins onto `old` to make itself: it only grew, and before `from` it
-/// is `old` followed by empty points.
-fn kept<T: PartialEq + Default>(old: &[T], new: &[T], from: usize) -> bool {
-    let n = old.len().min(from);
-    new.len() >= old.len()
-        && new[..n] == old[..n]
-        && new[n..from.min(new.len())]
-            .iter()
-            .all(|x| *x == T::default())
 }
 
 /// Which stream a whole view fetched by command is for.
@@ -373,8 +373,8 @@ pub fn whole(
         .then(|| app.try_state::<Hub>())
         .flatten()
         .map(|hub| match stream {
-            Stream::Window => hub.window.lock().seq,
-            Stream::Web => hub.web.lock().seq,
+            Stream::Window => hub.window.lock().seq(),
+            Stream::Web => hub.web.lock().seq(),
         });
     Update {
         view: view(),
@@ -420,40 +420,17 @@ pub struct Update {
     stream: u32,
 }
 
-/// First point of the last `TAIL_SECS` of the timelines.
-fn tail_start(v: &MeterView) -> usize {
-    v.timeline
-        .len()
-        .saturating_sub((TAIL_SECS / v.step.max(0.01)).ceil() as usize)
-}
-
-/// Keep only the timelines from point `from` on (and the skill uses from then), but whole those of
-/// actors without a timeline, and of those whose timeline or skill uses before the cut are not the
-/// ones in `before` (the update before's); returns the actors kept whole.
-fn cut(v: &mut MeterView, from: usize, before: &HashMap<u64, Sent>) -> Vec<u64> {
-    let at = from as f64 * v.step;
-    fn keep<T>(a: &mut Vec<T>, from: usize) {
-        a.drain(..from.min(a.len()));
-    }
-    keep(&mut v.timeline, from);
-    keep(&mut v.hit_timeline, from);
-    let mut whole = vec![];
-    for a in v.actors.iter_mut() {
-        let early = |c: &&(f64, u32)| c.0 < at;
-        let joins = before.get(&a.id).is_some_and(|((tl, hits), casts)| {
-            kept(tl, &a.timeline, from)
-                && kept(hits, &a.hit_timeline, from)
-                && casts.iter().filter(early).eq(a.casts.iter().filter(early))
-        });
-        if a.timeline.is_empty() || !joins {
-            whole.push(a.id);
-            continue;
+impl Update {
+    /// An update of this run's stream.
+    fn of(p: Packed) -> Update {
+        Update {
+            view: p.view,
+            tail_from: p.tail_from,
+            whole_actors: p.whole_actors,
+            seq: Some(p.seq),
+            stream: stream_id(),
         }
-        keep(&mut a.timeline, from);
-        keep(&mut a.hit_timeline, from);
-        a.casts.retain(|c| c.0 >= at);
     }
-    whole
 }
 
 /// A new random access key.
@@ -1270,6 +1247,132 @@ mod tests {
         .unwrap()
     }
 
+    /// What a test `Standing` sent, in order, as `(event, where)`.
+    type Sent = Arc<Mutex<Vec<(String, String)>>>;
+
+    /// A `Standing` whose `problem` and `problem-gone` are kept ([`Sent`]).
+    fn standing() -> (Standing, Sent) {
+        let s = Standing::default();
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let to = sent.clone();
+        s.send_to(move |name, v| {
+            let kind = match &v {
+                serde_json::Value::String(k) => k.clone(),
+                v => v["where"].as_str().unwrap_or_default().to_string(),
+            };
+            to.lock().push((name.to_string(), kind));
+        });
+        (s, sent)
+    }
+
+    fn told(w: &str, m: &str) -> Problem {
+        Problem {
+            r#where: w.into(),
+            message: Msg::text(m),
+        }
+    }
+
+    fn kinds(list: Vec<Problem>) -> Vec<(String, String)> {
+        list.into_iter()
+            .map(|p| (p.r#where, Problem::kind(&p.message)))
+            .collect()
+    }
+
+    fn sent(of: &Mutex<Vec<(String, String)>>) -> Vec<(String, String)> {
+        std::mem::take(&mut *of.lock())
+    }
+
+    fn ev(name: &str, kind: &str) -> (String, String) {
+        (name.into(), kind.into())
+    }
+
+    #[test]
+    fn a_problem_told_is_sent_and_kept_once_of_each_kind_until_over() {
+        let (s, out) = standing();
+        let none = crate::fs::Found::default();
+        s.tell(told("startLive", "no driver"));
+        s.tell(told("diskFull", "full"));
+        // Told again: sent again, and kept once (the newest).
+        s.tell(told("startLive", "no adapter"));
+        assert_eq!(
+            sent(&out),
+            [
+                ev("problem", "startLive"),
+                ev("problem", "diskFull"),
+                ev("problem", "startLive")
+            ]
+        );
+        assert_eq!(
+            kinds(s.with_found(&none)),
+            [
+                ("diskFull".into(), "full".into()),
+                ("startLive".into(), "no adapter".into())
+            ]
+        );
+        s.over("startLive");
+        assert_eq!(sent(&out), [ev("problem-gone", "startLive")]);
+        // Not standing (any more): nothing is sent.
+        s.over("startLive");
+        s.over("neverTold");
+        assert_eq!(sent(&out), []);
+        assert_eq!(kinds(s.with_found(&none)).len(), 1);
+    }
+
+    /// Told before anything listens (no page yet): kept all the same, for the pages that ask once they start.
+    #[test]
+    fn a_problem_told_before_the_pages_listen_is_kept() {
+        let s = Standing::default();
+        s.tell(told("startLive", "no driver"));
+        assert_eq!(
+            kinds(s.with_found(&crate::fs::Found::default())),
+            [("startLive".into(), "no driver".into())]
+        );
+    }
+
+    /// One source's problem (progress.json's): told as its key, the one before over when another comes or none.
+    #[test]
+    fn a_change_of_one_sources_problem_ends_the_one_before() {
+        let (s, out) = standing();
+        let (unreadable, unwritable) = (
+            Msg::key("err.progress.unreadable"),
+            Msg::key("err.progress.unwritable"),
+        );
+        let (first, second) = (Problem::kind(&unreadable), Problem::kind(&unwritable));
+        s.change(None, Some(&unreadable));
+        assert_eq!(sent(&out), [ev("problem", &first)]);
+        // The same again: told again, not ended.
+        s.change(Some(&unreadable), Some(&unreadable));
+        assert_eq!(sent(&out), [ev("problem", &first)]);
+        s.change(Some(&unreadable), Some(&unwritable));
+        assert_eq!(
+            sent(&out),
+            [ev("problem-gone", &first), ev("problem", &second)]
+        );
+        s.change(Some(&unwritable), None);
+        assert_eq!(sent(&out), [ev("problem-gone", &second)]);
+        s.change(None, None);
+        assert_eq!(sent(&out), []);
+        assert!(s.with_found(&crate::fs::Found::default()).is_empty());
+    }
+
+    /// What a page that starts or comes back is given: the kept files found not to read, and those told and not over.
+    #[test]
+    fn the_problems_standing_are_the_kept_files_found_and_those_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        std::fs::write(&path, b"{damaged").unwrap();
+        let found = crate::fs::Found::default();
+        let _ = crate::fs::load_json::<serde_json::Value>("config", &path, &found);
+        let s = Standing::default();
+        s.tell(told("startLive", "no driver"));
+        let wheres: Vec<_> = s
+            .with_found(&found)
+            .into_iter()
+            .map(|p| p.r#where)
+            .collect();
+        assert_eq!(wheres, ["kept:config.json", "startLive"]);
+    }
+
     #[test]
     fn a_key_must_match_whole_and_an_empty_one_matches_nothing() {
         assert!(same_key("abc", "abc"));
@@ -1417,196 +1520,6 @@ mod tests {
         assert!(w.is_open());
         w.closed(third);
         assert!(!w.is_open());
-    }
-
-    #[test]
-    fn whole_views_start_a_fight_and_a_resolution_and_come_every_full_every() {
-        let mut f = Feed::default();
-        let whole = |u: &Update| u.tail_from.is_none();
-        assert!(whole(&f.pack(view(1, 0.5, 10))));
-        for _ in 1..FULL_EVERY {
-            assert!(!whole(&f.pack(view(1, 0.5, 10))));
-        }
-        assert!(whole(&f.pack(view(1, 0.5, 10))));
-        assert!(!whole(&f.pack(view(1, 0.5, 10))));
-        assert!(whole(&f.pack(view(2, 0.5, 10))), "a new fight");
-        assert!(!whole(&f.pack(view(2, 0.5, 10))));
-        assert!(whole(&f.pack(view(2, 0.1, 10))), "a new chart resolution");
-    }
-
-    #[test]
-    fn updates_are_numbered() {
-        let mut f = Feed::default();
-        let seqs: Vec<u64> = (0..3)
-            .map(|_| f.pack(view(1, 0.5, 10)).seq.unwrap())
-            .collect();
-        assert_eq!(seqs, vec![1, 2, 3]);
-        let json = serde_json::to_value(f.pack(view(1, 0.5, 10))).unwrap();
-        assert_eq!(json["seq"], 4);
-        assert_eq!(json["tailFrom"], 4);
-        let mut g = Feed::default();
-        let json = serde_json::to_value(g.pack(view(1, 0.5, 10))).unwrap();
-        assert!(
-            json.get("tailFrom").is_none(),
-            "a whole view has no tailFrom"
-        );
-    }
-
-    #[test]
-    fn a_tail_keeps_the_last_tail_secs() {
-        let mut f = Feed::default();
-        f.pack(view(1, 0.5, 10));
-        // 0.5 s a point: the last 6 of 10 points, from point 4 (2.0 s) on.
-        let u = f.pack(view(1, 0.5, 10));
-        assert_eq!(u.tail_from, Some(4));
-        assert_eq!(u.view.timeline, vec![5, 6, 7, 8, 9, 10]);
-        assert_eq!(u.view.hit_timeline.len(), 6);
-        let a = &u.view.actors[0];
-        assert_eq!(a.timeline, vec![5, 6, 7, 8, 9, 10]);
-        assert_eq!(a.hit_timeline.len(), 6);
-        assert_eq!(a.casts, vec![(2.0, 3), (4.5, 4)]);
-    }
-
-    #[test]
-    fn a_tail_reaches_back_to_the_last_point_of_the_update_before() {
-        let mut f = Feed::default();
-        f.pack(view(1, 0.5, 10));
-        // 20 points later: the last 6 would start at 24, but the update before ended at point 9.
-        let u = f.pack(view(1, 0.5, 30));
-        assert_eq!(u.tail_from, Some(9));
-        assert_eq!(u.view.timeline.len(), 21);
-    }
-
-    #[test]
-    fn a_tail_of_a_short_fight_is_all_of_it() {
-        let mut f = Feed::default();
-        f.pack(view(1, 1.0, 2));
-        let u = f.pack(view(1, 1.0, 2));
-        assert_eq!(u.tail_from, Some(0));
-        assert_eq!(u.view.timeline, vec![1, 2]);
-        assert_eq!(u.view.actors[0].casts.len(), 4);
-    }
-
-    #[test]
-    fn actors_without_a_timeline_in_the_update_before_go_whole() {
-        let mut f = Feed::default();
-        let mut first = view(1, 0.5, 10);
-        first.actors[0].timeline.clear();
-        f.pack(first);
-        let mut v = view(1, 0.5, 10);
-        let mut new = v.actors[0].clone();
-        new.id = 8;
-        v.actors.push(new);
-        let u = f.pack(v);
-        assert_eq!(u.tail_from, Some(4));
-        // Actor 7 had none before (left out of those with timelines); actor 8 is new.
-        for a in &u.view.actors {
-            assert_eq!(a.timeline.len(), 10, "actor {}", a.id);
-            assert_eq!(a.casts.len(), 4, "actor {}", a.id);
-        }
-        // The update after that cuts both.
-        let mut v = view(1, 0.5, 10);
-        let mut new = v.actors[0].clone();
-        new.id = 8;
-        v.actors.push(new);
-        assert!(f.pack(v).view.actors.iter().all(|a| a.timeline.len() == 6));
-    }
-    fn whole_ids(u: &Update) -> Vec<u64> {
-        u.whole_actors.clone().unwrap_or_default()
-    }
-
-    #[test]
-    fn an_actor_that_drops_out_and_comes_back_goes_whole_both_times() {
-        let mut f = Feed::default();
-        f.pack(view(1, 0.5, 10));
-        // Left out of those with timelines: sent whole, empty.
-        let mut out = view(1, 0.5, 10);
-        out.actors[0].timeline.clear();
-        out.actors[0].casts.clear();
-        let u = f.pack(out);
-        assert_eq!(u.tail_from, Some(4));
-        assert_eq!(whole_ids(&u), vec![7]);
-        assert!(u.view.actors[0].timeline.is_empty());
-        // Back again: whole, as the receiver no longer has it.
-        let u = f.pack(view(1, 0.5, 12));
-        assert_eq!(whole_ids(&u), vec![7]);
-        assert_eq!(u.view.actors[0].timeline.len(), 12);
-        // Then cut again.
-        let u = f.pack(view(1, 0.5, 12));
-        assert!(whole_ids(&u).is_empty());
-        assert_eq!(u.view.actors[0].timeline.len(), 6);
-    }
-
-    #[test]
-    fn a_change_before_the_tail_sends_the_view_whole() {
-        let mut f = Feed::default();
-        f.pack(view(1, 0.5, 10));
-        // Shorter than before.
-        assert!(f.pack(view(1, 0.5, 8)).tail_from.is_none());
-        assert!(f.pack(view(1, 0.5, 8)).tail_from.is_some());
-        // An early point changed.
-        let mut v = view(1, 0.5, 8);
-        v.timeline[1] = 0;
-        assert!(f.pack(v).tail_from.is_none());
-        // Its hits.
-        let mut v = view(1, 0.5, 8);
-        v.timeline[1] = 0;
-        f.pack(v.clone());
-        v.hit_timeline[0] = (0, 0);
-        assert!(f.pack(v).tail_from.is_none());
-    }
-
-    #[test]
-    fn an_actor_changed_before_the_tail_goes_whole() {
-        let mut f = Feed::default();
-        f.pack(view(1, 0.5, 10));
-        let mut v = view(1, 0.5, 10);
-        v.actors[0].timeline[0] = 99;
-        let u = f.pack(v);
-        assert_eq!(u.tail_from, Some(4));
-        assert_eq!(whole_ids(&u), vec![7]);
-        assert_eq!(u.view.actors[0].timeline.len(), 10);
-    }
-
-    #[test]
-    fn an_actor_whose_skill_uses_before_the_tail_changed_goes_whole() {
-        let mut f = Feed::default();
-        f.pack(view(1, 0.5, 10));
-        // A use recorded late, before the cut (at 2.0 s).
-        let mut v = view(1, 0.5, 10);
-        v.actors[0].casts.insert(1, (1.0, 9));
-        let u = f.pack(v);
-        assert_eq!(whole_ids(&u), vec![7]);
-        assert_eq!(u.view.actors[0].casts.len(), 5);
-        // Uses from the cut on only travel with the tail.
-        let mut v = view(1, 0.5, 10);
-        v.actors[0].casts.insert(1, (1.0, 9));
-        v.actors[0].casts.push((4.8, 5));
-        let u = f.pack(v);
-        assert!(whole_ids(&u).is_empty());
-        assert_eq!(u.view.actors[0].casts, vec![(2.0, 3), (4.5, 4), (4.8, 5)]);
-    }
-
-    #[test]
-    fn an_actor_that_stopped_short_of_the_tail_is_cut() {
-        let mut f = Feed::default();
-        let mut v = view(1, 0.5, 10);
-        v.actors[0].timeline.truncate(3);
-        v.actors[0].hit_timeline.truncate(3);
-        f.pack(v.clone());
-        let u = f.pack(v);
-        assert!(whole_ids(&u).is_empty());
-        assert!(u.view.actors[0].timeline.is_empty());
-        // Hits again later, after empty points: still a tail.
-        let mut v = view(1, 0.5, 12);
-        for i in 3..11 {
-            v.actors[0].timeline[i] = 0;
-            v.actors[0].hit_timeline[i] = (0, 0);
-        }
-        let u = f.pack(v);
-        assert!(whole_ids(&u).is_empty());
-        // From point 6 on.
-        assert_eq!(u.view.actors[0].timeline, vec![0, 0, 0, 0, 0, 12]);
     }
 
     #[test]

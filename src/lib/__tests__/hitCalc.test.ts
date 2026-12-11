@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { gapText, rollPct, triggerName, withinRoll } from '@/lib/hitCalc'
-import { t } from '@/lib/i18n'
+import { t, type Key } from '@/lib/i18n'
+import type { CalcNote } from '@/types'
 
 describe('triggerName', () => {
   it('names the skill when it differs from the effect', () => {
@@ -49,5 +50,24 @@ describe('a hit calc gap in words', () => {
     expect(g).toContain('5')
     expect(g).not.toContain('{g}')
     expect(gapText({ kind: 'note', note: 'killingHitCappedByHp' })).toBe(t('analysis.noteKillingHitCappedByHp'))
+  })
+
+  it('words each core note as its own', () => {
+    const notes: [CalcNote, Key][] = [
+      ['factorSourceUnknown', 'analysis.noteFactorSourceUnknown'],
+      ['coefFromExplosion', 'analysis.noteCoefFromExplosion'],
+      ['enhanceFromBaseSkill', 'analysis.noteEnhanceFromBaseSkill'],
+      ['seasonModuleRateUnread', 'analysis.noteSeasonModuleRateUnread'],
+      ['basicAttackStagesShareId', 'analysis.noteBasicAttackStagesShareId'],
+      ['killingHitCappedByHp', 'analysis.noteKillingHitCappedByHp'],
+      ['unknown', 'analysis.noteUnknown'],
+    ]
+    const texts = notes.map(([note, key]) => {
+      const text = gapText({ kind: 'note', note })
+      expect(text, note).toBe(t(key))
+      expect(text, note).not.toBe(key)
+      return text
+    })
+    expect(new Set(texts).size).toBe(notes.length)
   })
 })

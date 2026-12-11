@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // One row of the quest log, for a quest or a part-time job alike, laid out like the game's quest cards: its giver's
 // portrait at the left; the title, who gives it and the small labels (its kind, or a job's difficulty and what it is
-// about) in the middle, with what it asks and how far it is under them; and at the right where it is (not accepted, in
+// about) in the middle, with what it asks and how far it is (an estimate) under them; and at the right where it is (not accepted, in
 // progress, ready, done: on every row) with the time it has left. A job tells no progress: it has no bar.
 import Icon from '@/components/Icon.vue'
 import GameIcon from '@/components/barter/GameIcon.vue'
@@ -60,6 +60,20 @@ const LOOK: Record<QuestPhase, string> = {
       </div>
       <div flex items-baseline gap-2>
         <p v-if="row.sub" class="hint" flex-1 min-w-0 text-xs break-words>{{ row.sub }}</p>
+        <!-- How far a job is: an estimate (the game sends none), said so on the number and in its tip. -->
+        <span
+          v-if="row.far"
+          shrink-0
+          text-xs
+          text-muted
+          tabular-nums
+          underline
+          decoration-dotted
+          cursor-help
+          :title="t('quests.distanceTip')"
+          data-distance
+          >{{ row.far }}</span
+        >
         <span
           v-if="row.deadline"
           ml-auto

@@ -15,6 +15,7 @@ use crate::game::{
     ArbeitKind, BarterCycle, BarterProduct, BarterScope, BarterShop, DimensionHoleLimits,
     GameNames, GearEffect, GearEffectKind, ItemLabel, MissionEntry, PartTimeLevel, PlaceBook,
     PlaceSpot, RaidGroupInfo, RaidInfo, RaidRotation, Rarity, Recipe, RecipeIngredient, Socketable,
+    Standing,
 };
 use crate::map::{MapView, Mate, Prop, PropKind, Spot};
 use crate::notify::{
@@ -149,6 +150,7 @@ fn generate() -> String {
         PartTimeLevel,
         PlaceSpot,
         PlaceBook,
+        Standing,
         BarterShop,
         BarterCycle,
         BarterScope,
@@ -269,6 +271,19 @@ fn generate() -> String {
         "DEFAULT_CONFIG",
         ": Config",
         serde_json::to_string_pretty(&AppConfig::default()).unwrap(),
+    );
+    value(
+        "The settings whose change starts capture again when saved (`config::Setting::restarts_capture`).",
+        "RESTARTS_CAPTURE",
+        ": readonly (keyof Config)[]",
+        serde_json::to_string(
+            &crate::config::SETTINGS
+                .iter()
+                .filter(|s| s.restarts_capture)
+                .map(|s| s.key)
+                .collect::<Vec<_>>(),
+        )
+        .unwrap(),
     );
     value(
         "Display preferences until the app has some (`units` aside: until chosen, the UI follows the language's).",

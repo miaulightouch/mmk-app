@@ -1,7 +1,9 @@
 //! Dev builds (the `dev` feature): playing a recording in place of capturing, and a data folder of their own.
 #[cfg(feature = "dev")]
 use crate::msg::Msg;
-use crate::{App, begin, log};
+#[cfg(feature = "dev")]
+use crate::restart_capture;
+use crate::{App, log};
 #[cfg(feature = "dev")]
 use parking_lot::Mutex;
 #[cfg(feature = "dev")]
@@ -72,8 +74,8 @@ pub(crate) async fn dev_replay(
         .map(|p| (PathBuf::from(p), speed.unwrap_or(1.0)));
     let a = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        a.state::<App>().engine.stop();
-        begin(&a)
+        // Another source: started again even if a start running now starts the one before.
+        restart_capture(&a)
     })
     .await
     .map_err(Msg::text)?

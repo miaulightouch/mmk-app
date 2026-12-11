@@ -109,12 +109,24 @@ test('a capture problem is shown in the bar, with its reason', async ({ page }) 
 // of them reached the page, and they are still shown.
 test('a kept file found not to read before the window opened is shown in the bar', async ({ page }) => {
   await page.addInitScript(() => {
-    ;(window as unknown as { __fixtureKept: unknown[] }).__fixtureKept = [
+    ;(window as unknown as { __fixtureProblems: unknown[] }).__fixtureProblems = [
       { where: 'kept:config.json', message: { key: 'err.kept.setAside', params: { file: 'config.json', aside: 'config.json.bad' } } },
     ]
   })
   await open(page, { fights: [BOSS] })
   await expect(page.locator('[data-problem]')).toContainText(L('err.kept.setAside', { file: 'config.json', aside: 'config.json.bad' }))
+})
+
+// The same for a problem the backend told and that is not over (here: progress.json not written): asked for with the
+// kept files when the window starts (it may have been closed to the tray meanwhile).
+test('a problem told before the window opened, and not over, is shown in the bar', async ({ page }) => {
+  await page.addInitScript(() => {
+    ;(window as unknown as { __fixtureProblems: unknown[] }).__fixtureProblems = [
+      { where: 'err.progress.unwritable', message: { key: 'err.progress.unwritable' } },
+    ]
+  })
+  await open(page, { fights: [BOSS] })
+  await expect(page.locator('[data-problem]')).toContainText(L('err.progress.unwritable'))
 })
 
 test('kinds of message moved by a game update are shown in the bar, with how many', async ({ page }) => {

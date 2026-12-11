@@ -371,6 +371,7 @@ export type CalcNote =
   | 'seasonModuleRateUnread'
   | 'basicAttackStagesShareId'
   | 'killingHitCappedByHp'
+  | 'unknown'
 
 export type CalcStep = {
   kind: StepKind
@@ -1425,6 +1426,10 @@ export type PlaceSpot = {
   zone: number
   x: number
   y: number
+  /**
+   * A moon gate, not a person: a job's place in another zone is counted through them (`quests.ts`).
+   */
+  gate: boolean
 }
 
 /**
@@ -1435,8 +1440,13 @@ export type PlaceBook = {
   /**
    * Our own place (none until the zone tells it).
    */
-  at: PlaceSpot | null
+  at: Standing | null
 }
+
+/**
+ * Where our own character stands: the zone's key and the metres on its plane.
+ */
+export type Standing = { zone: number; x: number; y: number }
 
 /**
  * One NPC's barter shop.
@@ -2229,8 +2239,10 @@ export type ArbeitRow = {
    */
   place: string
   /**
-   * The place it is at, by the name places are kept by (`PlaceBook.spots`): the moon gate its title names (where a
-   * scouting job sends you), else its giver's internal name.
+   * The place the job board counts its distance to, by the name places are kept by (`PlaceBook.spots`): its giver's
+   * internal name (a scouting job's too, not the moon gate its title names: its 305 m on 12-09 fit only its giver).
+   * Empty for a job of given weekdays: the board counts those to where it is done (Lassar's on 12-10: 90 m to the
+   * dungeon's entrance, 40 m to her), which no table gives.
    */
   spot: string
   /**
@@ -2700,7 +2712,7 @@ export type Command =
   | 'game_names'
   | 'place_spots'
   | 'icons_ready'
-  | 'kept_problems'
+  | 'problems'
   | 'dye_unknown_icons'
   | 'progress'
   | 'progress_now'
@@ -2863,6 +2875,9 @@ export const DEFAULT_CONFIG: Config = {
     },
   },
 }
+
+/** The settings whose change starts capture again when saved (`config::Setting::restarts_capture`). */
+export const RESTARTS_CAPTURE: readonly (keyof Config)[] = ['device', 'deviceManual', 'port']
 
 /** Display preferences until the app has some (`units` aside: until chosen, the UI follows the language's). */
 export const DEFAULT_PREFS: Prefs = {

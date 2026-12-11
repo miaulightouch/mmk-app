@@ -2,6 +2,106 @@
 
 use std::path::Path;
 
+/// A mutex under which no file is read or written (E21): what is kept is taken under it, and the disk is reached after
+/// it is let go. Tests hold to it: in a test build each thread counts the `Lock`s it holds, and reaching the disk
+/// through this module ([`write_atomic`], [`read_file`], [`read_dir`], [`modified`], [`remove`], [`Writer::write`]:
+/// [`no_lock_held`]) panics while it holds one. A call made straight to `std::fs` is not counted: code that keeps
+/// files under a `Lock` reaches them through this module, or calls [`no_lock_held`] itself where it cannot (the
+/// `.part` files history appends to).
+#[derive(Default)]
+pub struct Lock<T>(parking_lot::Mutex<T>);
+
+pub struct LockGuard<'a, T>(parking_lot::MutexGuard<'a, T>);
+
+#[cfg(test)]
+thread_local! {
+    static HELD: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// One more `Lock` (`by` 1) or one fewer (`by` -1) held by this thread; counted in tests only.
+#[cfg_attr(not(test), allow(unused_variables))]
+fn held(by: i32) {
+    #[cfg(test)]
+    HELD.with(|h| h.set(h.get().checked_add_signed(by).expect("Lock count")));
+}
+
+/// The disk is about to be reached for `path`: in a test, a panic if this thread holds a [`Lock`].
+#[cfg_attr(not(test), allow(unused_variables))]
+pub fn no_lock_held(path: &Path) {
+    #[cfg(test)]
+    HELD.with(|h| {
+        assert!(
+            h.get() == 0,
+            "{}: reached with {} lock(s) held (E21)",
+            path.display(),
+            h.get()
+        )
+    });
+}
+
+impl<T> Lock<T> {
+    pub const fn new(v: T) -> Self {
+        Self(parking_lot::Mutex::new(v))
+    }
+
+    pub fn lock(&self) -> LockGuard<'_, T> {
+        let g = self.0.lock();
+        held(1);
+        LockGuard(g)
+    }
+}
+
+impl<T> LockGuard<'_, T> {
+    /// Run `f` with the lock let go for its time (as `MutexGuard::unlocked`).
+    pub fn unlocked<U>(g: &mut Self, f: impl FnOnce() -> U) -> U {
+        /// Counts the lock as held again when `f` is done, also when it panics (it is taken again then too).
+        struct Again;
+        impl Drop for Again {
+            fn drop(&mut self) {
+                held(1);
+            }
+        }
+        held(-1);
+        let _again = Again;
+        parking_lot::MutexGuard::unlocked(&mut g.0, f)
+    }
+
+    /// Wait on `c` (as `Condvar::wait`); the lock is let go meanwhile, and nothing else runs on this thread. In a
+    /// test a wait longer than [`TEST_WAIT`] panics: a caller left waiting fails the test rather than holding it up.
+    pub fn wait(g: &mut Self, c: &parking_lot::Condvar) {
+        #[cfg(not(test))]
+        c.wait(&mut g.0);
+        #[cfg(test)]
+        assert!(
+            !c.wait_for(&mut g.0, TEST_WAIT).timed_out(),
+            "waited {TEST_WAIT:?} under a Lock"
+        );
+    }
+}
+
+/// The longest a test waits under a [`Lock`].
+#[cfg(test)]
+const TEST_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+impl<T> Drop for LockGuard<'_, T> {
+    fn drop(&mut self) {
+        held(-1);
+    }
+}
+
+impl<T> std::ops::Deref for LockGuard<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T> std::ops::DerefMut for LockGuard<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.0
+    }
+}
+
 /// Write `data` to `path` through a temporary file beside it, so a write cut short leaves the file as it was and it
 /// is never seen half written. The temporary file's name is new each time (`.<name>.<random>.tmp`), so two writers of
 /// the same file (a setting saved from the window and from a viewer at once) never write into one temporary file:
@@ -9,6 +109,7 @@ use std::path::Path;
 /// so a power cut right after does not leave an empty file in its place.
 pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
+    no_lock_held(path);
     let dir = match path.parent().filter(|d| !d.as_os_str().is_empty()) {
         Some(d) => d,
         None => Path::new("."),
@@ -30,7 +131,9 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     // open handles that allow deletion do not stop. Kept first: on Windows it was made with the temporary attribute,
     // which would go with it (tempfile's persist clears it the same way).
     let tmp = tmp.into_temp_path().keep().map_err(|e| e.error)?;
-    std::fs::rename(&tmp, path).inspect_err(|_| remove("write", &tmp, false))
+    std::fs::rename(&tmp, path).inspect_err(|_| {
+        remove("write", &tmp, false);
+    })
 }
 
 /// `r`'s value; its error, if any, logged with `path` (`what` says whose file it is). For a write whose failure the
@@ -54,6 +157,7 @@ pub fn found<T>(what: &str, path: &Path, r: std::io::Result<T>) -> Option<T> {
 /// told a file it can read is unreadable. A file still refused after that is reported as refused.
 pub fn read_file(path: impl AsRef<Path>) -> std::io::Result<Vec<u8>> {
     let path = path.as_ref();
+    no_lock_held(path);
     let mut tries = 0;
     loop {
         match std::fs::read(path) {
@@ -78,11 +182,13 @@ pub fn read(what: &str, path: &Path) -> Option<Vec<u8>> {
 
 /// The entries of the folder `dir`, if it can be listed (see [`found`]).
 pub fn read_dir(what: &str, dir: &Path) -> Option<std::fs::ReadDir> {
+    no_lock_held(dir);
     found(what, dir, std::fs::read_dir(dir))
 }
 
 /// When the file at `path` was last written, if that can be read (see [`found`]).
 pub fn modified(what: &str, path: &Path) -> Option<std::time::SystemTime> {
+    no_lock_held(path);
     found(
         what,
         path,
@@ -91,14 +197,18 @@ pub fn modified(what: &str, path: &Path) -> Option<std::time::SystemTime> {
 }
 
 /// Remove the file (or the empty folder: `dir`) at `path`, a failure logged as [`logged`] does, but one that is
-/// already gone is not a failure: something left behind is told, nothing else.
-pub fn remove(what: &str, path: &Path, dir: bool) {
+/// already gone is not a failure: something left behind is told, nothing else. Whether it is gone.
+pub fn remove(what: &str, path: &Path, dir: bool) -> bool {
+    no_lock_held(path);
     let r = if dir {
         std::fs::remove_dir(path)
     } else {
         std::fs::remove_file(path)
     };
-    found(what, path, r);
+    match r {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+        r => logged(what, path, r).is_some(),
+    }
 }
 
 /// One file's writes, each told how it went, without a lock held while the disk is written (E21): a write hands in
@@ -108,8 +218,11 @@ pub fn remove(what: &str, path: &Path, dir: bool) {
 pub struct Writer {
     path: std::path::PathBuf,
     tickets: std::sync::atomic::AtomicU64,
-    state: parking_lot::Mutex<WriterState>,
+    state: Lock<WriterState>,
     done: parking_lot::Condvar,
+    /// Run just before each write reaches the disk (tests hold a write there).
+    #[cfg(test)]
+    before_disk: parking_lot::Mutex<Option<Box<dyn FnMut() + Send>>>,
 }
 
 struct WriterState {
@@ -132,7 +245,7 @@ impl Writer {
         Self {
             path,
             tickets: std::sync::atomic::AtomicU64::new(0),
-            state: parking_lot::Mutex::new(WriterState {
+            state: Lock::new(WriterState {
                 waiting: None,
                 newest: 0,
                 writing: false,
@@ -140,6 +253,8 @@ impl Writer {
                 last: Ok(()),
             }),
             done: parking_lot::Condvar::new(),
+            #[cfg(test)]
+            before_disk: parking_lot::Mutex::default(),
         }
     }
 
@@ -157,21 +272,47 @@ impl Writer {
     /// Write `data`, numbered `n`, unless a later content is written first; returns how the write that left `data`
     /// or a later content on disk went.
     pub fn write(&self, n: u64, data: Vec<u8>) -> std::io::Result<()> {
+        // The caller may be the one that writes.
+        no_lock_held(&self.path);
         let mut s = self.state.lock();
         if n > s.newest {
             s.newest = n;
             s.waiting = Some((n, data));
         }
-        if s.writing {
-            while s.written < n {
-                self.done.wait(&mut s);
+        // Until `n` or a later content is written: written here when no caller is writing (also when the one that
+        // was stopped on a panic, leaving what was handed in after), waited for otherwise.
+        while s.written < n {
+            if s.writing {
+                LockGuard::wait(&mut s, &self.done);
+                continue;
             }
-        } else {
             s.writing = true;
             while let Some((m, b)) = s.waiting.take() {
-                let r = parking_lot::MutexGuard::unlocked(&mut s, || write_atomic(&self.path, &b));
+                let r = LockGuard::unlocked(&mut s, || {
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        #[cfg(test)]
+                        if let Some(f) = self.before_disk.lock().as_mut() {
+                            f();
+                        }
+                        write_atomic(&self.path, &b)
+                    }))
+                });
                 s.written = m;
-                s.last = r.map_err(|e| (e.kind(), e.to_string()));
+                match r {
+                    Ok(r) => s.last = r.map_err(|e| (e.kind(), e.to_string())),
+                    Err(panic) => {
+                        // Not left writing for good: those waiting are told the write failed, or one of them writes
+                        // what was handed in after.
+                        s.last = Err((
+                            std::io::ErrorKind::Other,
+                            "the write stopped on a panic".into(),
+                        ));
+                        s.writing = false;
+                        self.done.notify_all();
+                        drop(s);
+                        std::panic::resume_unwind(panic);
+                    }
+                }
                 self.done.notify_all();
             }
             s.writing = false;
@@ -223,7 +364,7 @@ impl<T> Kept<T> {
 
 /// Kept files found not to read (set aside) or not to open since MMK started, one entry per file name, for the status
 /// bar. Made once at start and handed to whatever reads kept files ([`load_with`]); most are read before any page
-/// listens, so a page asks for them when it starts ([`Found::told`], the `kept_problems` command) as well as hearing
+/// listens, so a page asks for them when it starts ([`Found::told`], the `problems` command) as well as hearing
 /// those found once the app is up ([`Found::listen`]: `problem` events).
 #[derive(Default)]
 pub struct Found {
@@ -454,14 +595,14 @@ mod tests {
         let (f, d) = (dir.path().join("f"), dir.path().join("d"));
         std::fs::write(&f, b"a").unwrap();
         std::fs::create_dir(&d).unwrap();
-        super::remove("test", &f, false);
-        super::remove("test", &d, true);
+        assert!(super::remove("test", &f, false));
+        assert!(super::remove("test", &d, true));
         assert!(!f.exists() && !d.exists());
-        super::remove("test", &f, false); // already gone: nothing happens
+        assert!(super::remove("test", &f, false)); // already gone: nothing happens, and it is gone
         // A folder that is not empty stays (the failure is logged).
         std::fs::create_dir(&d).unwrap();
         std::fs::write(d.join("in"), b"a").unwrap();
-        super::remove("test", &d, true);
+        assert!(!super::remove("test", &d, true));
         assert!(d.join("in").exists());
     }
 
@@ -471,21 +612,188 @@ mod tests {
         let w = std::sync::Arc::new(super::Writer::new(dir.path().join("a.json")));
         // Tickets taken in one order, writes handed in in another.
         let tickets: Vec<u64> = (0..64).map(|_| w.ticket()).collect();
-        let threads: Vec<_> = tickets
-            .iter()
-            .rev()
-            .map(|&n| {
-                let w = w.clone();
-                std::thread::spawn(move || w.write(n, n.to_string().into_bytes()))
-            })
-            .collect();
-        for t in threads {
-            t.join().unwrap().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        for &n in tickets.iter().rev() {
+            let (w, tx) = (w.clone(), tx.clone());
+            std::thread::spawn(move || tx.send(w.write(n, n.to_string().into_bytes())));
+        }
+        // A writer left waiting fails the test rather than holding it up.
+        for _ in &tickets {
+            rx.recv_timeout(std::time::Duration::from_secs(10))
+                .expect("a writer still waiting")
+                .unwrap();
         }
         assert_eq!(std::fs::read_to_string(w.path()).unwrap(), "64");
         // One taken before the last written: nothing written, told how the later write went.
         w.write(3, b"3".to_vec()).unwrap();
         assert_eq!(std::fs::read_to_string(w.path()).unwrap(), "64");
+    }
+
+    /// A content handed in while another caller writes is not told it was written until it is on the disk (or a
+    /// later one is).
+    #[test]
+    fn one_handed_in_during_a_write_returns_once_it_is_written() {
+        use std::sync::mpsc::channel;
+        use std::time::Duration;
+        let dir = tempfile::tempdir().unwrap();
+        let w = std::sync::Arc::new(super::Writer::new(dir.path().join("a.json")));
+        // The first write is held just before the disk until let go.
+        let (entered, at_disk) = channel();
+        let (go, held) = channel::<()>();
+        let held = std::sync::Mutex::new(Some(held));
+        *w.before_disk.lock() = Some(Box::new(move || {
+            if let Some(held) = held.lock().unwrap().take() {
+                entered.send(()).unwrap();
+                held.recv_timeout(Duration::from_secs(10)).unwrap();
+            }
+        }));
+        let (n1, n2) = (w.ticket(), w.ticket());
+        let first = {
+            let w = w.clone();
+            std::thread::spawn(move || w.write(n1, b"1".to_vec()))
+        };
+        at_disk.recv_timeout(Duration::from_secs(10)).unwrap();
+        let (told, second) = channel();
+        {
+            let w = w.clone();
+            std::thread::spawn(move || {
+                let r = w.write(n2, b"2".to_vec());
+                told.send((r.is_ok(), std::fs::read(w.path()).ok()))
+                    .unwrap();
+            });
+        }
+        // Nothing is on the disk yet: the second must not be told it was written.
+        assert!(
+            second.recv_timeout(Duration::from_millis(300)).is_err(),
+            "told before it was written"
+        );
+        go.send(()).unwrap();
+        let (ok, on_disk) = second.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(ok);
+        assert_eq!(on_disk.as_deref(), Some(&b"2"[..]));
+        first.join().unwrap().unwrap();
+    }
+
+    /// A write stopped on a panic is told as failed to those waiting for it, and does not leave the file's writes
+    /// stuck: one handed in after it is written by its caller.
+    #[test]
+    fn a_write_stopped_on_a_panic_leaves_the_next_to_be_written() {
+        use std::sync::mpsc::channel;
+        use std::time::Duration;
+        let dir = tempfile::tempdir().unwrap();
+        let w = std::sync::Arc::new(super::Writer::new(dir.path().join("a.json")));
+        // The first write is held just before the disk until let go, then panics.
+        let (entered, at_disk) = channel();
+        let (go, held) = channel::<()>();
+        let held = std::sync::Mutex::new(Some(held));
+        *w.before_disk.lock() = Some(Box::new(move || {
+            let first = held.lock().unwrap().take();
+            if let Some(held) = first {
+                entered.send(()).unwrap();
+                held.recv_timeout(Duration::from_secs(10)).unwrap();
+                panic!("stopped mid-write (a test's panic)");
+            }
+        }));
+        let (n1, n2, n3) = (w.ticket(), w.ticket(), w.ticket());
+        let first = {
+            let w = w.clone();
+            std::thread::spawn(move || w.write(n1, b"1".to_vec()))
+        };
+        at_disk.recv_timeout(Duration::from_secs(10)).unwrap();
+        // Two more handed in while it writes: they wait.
+        let (told, second) = channel();
+        for (n, data) in [(n2, b"2"), (n3, b"3")] {
+            let (w, told) = (w.clone(), told.clone());
+            std::thread::spawn(move || {
+                let r = w.write(n, data.to_vec());
+                told.send((n, r.is_ok())).unwrap();
+            });
+        }
+        let since = std::time::Instant::now();
+        while w.state.lock().newest < n3 {
+            assert!(since.elapsed() < Duration::from_secs(10), "not handed in");
+            std::thread::yield_now();
+        }
+        go.send(()).unwrap();
+        assert!(
+            first.join().is_err(),
+            "the panic goes on to the writer's caller"
+        );
+        let mut got: Vec<_> = (0..2)
+            .map(|_| {
+                second
+                    .recv_timeout(Duration::from_secs(10))
+                    .expect("a writer still waiting")
+            })
+            .collect();
+        got.sort();
+        // `n2` was skipped for `n3`, which was written.
+        assert_eq!(got, [(n2, true), (n3, true)]);
+        assert_eq!(std::fs::read(w.path()).unwrap(), b"3");
+        // A caller waiting for the very write that panicked is told it failed.
+        let (entered, at_disk) = channel();
+        let (go, held) = channel::<()>();
+        let held = std::sync::Mutex::new(Some(held));
+        *w.before_disk.lock() = Some(Box::new(move || {
+            let first = held.lock().unwrap().take();
+            if let Some(held) = first {
+                entered.send(()).unwrap();
+                held.recv_timeout(Duration::from_secs(10)).unwrap();
+                panic!("stopped mid-write (a test's panic)");
+            }
+        }));
+        let n4 = w.ticket();
+        let fourth = {
+            let w = w.clone();
+            std::thread::spawn(move || w.write(n4, b"4".to_vec()))
+        };
+        at_disk.recv_timeout(Duration::from_secs(10)).unwrap();
+        // Asked for again (as a caller that took the same ticket would): whether it gets in before the panic and
+        // waits, or after, it is told the write failed.
+        let waiting = {
+            let w = w.clone();
+            std::thread::spawn(move || w.write(n4, b"4".to_vec()))
+        };
+        go.send(()).unwrap();
+        assert!(fourth.join().is_err());
+        assert!(waiting.join().unwrap().is_err(), "told the write failed");
+        // And the file's writes go on.
+        let n5 = w.ticket();
+        w.write(n5, b"5".to_vec()).unwrap();
+        assert_eq!(std::fs::read(w.path()).unwrap(), b"5");
+    }
+
+    /// Each way to the disk through this module checks that no [`super::Lock`] is held (E21).
+    #[test]
+    fn reaching_the_disk_with_a_lock_held_panics() {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a.json");
+        let w = super::Writer::new(p.clone());
+        w.write(5, b"5".to_vec()).unwrap();
+        let reaches: [(&str, &dyn Fn()); 6] = [
+            ("write_atomic", &|| super::write_atomic(&p, b"a").unwrap()),
+            ("read_file", &|| drop(super::read_file(&p).unwrap())),
+            ("read_dir", &|| {
+                drop(super::read_dir("test", dir.path()).unwrap())
+            }),
+            ("modified", &|| {
+                assert!(super::modified("test", &p).is_some())
+            }),
+            // One written before: nothing to write, so only the check on the way in can stop it.
+            ("Writer::write", &|| w.write(1, b"1".to_vec()).unwrap()),
+            ("remove", &|| assert!(super::remove("test", &p, false))),
+        ];
+        let lock = super::Lock::new(());
+        for (name, reach) in reaches {
+            let held = lock.lock();
+            assert!(
+                catch_unwind(AssertUnwindSafe(reach)).is_err(),
+                "{name}: no panic with a lock held"
+            );
+            drop(held);
+            reach();
+        }
     }
 
     #[test]

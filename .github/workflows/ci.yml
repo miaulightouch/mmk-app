@@ -56,8 +56,8 @@ jobs:
           # Crates that build anywhere: the contract with the core (proto/), fights from its facts (meter/),
           # extensions (ext/).
           if grep -qE '^(proto/|meter/|ext/|Cargo\.(toml|lock)$|rustfmt\.toml$|\.github/workflows/)' <<< "$files"; then echo crates=true >> "$GITHUB_OUTPUT"; fi
-          # Anything else that is not only words.
-          if grep -vE '^src-tauri/|^proto/|^meter/|^ext/|^Cargo\.(toml|lock)$|^rustfmt\.toml$|\.md$|^LICENSE$' <<< "$files" | grep -q .; then echo ui=true >> "$GITHUB_OUTPUT"; fi
+          # Anything else that is not only words; and meter/, whose `Feed` the replay test runs (src/lib/__tests__/replay.test.ts).
+          if grep -vE '^src-tauri/|^proto/|^ext/|^Cargo\.(toml|lock)$|^rustfmt\.toml$|\.md$|^LICENSE$' <<< "$files" | grep -q .; then echo ui=true >> "$GITHUB_OUTPUT"; fi
           e2e=$(node tools/affected-e2e.mjs "$base" | tr '\n' ' ')
           echo "e2e specs: ${e2e:-none (smoke only)}"
           echo "e2e=$e2e" >> "$GITHUB_OUTPUT"
@@ -76,7 +76,13 @@ jobs:
       - run: npm run type-check
       # ESLint (eslint.config.js): anything it finds fails the job (audit #19).
       - run: npx eslint .
-      # All of them: the whole unit suite takes about a second.
+      # The replay test plays its views through the meter's own `Feed` (the mmk-meter example `feed`), built with cargo.
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+          key: ui
+      # All of them.
       - run: npm run test:ui
       # Also the frontend the Rust app embeds (tauri.conf.json frontendDist).
       - run: npm run build-only
@@ -185,6 +191,8 @@ jobs:
       - run: cargo test --workspace --locked
       # Release builds leave out the dev-only parts (the `dev` feature, on by default).
       - run: cargo check -p mmk --no-default-features --locked
+      # The e2e data generator (an ignored test, built only with `fixture-gen`): it must still build, and its own checks pass, when it is not run.
+      - run: cargo test -p mmk --lib --features fixture-gen --locked e2e_fixtures
       # src/types.ts is made from the Rust types.
       - run: npm run types:check
       - run: npm run locales:check

@@ -91,14 +91,14 @@ test('the number cards stay in one row, nothing cut', async ({ page }) => {
 })
 
 test('the rates of the hit kinds come from the fight\'s hits, not zero', async ({ page }) => {
-  // Fight 3 is one player whose every hit is in its log: 277 strong, 271 rapid and 58 double of 472 hits (the crit card counts the companions' hits too).
+  // Fight 3 is one player whose every hit is in its log: 277 strong, 312 rapid and 65 double of 567 hits (the crit card counts the companions' hits too).
   await open(page, { fights: [DUNGEON] })
   await show(page, DUNGEON)
   const card = (label: string) => page.getByText(label, { exact: true }).first().locator('..')
   for (const [label, text] of [
-    [L('meter.strongRate'), '58.7%'],
-    [L('meter.rapidRate'), '57.4%'],
-    [L('meter.doubleRate'), '12.3%'],
+    [L('meter.strongRate'), '48.9%'],
+    [L('meter.rapidRate'), '55.0%'],
+    [L('meter.doubleRate'), '11.5%'],
   ] as const)
     await expect(card(label), label).toContainText(text)
   // 追擊 = DoubleHit is inferred: the card says so (under the value where there is room, always in its popover).
