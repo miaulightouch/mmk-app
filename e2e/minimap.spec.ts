@@ -86,12 +86,16 @@ test('the wedge turns the short way round, over the time between headings', asyn
   await page.clock.install({ time: start })
   await page.clock.pauseAt(start + 3_600_000)
   await page.goto('/?fixture=102&minimapOn#/overlay/stage')
-  // The page's own timers run only as the clock is moved: a frame at a time until the panel is ready.
+  // The page's own timers run only as the clock is moved: a frame at a time until the panel is ready. Checked often and
+  // for long, as a slow runner loads the page's modules slowly too (the clock does not move them).
   await expect
-    .poll(async () => {
-      await page.clock.runFor(16)
-      return page.evaluate(() => (window as unknown as { __overlayReady?: boolean }).__overlayReady ?? false)
-    })
+    .poll(
+      async () => {
+        await page.clock.runFor(16)
+        return page.evaluate(() => (window as unknown as { __overlayReady?: boolean }).__overlayReady ?? false)
+      },
+      { intervals: [50], timeout: 30_000 },
+    )
     .toBe(true)
   const wedge = page.locator('[data-minimap-wedge]')
   const deg = (d: number) => (d * Math.PI) / 180
