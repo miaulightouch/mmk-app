@@ -147,7 +147,8 @@ test('a notice goes after the seconds the settings say', async ({ page }) => {
 })
 
 test('the ranking set to show only in a fight goes while none is going on', async ({ page }) => {
-  await page.goto('/?fixture=102&overlayAll#/overlay/stage')
+  // Not the altering panel: on a small window its corner overlaps the ranking's pin.
+  await page.goto('/?fixture=102&overlayOn=meter,minimap#/overlay/stage')
   await ready(page)
   const meter = page.locator('[data-panel="meter"]')
   await meter.locator('[data-overlay-pin]').click()
