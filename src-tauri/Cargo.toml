@@ -59,8 +59,12 @@ windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Globalization",
   "Win32_Graphics_Gdi",
+  "Win32_Storage_FileSystem",
   "Win32_System_DataExchange",
+  # MiniDumpWriteDump (watchdog.rs), which also needs Win32_Storage_FileSystem and Win32_System_Kernel.
+  "Win32_System_Diagnostics_Debug",
   "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Kernel",
   "Win32_System_Memory",
   "Win32_System_ProcessStatus",
   "Win32_System_Registry",
