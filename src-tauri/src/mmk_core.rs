@@ -35,6 +35,9 @@ struct Ctx {
 pub struct Lost {
     /// Events from the core that did not decode as the contract's (a core of another contract).
     pub events_undecodable: AtomicU64,
+    /// Events of a kind this app does not know (no kind once decoded: a core of a newer contract), dropped: nothing
+    /// past here (the meter, records, replay) is given one.
+    pub events_kind_unknown: AtomicU64,
     /// Events decoded, and the receiver of the sink gone (it is set again by the next start).
     pub events_undelivered: AtomicU64,
     /// A message to rewrite that did not decode: read by the core as it was.
@@ -49,7 +52,7 @@ fn lost(n: &AtomicU64) {
 
 impl Lost {
     /// How many counts there are (checked where they are listed, in [`Lost::news`]).
-    pub const N: usize = 4;
+    pub const N: usize = 5;
 
     /// Each count that grew since `seen` (which is brought up to date), as a line: what, how many more, how many in
     /// all.
@@ -58,12 +61,17 @@ impl Lost {
         // hold N of them.
         let Lost {
             events_undecodable,
+            events_kind_unknown,
             events_undelivered,
             rewrite_undecodable,
             rewriter_panicked,
         } = self;
         let counts: [(&AtomicU64, &str); Lost::N] = [
             (events_undecodable, "events that do not decode, dropped"),
+            (
+                events_kind_unknown,
+                "events of a kind this app does not know, dropped",
+            ),
             (
                 events_undelivered,
                 "events with nobody to take them, dropped",
@@ -92,9 +100,17 @@ impl Lost {
 unsafe extern "C" fn on_events(ctx: *mut c_void, ptr: *const u8, len: usize) {
     // SAFETY: `ctx` is the Ctx boxed in Core, alive until the core is closed; the bytes are the call's.
     let ctx = unsafe { &*(ctx as *const Ctx) };
-    let Ok(e) = v1::Events::decode(unsafe { abi::slice(ptr, len) }) else {
+    let Ok(mut e) = v1::Events::decode(unsafe { abi::slice(ptr, len) }) else {
         return lost(&ctx.lost.events_undecodable);
     };
+    let told = e.events.len();
+    e.events.retain(|x| x.kind.is_some());
+    let unknown = (told - e.events.len()) as u64;
+    if unknown > 0 {
+        ctx.lost
+            .events_kind_unknown
+            .fetch_add(unknown, Ordering::Relaxed);
+    }
     // No sink: nobody asked for facts (dropped by design, `set_sink`).
     if let Some(tx) = ctx.sink.lock().as_ref()
         && tx.send(e).is_err()
@@ -398,6 +414,26 @@ mod tests {
         // 0xFF…: not a protobuf message.
         events(&ctx, &[0xff; 8]);
         assert_eq!(ctx.lost.events_undecodable.load(Ordering::Relaxed), 1);
+        // A kind this app does not know (field 999 of the oneof: decoded with no kind) is dropped and counted; the
+        // others in the same call go on.
+        let zone = v1::Event {
+            kind: Some(v1::event::Kind::Zone(v1::Zone { t: 1.0, zone: 3 })),
+        };
+        let mut odd = v1::Events {
+            events: vec![zone.clone()],
+            ..Default::default()
+        }
+        .encode_to_vec();
+        // events = 2 (length-delimited): an Event holding only field 999 (varint 1).
+        let unknown_event = [0xb8, 0x3e, 0x01];
+        odd.extend([0x12, unknown_event.len() as u8]);
+        odd.extend(unknown_event);
+        let (tx, rx) = std::sync::mpsc::channel();
+        *ctx.sink.lock() = Some(tx);
+        events(&ctx, &odd);
+        assert_eq!(rx.try_recv().unwrap().events, [zone]);
+        assert_eq!(ctx.lost.events_kind_unknown.load(Ordering::Relaxed), 1);
+        *ctx.sink.lock() = None;
         // No sink: nobody asked, nothing lost.
         let ok = v1::Events::default().encode_to_vec();
         events(&ctx, &ok);
@@ -431,9 +467,13 @@ mod tests {
         // What the engine reads and logs: every count that grew, once.
         let mut seen = [0; Lost::N];
         let news = ctx.lost.news(&mut seen);
-        assert_eq!(news.len(), 4, "{news:?}");
-        assert!(news[1].ends_with(": 2 more (2 in all)"), "{news:?}");
-        assert_eq!(seen, [1, 2, 1, 1]);
+        assert_eq!(news.len(), 5, "{news:?}");
+        assert_eq!(
+            news[1],
+            "events of a kind this app does not know, dropped: 1 more (1 in all)"
+        );
+        assert!(news[2].ends_with(": 2 more (2 in all)"), "{news:?}");
+        assert_eq!(seen, [1, 1, 2, 1, 1]);
         assert!(ctx.lost.news(&mut seen).is_empty());
         events(&ctx, &[0xff; 8]);
         assert_eq!(

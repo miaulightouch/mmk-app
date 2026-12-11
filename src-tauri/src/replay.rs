@@ -84,7 +84,33 @@ impl Play {
             Some(Kind::Hit(_) | Kind::HitCorrected(_)) => {
                 Some(format!("{:?}", view::shown_numbers(f, &f.current)))
             }
-            _ => None,
+            // What these change is not shown by the replay: each kind listed, so a kind added to the contract is
+            // decided here (it does not compile until it is).
+            Some(
+                Kind::Status(_)
+                | Kind::Zone(_)
+                | Kind::IdChanged(_)
+                | Kind::Cast(_)
+                | Kind::Effect(_)
+                | Kind::EffectEnd(_)
+                | Kind::SkillGrades(_)
+                | Kind::RawPacket(_)
+                | Kind::Joined(_)
+                | Kind::Missions(_)
+                | Kind::Records(_)
+                | Kind::CaptureEnded(_)
+                | Kind::GuildChat(_)
+                | Kind::Character(_)
+                | Kind::SelfIdentity(_)
+                | Kind::Positions(_)
+                | Kind::PartyRoster(_)
+                | Kind::MapObject(_)
+                | Kind::MapObjectGone(_)
+                | Kind::PlaceSeen(_)
+                | Kind::PositionGone(_)
+                | Kind::CoreReset(_),
+            ) => None,
+            None => unreachable!("record::decode refuses an event with no kind"),
         };
         let mut casts = vec![];
         let last = events
