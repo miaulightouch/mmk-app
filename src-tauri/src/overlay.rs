@@ -833,8 +833,6 @@ impl Sink for Notices {
     }
 }
 
-/// The windows the settings ask for are there, the others are not; the scale is taken. At start, and as the settings
-/// change.
 /// The window is there while it is asked for, and the page reads the settings again. At start, and as the settings
 /// change.
 pub fn apply(app: &AppHandle) {
