@@ -54,12 +54,12 @@ jobs:
           files=$(git diff --name-only "$base...HEAD")
           echo "$files"
           # Rust (the app, and the crates it builds with), and what is made from it or checked against it (src/types.ts).
-          if grep -qE '^(src-tauri/|meter/|proto/|ext/|Cargo\.(toml|lock)$|rustfmt\.toml$|src/types\.ts$|src/locales/|tools/gen-rust-locales\.mjs$|\.github/workflows/)' <<< "$files"; then echo rust=true >> "$GITHUB_OUTPUT"; fi
+          if grep -qE '^(src-tauri/|meter/|proto/|ext/|testkit/|Cargo\.(toml|lock)$|rustfmt\.toml$|src/types\.ts$|src/locales/|tools/gen-rust-locales\.mjs$|\.github/workflows/)' <<< "$files"; then echo rust=true >> "$GITHUB_OUTPUT"; fi
           # Crates that build anywhere: the contract with the core (proto/), fights from its facts (meter/),
           # extensions (ext/).
-          if grep -qE '^(proto/|meter/|ext/|Cargo\.(toml|lock)$|rustfmt\.toml$|\.github/workflows/)' <<< "$files"; then echo crates=true >> "$GITHUB_OUTPUT"; fi
+          if grep -qE '^(proto/|meter/|ext/|testkit/|Cargo\.(toml|lock)$|rustfmt\.toml$|\.github/workflows/)' <<< "$files"; then echo crates=true >> "$GITHUB_OUTPUT"; fi
           # Anything else that is not only words; and meter/, whose `Feed` the replay test runs (src/lib/__tests__/replay.test.ts).
-          if grep -vE '^src-tauri/|^proto/|^ext/|^Cargo\.(toml|lock)$|^rustfmt\.toml$|\.md$|^LICENSE$' <<< "$files" | grep -q .; then echo ui=true >> "$GITHUB_OUTPUT"; fi
+          if grep -vE '^src-tauri/|^proto/|^ext/|^testkit/|^Cargo\.(toml|lock)$|^rustfmt\.toml$|\.md$|^LICENSE$' <<< "$files" | grep -q .; then echo ui=true >> "$GITHUB_OUTPUT"; fi
           e2e=$(node tools/affected-e2e.mjs "$base" | tr '\n' ' ')
           echo "e2e specs: ${e2e:-none (smoke only)}"
           echo "e2e=$e2e" >> "$GITHUB_OUTPUT"
@@ -166,6 +166,9 @@ jobs:
     if: needs.changes.outputs.rust == 'true'
     # The app is Windows only (capture driver, process stats).
     runs-on: windows-latest
+    env:
+      # A pull request's run is repeatable: proptest takes its seed from here. The daily run (daily.yml) draws a fresh one.
+      PROPTEST_RNG_SEED: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -185,7 +188,7 @@ jobs:
         shell: bash
         run: |
           names=$(sed -n 's/^name = "\(mmk.*\)"$/\1/p' Cargo.lock | tr '\n' ' ')
-          [ "$names" = "mmk mmk-ext mmk-meter mmk-proto " ] || { echo "unexpected mmk packages: $names"; exit 1; }
+          [ "$names" = "mmk mmk-ext mmk-meter mmk-proto mmk-testkit " ] || { echo "unexpected mmk packages: $names"; exit 1; }
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: . -> target
@@ -229,7 +232,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        crate: [proto, meter, ext]
+        crate: [proto, meter, ext, testkit]
+    env:
+      PROPTEST_RNG_SEED: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable

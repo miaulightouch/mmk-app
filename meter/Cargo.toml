@@ -11,6 +11,9 @@ serde = { version = "1", features = ["derive"] }
 ts-rs = { version = "12", optional = true }
 
 [dev-dependencies]
+# Test support and generated inputs for the rebuild's oracle tests (spec/README.md).
+proptest = { version = "1", default-features = false, features = ["std"] }
+mmk-testkit = { path = "../testkit" }
 # float_roundtrip: replay/feed.rs reads views back exactly as they were written.
 serde_json = { version = "1", features = ["float_roundtrip"] }
 

@@ -2,7 +2,7 @@
 [workspace]
 resolver = "3"
 # The app and the crates it is made of.
-members = ["src-tauri", "proto", "meter", "ext"]
+members = ["src-tauri", "proto", "meter", "ext", "testkit"]
 
 [workspace.package]
 version = "0.1.0"

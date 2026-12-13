@@ -15,6 +15,11 @@ serde_json = { version = "1", optional = true }
 zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
 ts-rs = { version = "12", optional = true }
 
+[dev-dependencies]
+# Test support and generated inputs for the rebuild's oracle tests (spec/README.md).
+proptest = { version = "1", default-features = false, features = ["std"] }
+mmk-testkit = { path = "../testkit" }
+
 [build-dependencies]
 prost-build = "0.14"
 # Compiles the .proto files in Rust, so building needs no protoc.

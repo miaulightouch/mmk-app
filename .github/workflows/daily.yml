@@ -1,0 +1,42 @@
+name: Daily
+
+# The rebuilt modules' tests explore with a seed that is new every day, and more cases than a pull request's run. A
+# pull request's run (ci.yml) has a fixed seed, so it is repeatable. A failure prints the seed (PROPTEST_RNG_SEED in the
+# log): put the case it found in the module's tests as a regression, then fix. Not a merge gate.
+on:
+  schedule:
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  explore:
+    # The app is Windows only (capture driver, process stats).
+    runs-on: windows-latest
+    env:
+      PROPTEST_CASES: "5000"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # The app embeds the built frontend (tauri.conf.json frontendDist); it has to be there to compile.
+      - run: npm run build-only
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+      - name: Test the workspace with a fresh seed
+        shell: bash
+        run: |
+          export PROPTEST_RNG_SEED=$(date +%s)
+          echo "PROPTEST_RNG_SEED=$PROPTEST_RNG_SEED"
+          cargo test --workspace --locked
