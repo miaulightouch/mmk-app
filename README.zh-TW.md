@@ -2,7 +2,7 @@
 
 [English](README.md) · **正體中文** · [日本語](README.ja.md)
 
-[![Latest release](https://img.shields.io/github/v/release/miaulightouch/mmk-app?label=release)](../../releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/mmk-project/mmk-app?label=release)](../../releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 MMK 是 Windows 上給 Mabinogi Mobile 用的被動式 DPS 計量與輔助工具。它透過 Npcap 讀取遊戲的網路封包，不碰遊戲程序與記憶體。

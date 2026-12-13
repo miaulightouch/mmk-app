@@ -77,7 +77,7 @@ const historyBaseline = new Set()
 let baselined = 0
 
 // Local rules (names of private things), kept outside this repository. Required for a push to this repository itself.
-const PUBLIC_REMOTE = /[/:]miaulightouch\/mmk-app(\.git)?\/?$/i
+const PUBLIC_REMOTE = /[/:]mmk-project\/mmk-app(\.git)?\/?$/i
 const extraPath = process.env.MMK_SCAN_RULES || gitQuiet('config', '--get', 'mmk.scanRules')
 if (extraPath) {
   try {

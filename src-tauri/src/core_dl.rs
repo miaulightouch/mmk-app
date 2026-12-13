@@ -25,7 +25,7 @@ const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 pub(crate) fn repo() -> &'static str {
     option_env!("MMK_REPO")
         .filter(|r| !r.is_empty())
-        .unwrap_or("miaulightouch/mmk-app")
+        .unwrap_or("mmk-project/mmk-app")
 }
 
 fn pubkey() -> Option<&'static str> {

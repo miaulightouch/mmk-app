@@ -1,7 +1,7 @@
 // Runs `gh`, but first scans every text a call would post to this public repository (PR and issue titles, bodies,
 // comments, reviews) with `public-scan.mjs --text`, all rules and tiers. A hit, or no local rules, and nothing is sent.
-//   node tools/gh-public.mjs api -X PATCH repos/miaulightouch/mmk-app/pulls/12 -F body=@body.md
-//   node tools/gh-public.mjs api repos/miaulightouch/mmk-app/issues/12/comments -F body=@c.md
+//   node tools/gh-public.mjs api -X PATCH repos/mmk-project/mmk-app/pulls/12 -F body=@body.md
+//   node tools/gh-public.mjs api repos/mmk-project/mmk-app/issues/12/comments -F body=@c.md
 //   node tools/gh-public.mjs pr create --title … --body-file body.md      (also pr edit / comment / review, issue …)
 // Calls that send no text to this repository (reads, other repositories) go to `gh` unchanged.
 // GH_BIN overrides the gh executable (tests).
@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-export const PUBLIC_REPO = /^miaulightouch\/mmk-app$/i
+export const PUBLIC_REPO = /^mmk-project\/mmk-app$/i
 const SCAN = fileURLToPath(new URL('./public-scan.mjs', import.meta.url))
 
 /** owner/name of the repository a git directory's `origin` points at ('' when unknown). */

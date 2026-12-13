@@ -13,7 +13,7 @@ const guard = resolve(import.meta.dirname, 'gh-guard.mjs')
 const MACHINE = ['', 'home', 'someone', 'x'].join('/')
 
 /** A clone-like directory whose origin is `origin`, a stub gh that logs its arguments, and a local rules file. */
-const setup = (origin = 'https://github.com/miaulightouch/mmk-app.git') => {
+const setup = (origin = 'https://github.com/mmk-project/mmk-app.git') => {
   const dir = mkdtempSync(join(tmpdir(), 'ghp-'))
   execFileSync('git', ['-C', dir, 'init', '-q'])
   execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', origin])
@@ -44,10 +44,10 @@ const setup = (origin = 'https://github.com/miaulightouch/mmk-app.git') => {
 test('a PR body naming a machine is not sent (gh api PATCH, -F body=@file)', () => {
   const { dir, run, sent } = setup()
   writeFileSync(join(dir, 'body.md'), `Checked on ${MACHINE}/build\n`)
-  const r = run(['api', '-X', 'PATCH', 'repos/miaulightouch/mmk-app/pulls/1', '-F', 'body=@body.md'])
+  const r = run(['api', '-X', 'PATCH', 'repos/mmk-project/mmk-app/pulls/1', '-F', 'body=@body.md'])
   assert.equal(r.status, 1, r.stdout + r.stderr)
   assert.match(r.stdout, /FAIL \[machine\]/)
-  assert.match(r.stderr, /not sent to miaulightouch\/mmk-app/)
+  assert.match(r.stderr, /not sent to mmk-project\/mmk-app/)
   assert.equal(sent(), '')
 })
 test('every text path is scanned: -f, --input JSON, stdin, gh pr create/edit/comment, gh issue comment, {owner}/{repo}', () => {
@@ -56,13 +56,13 @@ test('every text path is scanned: -f, --input JSON, stdin, gh pr create/edit/com
   writeFileSync(join(dir, 'in.json'), JSON.stringify({ body: bad }))
   writeFileSync(join(dir, 'b.md'), bad)
   const calls = [
-    [['api', 'repos/miaulightouch/mmk-app/issues/3/comments', '-f', `body=${bad}`]],
-    [['api', '--method=PATCH', 'repos/miaulightouch/mmk-app/pulls/3', '--input', 'in.json']],
+    [['api', 'repos/mmk-project/mmk-app/issues/3/comments', '-f', `body=${bad}`]],
+    [['api', '--method=PATCH', 'repos/mmk-project/mmk-app/pulls/3', '--input', 'in.json']],
     [['api', 'repos/{owner}/{repo}/pulls/3/comments', '-F', 'body=@-'], { input: bad }],
     [['pr', 'create', '--title', 'ok', '--body', bad]],
     [['pr', 'edit', '3', '--body-file', 'b.md']],
     [['pr', 'comment', '3', '-b', bad]],
-    [['issue', 'comment', '3', '-R', 'miaulightouch/mmk-app', '--body', bad]],
+    [['issue', 'comment', '3', '-R', 'mmk-project/mmk-app', '--body', bad]],
     [['pr', 'create', '-t', bad, '-b', 'ok']],
   ]
   for (const [args, extra] of calls) {
@@ -73,20 +73,20 @@ test('every text path is scanned: -f, --input JSON, stdin, gh pr create/edit/com
 })
 test('clean text is sent with the same arguments; stdin is passed on', () => {
   const { run, sent } = setup()
-  const r = run(['api', '-X', 'PATCH', 'repos/miaulightouch/mmk-app/pulls/1', '-F', 'body=@-'], {
+  const r = run(['api', '-X', 'PATCH', 'repos/mmk-project/mmk-app/pulls/1', '-F', 'body=@-'], {
     input: 'All fine.\n',
   })
   assert.equal(r.status, 0, r.stdout + r.stderr)
-  assert.equal(sent(), 'api -X PATCH repos/miaulightouch/mmk-app/pulls/1 -F body=@-\n')
+  assert.equal(sent(), 'api -X PATCH repos/mmk-project/mmk-app/pulls/1 -F body=@-\n')
 })
 test('no local rules: text to mmk-app is not sent; reads and other repositories pass', () => {
   const { run, sent } = setup()
   const none = { env: { MMK_SCAN_RULES: '' } }
-  const r = run(['api', '-X', 'PATCH', 'repos/miaulightouch/mmk-app/pulls/1', '-f', 'body=fine'], none)
+  const r = run(['api', '-X', 'PATCH', 'repos/mmk-project/mmk-app/pulls/1', '-f', 'body=fine'], none)
   assert.equal(r.status, 1)
   assert.match(r.stderr, /--text needs the local rules/)
   assert.equal(sent(), '')
-  assert.equal(run(['api', 'repos/miaulightouch/mmk-app/pulls/1'], none).status, 0)
+  assert.equal(run(['api', 'repos/mmk-project/mmk-app/pulls/1'], none).status, 0)
   assert.equal(run(['api', '-X', 'PATCH', 'repos/someone/other/pulls/1', '-f', `body=${MACHINE}`], none).status, 0)
   assert.equal(sent().split('\n').filter(Boolean).length, 2)
 })
@@ -100,21 +100,21 @@ test('guard: refuses plain gh/curl writes of text to mmk-app, allows the wrapper
   const app = setup().dir
   const other = setup('https://github.com/someone/other.git').dir
   const refused = [
-    [`gh api -X PATCH repos/miaulightouch/mmk-app/pulls/12 -F body=@/tmp/b.md --jq .number`, other],
-    [`gh api repos/miaulightouch/mmk-app/issues/12/comments -f body=hi`, other],
+    [`gh api -X PATCH repos/mmk-project/mmk-app/pulls/12 -F body=@/tmp/b.md --jq .number`, other],
+    [`gh api repos/mmk-project/mmk-app/issues/12/comments -f body=hi`, other],
     [`cd x && gh api --method POST repos/{owner}/{repo}/pulls -F title=t -F body=@b`, app],
     [`gh pr create --title t --body-file b.md`, app],
-    [`gh pr comment 3 -R miaulightouch/mmk-app -b hi`, other],
-    [`gh issue edit 3 --repo miaulightouch/mmk-app --body x`, other],
-    [`curl -s -X PATCH https://api.github.com/repos/miaulightouch/mmk-app/pulls/3 -d @b.json`, other],
+    [`gh pr comment 3 -R mmk-project/mmk-app -b hi`, other],
+    [`gh issue edit 3 --repo mmk-project/mmk-app --body x`, other],
+    [`curl -s -X PATCH https://api.github.com/repos/mmk-project/mmk-app/pulls/3 -d @b.json`, other],
   ]
   for (const [c, cwd] of refused) assert.notEqual(refusal(c, cwd), '', c)
   const allowed = [
-    [`node tools/gh-public.mjs api -X PATCH repos/miaulightouch/mmk-app/pulls/12 -F body=@b.md`, other],
-    [`gh api repos/miaulightouch/mmk-app/pulls/12 --jq .body`, other],
+    [`node tools/gh-public.mjs api -X PATCH repos/mmk-project/mmk-app/pulls/12 -F body=@b.md`, other],
+    [`gh api repos/mmk-project/mmk-app/pulls/12 --jq .body`, other],
     [`gh api -X PATCH repos/someone/other/pulls/12 -F body=@b.md`, other],
     [`gh pr create --title t --body-file b.md`, other],
-    [`gh api -X POST repos/miaulightouch/mmk-app/actions/runs/1/rerun-failed-jobs`, other],
+    [`gh api -X POST repos/mmk-project/mmk-app/actions/runs/1/rerun-failed-jobs`, other],
     [`git push origin x`, app],
   ]
   for (const [c, cwd] of allowed) assert.equal(refusal(c, cwd), '', c)
@@ -125,7 +125,7 @@ test('guard as a hook: exit 2 with the reason on stderr; exit 0 otherwise', () =
       input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: tmpdir() }),
       encoding: 'utf8',
     })
-  const r = hook('gh api -X PATCH repos/miaulightouch/mmk-app/pulls/1 -f body=x')
+  const r = hook('gh api -X PATCH repos/mmk-project/mmk-app/pulls/1 -f body=x')
   assert.equal(r.status, 2)
   assert.match(r.stderr, /gh-public\.mjs/)
   assert.equal(hook('ls').status, 0)

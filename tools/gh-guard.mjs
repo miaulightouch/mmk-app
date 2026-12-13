@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-const PUBLIC = /miaulightouch\/mmk-app(?![\w-])/i
+const PUBLIC = /mmk-project\/mmk-app(?![\w-])/i
 const WRAPPER = /gh-public\.mjs/
 
 const originIsPublic = (cwd) => {
@@ -41,7 +41,7 @@ export const refusal = (command, cwd) => {
       return 'gh pr/issue text to mmk-app'
     } else if (
       /\bcurl\b/.test(s) &&
-      /api\.github\.com\/repos\/miaulightouch\/mmk-app\//i.test(s) &&
+      /api\.github\.com\/repos\/mmk-project\/mmk-app\//i.test(s) &&
       /\s(-X\s*(POST|PATCH|PUT)|-d|--data\S*)[\s=]/i.test(s)
     ) {
       return 'curl writing to mmk-app'
