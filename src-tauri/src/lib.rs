@@ -46,6 +46,11 @@ mod update;
 mod watchdog;
 mod web;
 
+// The old fs, log and msg and the tests that compare them with the new ones (spec/README.md).
+#[cfg(test)]
+#[path = "../tests/oracle_v0/mod.rs"]
+mod oracle_v0;
+
 use crate::msg::Msg;
 use engine::{Engine, Source, Status};
 use mmk_meter::view::{self, FightSummary};

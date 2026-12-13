@@ -21,8 +21,14 @@ against that code and nothing newer, not against the previous round's output.
    - `meter`: under `meter/tests/` (a folder `meter/tests/oracle_v0/`). Not under `meter/src/`: `meter/build.rs` hashes
      `meter/src`, `proto/src` and `proto/proto` into `RULES_VERSION`, so a copy there would change it.
    - `ext`: under `ext/tests/oracle_v0/`.
-   - `src-tauri`: under `src-tauri/tests/oracle_v0/` (a module the crate does not export is reached by including the
-     copied file in the test with `#[path]`).
+   - `src-tauri`: under `src-tauri/tests/oracle_v0/`. A module the crate does not export is reached by compiling the
+     copy inside the library's own test build: `lib.rs` has one `#[cfg(test)] #[path = "../tests/oracle_v0/mod.rs"] mod
+     oracle_v0;`, and `mod.rs` lists the copies and the diff tests. What a copy reaches through `crate::` (other modules)
+     is the real code, so the seam is shared and only the module under test is compared. Where a module keeps
+     process-wide state that other tests would disturb (the log's statics and panic hook), its diff test is a test binary
+     of its own (`src-tauri/tests/<module>.rs`) that includes the old and the new file with `#[path]` and gives the
+     few things they reach through `crate::` itself. A copy is the old file at the tag with its `tests` module removed
+     (the new tests replace it); nothing else is changed.
 4. **Diff tests**: new and old get the same input and must give the same output, byte for byte where the output is bytes
    or JSON. Inputs are the fixed ones the module's issue names, and proptest ones. Where the module keeps state, the
    generator is a state machine (operations in a shrinkable order), not a list of independent cases; the ADR for the

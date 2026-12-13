@@ -1,19 +1,17 @@
-//! The app's own texts for the UI (an error, a status) are not written here: the backend sends a `Msg`, and the UI
-//! puts it in its language. A `Msg` is a key of the UI's locale files (`src/locales`, the ones under `err.` and
-//! `status.`) with the values of its `{name}`s, or a text that is not ours (an error of the system) to show as it is.
-//! The UI's `host()` reads it (src/lib/i18n.ts).
+//! `Msg`: a text for the UI, a key of its locale files with values, or a text that is not ours. Spec: spec/fs-log-msg.md.
+
+use std::collections::BTreeMap;
+use std::fmt::{self, Display};
 
 use serde::Serialize;
-use std::collections::BTreeMap;
-use std::fmt::Display;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(untagged)]
 pub enum Msg {
-    // A text of the system or of another program (an error of the OS, a device's name): shown as it is.
+    // Text the system itself produced, shown as it is.
     Text(String),
-    // A text of the app's own: the key, and the value of each `{name}` in its text.
+    // A key for the page to translate, with the values to put into it.
     Key {
         key: String,
         params: BTreeMap<String, String>,
@@ -27,7 +25,6 @@ impl Default for Msg {
 }
 
 impl Msg {
-    /// A text with nothing to fill in.
     pub fn key(key: &str) -> Self {
         Msg::Key {
             key: key.to_string(),
@@ -35,50 +32,43 @@ impl Msg {
         }
     }
 
-    /// A text with the values of its `{name}`s.
     pub fn with(key: &str, params: &[(&str, &dyn Display)]) -> Self {
         Msg::Key {
             key: key.to_string(),
             params: params
                 .iter()
-                .map(|(k, v)| ((*k).to_string(), v.to_string()))
+                .map(|(name, value)| (name.to_string(), value.to_string()))
                 .collect(),
         }
     }
 
-    /// A text that is not ours, shown as it is.
     pub fn text(text: impl Display) -> Self {
         Msg::Text(text.to_string())
     }
 }
 
-/// A text from the system or another program (`?` on its errors makes one).
 impl From<String> for Msg {
     fn from(text: String) -> Self {
         Msg::Text(text)
     }
 }
 
-/// Where only a text can go on (a command line tool, a log), the key and its values written out.
-impl From<Msg> for String {
-    fn from(m: Msg) -> Self {
-        m.to_string()
-    }
-}
-
-/// A text from the system or another program, written in the code. (An own text is `Msg::key`: a test reads the
-/// sources for a key written as a plain text.)
 impl From<&str> for Msg {
     fn from(text: &str) -> Self {
         Msg::Text(text.to_string())
     }
 }
 
-/// For the log: the key and its values, or the text.
+impl From<Msg> for String {
+    fn from(msg: Msg) -> Self {
+        msg.to_string()
+    }
+}
+
 impl Display for Msg {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Msg::Text(t) => f.write_str(t),
+            Msg::Text(text) => f.write_str(text),
             Msg::Key { key, params } if params.is_empty() => f.write_str(key),
             Msg::Key { key, params } => write!(f, "{key} {params:?}"),
         }
@@ -96,45 +86,73 @@ mod tests {
             serde_json::to_string(&m).unwrap(),
             r#"{"key":"err.tailscale.noResponse","params":{"e":"a \"b\""}}"#
         );
+        let k = Msg::key("err.capture.noNic");
         assert_eq!(
-            serde_json::to_string(&Msg::key("err.capture.noNic")).unwrap(),
+            serde_json::to_string(&k).unwrap(),
             r#"{"key":"err.capture.noNic","params":{}}"#
         );
     }
 
     #[test]
     fn a_text_of_the_system_is_sent_as_it_is() {
+        let m = Msg::text("os error 5");
+        assert_eq!(serde_json::to_string(&m).unwrap(), r#""os error 5""#);
+        assert_eq!(Msg::default(), Msg::Text(String::new()));
+    }
+
+    #[test]
+    fn values_are_sorted_and_the_last_of_a_name_wins() {
+        let m = Msg::with("k", &[("b", &2), ("a", &1), ("b", &3)]);
+        match &m {
+            Msg::Key { params, .. } => {
+                let all: Vec<_> = params.iter().collect();
+                assert_eq!(all.len(), 2);
+                assert_eq!(all[0], (&"a".to_string(), &"1".to_string()));
+                assert_eq!(all[1], (&"b".to_string(), &"3".to_string()));
+            }
+            Msg::Text(_) => panic!("not a key"),
+        }
+    }
+
+    #[test]
+    fn conversions_and_display() {
+        assert_eq!(Msg::from("x"), Msg::Text("x".into()));
+        assert_eq!(Msg::from(String::from("x")), Msg::Text("x".into()));
+        assert_eq!(String::from(Msg::key("a.b")), "a.b");
+        assert_eq!(Msg::text(5).to_string(), "5");
+        let m = Msg::with("k", &[("file", &"a.json"), ("aside", &"a.json.bad")]);
         assert_eq!(
-            serde_json::to_string(&Msg::text("os error 5")).unwrap(),
-            r#""os error 5""#
+            m.to_string(),
+            r#"k {"aside": "a.json.bad", "file": "a.json"}"#
         );
     }
 
-    /// A key written in the code is always made into a `Msg::Key`: one that went through `.into()` or `.to_string()`
-    /// would be shown as a text, its key on the screen. (Limit: it reads the sources as text, line by line.)
     #[test]
     fn a_key_in_the_sources_is_made_with_key_or_with() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut bad = Vec::new();
-        for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
             let path = entry.unwrap().path();
-            // (This file's own tests write keys as examples.)
-            if path.extension().is_none_or(|e| e != "rs") || path.ends_with("msg.rs") {
+            if path.extension().and_then(|e| e.to_str()) != Some("rs") {
                 continue;
             }
-            let src = std::fs::read_to_string(&path).unwrap();
-            let lines: Vec<&str> = src.lines().collect();
-            for (n, line) in lines.iter().enumerate() {
-                let t = line.trim_start();
-                if t.starts_with("//") || !(line.contains("\"err.") || line.contains("\"status.")) {
-                    continue;
-                }
+            if path.to_string_lossy().ends_with("msg.rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let mut before = "";
+            for (i, line) in text.lines().enumerate() {
                 let made = |l: &str| l.contains("Msg::key(") || l.contains("Msg::with(");
-                let before = n.checked_sub(1).map(|b| lines[b]).unwrap_or("");
-                if !made(line) && !made(before) {
-                    bad.push(format!("{}:{}: {}", path.display(), n + 1, line.trim()));
+                if !line.trim_start().starts_with("//")
+                    && (line.contains("\"err.") || line.contains("\"status."))
+                    && !made(line)
+                    && !made(before)
+                {
+                    bad.push(format!("{}:{}: {}", path.display(), i + 1, line.trim()));
                 }
+                before = line;
             }
         }
-        assert!(bad.is_empty(), "{bad:#?}");
+        assert!(bad.is_empty(), "keys not made with Msg::key/with: {bad:#?}");
     }
 }

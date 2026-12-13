@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc fa2cbd90cb89d288568a2f0ffb3439578889979248611abb2c4d5705b5a8aa8d # shrinks to ops = [Init { folder: Plain, before: Nothing, old_log: false }, Line { level: 1, size: Tiny("\"'>\\") }, Line { level: 2, size: Tiny("A漢8|\\n{/") }, Line { level: 0, size: Tiny("x-H\"?:\\漢z`|UéC/") }, Line { level: 2, size: Exact(-1) }]
+cc 50c2840edb708c64a32dc376b4b4c28622410c4684a7041f67b8a4ecc41540f7 # shrinks to ops = [Stderr(true), Line { level: 2, size: Tiny("é`\nNj*.漢\n'\nV/?6év") }, Init { folder: Missing, before: Nothing, old_log: true }, Line { level: 0, size: Tiny("\n\\é漢S$[\n~k.漢漢né漢漢{\"é`\nM;\né\néc7漢漢`{\n漢") }, Line { level: 2, size: Big(475829) }, Init { folder: Plain, before: Log(34), old_log: false }]
+cc 92a3cf406246969b0d55e3b63cd639f79b28e83dcf3ede23148000ca2ecd15f0 # shrinks to ops = [Line { level: 1, size: Big(388923) }, Init { folder: Plain, before: Log(1048577), old_log: false }, Line { level: 2, size: Big(451471) }, Line { level: 1, size: Big(349524) }, Line { level: 1, size: Tiny("*\né\n\n\n{ \n%``漢:éé_\n&i漢é&é$6\\$gé7") }, Init { folder: Plain, before: Log(57), old_log: true }, Stderr(false)]
