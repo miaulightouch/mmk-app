@@ -3,7 +3,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "repository": "github:miaulightouch/mmk-app",
+  "repository": "github:mmk-project/mmk-app",
   "scripts": {
     "prepare": "node tools/enable-hooks.mjs",
     "dev": "tauri dev",

@@ -265,7 +265,7 @@ fn subject() -> String {
         "https://github.com/{}",
         option_env!("MMK_REPO")
             .filter(|r| !r.is_empty())
-            .unwrap_or("miaulightouch/mmk-app")
+            .unwrap_or("mmk-project/mmk-app")
     )
 }
 

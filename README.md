@@ -2,7 +2,7 @@
 
 **English** · [正體中文](README.zh-TW.md) · [日本語](README.ja.md)
 
-[![Latest release](https://img.shields.io/github/v/release/miaulightouch/mmk-app?label=release)](../../releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/mmk-project/mmk-app?label=release)](../../releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 MMK is a passive DPS meter and companion app for Mabinogi Mobile on Windows. It reads the game's network traffic
