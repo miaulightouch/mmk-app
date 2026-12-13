@@ -267,7 +267,7 @@ fn generate() -> String {
         crate::web::FULL_EVERY.to_string(),
     );
     value(
-        "The settings of a first start (`saveCaptures` as in a dev build; a release build starts with it off).",
+        "The settings of a first start (`saveCaptures`, `replayEnabled` and `deadlockDetection` start off).",
         "DEFAULT_CONFIG",
         ": Config",
         serde_json::to_string_pretty(&AppConfig::default()).unwrap(),

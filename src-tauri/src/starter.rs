@@ -42,8 +42,7 @@ pub trait Capture {
     /// Capturing now.
     fn is_running(&self) -> bool;
     /// Stop capturing (waiting for it to end).
-    // Only `restart` stops: the dev replay.
-    #[cfg_attr(not(feature = "dev"), allow(dead_code))]
+    // Only `restart` stops: the replay.
     fn stop(&self);
 }
 
@@ -80,7 +79,6 @@ impl Starter {
 
     /// Stop `capture` and start it again with `begin` (another source: `dev_replay`), even if a start running now
     /// starts the one before.
-    #[cfg_attr(not(feature = "dev"), allow(dead_code))]
     pub fn restart<E>(
         &self,
         capture: &impl Capture,

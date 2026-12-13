@@ -10,11 +10,8 @@ license.workspace = true
 name = "mmk_lib"
 
 [features]
-# Tools for developing (playing a recording in place of capturing: MMK_REPLAY; parking_lot's deadlock detector, read by
-# the watchdog). On in every build but the
-# ones made for release, which turn it off: `tauri build -- --no-default-features`.
-default = ["dev"]
-dev = ["parking_lot/deadlock_detection"]
+# There is no `dev` feature: what only dev builds had (saving packets, replaying a recording, parking_lot's deadlock
+# detector) is in every build, as settings with an environment variable each (src/config.rs, ADR 0003).
 # The e2e test data's generator (src/e2e_fixtures.rs): an ignored test, run by hand on a machine with records.
 fixture-gen = []
 
@@ -78,7 +75,8 @@ windows-sys = { version = "0.61", features = [
 tauri-plugin-window-state = "2.5.1"
 # Notices as the desktop's own notifications (notify_native.rs).
 tauri-plugin-notification = "2"
-parking_lot = "0.12"
+# The deadlock detector is compiled in for the setting that turns it on (watchdog.rs).
+parking_lot = { version = "0.12", features = ["deadlock_detection"] }
 miniz_oxide = "0.8"
 # HTTPS for the web view with Tailscale's certificate (src/tailscale.rs): rustls on ring, and hyper to serve a TLS stream.
 # Web Push (src/push.rs): the keys, the key agreement and the encryption, from the TLS stack's own crypto library.

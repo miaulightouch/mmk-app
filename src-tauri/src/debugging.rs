@@ -1,9 +1,9 @@
 //! WebView2 takes extra browser switches from the `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` variable of the process
 //! that hosts it, and whoever started MMK may have set it: `--remote-debugging-port` there (with
 //! `--remote-allow-origins=*`) lets anything on this PC drive the app's pages over DevTools. A build made for release
-//! (without the `dev` feature) removes the whole variable before any WebView starts: the browser reads switches in more
+//! (a release profile build: no `debug_assertions`) removes the whole variable before any WebView starts: the browser reads switches in more
 //! spellings than a filter would know (`-x`, `/x`, any case, quoted), and the app's own switches come from its config,
-//! not from there. Dev builds keep it (replays and tests are inspected over DevTools) and say so in the log.
+//! not from there. Debug builds keep it (replays and tests are inspected over DevTools) and say so in the log.
 //!
 //! Not covered here: WebView2 also reads the same setting from a registry policy
 //! (`Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments`, value named after the exe, HKLM then
@@ -34,21 +34,21 @@ pub fn opening(args: &str) -> Vec<&str> {
 /// What became of the variable at start, for the log once it is open.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Debugging {
-    /// Not set, or nothing in it opens the WebView (a dev build).
+    /// Not set, or nothing in it opens the WebView (a debug build).
     Off,
     /// Removed (a build made for release); what it held.
     Removed(String),
-    /// Left on (a dev build); the switches that open the WebView.
+    /// Left on (a debug build); the switches that open the WebView.
     On(String),
 }
 
-/// First thing at start, before any thread or WebView: in a build without `dev`, remove [`VAR`].
+/// First thing at start, before any thread or WebView: in a build made for release, remove [`VAR`].
 pub fn guard() -> Debugging {
     let Some(value) = std::env::var_os(VAR) else {
         return Debugging::Off;
     };
     let value = value.to_string_lossy().into_owned();
-    if cfg!(feature = "dev") {
+    if cfg!(debug_assertions) {
         let open = opening(&value);
         return match open.is_empty() {
             true => Debugging::Off,
@@ -65,7 +65,7 @@ pub fn told(d: &Debugging) -> Option<String> {
     match d {
         Debugging::Off => None,
         Debugging::Removed(s) => Some(format!("webview: {VAR} removed ({s})")),
-        Debugging::On(s) => Some(format!("webview: remote debugging on, dev build ({s})")),
+        Debugging::On(s) => Some(format!("webview: remote debugging on, debug build ({s})")),
     }
 }
 
@@ -105,7 +105,7 @@ mod tests {
         // SAFETY: no other test reads or writes VAR.
         unsafe { std::env::set_var(VAR, "--disable-gpu /REMOTE-DEBUGGING-PORT=9333") };
         let d = guard();
-        if cfg!(feature = "dev") {
+        if cfg!(debug_assertions) {
             assert_eq!(d, Debugging::On("/REMOTE-DEBUGGING-PORT=9333".into()));
             assert!(std::env::var_os(VAR).is_some());
         } else {
@@ -117,8 +117,8 @@ mod tests {
         }
         unsafe { std::env::set_var(VAR, "--disable-gpu") };
         let d = guard();
-        assert_eq!(d == Debugging::Off, cfg!(feature = "dev"));
-        assert_eq!(std::env::var_os(VAR).is_none(), !cfg!(feature = "dev"));
+        assert_eq!(d == Debugging::Off, cfg!(debug_assertions));
+        assert_eq!(std::env::var_os(VAR).is_none(), !cfg!(debug_assertions));
         unsafe { std::env::remove_var(VAR) };
         assert_eq!(guard(), Debugging::Off);
     }
@@ -134,7 +134,7 @@ mod tests {
         assert!(
             told(&Debugging::On("--remote-debugging-port=1".into()))
                 .unwrap()
-                .contains("dev build")
+                .contains("debug build")
         );
     }
 }

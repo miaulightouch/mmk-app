@@ -8,7 +8,7 @@
     "prepare": "node tools/enable-hooks.mjs",
     "dev": "tauri dev",
     "build": "tauri build --debug --no-bundle",
-    "build:release": "tauri build --no-bundle -- --no-default-features",
+    "build:release": "tauri build --no-bundle",
     "dev:ui": "vite",
     "build:ui": "run-p type-check build-only",
     "build-only": "vite build",

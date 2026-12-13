@@ -39,7 +39,8 @@ pub struct Config {
     /// Also record fights in open-world fields.
     pub record_fields: bool,
 
-    /// Keep a .pcap of every live capture (for checking results afterwards).
+    /// Keep a .pcap of every live capture (for checking results afterwards). Off until turned on: a raw capture holds
+    /// other players' data. `MMK_SAVE_CAPTURES` holds it ([`Config::saves_captures`]).
     pub save_captures: bool,
     /// How old recordings are cleaned up: by age (`captureDays`) or by number (`captureCount`).
     pub capture_limit_by: LimitBy,
@@ -48,6 +49,15 @@ pub struct Config {
     /// Folder recordings are saved to (an absolute path); empty: `captures` in the data folder. Older
     /// recordings in it are deleted as `capture_limit_by` says, so it should hold recordings only.
     pub capture_dir: String,
+
+    /// Play a recording in place of capturing (the dev page, `dev_replay`). Off until turned on.
+    /// `MMK_REPLAY_ENABLED` holds it ([`Config::replay_allowed`]).
+    #[serde(default)]
+    pub replay_enabled: bool,
+    /// Say in the log which threads wait on each other when the capture loop or the window's thread stalls (parking_lot's
+    /// detector, `watchdog`). Off until turned on. `MMK_DEADLOCK_DETECTION` holds it ([`Config::detects_deadlocks`]).
+    #[serde(default)]
+    pub deadlock_detection: bool,
 
     /// Serve the meter to other devices (see `web`).
     pub web_enabled: bool,
@@ -221,11 +231,13 @@ impl Default for Config {
             gpu_acceleration: false,
             history_days: 30,
             record_fields: false,
-            save_captures: cfg!(debug_assertions),
+            save_captures: false,
             capture_limit_by: LimitBy::Days,
             capture_days: 7,
             capture_count: 200,
             capture_dir: String::new(),
+            replay_enabled: false,
+            deadlock_detection: false,
             web_enabled: false,
             web_port: 16800,
             web_tailscale: false,
@@ -345,6 +357,35 @@ impl Config {
         }
     }
 
+    /// Packets are saved: `save_captures`, or `MMK_SAVE_CAPTURES` where it is set.
+    pub(crate) fn saves_captures(&self) -> bool {
+        env_flag(SAVE_CAPTURES.var).unwrap_or(self.save_captures)
+    }
+
+    /// A recording may be played in place of capturing: `replay_enabled`, or `MMK_REPLAY_ENABLED` where it is set.
+    pub(crate) fn replay_allowed(&self) -> bool {
+        env_flag(REPLAY_ENABLED.var).unwrap_or(self.replay_enabled)
+    }
+
+    /// Deadlocks are looked for when a thread stalls: `deadlock_detection`, or `MMK_DEADLOCK_DETECTION` where it is set.
+    pub(crate) fn detects_deadlocks(&self) -> bool {
+        env_flag(DEADLOCK_DETECTION.var).unwrap_or(self.deadlock_detection)
+    }
+
+    /// The settings an environment variable holds now, which the file's value does not change.
+    pub(crate) fn forced(&self) -> Vec<Forced> {
+        [SAVE_CAPTURES, REPLAY_ENABLED, DEADLOCK_DETECTION]
+            .iter()
+            .filter_map(|e| {
+                env_flag(e.var).map(|value| Forced {
+                    key: e.key.into(),
+                    var: e.var.into(),
+                    value,
+                })
+            })
+            .collect()
+    }
+
     pub(crate) fn keep(&self) -> Keep {
         match self.capture_limit_by {
             LimitBy::Days => Keep::Days(self.capture_days.max(1)),
@@ -353,13 +394,61 @@ impl Config {
     }
 }
 
+/// A setting that an environment variable can hold (ADR 0003): the file's value stays as the user set it, the variable
+/// decides while the app runs (`Config::saves_captures` and the like), and the settings page shows it as held.
+struct EnvFlag {
+    /// The setting's name in the file.
+    key: &'static str,
+    var: &'static str,
+}
+
+const SAVE_CAPTURES: EnvFlag = EnvFlag {
+    key: "saveCaptures",
+    var: "MMK_SAVE_CAPTURES",
+};
+const REPLAY_ENABLED: EnvFlag = EnvFlag {
+    key: "replayEnabled",
+    var: "MMK_REPLAY_ENABLED",
+};
+const DEADLOCK_DETECTION: EnvFlag = EnvFlag {
+    key: "deadlockDetection",
+    var: "MMK_DEADLOCK_DETECTION",
+};
+
+/// A setting an environment variable holds, as the settings page is told.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct Forced {
+    /// The setting's name in the file.
+    pub key: String,
+    /// The variable.
+    pub var: String,
+    /// What it says.
+    pub value: bool,
+}
+
+/// What a flag variable says: `1`, `true`, `on` or `yes` (any case) is on, `0`, `false`, `off` or `no` is off;
+/// anything else, an empty value too, says nothing and the file's value stands.
+fn parse_flag(v: &str) -> Option<bool> {
+    match v.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "on" | "yes" => Some(true),
+        "0" | "false" | "off" | "no" => Some(false),
+        _ => None,
+    }
+}
+
+fn env_flag(var: &str) -> Option<bool> {
+    parse_flag(&std::env::var(var).ok()?)
+}
+
 /// One of the settings, by its name in the file.
 #[derive(Clone, Copy, Debug)]
 pub struct Setting {
     pub key: &'static str,
     /// A viewer opened with the admin key may change it. Not: what could lock the viewer out or reach beyond the app
     /// (the remote view itself: on, port, keys, https, admin mode; the adapter, which a viewer is not shown; the
-    /// recordings: what is kept and where, files are deleted there; the extensions: code that runs in MMK), and the
+    /// recordings: what is kept and where, files are deleted there; the replay and deadlock settings, which are for the host; the extensions: code that runs in MMK), and the
     /// floating windows on this PC's own screen.
     pub remote: bool,
     /// Capture starts again when it changes: what is captured (the adapter, the port). The recording's settings are
@@ -395,6 +484,8 @@ pub const SETTINGS: &[Setting] = &[
     s("captureDays", false, false),
     s("captureCount", false, false),
     s("captureDir", false, false),
+    s("replayEnabled", false, false),
+    s("deadlockDetection", false, false),
     s("webEnabled", false, false),
     s("webPort", false, false),
     s("webKey", false, false),
@@ -493,6 +584,64 @@ mod remote_tests {
         m
     }
 
+    /// ADR 0003: the variables of the settings that were dev features.
+    #[test]
+    fn a_flag_variable_says_on_or_off_and_anything_else_says_nothing() {
+        for on in ["1", "true", "TRUE", " on ", "Yes"] {
+            assert_eq!(parse_flag(on), Some(true), "{on:?}");
+        }
+        for off in ["0", "false", "Off", "no"] {
+            assert_eq!(parse_flag(off), Some(false), "{off:?}");
+        }
+        for other in ["", " ", "2", "maybe", "truee"] {
+            assert_eq!(parse_flag(other), None, "{other:?}");
+        }
+    }
+
+    #[test]
+    fn the_dev_features_start_off_and_each_has_a_variable() {
+        let c = Config::default();
+        assert!(!c.save_captures && !c.replay_enabled && !c.deadlock_detection);
+        // No other test sets these variables, so the file's value decides here.
+        for v in [
+            SAVE_CAPTURES.var,
+            REPLAY_ENABLED.var,
+            DEADLOCK_DETECTION.var,
+        ] {
+            assert!(std::env::var_os(v).is_none(), "{v} is set in this test run");
+        }
+        assert!(!c.saves_captures() && !c.replay_allowed() && !c.detects_deadlocks());
+        let on = Config {
+            save_captures: true,
+            replay_enabled: true,
+            deadlock_detection: true,
+            ..Config::default()
+        };
+        assert!(on.saves_captures() && on.replay_allowed() && on.detects_deadlocks());
+        assert!(on.forced().is_empty());
+        // Each variable names a setting of the file.
+        let serde_json::Value::Object(all) = serde_json::to_value(&c).unwrap() else {
+            panic!()
+        };
+        for e in [SAVE_CAPTURES, REPLAY_ENABLED, DEADLOCK_DETECTION] {
+            assert!(all.contains_key(e.key), "{}", e.key);
+            assert!(e.var.starts_with("MMK_"), "{}", e.var);
+        }
+    }
+
+    /// A configuration file of before the settings were added still reads (it is otherwise set aside and replaced).
+    #[test]
+    fn a_config_file_without_the_new_settings_reads() {
+        let serde_json::Value::Object(mut all) = serde_json::to_value(Config::default()).unwrap()
+        else {
+            panic!()
+        };
+        all.remove("replayEnabled");
+        all.remove("deadlockDetection");
+        let c: Config = serde_json::from_value(serde_json::Value::Object(all)).unwrap();
+        assert!(!c.replay_enabled && !c.deadlock_detection);
+    }
+
     #[test]
     fn every_setting_is_listed_once() {
         let serde_json::Value::Object(all) = serde_json::to_value(Config::default()).unwrap()
@@ -510,7 +659,7 @@ mod remote_tests {
     }
 
     #[test]
-    fn a_viewer_cannot_change_the_remote_view_the_adapter_the_recordings_the_extensions_or_the_windows()
+    fn a_viewer_cannot_change_the_remote_view_the_adapter_the_recordings_the_dev_features_the_extensions_or_the_windows()
      {
         let current = Config::default();
         for key in [
@@ -528,6 +677,8 @@ mod remote_tests {
             "captureDays",
             "captureCount",
             "captureDir",
+            "replayEnabled",
+            "deadlockDetection",
             "extensions",
             "extensionsOff",
             "extensionOrder",

@@ -606,7 +606,8 @@ export type Config = {
    */
   recordFields: boolean
   /**
-   * Keep a .pcap of every live capture (for checking results afterwards).
+   * Keep a .pcap of every live capture (for checking results afterwards). Off until turned on: a raw capture holds
+   * other players' data. `MMK_SAVE_CAPTURES` holds it ([`Config::saves_captures`]).
    */
   saveCaptures: boolean
   /**
@@ -620,6 +621,16 @@ export type Config = {
    * recordings in it are deleted as `capture_limit_by` says, so it should hold recordings only.
    */
   captureDir: string
+  /**
+   * Play a recording in place of capturing (the dev page, `dev_replay`). Off until turned on.
+   * `MMK_REPLAY_ENABLED` holds it ([`Config::replay_allowed`]).
+   */
+  replayEnabled: boolean
+  /**
+   * Say in the log which threads wait on each other when the capture loop or the window's thread stalls (parking_lot's
+   * detector, `watchdog`). Off until turned on. `MMK_DEADLOCK_DETECTION` holds it ([`Config::detects_deadlocks`]).
+   */
+  deadlockDetection: boolean
   /**
    * Serve the meter to other devices (see `web`).
    */
@@ -2561,10 +2572,6 @@ export type BuildInfo = {
    */
   commit: string
   /**
-   * A build with the development features.
-   */
-  dev: boolean
-  /**
    * The core in use; none while there is none.
    */
   core: CoreBuild | null
@@ -2673,7 +2680,7 @@ export type HookOrder = { preprocessor: Array<string>; middleware: Array<string>
 export type ExtEvent = { ext: string; topic: string; data: unknown }
 
 /**
- * What can be replayed (dev builds).
+ * What can be replayed, and which settings an environment variable holds ([`crate::config::Config::forced`]).
  */
 export type DevReplayInfo = {
   /**
@@ -2681,10 +2688,32 @@ export type DevReplayInfo = {
    */
   dataDir: string | null
   recordings: Array<DevRecording>
+  /**
+   * Settings an environment variable holds (`config::Config::forced`): shown as such, not changeable.
+   */
+  forced: Array<Forced>
 }
 
 /**
- * A recording, for replaying (dev builds).
+ * A setting an environment variable holds, as the settings page is told.
+ */
+export type Forced = {
+  /**
+   * The setting's name in the file.
+   */
+  key: string
+  /**
+   * The variable.
+   */
+  var: string
+  /**
+   * What it says.
+   */
+  value: boolean
+}
+
+/**
+ * A recording, for replaying.
  */
 export type DevRecording = {
   name: string
@@ -2749,7 +2778,6 @@ export type Command =
   | 'ext_remove'
   | 'ext_open_dir'
   | 'open_captures_dir'
-  | 'has_captures'
   | 'web_access'
   | 'web_https'
   | 'web_role'
@@ -2771,7 +2799,7 @@ export const TAIL_SECS = 3
 /** Every this many meter updates, the whole view goes (web.rs). */
 export const FULL_EVERY = 40
 
-/** The settings of a first start (`saveCaptures` as in a dev build; a release build starts with it off). */
+/** The settings of a first start (`saveCaptures`, `replayEnabled` and `deadlockDetection` start off). */
 export const DEFAULT_CONFIG: Config = {
   region: 'auto',
   device: null,
@@ -2785,11 +2813,13 @@ export const DEFAULT_CONFIG: Config = {
   gpuAcceleration: false,
   historyDays: 30,
   recordFields: false,
-  saveCaptures: true,
+  saveCaptures: false,
   captureLimitBy: 'days',
   captureDays: 7,
   captureCount: 200,
   captureDir: '',
+  replayEnabled: false,
+  deadlockDetection: false,
   webEnabled: false,
   webPort: 16800,
   webKey: '',

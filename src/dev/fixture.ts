@@ -294,14 +294,13 @@ export async function createFixture(): Promise<Backend> {
     delete_fights: () => 0,
     export_fight: ({ id }) => `C:\\fixture\\mmk-${id}.json`,
     open_records_dir: () => {},
-    dev_recordings: () => ({ dataDir: null, recordings: [] }),
+    dev_recordings: () => ({ dataDir: null, recordings: [], forced: [] }),
     dev_replay: () => {},
     list_devices: () => [{ name: 'fixture', description: 'Fixture' }],
     detect_devices: () => [{ name: 'fixture', description: 'Fixture' }],
     ext_remove: () => {},
     ext_open_dir: () => {},
     open_captures_dir: () => {},
-    has_captures: () => params.has('captures'),
     // `?standing`: our character stands 5 m from the first sample job's giver (NpcA).
     place_spots: () =>
       params.has('standing')
@@ -375,8 +374,6 @@ export async function createFixture(): Promise<Backend> {
       version: '0.0.0-fixture',
       // A viewer page older than its host (`?oldui`): the host was updated since the page was loaded.
       commit: params.has('oldui') ? '0000000' : UI_COMMIT,
-      // It offers dev_recordings, as a dev build does.
-      dev: true,
       core: { version: '1.0.0' },
     }),
     update_state: () => ({ latest: null, checked: true, checking: false, error: null }),
