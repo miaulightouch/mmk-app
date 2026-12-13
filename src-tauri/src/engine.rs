@@ -44,9 +44,8 @@ pub enum Source {
     /// A network adapter; the raw packets are also saved as a .pcap while the settings say so ([`recording_of`]).
     Live { device: String, description: String },
     /// A recording played at `speed` times its pace, as if live (`MMK_REPLAY`, for measuring and
-    /// testing; dev builds only, see the `dev` feature). A folder plays its recordings one after
+    /// testing; the `replay_enabled` setting). A folder plays its recordings one after
     /// another, waiting at most `MAX_GAP_SECS` between them.
-    #[cfg(feature = "dev")]
     Replay { path: PathBuf, speed: f64 },
 }
 
@@ -183,13 +182,10 @@ impl Wanted {
     }
 }
 
-/// Raw packets are recorded by dev builds only (the `dev` feature).
-const RECORDS: bool = cfg!(feature = "dev");
-
-/// Where live packets are recorded with the settings `c` (`None`: not recorded); `default_dir`: the data folder's
+/// Where live packets are recorded with the settings `c` (`None`: not recorded: `save_captures`, or `MMK_SAVE_CAPTURES`); `default_dir`: the data folder's
 /// `captures`, used when the settings name no folder.
 pub(crate) fn recording_of(c: &crate::config::Config, default_dir: &Path) -> Option<Recording> {
-    (RECORDS && c.save_captures).then(|| Recording {
+    c.saves_captures().then(|| Recording {
         dir: c.captures_dir(default_dir),
         keep: c.keep(),
     })
@@ -476,6 +472,8 @@ impl Engine {
     /// ([`Recorder::follow`]) without starting again.
     pub fn apply(&self, c: &crate::config::Config, default_captures: &Path) {
         self.recording.lock().set(recording_of(c, default_captures));
+        crate::watchdog::set_deadlock_detection(c.detects_deadlocks());
+        crate::log::set_stderr(c.logs_to_stderr());
         {
             let mut tracker = self.tracker.lock();
             tracker.fights.idle = c.idle_secs;
@@ -662,7 +660,6 @@ struct Ctx {
 /// Where packets come from: the core's own capture (and the recording made of it), or a recording played.
 enum Packets {
     Live(Recorder<pcapfile::Writer<BufWriter<File>>>),
-    #[cfg(feature = "dev")]
     Replay(Replay),
 }
 
@@ -671,7 +668,6 @@ impl Packets {
     fn recorder(&mut self) -> Option<&mut Recorder<pcapfile::Writer<BufWriter<File>>>> {
         match self {
             Packets::Live(rec) => Some(rec),
-            #[cfg(feature = "dev")]
             Packets::Replay(_) => None,
         }
     }
@@ -680,7 +676,6 @@ impl Packets {
     fn arrived(&self, ts: f64) -> f64 {
         match self {
             Packets::Live(_) => ts,
-            #[cfg(feature = "dev")]
             Packets::Replay(r) => r.start.map_or(ts, |(unix, _)| {
                 if r.speed > 0.0 {
                     unix + r.played(ts) / r.speed
@@ -694,7 +689,6 @@ impl Packets {
 
 /// A recording played at its pace (times `speed`). Packets keep their times in the recording, so
 /// fights, timelines and DPS come out as they were at any speed, dated when they were recorded.
-#[cfg(feature = "dev")]
 struct Replay {
     /// The recordings, read one after another (pcap.rs).
     files: pcapfile::Files,
@@ -713,10 +707,8 @@ struct Replay {
 }
 
 /// The longest wait between one recording and the next (at the speed played).
-#[cfg(feature = "dev")]
 const MAX_GAP_SECS: f64 = 2.0;
 
-#[cfg(feature = "dev")]
 impl Replay {
     /// `files` one after another, at `speed` times their pace (0 = as fast as it can).
     fn new(files: impl IntoIterator<Item = PathBuf>, speed: f64) -> Result<Replay, Msg> {
@@ -903,7 +895,6 @@ impl Ctx {
     fn run(self, source: Source) {
         let name = match &source {
             Source::Live { description, .. } => Msg::text(description),
-            #[cfg(feature = "dev")]
             Source::Replay { path, .. } => {
                 Msg::with("status.replaying", &[("path", &path.display())])
             }
@@ -927,7 +918,6 @@ impl Ctx {
         );
         // Who is who as the last run left it; a replay comes out the same every time: nothing taken over.
         let resume = self.resume.lock().take();
-        #[cfg(feature = "dev")]
         let resume = if matches!(source, Source::Replay { .. }) {
             Some(v1::Resume::default())
         } else {
@@ -943,7 +933,6 @@ impl Ctx {
                 let rec = Recorder::new(self.recording.clone());
                 self.pump(&dec, Packets::Live(rec), Some(device))
             }
-            #[cfg(feature = "dev")]
             Source::Replay { path, speed } => {
                 // A folder: its recordings one after another, in name (= time) order.
                 let files: Vec<PathBuf> = match std::fs::read_dir(&path) {
@@ -1017,7 +1006,6 @@ impl Ctx {
         let mut status_log_failed = false;
         let (mut lat_sum, mut lat_n, mut lat_max) = (0.0f64, 0u32, 0.0f64);
         let mut core = v1::Status::default();
-        #[cfg(feature = "dev")]
         let mut first = true;
         let mut last_flush = Instant::now();
         let mut stopping = false;
@@ -1035,14 +1023,12 @@ impl Ctx {
                 stopping = true;
                 let stop = match &*src {
                     Packets::Live(_) => dec.ask(request::Kind::StopCapture(v1::StopCapture {})),
-                    #[cfg(feature = "dev")]
                     Packets::Replay(_) => mmk_core::EndFeed::end_feed(&*dec),
                 };
                 if let Err(e) = stop {
                     crate::log::warn(format_args!("core: stop: {e}"));
                 }
             }
-            #[cfg(feature = "dev")]
             if let (Packets::Replay(r), false) = (&mut *src, stopping) {
                 match r.next() {
                     Ok(Some((ts, data))) => {
@@ -1455,7 +1441,7 @@ mod tests {
             assert_eq!((w.generation, w.recording.clone()), (3, None));
         }
 
-        /// Turned on, moved and turned off mid-capture (a dev build: the maintainer's own runs record): each
+        /// Turned on, moved and turned off mid-capture (the `save_captures` setting): each
         /// time the file open ends, the one asked for opens, and the core is told whether to hand over raw
         /// packets, all without capture starting again.
         #[test]
@@ -1604,10 +1590,6 @@ mod tests {
             );
             let generation = || engine.recording.lock().generation;
             let asked = engine.recording.lock().recording.clone();
-            if !RECORDS {
-                assert_eq!(asked, None, "release builds do not record");
-                return;
-            }
             assert_eq!(
                 asked,
                 Some(Recording {
@@ -1726,7 +1708,7 @@ mod tests {
             let core = Asked::default();
             assert_eq!(start(&core, &mut r, &flushed).0, Followed::Switched(vec![]));
             assert_eq!(started(&core), ["tap false", "capture nic 16000"]);
-            // Not opened (or told) again each round of the capture loop: release builds never record.
+            // Not opened (or told) again each round of the capture loop.
             let s = step(&mut r, &flushed);
             assert_eq!(
                 (s.followed, s.opened.len(), s.tap),

@@ -58,10 +58,8 @@ const TABS: readonly SettingsTab[] = [
 /** Tabs a viewer sees but cannot change: the app refuses it too (`Config::for_remote`). */
 const HOST_ONLY: string[] = ['web', 'ext', 'dev', 'about']
 const tab = useQueryTab(TABS, 'capture')
-/** The dev tab in dev builds (where `dev` is known), and in others while recordings are left to find. */
-const tabs = computed(() =>
-  TABS.filter((x) => (x.key !== 'dev' || dev.value || hasCaptures.value) && (x.key !== 'overlay' || !remote)),
-)
+/** The dev tab is open to all (the settings in it are off until turned on). */
+const tabs = computed(() => TABS.filter((x) => x.key !== 'overlay' || !remote))
 
 /** Tailscale is installed here, so its integration can be turned on; asked when the 遠端檢視 tab opens. */
 const tailscale = ref(false)
@@ -418,11 +416,18 @@ async function tryNotice() {
   setTimeout(() => (tried.value = false), 3000)
 }
 
-// Replaying a recording in place of capturing: dev builds only.
-/** What can be replayed; null in release builds, where the section is left out. */
+// Saving packets, replaying a recording in place of capturing, deadlock detection: settings, each of which an
+// environment variable can hold (ADR 0003).
+/** What can be replayed, and the settings an environment variable holds; null until the host has answered. */
 const dev = ref<DevReplayInfo | null>(null)
-/** The recordings folder holds files (kept by a dev build or an earlier version). */
-const hasCaptures = ref(false)
+/** The setting `key` is held by an environment variable: its hint says which and how, and the switch shows that. */
+const forcedBy = (key: keyof Config) => dev.value?.forced.find((f) => f.key === key)
+const forcedHint = (key: keyof Config, hint: string) => {
+  const f = forcedBy(key)
+  return f ? t(f.value ? 'settings.dev.forcedOn' : 'settings.dev.forcedOff', { var: f.var }) : hint
+}
+/** What the switch of `key` shows: the variable's value where one holds it, else the form's. */
+const flag = (key: 'saveCaptures' | 'replayEnabled' | 'deadlockDetection' | 'webviewDebugging' | 'logToStderr') => forcedBy(key)?.value ?? form.value?.[key]
 const recording = ref('')
 const speed = ref(1)
 const SPEEDS = [1, 2, 4, 8, 16].map((s) => ({ value: s, text: t('common.times', { n: s }) }))
@@ -463,20 +468,12 @@ onMounted(async () => {
     .then((r) => (region.value = r))
     .catch(report('regionInfo'))
   api
-    .hasCaptures()
-    .then((h) => (hasCaptures.value = h))
-    .catch(report('hasCaptures'))
-  // The command is in dev builds only (build info says which this is).
-  void update.loadBuild().then(() => {
-    if (!update.build?.dev) return
-    api
-      .devRecordings()
-      .then((d) => {
-        dev.value = d
-        recording.value = d.recordings[0]?.path ?? ''
-      })
-      .catch(report('devRecordings'))
-  })
+    .devRecordings()
+    .then((d) => {
+      dev.value = d
+      recording.value = d.recordings[0]?.path ?? ''
+    })
+    .catch(report('devRecordings'))
   if (remote) return
   devices.value = await api.listDevices().catch((e) => {
     msg.value = () => host(e)
@@ -915,64 +912,81 @@ onMounted(async () => {
 
       <template v-else-if="tb.key === 'dev'">
         <fieldset class="contents" :disabled="remote">
-          <!-- Raw packets are kept by dev builds only. -->
-          <template v-if="dev">
-            <SettingRow :title="t('settings.packets.save')" :hint="t('settings.packets.saveHint')" toggle>
-              <Toggle v-model="form.saveCaptures" />
-            </SettingRow>
-            <SettingRow :title="t('settings.packets.keep')" :off="!form.saveCaptures">
-              <Select
-                v-model="form.captureLimitBy"
-                :options="LIMIT_BY"
-                :label="t('settings.packets.keepMode')"
-                :disabled="!form.saveCaptures"
-                w-32
-              />
-              <NumberField
-                v-if="form.captureLimitBy === 'days'"
-                v-model="form.captureDays"
-                :unit="t('settings.fights.unitDays')"
-                :min="1"
-                :max="365"
-                :label="t('settings.packets.days')"
-                :disabled="!form.saveCaptures"
-              />
-              <NumberField
-                v-else
-                v-model="form.captureCount"
-                :unit="t('settings.packets.unitFiles')"
-                :min="1"
-                :max="10000"
-                :label="t('settings.packets.files')"
-                :disabled="!form.saveCaptures"
-              />
-            </SettingRow>
-            <SettingRow
-              :title="t('settings.packets.location')"
-              :hint="t('settings.packets.locationHint')"
-              :off="!form.saveCaptures"
-              below
-            >
-              <input
-                v-model="form.captureDir"
-                class="field"
-                w-80
-                max-sm:basis-full
-                font-mono
-                type="text"
-                spellcheck="false"
-                :placeholder="t('settings.packets.defaultPlaceholder')"
-                :disabled="!form.saveCaptures"
-                :aria-label="t('settings.packets.location')"
-              />
-            </SettingRow>
-          </template>
-          <SettingRow v-if="dev || hasCaptures" :title="t('settings.packets.folder')">
+          <SettingRow
+            :title="t('settings.packets.save')"
+            :hint="forcedHint('saveCaptures', t('settings.packets.saveHint'))"
+            toggle
+          >
+            <Toggle
+              :model-value="flag('saveCaptures')"
+              :disabled="!!forcedBy('saveCaptures')"
+              :label="t('settings.packets.save')"
+              @update:model-value="form.saveCaptures = $event ?? false"
+            />
+          </SettingRow>
+          <SettingRow :title="t('settings.packets.keep')" :off="!flag('saveCaptures')">
+            <Select
+              v-model="form.captureLimitBy"
+              :options="LIMIT_BY"
+              :label="t('settings.packets.keepMode')"
+              :disabled="!flag('saveCaptures')"
+              w-32
+            />
+            <NumberField
+              v-if="form.captureLimitBy === 'days'"
+              v-model="form.captureDays"
+              :unit="t('settings.fights.unitDays')"
+              :min="1"
+              :max="365"
+              :label="t('settings.packets.days')"
+              :disabled="!flag('saveCaptures')"
+            />
+            <NumberField
+              v-else
+              v-model="form.captureCount"
+              :unit="t('settings.packets.unitFiles')"
+              :min="1"
+              :max="10000"
+              :label="t('settings.packets.files')"
+              :disabled="!flag('saveCaptures')"
+            />
+          </SettingRow>
+          <SettingRow
+            :title="t('settings.packets.location')"
+            :hint="t('settings.packets.locationHint')"
+            :off="!flag('saveCaptures')"
+            below
+          >
+            <input
+              v-model="form.captureDir"
+              class="field"
+              w-80
+              max-sm:basis-full
+              font-mono
+              type="text"
+              spellcheck="false"
+              :placeholder="t('settings.packets.defaultPlaceholder')"
+              :disabled="!flag('saveCaptures')"
+              :aria-label="t('settings.packets.location')"
+            />
+          </SettingRow>
+          <SettingRow :title="t('settings.packets.folder')">
             <button type="button" class="btn" @click="openCaptures">{{ t('settings.general.open') }}</button>
           </SettingRow>
-          <!-- Dev builds only. -->
           <SettingRow
-            v-if="dev"
+            :title="t('settings.dev.replayAllow')"
+            :hint="forcedHint('replayEnabled', t('settings.dev.replayAllowHint'))"
+            toggle
+          >
+            <Toggle
+              :model-value="flag('replayEnabled')"
+              :disabled="!!forcedBy('replayEnabled')"
+              :label="t('settings.dev.replayAllow')"
+              @update:model-value="form.replayEnabled = $event ?? false"
+            />
+          </SettingRow>
+          <SettingRow
+            v-if="dev && flag('replayEnabled')"
             :title="t('settings.packets.replay')"
             :hint="
               replayMsg ||
@@ -996,6 +1010,42 @@ onMounted(async () => {
             <button type="button" class="btn" @click="replay(null)">
               <Icon name="stop" :size="12" />{{ t('settings.packets.replayStop') }}
             </button>
+          </SettingRow>
+          <SettingRow
+            :title="t('settings.dev.deadlock')"
+            :hint="forcedHint('deadlockDetection', t('settings.dev.deadlockHint'))"
+            toggle
+          >
+            <Toggle
+              :model-value="flag('deadlockDetection')"
+              :disabled="!!forcedBy('deadlockDetection')"
+              :label="t('settings.dev.deadlock')"
+              @update:model-value="form.deadlockDetection = $event ?? false"
+            />
+          </SettingRow>
+          <SettingRow
+            :title="t('settings.dev.webview')"
+            :hint="forcedHint('webviewDebugging', t('settings.dev.webviewHint'))"
+            toggle
+          >
+            <Toggle
+              :model-value="flag('webviewDebugging')"
+              :disabled="!!forcedBy('webviewDebugging')"
+              :label="t('settings.dev.webview')"
+              @update:model-value="form.webviewDebugging = $event ?? false"
+            />
+          </SettingRow>
+          <SettingRow
+            :title="t('settings.dev.stderr')"
+            :hint="forcedHint('logToStderr', t('settings.dev.stderrHint'))"
+            toggle
+          >
+            <Toggle
+              :model-value="flag('logToStderr')"
+              :disabled="!!forcedBy('logToStderr')"
+              :label="t('settings.dev.stderr')"
+              @update:model-value="form.logToStderr = $event ?? false"
+            />
           </SettingRow>
         </fieldset>
       </template>

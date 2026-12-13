@@ -8,12 +8,30 @@ Rust (stable) and Node.js.
 npm install
 npm run dev        # Tauri app (starts the Vite dev server)
 npm run dev:ui     # UI only, in a normal browser on saved fights (e2e/fixtures)
-npm run build      # dev build
+npm run build      # debug build
 npm run build:release
 npm run type-check
 npm test           # UI and Rust tests
 npm run types      # regenerate src/types.ts from the Rust types (CI checks it is current)
 ```
+
+## Settings only developers use
+
+There is no dev build: every build has these, as settings (Settings → Dev), off until turned on, each with an
+environment variable that overrides the setting while it is set (`1`/`true`/`on`/`yes` or `0`/`false`/`off`/`no`; the
+settings page shows a setting held that way and does not change it):
+
+| Setting | Variable | What |
+| --- | --- | --- |
+| `saveCaptures` | `MMK_SAVE_CAPTURES` | Keep a `.pcap` of every live capture. It holds other players' data: keep it private. |
+| `replayEnabled` | `MMK_REPLAY_ENABLED` | Play a recording in place of capturing. Needs `MMK_DATA_DIR` (a data folder of its own, so a replay never writes into the real fights). `MMK_REPLAY=<file.pcap>[,<speed>]` starts one at launch. |
+| `deadlockDetection` | `MMK_DEADLOCK_DETECTION` | When the capture loop or the window's thread stalls, the log says which threads wait on each other (parking_lot's detector). |
+| `webviewDebugging` | `MMK_WEBVIEW_DEBUGGING` | Keep the remote-debugging switches of `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` (else the variable is removed at start, src-tauri/src/debugging.rs). While on, any program on the PC can drive the app's pages. Read at start, from the settings file. |
+| `logToStderr` | `MMK_LOG_STDERR` | Also write the log to stderr. |
+
+`MMK_CORE_DLL` (a core DLL to load, in place of the downloaded one) is unchanged. A debug build and a release build now
+differ only in what the compiler does (optimization, LTO, `panic = abort`, overflow checks, `debug_assert!`) and in
+Tauri's own developer tools, which Tauri turns on in debug builds only.
 
 ## Layout
 

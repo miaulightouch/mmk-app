@@ -18,6 +18,13 @@ struct Log {
 
 static LOG: Mutex<Option<Log>> = Mutex::new(None);
 
+/// Also write each line to stderr (the `log_to_stderr` setting: `Engine::apply` and the start of the app set it).
+static STDERR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_stderr(on: bool) {
+    STDERR.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn open(path: &Path) -> std::io::Result<Log> {
     let file = std::fs::OpenOptions::new()
         .create(true)
@@ -79,7 +86,7 @@ fn write(level: &str, msg: Arguments) {
         "{} {level} {msg}\n",
         crate::engine::local_time(mmk_meter::view::unix_now())
     );
-    if cfg!(debug_assertions) {
+    if STDERR.load(std::sync::atomic::Ordering::Relaxed) {
         eprint!("{line}");
     }
     let mut g = LOG.lock();

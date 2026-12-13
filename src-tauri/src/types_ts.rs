@@ -7,6 +7,7 @@ use crate::character::{
     Character, EquipSlot, Gear, Load, RuneEnhance, RuneEnhanceStep, UpgradeMaterial,
 };
 use crate::chat::{ChatGuild, ChatGuilds, ChatHeard, ChatLine, ChatPage, ChatQuery, ChatRegion};
+use crate::config::Forced;
 use crate::dev::{DevRecording, DevReplayInfo};
 use crate::engine::{State, Status, Warn, WarnKind};
 use crate::ext::ExtEvent;
@@ -231,6 +232,7 @@ fn generate() -> String {
         ExtEvent,
         DevReplayInfo,
         DevRecording,
+        Forced,
     );
     // Every command, by the name the UI calls it with (commands.rs).
     let names: Vec<String> = crate::COMMANDS
@@ -267,7 +269,7 @@ fn generate() -> String {
         crate::web::FULL_EVERY.to_string(),
     );
     value(
-        "The settings of a first start (`saveCaptures` as in a dev build; a release build starts with it off).",
+        "The settings of a first start (`saveCaptures`, `replayEnabled`, `deadlockDetection`, `webviewDebugging` and `logToStderr` start off).",
         "DEFAULT_CONFIG",
         ": Config",
         serde_json::to_string_pretty(&AppConfig::default()).unwrap(),

@@ -1,6 +1,6 @@
 //! Notices a capture loop that has stopped running (a lock nobody releases, a call that never returns). The loop
 //! beats at the top of each round; a thread beside it looks every second, and a loop silent for [`STALL`] is said in
-//! the log (with, in dev builds, the threads parking_lot finds deadlocked) and in the status bar, until it beats again.
+//! the log (with, when the `deadlock_detection` setting is on, the threads parking_lot finds deadlocked) and in the status bar, until it beats again.
 //!
 //! The window's thread is watched too ([`main_thread`]): it runs the windows, the tray and every command that is not
 //! async, so while it waits for anything Windows calls the app hung, and closes it when asked to (12/11: a save of
@@ -104,9 +104,21 @@ pub fn start(hb: Arc<Heartbeat>, status: Arc<Mutex<Status>>, app: AppHandle) -> 
     Guard(done)
 }
 
-/// Deadlocked threads and where each waits (parking_lot's detector, on in dev builds).
-#[cfg(feature = "dev")]
+/// Whether the `deadlock_detection` setting is on (`Engine::apply` sets it, at start and when settings are saved).
+static DEADLOCK_DETECTION: AtomicBool = AtomicBool::new(false);
+
+/// Follow the `deadlock_detection` setting. parking_lot's detector is compiled into every build and keeps track of
+/// locks all the time (it cannot be switched at run time); the setting only decides whether a stall asks it who waits
+/// on whom.
+pub fn set_deadlock_detection(on: bool) {
+    DEADLOCK_DETECTION.store(on, Ordering::Relaxed);
+}
+
+/// Deadlocked threads and where each waits (parking_lot's detector), when the setting is on.
 fn report_deadlocks() {
+    if !DEADLOCK_DETECTION.load(Ordering::Relaxed) {
+        return;
+    }
     let groups = parking_lot::deadlock::check_deadlock();
     if groups.is_empty() {
         crate::log::warn(format_args!(
@@ -123,9 +135,6 @@ fn report_deadlocks() {
         }
     }
 }
-
-#[cfg(not(feature = "dev"))]
-fn report_deadlocks() {}
 
 /// How the window's thread is watched: asked to beat every `ping`, said stalled once silent for `stall`, dumped once
 /// silent for `dump`.

@@ -221,7 +221,6 @@ export default {
   // build
   'build.build': 'Build',
   'build.core': 'Core',
-  'build.dev': 'Development build',
   'build.notLoaded': 'Not loaded yet.',
   'build.olderThanHost': 'Older than the host’s. Reload to update.',
   'build.pageBuild': 'This page’s build',
@@ -411,6 +410,7 @@ export default {
   'err.core.missing': 'An internet connection is needed to get the core',
   'err.dev.replayNeedsDir':
     'Replay only works when started with a separate folder set in MMK_DATA_DIR, so it never writes into the real fight records',
+  'err.dev.replayOff': 'Replay is off. Turn on “Allow replay” in the Dev tab first',
   'err.extra.manifestInvalid': 'extra-latest.json is malformed',
   'err.fight.noHitData': 'Per-hit data is available once the fight is saved',
   'err.fight.notFound': 'No record found for this fight',
@@ -676,6 +676,16 @@ export default {
   'settings.extensions.loadHint':
     'Extension components can read the captured data: only add ones you trust. Takes effect after MMK restarts.',
   'settings.extensions.openFailed': 'Couldn’t open the extension components folder: {e}',
+  'settings.dev.deadlock': 'Detect deadlocks',
+  'settings.dev.deadlockHint': 'When the capture loop or the window’s thread stalls, log which threads are waiting on each other.',
+  'settings.dev.forcedOff': 'Turned off by the environment variable {var}; it can’t be changed here.',
+  'settings.dev.forcedOn': 'Turned on by the environment variable {var}; it can’t be changed here.',
+  'settings.dev.stderr': 'Log to stderr too',
+  'settings.dev.stderrHint': 'When MMK runs from a terminal or a debugger, the log is printed there as well.',
+  'settings.dev.webview': 'Allow WebView remote debugging',
+  'settings.dev.webviewHint': 'Keep the remote-debugging switches when MMK is started with WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS. While on, any program on this PC can drive the app’s pages. Takes effect after a restart.',
+  'settings.dev.replayAllow': 'Allow replay',
+  'settings.dev.replayAllowHint': 'Play a packet log in place of capturing, for measuring and testing. Needs a separate folder in MMK_DATA_DIR.',
   'settings.fights.chartActors': 'Actors on DPS chart',
   'settings.fights.chartActorsHint': 'Only the top few are drawn; you are always drawn.',
   'settings.fights.chartStep': 'DPS chart resolution',

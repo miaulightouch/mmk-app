@@ -235,13 +235,6 @@ fn open_captures_dir(state: State<'_, App>) -> Result<(), Msg> {
     Ok(())
 }
 
-/// The recordings folder holds files (kept by a dev build, or an earlier version): shown in all builds then, so they
-/// can be found and deleted.
-#[tauri::command]
-fn has_captures(state: State<'_, App>) -> bool {
-    crate::fs::read_dir("recordings", &state.captures_dir()).is_some_and(|mut d| d.next().is_some())
-}
-
 #[tauri::command]
 fn get_config(state: State<'_, App>) -> Config {
     state.config.lock().clone()
@@ -459,7 +452,6 @@ mod capture {
     }
 
     /// Stop capture and start it again from another source (`dev_replay`), through the starter like any start.
-    #[cfg(feature = "dev")]
     pub(crate) fn restart_capture(app: &AppHandle) -> Result<bool, Msg> {
         let st = app.state::<App>();
         runs(app, st.starter.restart(&st.engine, || begin(app)))
@@ -478,14 +470,11 @@ mod capture {
     fn begin(app: &AppHandle) -> Result<bool, Msg> {
         let st = app.state::<App>();
         let port = st.config.lock().port;
-        #[cfg(feature = "dev")]
         if let Some((path, speed)) = replay() {
             st.engine
                 .start(app.clone(), Source::Replay { path, speed }, port);
             return Ok(true);
         }
-        #[cfg(not(feature = "dev"))]
-        let _ = port;
         if mmk_core::get().is_none() {
             st.engine.wait_for_game(app, mmk_core::missing());
             return Ok(false);
@@ -530,7 +519,6 @@ mod capture {
         Ok(true)
     }
 }
-#[cfg(feature = "dev")]
 use capture::restart_capture;
 use capture::start_capture;
 
@@ -1030,9 +1018,7 @@ commands::commands! {
         set_barter(app.clone(), app.state(), app.state(), args.get("barter")?).map_err(commands::Refused::Failed)?;
         commands::ok(())
     },
-    #[cfg(feature = "dev")]
     dev::dev_replay,
-    #[cfg(feature = "dev")]
     dev::dev_recordings,
     status => |app, args| commands::ok(status(app.state())),
     profile => |app, args| commands::ok(profile(app.state())),
@@ -1095,7 +1081,6 @@ commands::commands! {
     // Opening the folder: the app's own window only.
     ext::ext_open_dir,
     open_captures_dir,
-    has_captures,
     web_access,
     web_https => |app, args| commands::ok(web_https(app)),
     // Whether this caller has the admin key (the app's own window always does).
@@ -1157,8 +1142,6 @@ struct BuildInfo {
     version: String,
     /// The commit it was built from.
     commit: String,
-    /// A build with the development features.
-    dev: bool,
     /// The core in use; none while there is none.
     core: Option<CoreBuild>,
 }
@@ -1175,7 +1158,6 @@ fn build_info_of(core: Option<&v1::CoreInfo>) -> BuildInfo {
     BuildInfo {
         version: env!("CARGO_PKG_VERSION").into(),
         commit: COMMIT.into(),
-        dev: cfg!(feature = "dev"),
         core: core.map(|i| CoreBuild {
             version: i.core_version.clone(),
         }),
@@ -1295,7 +1277,8 @@ const WINDOW_STATE: tauri_plugin_window_state::StateFlags =
 
 /// What `--version` prints: one line of JSON.
 fn version_line(version: &str, identifier: &str) -> String {
-    serde_json::json!({ "version": version, "commit": COMMIT, "identifier": identifier, "dev": cfg!(feature = "dev") }).to_string()
+    serde_json::json!({ "version": version, "commit": COMMIT, "identifier": identifier })
+        .to_string()
 }
 
 pub fn run() {
@@ -1324,7 +1307,11 @@ pub fn run() {
         );
         return;
     }
-    let debugging = debugging::guard();
+    // Two settings are needed before the app exists (the WebView's switches, the log on stderr): read from the file as
+    // it is now (`config::early`); the app's own loading of it comes later.
+    let early = config::early();
+    log::set_stderr(early.logs_to_stderr());
+    let debugging = debugging::guard(early.debugs_webview());
     update::after_start();
     tauri::Builder::default()
         // One instance: a second one would capture and save the same fights again, and its WebView

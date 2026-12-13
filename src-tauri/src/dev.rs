@@ -1,27 +1,20 @@
-//! Dev builds (the `dev` feature): playing a recording in place of capturing, and a data folder of their own.
-#[cfg(feature = "dev")]
+//! The "dev" settings page's parts: playing a recording in place of capturing (the `replay_enabled` setting), and a
+//! data folder of its own (`MMK_DATA_DIR`). What is a setting has an environment variable too (config.rs, ADR 0003).
 use crate::msg::Msg;
-#[cfg(feature = "dev")]
 use crate::restart_capture;
 use crate::{App, log};
-#[cfg(feature = "dev")]
 use parking_lot::Mutex;
-#[cfg(feature = "dev")]
 use serde::Serialize;
 use std::path::PathBuf;
-#[cfg(feature = "dev")]
 use tauri::State;
 use tauri::{AppHandle, Manager};
 
 /// A recording to play in place of capturing, at a speed, for measuring and testing: from
-/// `MMK_REPLAY=<file.pcap>[,<speed>]` when starting, or `dev_replay`. Dev builds only: those without
-/// `--no-default-features` (see the `dev` feature in Cargo.toml).
-#[cfg(feature = "dev")]
+/// `MMK_REPLAY=<file.pcap>[,<speed>]` when starting, or `dev_replay` (which the `replay_enabled` setting allows).
 static REPLAY: Mutex<Option<(PathBuf, f64)>> = Mutex::new(None);
 
-/// Settings and data of their own for dev builds started with `MMK_DATA_DIR=<dir>`, so trying things out
+/// Settings and data of their own for a run started with `MMK_DATA_DIR=<dir>`, so trying things out
 /// (replays above all) leaves the real ones alone. Replays need it.
-#[cfg(feature = "dev")]
 pub(crate) fn dev_data_dir() -> Option<PathBuf> {
     std::env::var_os("MMK_DATA_DIR")
         .filter(|d| !d.is_empty())
@@ -31,7 +24,6 @@ pub(crate) fn dev_data_dir() -> Option<PathBuf> {
 /// Where settings and data (fights, recordings, log) are kept: one folder, on this PC only
 /// (`%LOCALAPPDATA%\net.lightouch.mmk`).
 pub(crate) fn data_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
-    #[cfg(feature = "dev")]
     if let Some(d) = dev_data_dir() {
         return Ok(d);
     }
@@ -42,7 +34,6 @@ pub(crate) fn data_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
 /// folder for MMK, or with a data folder of its own (`MMK_DATA_DIR`), `cache` in that, so such a run shares
 /// nothing with the usual one.
 pub(crate) fn cache_dir(app: &AppHandle, data_dir: &std::path::Path) -> PathBuf {
-    #[cfg(feature = "dev")]
     if dev_data_dir().is_some() {
         return data_dir.join("cache");
     }
@@ -52,22 +43,23 @@ pub(crate) fn cache_dir(app: &AppHandle, data_dir: &std::path::Path) -> PathBuf 
 }
 
 pub(crate) fn replay() -> Option<(PathBuf, f64)> {
-    #[cfg(feature = "dev")]
-    return REPLAY.lock().clone();
-    #[cfg(not(feature = "dev"))]
-    None
+    REPLAY.lock().clone()
 }
 
 /// Play `path` at `speed` times its pace in place of capturing, or capture again (no `path`).
-#[cfg(feature = "dev")]
 #[tauri::command]
 pub(crate) async fn dev_replay(
     app: AppHandle,
     path: Option<String>,
     speed: Option<f64>,
 ) -> Result<(), Msg> {
-    if dev_data_dir().is_none() && path.as_deref().is_some_and(|p| !p.is_empty()) {
-        return Err(Msg::key("err.dev.replayNeedsDir"));
+    if path.as_deref().is_some_and(|p| !p.is_empty()) {
+        if !app.state::<App>().config.lock().replay_allowed() {
+            return Err(Msg::key("err.dev.replayOff"));
+        }
+        if dev_data_dir().is_none() {
+            return Err(Msg::key("err.dev.replayNeedsDir"));
+        }
     }
     *REPLAY.lock() = path
         .filter(|p| !p.is_empty())
@@ -82,8 +74,7 @@ pub(crate) async fn dev_replay(
     .map(|_| ())
 }
 
-/// A recording, for replaying (dev builds).
-#[cfg(feature = "dev")]
+/// A recording, for replaying.
 #[derive(Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -95,8 +86,7 @@ pub(crate) struct DevRecording {
     modified: f64,
 }
 
-/// What can be replayed (dev builds).
-#[cfg(feature = "dev")]
+/// What can be replayed, and which settings an environment variable holds ([`crate::config::Config::forced`]).
 #[derive(Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -104,11 +94,12 @@ pub(crate) struct DevReplayInfo {
     /// The data folder of its own (`MMK_DATA_DIR`) that replays need; None when started without one.
     data_dir: Option<String>,
     recordings: Vec<DevRecording>,
+    /// Settings an environment variable holds (`config::Config::forced`): shown as such, not changeable.
+    forced: Vec<crate::config::Forced>,
 }
 
 /// What `dev_replay` can play: the recordings in this run's recordings folder, in its data folder's (when
-/// recordings are saved elsewhere) and in the usual one (when this run keeps its data elsewhere), newest first. Being there at all tells the UI this is a dev build.
-#[cfg(feature = "dev")]
+/// recordings are saved elsewhere) and in the usual one (when this run keeps its data elsewhere), newest first.
 #[tauri::command]
 pub(crate) fn dev_recordings(app: AppHandle, state: State<'_, App>) -> DevReplayInfo {
     let mut dirs = vec![state.captures_dir(), state.default_captures_dir.clone()];
@@ -147,12 +138,12 @@ pub(crate) fn dev_recordings(app: AppHandle, state: State<'_, App>) -> DevReplay
     DevReplayInfo {
         data_dir: dev_data_dir().map(|d| d.display().to_string()),
         recordings,
+        forced: state.config.lock().forced(),
     }
 }
 
 /// `MMK_REPLAY=<file.pcap>[,<speed>]` when starting: play it in place of capturing.
 pub(crate) fn replay_from_env() {
-    #[cfg(feature = "dev")]
     if let Some(v) = std::env::var("MMK_REPLAY").ok().filter(|v| !v.is_empty()) {
         if dev_data_dir().is_some() {
             let (path, speed) = match v.rsplit_once(',') {

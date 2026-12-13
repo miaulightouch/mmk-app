@@ -112,8 +112,6 @@ export const api = {
   listDevices: () => call<DeviceInfo[]>('list_devices'),
   detectDevices: () => call<DeviceInfo[]>('detect_devices'),
   openCapturesDir: () => call<void>('open_captures_dir'),
-  /** The recordings folder holds files. */
-  hasCaptures: () => call<boolean>('has_captures'),
   gameNames: () => call<GameNames | null>('game_names'),
   placeSpots: () => call<PlaceBook>('place_spots'),
   iconsReady: () => call<boolean>('icons_ready'),
@@ -195,8 +193,8 @@ export const api = {
   replayDetail: (id: number, at: number) => call<TimelineDetail>('replay_detail', { id, at }),
   /** A saved fight's hits by `who` (a player and their pets), and the status effects on them and whom they hit. */
   fightHits: (id: number, who: number[]) => call<HitLog>('fight_hits', { id, who }),
-  /** Dev builds only (the call fails in others): the recordings that can be replayed, newest first. */
+  /** The recordings that can be replayed, newest first, and the settings an environment variable holds. */
   devRecordings: () => call<DevReplayInfo>('dev_recordings'),
-  /** Dev builds only: play a recording at `speed` times its pace in place of capturing, or capture again (no path). */
+  /** Play a recording at `speed` times its pace in place of capturing (when the replay setting is on), or capture again (no path). */
   devReplay: (path: string | null, speed = 1) => call<void>('dev_replay', { path, speed }),
 }

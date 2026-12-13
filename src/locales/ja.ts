@@ -220,7 +220,6 @@ export default {
   // build
   'build.build': 'ビルド',
   'build.core': 'コア',
-  'build.dev': '開発ビルド',
   'build.notLoaded': 'まだ読み込まれていません。',
   'build.olderThanHost': 'ホストより古いビルドです。再読み込みで更新されます。',
   'build.pageBuild': 'このページのビルド',
@@ -410,6 +409,7 @@ export default {
   'err.core.missing': 'コアの取得にはネット接続が必要です',
   'err.dev.replayNeedsDir':
     'リプレイは MMK_DATA_DIR で別フォルダを指定して起動したときだけ使えます（本物の戦闘記録に書き込まないため）',
+  'err.dev.replayOff': 'リプレイがオフです。先に「開発」タブの「リプレイを許可」をオンにしてください',
   'err.extra.manifestInvalid': 'extra-latest.json の形式が正しくありません',
   'err.fight.noHitData': 'ヒットごとのデータは戦闘の保存後に利用できます',
   'err.fight.notFound': 'この戦闘の記録が見つかりません',
@@ -675,6 +675,16 @@ export default {
   'settings.extensions.loadHint':
     '拡張コンポーネントはキャプチャしたデータを読み取れます。信頼できるものだけを入れてください。MMK の再起動後に反映されます。',
   'settings.extensions.openFailed': '拡張コンポーネントのフォルダを開けません：{e}',
+  'settings.dev.deadlock': 'デッドロックを検出',
+  'settings.dev.deadlockHint': 'キャプチャのループやウィンドウのスレッドが止まったとき、どのスレッドが待ち合っているかをログに書きます。',
+  'settings.dev.forcedOff': '環境変数 {var} でオフになっているため、ここでは変更できません。',
+  'settings.dev.forcedOn': '環境変数 {var} でオンになっているため、ここでは変更できません。',
+  'settings.dev.stderr': 'ログを stderr にも出力',
+  'settings.dev.stderrHint': 'ターミナルやデバッガから起動したとき、ログをそこにも表示します。',
+  'settings.dev.webview': 'WebView のリモートデバッグを許可',
+  'settings.dev.webviewHint': 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS で起動したとき、リモートデバッグの引数を残します。オンの間は、この PC 上のどのプログラムでもアプリのページを操作できます。再起動後に有効になります。',
+  'settings.dev.replayAllow': 'リプレイを許可',
+  'settings.dev.replayAllowHint': 'パケットログをキャプチャの代わりに再生します（計測・テスト用）。MMK_DATA_DIR で別フォルダの指定が必要です。',
   'settings.fights.chartActors': 'DPS グラフの表示人数',
   'settings.fights.chartActorsHint': '上位のみ描画します。自分は必ず描画されます。',
   'settings.fights.chartStep': 'DPS グラフの細かさ',

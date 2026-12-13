@@ -15,7 +15,7 @@ onMounted(() => void update.loadBuild())
 </script>
 
 <template>
-  <SettingRow :title="t('build.version')" :hint="build?.dev ? t('build.dev') : ''">
+  <SettingRow :title="t('build.version')">
     <code font-mono text-xs select-all>{{ build ? `v${build.version}` : '—' }}</code>
   </SettingRow>
   <SettingRow :title="t('build.build')">

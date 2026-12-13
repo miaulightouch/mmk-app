@@ -169,7 +169,7 @@ impl<W: Write> Writer<W> {
     }
 }
 
-#[cfg(all(test, feature = "dev"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
