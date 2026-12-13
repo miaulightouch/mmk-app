@@ -26,10 +26,12 @@ settings page shows a setting held that way and does not change it):
 | `saveCaptures` | `MMK_SAVE_CAPTURES` | Keep a `.pcap` of every live capture. It holds other players' data: keep it private. |
 | `replayEnabled` | `MMK_REPLAY_ENABLED` | Play a recording in place of capturing. Needs `MMK_DATA_DIR` (a data folder of its own, so a replay never writes into the real fights). `MMK_REPLAY=<file.pcap>[,<speed>]` starts one at launch. |
 | `deadlockDetection` | `MMK_DEADLOCK_DETECTION` | When the capture loop or the window's thread stalls, the log says which threads wait on each other (parking_lot's detector). |
+| `webviewDebugging` | `MMK_WEBVIEW_DEBUGGING` | Keep the remote-debugging switches of `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` (else the variable is removed at start, src-tauri/src/debugging.rs). While on, any program on the PC can drive the app's pages. Read at start, from the settings file. |
+| `logToStderr` | `MMK_LOG_STDERR` | Also write the log to stderr. |
 
-`MMK_CORE_DLL` (a core DLL to load, in place of the downloaded one) is unchanged. A debug build (`npm run build`) still
-leaves `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` alone, so the WebView can be inspected over DevTools; a release build
-removes it (src-tauri/src/debugging.rs).
+`MMK_CORE_DLL` (a core DLL to load, in place of the downloaded one) is unchanged. A debug build and a release build now
+differ only in what the compiler does (optimization, LTO, `panic = abort`, overflow checks, `debug_assert!`) and in
+Tauri's own developer tools, which Tauri turns on in debug builds only.
 
 ## Layout
 

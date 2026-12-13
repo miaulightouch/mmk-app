@@ -427,7 +427,7 @@ const forcedHint = (key: keyof Config, hint: string) => {
   return f ? t(f.value ? 'settings.dev.forcedOn' : 'settings.dev.forcedOff', { var: f.var }) : hint
 }
 /** What the switch of `key` shows: the variable's value where one holds it, else the form's. */
-const flag = (key: 'saveCaptures' | 'replayEnabled' | 'deadlockDetection') => forcedBy(key)?.value ?? form.value?.[key]
+const flag = (key: 'saveCaptures' | 'replayEnabled' | 'deadlockDetection' | 'webviewDebugging' | 'logToStderr') => forcedBy(key)?.value ?? form.value?.[key]
 const recording = ref('')
 const speed = ref(1)
 const SPEEDS = [1, 2, 4, 8, 16].map((s) => ({ value: s, text: t('common.times', { n: s }) }))
@@ -1021,6 +1021,30 @@ onMounted(async () => {
               :disabled="!!forcedBy('deadlockDetection')"
               :label="t('settings.dev.deadlock')"
               @update:model-value="form.deadlockDetection = $event ?? false"
+            />
+          </SettingRow>
+          <SettingRow
+            :title="t('settings.dev.webview')"
+            :hint="forcedHint('webviewDebugging', t('settings.dev.webviewHint'))"
+            toggle
+          >
+            <Toggle
+              :model-value="flag('webviewDebugging')"
+              :disabled="!!forcedBy('webviewDebugging')"
+              :label="t('settings.dev.webview')"
+              @update:model-value="form.webviewDebugging = $event ?? false"
+            />
+          </SettingRow>
+          <SettingRow
+            :title="t('settings.dev.stderr')"
+            :hint="forcedHint('logToStderr', t('settings.dev.stderrHint'))"
+            toggle
+          >
+            <Toggle
+              :model-value="flag('logToStderr')"
+              :disabled="!!forcedBy('logToStderr')"
+              :label="t('settings.dev.stderr')"
+              @update:model-value="form.logToStderr = $event ?? false"
             />
           </SettingRow>
         </fieldset>

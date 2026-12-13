@@ -58,6 +58,14 @@ pub struct Config {
     /// detector, `watchdog`). Off until turned on. `MMK_DEADLOCK_DETECTION` holds it ([`Config::detects_deadlocks`]).
     #[serde(default)]
     pub deadlock_detection: bool,
+    /// Keep the WebView's remote-debugging switches when MMK is started with them in
+    /// `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` (anything on this PC can then drive the app's pages): off, they are
+    /// removed. Read at start only. `MMK_WEBVIEW_DEBUGGING` holds it ([`Config::debugs_webview`]).
+    #[serde(default)]
+    pub webview_debugging: bool,
+    /// Also write the log to stderr (for a terminal or a debugger). `MMK_LOG_STDERR` holds it ([`Config::logs_to_stderr`]).
+    #[serde(default)]
+    pub log_to_stderr: bool,
 
     /// Serve the meter to other devices (see `web`).
     pub web_enabled: bool,
@@ -238,6 +246,8 @@ impl Default for Config {
             capture_dir: String::new(),
             replay_enabled: false,
             deadlock_detection: false,
+            webview_debugging: false,
+            log_to_stderr: false,
             web_enabled: false,
             web_port: 16800,
             web_tailscale: false,
@@ -372,9 +382,19 @@ impl Config {
         env_flag(DEADLOCK_DETECTION.var).unwrap_or(self.deadlock_detection)
     }
 
+    /// The WebView's debugging switches are kept: `webview_debugging`, or `MMK_WEBVIEW_DEBUGGING` where it is set.
+    pub(crate) fn debugs_webview(&self) -> bool {
+        env_flag(WEBVIEW_DEBUGGING.var).unwrap_or(self.webview_debugging)
+    }
+
+    /// The log goes to stderr too: `log_to_stderr`, or `MMK_LOG_STDERR` where it is set.
+    pub(crate) fn logs_to_stderr(&self) -> bool {
+        env_flag(LOG_STDERR.var).unwrap_or(self.log_to_stderr)
+    }
+
     /// The settings an environment variable holds now, which the file's value does not change.
     pub(crate) fn forced(&self) -> Vec<Forced> {
-        [SAVE_CAPTURES, REPLAY_ENABLED, DEADLOCK_DETECTION]
+        ALL_FLAGS
             .iter()
             .filter_map(|e| {
                 env_flag(e.var).map(|value| Forced {
@@ -414,6 +434,33 @@ const DEADLOCK_DETECTION: EnvFlag = EnvFlag {
     key: "deadlockDetection",
     var: "MMK_DEADLOCK_DETECTION",
 };
+
+const WEBVIEW_DEBUGGING: EnvFlag = EnvFlag {
+    key: "webviewDebugging",
+    var: "MMK_WEBVIEW_DEBUGGING",
+};
+const LOG_STDERR: EnvFlag = EnvFlag {
+    key: "logToStderr",
+    var: "MMK_LOG_STDERR",
+};
+
+const ALL_FLAGS: [EnvFlag; 5] = [
+    SAVE_CAPTURES,
+    REPLAY_ENABLED,
+    DEADLOCK_DETECTION,
+    WEBVIEW_DEBUGGING,
+    LOG_STDERR,
+];
+
+/// The settings needed before the app exists (the WebView's switches, the log on stderr), from `config.json` as it is
+/// then (the defaults when it is missing or does not read; the app's own loading of it, which sets a bad file aside,
+/// comes later).
+pub(crate) fn early() -> Config {
+    crate::rebuild::app_dir()
+        .and_then(|d| std::fs::read(d.join("config.json")).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
 
 /// A setting an environment variable holds, as the settings page is told.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -486,6 +533,8 @@ pub const SETTINGS: &[Setting] = &[
     s("captureDir", false, false),
     s("replayEnabled", false, false),
     s("deadlockDetection", false, false),
+    s("webviewDebugging", false, false),
+    s("logToStderr", false, false),
     s("webEnabled", false, false),
     s("webPort", false, false),
     s("webKey", false, false),
@@ -602,28 +651,29 @@ mod remote_tests {
     fn the_dev_features_start_off_and_each_has_a_variable() {
         let c = Config::default();
         assert!(!c.save_captures && !c.replay_enabled && !c.deadlock_detection);
+        assert!(!c.webview_debugging && !c.log_to_stderr);
         // No other test sets these variables, so the file's value decides here.
-        for v in [
-            SAVE_CAPTURES.var,
-            REPLAY_ENABLED.var,
-            DEADLOCK_DETECTION.var,
-        ] {
+        for v in ALL_FLAGS.map(|e| e.var) {
             assert!(std::env::var_os(v).is_none(), "{v} is set in this test run");
         }
         assert!(!c.saves_captures() && !c.replay_allowed() && !c.detects_deadlocks());
+        assert!(!c.debugs_webview() && !c.logs_to_stderr());
         let on = Config {
             save_captures: true,
             replay_enabled: true,
             deadlock_detection: true,
+            webview_debugging: true,
+            log_to_stderr: true,
             ..Config::default()
         };
         assert!(on.saves_captures() && on.replay_allowed() && on.detects_deadlocks());
+        assert!(on.debugs_webview() && on.logs_to_stderr());
         assert!(on.forced().is_empty());
         // Each variable names a setting of the file.
         let serde_json::Value::Object(all) = serde_json::to_value(&c).unwrap() else {
             panic!()
         };
-        for e in [SAVE_CAPTURES, REPLAY_ENABLED, DEADLOCK_DETECTION] {
+        for e in ALL_FLAGS {
             assert!(all.contains_key(e.key), "{}", e.key);
             assert!(e.var.starts_with("MMK_"), "{}", e.var);
         }
@@ -638,8 +688,11 @@ mod remote_tests {
         };
         all.remove("replayEnabled");
         all.remove("deadlockDetection");
+        all.remove("webviewDebugging");
+        all.remove("logToStderr");
         let c: Config = serde_json::from_value(serde_json::Value::Object(all)).unwrap();
         assert!(!c.replay_enabled && !c.deadlock_detection);
+        assert!(!c.webview_debugging && !c.log_to_stderr);
     }
 
     #[test]
@@ -679,6 +732,8 @@ mod remote_tests {
             "captureDir",
             "replayEnabled",
             "deadlockDetection",
+            "webviewDebugging",
+            "logToStderr",
             "extensions",
             "extensionsOff",
             "extensionOrder",

@@ -1307,7 +1307,11 @@ pub fn run() {
         );
         return;
     }
-    let debugging = debugging::guard();
+    // Two settings are needed before the app exists (the WebView's switches, the log on stderr): read from the file as
+    // it is now (`config::early`); the app's own loading of it comes later.
+    let early = config::early();
+    log::set_stderr(early.logs_to_stderr());
+    let debugging = debugging::guard(early.debugs_webview());
     update::after_start();
     tauri::Builder::default()
         // One instance: a second one would capture and save the same fights again, and its WebView

@@ -473,6 +473,7 @@ impl Engine {
     pub fn apply(&self, c: &crate::config::Config, default_captures: &Path) {
         self.recording.lock().set(recording_of(c, default_captures));
         crate::watchdog::set_deadlock_detection(c.detects_deadlocks());
+        crate::log::set_stderr(c.logs_to_stderr());
         {
             let mut tracker = self.tracker.lock();
             tracker.fights.idle = c.idle_secs;

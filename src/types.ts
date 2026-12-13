@@ -632,6 +632,16 @@ export type Config = {
    */
   deadlockDetection: boolean
   /**
+   * Keep the WebView's remote-debugging switches when MMK is started with them in
+   * `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` (anything on this PC can then drive the app's pages): off, they are
+   * removed. Read at start only. `MMK_WEBVIEW_DEBUGGING` holds it ([`Config::debugs_webview`]).
+   */
+  webviewDebugging: boolean
+  /**
+   * Also write the log to stderr (for a terminal or a debugger). `MMK_LOG_STDERR` holds it ([`Config::logs_to_stderr`]).
+   */
+  logToStderr: boolean
+  /**
    * Serve the meter to other devices (see `web`).
    */
   webEnabled: boolean
@@ -2695,6 +2705,19 @@ export type DevReplayInfo = {
 }
 
 /**
+ * A recording, for replaying.
+ */
+export type DevRecording = {
+  name: string
+  path: string
+  bytes: number
+  /**
+   * Last written, Unix seconds.
+   */
+  modified: number
+}
+
+/**
  * A setting an environment variable holds, as the settings page is told.
  */
 export type Forced = {
@@ -2710,19 +2733,6 @@ export type Forced = {
    * What it says.
    */
   value: boolean
-}
-
-/**
- * A recording, for replaying.
- */
-export type DevRecording = {
-  name: string
-  path: string
-  bytes: number
-  /**
-   * Last written, Unix seconds.
-   */
-  modified: number
 }
 
 /** The app's commands (the list is in src-tauri/src/lib.rs). */
@@ -2799,7 +2809,7 @@ export const TAIL_SECS = 3
 /** Every this many meter updates, the whole view goes (web.rs). */
 export const FULL_EVERY = 40
 
-/** The settings of a first start (`saveCaptures`, `replayEnabled` and `deadlockDetection` start off). */
+/** The settings of a first start (`saveCaptures`, `replayEnabled`, `deadlockDetection`, `webviewDebugging` and `logToStderr` start off). */
 export const DEFAULT_CONFIG: Config = {
   region: 'auto',
   device: null,
@@ -2820,6 +2830,8 @@ export const DEFAULT_CONFIG: Config = {
   captureDir: '',
   replayEnabled: false,
   deadlockDetection: false,
+  webviewDebugging: false,
+  logToStderr: false,
   webEnabled: false,
   webPort: 16800,
   webKey: '',

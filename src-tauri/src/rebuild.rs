@@ -120,7 +120,7 @@ fn parse(rest: &[String]) -> Result<Args, String> {
 }
 
 /// The app's data folder, as Tauri gives it on Windows (settings, fights, log, core, extensions).
-fn app_dir() -> Option<PathBuf> {
+pub(crate) fn app_dir() -> Option<PathBuf> {
     if let Some(d) = crate::dev::dev_data_dir() {
         return Some(d);
     }
