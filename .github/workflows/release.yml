@@ -40,6 +40,8 @@ jobs:
       MMK_EXTRA_PUBKEY: ${{ vars.EXTRA_UPDATER_PUBKEY }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Check tag, release and configuration
         run: |
@@ -49,6 +51,11 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME != Cargo.toml [workspace.package] version $version"; exit 1; }
             gh release view "$GITHUB_REF_NAME" > /dev/null || { echo "draft the release $GITHUB_REF_NAME with its notes first"; exit 1; }
+            # RULE-0018: a published release is never changed; only a draft takes its files.
+            [ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true ] || { echo "release $GITHUB_REF_NAME is published already: a new build is a new version"; exit 1; }
+            # RULE-0019: only a commit on main is released.
+            git fetch --quiet origin main
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "$GITHUB_SHA is not on main"; exit 1; }
           else
             echo "dry run (not a tag): version $version, no release is touched"
           fi
@@ -93,5 +100,5 @@ jobs:
           # The version goes into the signature: the app takes the exe only as that version.
           npx tauri signer sign --app-version "$VERSION" dist-release/MMK.exe
           echo "{\"version\": \"$VERSION\"}" > dist-release/latest.json
-          gh release upload "$GITHUB_REF_NAME" dist-release/MMK.exe dist-release/MMK.exe.sig dist-release/latest.json --clobber
+          gh release upload "$GITHUB_REF_NAME" dist-release/MMK.exe dist-release/MMK.exe.sig dist-release/latest.json
           gh release edit "$GITHUB_REF_NAME" --draft=false --latest
