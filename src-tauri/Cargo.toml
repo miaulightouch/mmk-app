@@ -20,6 +20,9 @@ tauri-build = { version = "2", features = [] }
 
 # TypeScript declarations of what the app sends, made in tests (src/types_ts.rs).
 [dev-dependencies]
+# Test support and generated inputs for the rebuild's oracle tests (spec/README.md).
+proptest = { version = "1", default-features = false, features = ["std"] }
+mmk-testkit = { path = "../testkit" }
 mmk-meter = { path = "../meter", features = ["ts"] }
 mmk-ext = { path = "../ext", features = ["host", "ts"] }
 ts-rs = "12"

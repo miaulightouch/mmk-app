@@ -1,0 +1,71 @@
+name: Mutants
+
+# Mutation testing of one rebuilt module: run by hand, once per module when its spec is complete. Not a gate. Each mutant
+# is a one-line change of the file; one that no test of the module notices is listed as MISSED. The result goes into the
+# module's issue.
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: "The crate: mmk (src-tauri), mmk-meter, mmk-ext"
+        required: true
+        type: choice
+        options: [mmk, mmk-meter, mmk-ext]
+      file:
+        description: "The module's source file, from the repository root (e.g. meter/src/calc.rs)"
+        required: true
+      tests:
+        description: "Name filter of the module's tests, as `cargo test` takes it (e.g. calc::)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  mutants:
+    # GitHub-hosted, not self-hosted: this is a public repository. The app's crate is Windows only; the others build anywhere.
+    runs-on: ${{ inputs.package == 'mmk' && 'windows-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 360
+    env:
+      PROPTEST_RNG_SEED: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        if: inputs.package == 'mmk'
+        with:
+          node-version: 24
+          cache: npm
+      # The app embeds the built frontend (tauri.conf.json frontendDist); it has to be there to compile.
+      - name: Build the frontend
+        if: inputs.package == 'mmk'
+        run: |
+          npm ci
+          npm run build-only
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+      - name: cargo-mutants
+        run: cargo install --locked cargo-mutants
+      - name: Mutate
+        shell: bash
+        env:
+          PACKAGE: ${{ inputs.package }}
+          FILE: ${{ inputs.file }}
+          TESTS: ${{ inputs.tests }}
+        run: |
+          features=()
+          [ "$PACKAGE" = mmk-ext ] && features=(--features host)
+          cargo mutants --package "$PACKAGE" --file "$FILE" "${features[@]}" --timeout 240 --jobs 2 --output "$RUNNER_TEMP/mutants" -- --tests "$TESTS"
+      - name: Missed mutants
+        if: always()
+        shell: bash
+        run: |
+          cat "$RUNNER_TEMP"/mutants/mutants.out/missed.txt || true
+          echo "caught: $(wc -l < "$RUNNER_TEMP"/mutants/mutants.out/caught.txt)" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutants-${{ github.run_id }}
+          path: ${{ runner.temp }}/mutants/mutants.out
+          retention-days: 14

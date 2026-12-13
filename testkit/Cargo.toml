@@ -1,0 +1,13 @@
+[package]
+name = "mmk-testkit"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Test support for the module-by-module rebuild: event streams, extensions and records made by the tests, never captured data"
+
+[dependencies]
+mmk-proto = { path = "../proto" }
+proptest = { version = "1", default-features = false, features = ["std"] }
+# Extensions in their zip form (the same crate and features as mmk-ext's host).
+zip = { version = "2", default-features = false, features = ["deflate"] }
