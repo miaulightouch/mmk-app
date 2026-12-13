@@ -1,0 +1,29 @@
+[package]
+name = "testkit-backend"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "A backend library for the extension host's tests: it speaks the C ABI and does what a test script tells it (never shipped)"
+
+[lib]
+crate-type = ["cdylib"]
+# A library to load, not to test.
+test = false
+doctest = false
+
+[dependencies]
+# The messages and `Buf`, without the host.
+mmk-ext = { path = "../ext" }
+
+# Each of these builds a library that differs from the default one in the way its name says (the host's tests ask for
+# them by name): `abi2`/`abi0` answer another version; `no-*` leave a symbol out.
+[features]
+abi2 = []
+abi0 = []
+no-abi = []
+no-new = []
+no-feed = []
+no-call = []
+no-free = []
+no-drop = []

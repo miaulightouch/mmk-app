@@ -19,6 +19,8 @@ ts-rs = { version = "12", optional = true }
 # Test support and generated inputs for the rebuild's oracle tests (spec/README.md).
 proptest = { version = "1", default-features = false, features = ["std"] }
 mmk-testkit = { path = "../testkit" }
+# Temporary folders for the host's tests.
+tempfile = "3"
 
 [build-dependencies]
 prost-build = "0.14"

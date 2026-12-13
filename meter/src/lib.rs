@@ -574,3 +574,7 @@ impl Fights {
 
 #[cfg(test)]
 mod tests;
+// Diff tests of `calc` against its oracle (spec/README.md); in the crate for its `pub(crate)` items. build.rs hashes this line into RULES_VERSION: expected.
+#[cfg(test)]
+#[path = "../tests/oracle_v0/diff_calc.rs"]
+mod diff_calc;

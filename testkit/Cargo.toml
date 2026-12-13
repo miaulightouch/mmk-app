@@ -11,3 +11,5 @@ mmk-proto = { path = "../proto" }
 proptest = { version = "1", default-features = false, features = ["std"] }
 # Extensions in their zip form (the same crate and features as mmk-ext's host).
 zip = { version = "2", default-features = false, features = ["deflate"] }
+# Reads what a nested `cargo build` says it made (the test backend, `ext::backend`).
+serde_json = "1"

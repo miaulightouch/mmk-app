@@ -50,9 +50,11 @@ impl Buf {
     /// `self` was made by [`Buf::from_vec`] in this same library (same allocator), and not taken back before.
     pub unsafe fn into_vec(self) -> Vec<u8> {
         if self.ptr.is_null() {
-            return vec![];
+            Vec::new()
+        } else {
+            // SAFETY: the caller promises `ptr`, `len` and `cap` come from a `Vec<u8>` of this allocator.
+            unsafe { Vec::from_raw_parts(self.ptr, self.len, self.cap) }
         }
-        unsafe { Vec::from_raw_parts(self.ptr, self.len, self.cap) }
     }
 
     /// The bytes, without taking them over.
@@ -63,6 +65,7 @@ impl Buf {
         if self.ptr.is_null() {
             &[]
         } else {
+            // SAFETY: the caller promises `len` readable bytes at `ptr`.
             unsafe { core::slice::from_raw_parts(self.ptr, self.len) }
         }
     }

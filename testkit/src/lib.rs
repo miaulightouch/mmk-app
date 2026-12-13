@@ -5,7 +5,7 @@
 //! - [`events`]: builders of the core's events (`v1::Event`).
 //! - [`sessions`]: proptest strategies of event streams that look like a session (a few players and monsters, zone
 //!   changes, long idle gaps), for state-aware tests.
-//! - [`ext`]: extensions made in their folder and zip forms.
+//! - [`ext`]: extensions made in their folder and zip forms, and the library of the test backend (`testkit-backend`).
 //!
 //! This crate is only ever a dev-dependency.
 
