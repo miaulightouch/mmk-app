@@ -15,11 +15,13 @@
     "lint:eslint": "eslint . --cache"
   },
   "dependencies": {
+    "@tauri-apps/api": "^2",
     "pinia": "^4.1.0",
     "vue": "^3.5.47",
     "vue-router": "^5.6.1"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2",
     "@tsconfig/node26": "^26.0.2",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^26.6.11",
