@@ -27,7 +27,7 @@ pub struct Credit {
     state: Mutex<State>,
     cv: Condvar,
     /// Facts discarded because no page was subscribed. The supervisor adds
-    /// this to the session's own drops when it publishes pp_dropped.
+    /// this to the session's own drops when it publishes `app_dropped`.
     discarded_facts: AtomicU64,
 }
 

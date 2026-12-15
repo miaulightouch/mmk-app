@@ -170,6 +170,9 @@ struct Data {
     /// Identifies the current session; a helper of an older one must not
     /// publish.
     epoch: u64,
+    /// The credit gate's discarded-facts count when the current session
+    /// started; `app_dropped` counts only what was discarded since.
+    discard_base: u64,
     /// True from Hello until the configure resend has settled and `Running`
     /// is published.
     resend_active: bool,
@@ -191,6 +194,7 @@ impl Data {
             confirmed: None,
             seq: 0,
             epoch: 0,
+            discard_base: 0,
             resend_active: false,
             pending_stop: false,
             shutting_down: false,
@@ -548,6 +552,7 @@ impl Ctx {
         let epoch = {
             let mut d = lock(&self.data);
             d.epoch += 1;
+            d.discard_base = self.discarded();
             d.resend_active = false;
             d.pending_stop = false;
             // The new core starts idle; the resend confirms a live configure.
@@ -583,13 +588,13 @@ impl Ctx {
         end
     }
 
-    /// Drops a remembered configure that cannot be resent. True if one was
-    /// dropped, which marks the run as interrupted.
-    /// Facts discarded with no subscriber, on top of a session's own drops.
+    /// Facts discarded with no subscriber since the app started.
     fn discarded(&self) -> u64 {
         self.credit.as_ref().map_or(0, |c| c.discarded_facts())
     }
 
+    /// Drops a remembered configure that cannot be resent. True if one was
+    /// dropped, which marks the run as interrupted.
     fn take_interrupted(&self) -> bool {
         let mut d = lock(&self.data);
         match &d.remembered {
@@ -668,15 +673,18 @@ impl Ctx {
                         s.retain(|k, _| *k > id);
                         at.map(|t| t.elapsed().as_secs_f64() * 1000.0)
                     });
-                    set_state(
-                        &self.data,
+                    let mut d = lock(&self.data);
+                    let app_dropped =
+                        session.app_dropped() + self.discarded().saturating_sub(d.discard_base);
+                    publish(
+                        &mut d,
                         SupervisorState::Running {
                             core_version: h.core_version.clone(),
                             dev_build: h.dev_build,
                             last_pong_ms: Some(unix_ms()),
                             rtt_ms: rtt,
                             status: Some(Box::new(StatusView::from(&status))),
-                            app_dropped: session.app_dropped() + self.discarded(),
+                            app_dropped,
                         },
                     );
                 }
@@ -812,7 +820,11 @@ impl Helper {
                             last_pong_ms: None,
                             rtt_ms: None,
                             status: None,
-                            app_dropped: self.credit.as_ref().map_or(0, |c| c.discarded_facts()),
+                            app_dropped: self
+                                .credit
+                                .as_ref()
+                                .map_or(0, |c| c.discarded_facts())
+                                .saturating_sub(d.discard_base),
                         };
                         publish(&mut d, state);
                     }

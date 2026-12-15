@@ -921,16 +921,53 @@ mod supervisor {
             Some(credit.clone()),
         );
         let rx = sup.subscribe_state();
+        // Next Running state that has seen a pong; returns its drop count.
+        let next_ponged = |rx: &Receiver<SupervisorState>| {
+            let deadline = Instant::now() + WAIT;
+            loop {
+                let left = deadline.saturating_duration_since(Instant::now());
+                let s = rx.recv_timeout(left).expect("a Running state with a pong");
+                if let SupervisorState::Running {
+                    app_dropped,
+                    last_pong_ms: Some(_),
+                    ..
+                } = s
+                {
+                    return app_dropped;
+                }
+            }
+        };
+        assert_eq!(next_ponged(&rx), 0);
         credit.add_discarded_facts(12);
+        // The session itself dropped nothing, so the sum is exactly 12. Later
+        // pongs repeat it.
         let deadline = Instant::now() + WAIT;
+        while next_ponged(&rx) != 12 {
+            assert!(Instant::now() < deadline, "app_dropped never reached 12");
+        }
+        assert_eq!(next_ponged(&rx), 12);
+
+        // A restart begins a new session; the old discards do not carry over.
+        let pid = sup.core_pid().expect("a running core");
+        let st = Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/F"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .expect("taskkill");
+        assert!(st.success());
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
-            let s = rx.recv_timeout(left).expect("a Running state with drops");
-            if let SupervisorState::Running { app_dropped, .. } = s
-                && app_dropped >= 12
-            {
+            let s = rx.recv_timeout(left).expect("a restart");
+            if matches!(s, SupervisorState::Restarting { .. }) {
                 break;
             }
+        }
+        assert_eq!(next_ponged(&rx), 0);
+        credit.add_discarded_facts(3);
+        let deadline = Instant::now() + WAIT;
+        while next_ponged(&rx) != 3 {
+            assert!(Instant::now() < deadline, "app_dropped never reached 3");
         }
     }
 }
