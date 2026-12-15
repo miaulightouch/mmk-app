@@ -1,13 +1,9 @@
 name: CI
 
-# A pull request runs what its changes can affect: the UI checks for UI files, the Rust checks (Windows) for
-# src-tauri. A push to main runs everything. `ci-ok` is the one required check.
-
+# A pull request runs what its changes can affect: the UI checks for the front end, the Rust checks (Windows) for
+# src-tauri. `ci-ok` is the required result. A title, label or draft change runs gate.yml instead.
 on:
-  push:
-    branches: [main]
   pull_request:
-    # Only the events that change the code under test; a title, label or draft change runs gate.yml instead.
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
@@ -15,12 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  # Not on main: one group per workflow and ref, a newer run cancels the older one. Main: one group per commit,
-  # never cancelled.
-  group: >-
-    ${{ github.ref == 'refs/heads/main' && format('{0}-{1}-{2}', github.workflow, github.ref, github.sha)
-    || format('{0}-{1}', github.workflow, github.ref) }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   changes:
@@ -41,7 +33,7 @@ jobs:
           fi
           files=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
           echo "$files"
-          if grep -qE '^(src-tauri/|rust-toolchain\.toml$|package\.json$|pnpm-lock\.yaml$|\.github/workflows/)' <<< "$files"; then echo rust=true >> "$GITHUB_OUTPUT"; fi
+          if grep -qE '^(src-tauri/|rust-toolchain\.toml$|\.github/workflows/)' <<< "$files"; then echo rust=true >> "$GITHUB_OUTPUT"; fi
           if grep -vE '^src-tauri/|\.md$|^LICENSE$' <<< "$files" | grep -q .; then echo ui=true >> "$GITHUB_OUTPUT"; fi
 
   ui:
@@ -50,54 +42,44 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm type-check
-      # oxlint, then ESLint: anything they find fails the job.
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build-only
 
+  # The app is Windows only. The full build (tauri build) belongs to the release workflow.
   rust:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
-    # The app is Windows only.
     runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: src-tauri
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      # The app embeds the built front end (tauri.conf.json frontendDist); it has to be there to compile.
-      - run: pnpm build-only
-      # The toolchain is rust-toolchain.toml's (rustup installs it where the runner lacks it).
-      - name: Rust toolchain
-        shell: bash
+      # The app embeds frontendDist (../dist) at compile time; these checks need the folder, not the real front end.
+      - name: Placeholder front end
+        run: mkdir -p ../dist && echo '<!doctype html><title>MMK</title>' > ../dist/index.html
+      - name: Rust toolchain is rust-toolchain.toml's
         run: |
-          want=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          want=$(sed -n 's/^channel = "\(.*\)"$/\1/p' ../rust-toolchain.toml)
           [ -n "$want" ] || { echo "no channel in rust-toolchain.toml"; exit 1; }
-          rustc -vV
-          rustc -V | grep -q "^rustc $want " || { echo "rustc is not $want"; exit 1; }
+          rustc -V | grep -q "^rustc $want " || { echo "rustc is not $want"; rustc -vV; exit 1; }
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
       - run: cargo fmt --check
-        working-directory: src-tauri
       - run: cargo clippy --all-targets --locked -- -D warnings
-        working-directory: src-tauri
       - run: cargo test --locked
-        working-directory: src-tauri
-      - run: pnpm tauri build --no-bundle
 
-  # The required check: every job above passed or had nothing to do. always(), also when the run is cancelled: a
-  # required check that is skipped counts as passed. The merge gate (draft, hold, title) is gate.yml's `merge-gate`.
+  # Every job above passed or had nothing to do; also on cancel, since a skipped required check counts as passed.
   ci-ok:
     needs: [changes, ui, rust]
     if: always()

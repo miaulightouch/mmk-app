@@ -1,7 +1,6 @@
 # The merge gate: a pull request that is a draft, has the `hold` label or has a title that is not a conventional commit
-# must not merge. It is its own workflow, so a change of title, label or draft state runs this (seconds, on GitHub's
-# runner) and not the tests (ci.yml). It reads the pull request live, not from the event payload. Branch protection
-# requires `merge-gate` next to `ci-ok` (the tests' result).
+# must not merge. A title, label or draft change runs only this, not the tests. It reads the pull request live, not
+# the event payload. `merge-gate` and `ci-ok` are the two checks a merge waits for.
 name: gate
 
 on:

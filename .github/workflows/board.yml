@@ -1,8 +1,6 @@
-# The org board keeps itself (RULE-0016). A card is a work item, which is an issue: a new issue is added (the built-in
-# auto-add of Projects covers one repository on the free plan), and the `in-progress` label says a thread is working on
-# it: adding the label moves the card to In progress, removing it from an open issue moves it back to Backlog. A
-# sub-issue's card does not move: its parent counts. Closing is the project's own "item closed" workflow. BOARD_TOKEN
-# is a fine-grained token: organization Projects read and write; repository Issues and Pull requests read.
+# Keeps the org board: a new issue gets a card; the `in-progress` label moves it to In progress, removing the label
+# moves it back to Backlog (sub-issues stay put: the parent counts). The project's own workflow handles closing.
+# BOARD_TOKEN: fine-grained, organization Projects read and write, repository Issues and Pull requests read.
 name: board
 
 on:
