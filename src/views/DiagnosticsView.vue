@@ -11,13 +11,16 @@ const pace = ref<PaceName>('FAST')
 let tick: ReturnType<typeof setInterval> | undefined
 
 onMounted(() => {
-  void core.init()
   tick = setInterval(() => (now.value = Date.now()), 250)
 })
 onUnmounted(() => {
   clearInterval(tick)
-  core.dispose()
 })
+
+function restartIn(nextInMs: number) {
+  const left = Math.max(0, nextInMs - (now.value - core.stateAt))
+  return (left / 1000).toFixed(1)
+}
 
 function pongAge(ms: number | null) {
   return ms === null ? '-' : `${((now.value - ms) / 1000).toFixed(1)} s`
@@ -40,7 +43,7 @@ function pongAge(ms: number | null) {
           <p>第 {{ core.state.attempt }} 次啟動</p>
         </template>
         <template v-else-if="core.state.kind === 'Restarting'">
-          <p>第 {{ core.state.attempt }} 次啟動，{{ (core.state.next_in_ms / 1000).toFixed(1) }} s 後重試</p>
+          <p>第 {{ core.state.attempt }} 次啟動，{{ restartIn(core.state.next_in_ms) }} s 後重試</p>
           <p>上次結束碼：{{ core.state.last_exit ?? '-' }}</p>
           <p v-if="core.state.interrupted">上次執行被中斷（不會自動重送）</p>
           <pre class="max-h-48 overflow-auto bg-gray-100 p-2">{{ core.state.last_stderr.join('\n') }}</pre>
@@ -83,7 +86,7 @@ function pongAge(ms: number | null) {
           <dd>
             <template v-if="core.status[k]">
               p50 {{ core.status[k]!.p50_us }} / p99 {{ core.status[k]!.p99_us }} / max
-              {{ core.status[k]!.max_us }} us
+              {{ core.status[k]!.max_us }} us / n {{ core.status[k]!.samples }}
             </template>
             <template v-else>-</template>
           </dd>

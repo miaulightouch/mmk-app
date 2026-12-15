@@ -1,6 +1,6 @@
 import { create } from '@bufbuild/protobuf'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ConfigureSchema,
   DiagnosticKind,
@@ -10,14 +10,19 @@ import {
   Pace,
   Region,
 } from '../../proto/gen/mmk_pb'
+import type { EventMeta } from '../../core/client'
+import type { Event as CoreEvent } from '../../proto/gen/mmk_pb'
 import { useCoreStore } from '../core'
 
 const client = vi.hoisted(() => ({
-  subscribe: vi.fn<() => Promise<void>>(),
+  subscribe: vi.fn<
+    (on: (e: CoreEvent, m: EventMeta) => void, bad?: (bytes: number) => void) => Promise<void>
+  >(),
   request: vi.fn<(body: { case: string; value: { source?: unknown } }) => Promise<unknown>>(),
   state: vi.fn<() => Promise<unknown>>(),
   onState: vi.fn<() => Promise<() => void>>(),
-  ack: vi.fn<(bytes: number) => void>(),
+  ack: vi.fn<(bytes: number) => Promise<void>>(),
+  unsubscribe: vi.fn<() => Promise<void>>(),
   dataDir: vi.fn<() => Promise<string>>(),
 }))
 vi.mock('../../core/client', () => client)
@@ -41,6 +46,11 @@ beforeEach(() => {
   setActivePinia(createPinia())
   vi.resetAllMocks()
   client.dataDir.mockResolvedValue('data-dir')
+  client.ack.mockResolvedValue(undefined)
+  client.unsubscribe.mockResolvedValue(undefined)
+  client.subscribe.mockResolvedValue(undefined)
+  client.onState.mockResolvedValue(() => {})
+  client.state.mockResolvedValue({ kind: 'Stopped' })
   client.request.mockResolvedValue({ case: 'ok', value: {} })
 })
 
@@ -130,15 +140,131 @@ describe('core store', () => {
   })
 
   it('subscribes before it reads the state', async () => {
-    client.subscribe.mockResolvedValue(undefined)
-    client.onState.mockResolvedValue(() => {})
-    client.state.mockResolvedValue({ kind: 'Stopped' })
     const store = useCoreStore()
     await store.init()
     expect(client.subscribe.mock.invocationCallOrder[0]!).toBeLessThan(
       client.state.mock.invocationCallOrder[0]!,
     )
     expect(store.state).toEqual({ kind: 'Stopped' })
+    store.dispose()
+  })
+
+  it('records when a Restarting state arrived', () => {
+    const store = useCoreStore()
+    const before = Date.now()
+    store.setState({
+      kind: 'Restarting',
+      attempt: 2,
+      next_in_ms: 500,
+      last_exit: 1,
+      last_stderr: [],
+      interrupted: false,
+    })
+    expect(store.stateAt).toBeGreaterThanOrEqual(before)
+  })
+})
+
+describe('core store subscription lifetime', () => {
+  type OnEvent = (e: CoreEvent, m: EventMeta) => void
+  let push: OnEvent
+  let undecodable: (bytes: number) => void
+
+  function hidden(value: boolean) {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => value })
+  }
+
+  beforeEach(() => {
+    // A frame callback that never fires, as in a hidden window.
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+    client.subscribe.mockImplementation((on, bad) => {
+      push = on
+      undecodable = bad!
+      return Promise.resolve()
+    })
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    hidden(false)
+  })
+
+  const sample = () => diagnostic(7)
+
+  it('applies and acks from the message path while the window is hidden', async () => {
+    hidden(true)
+    const store = useCoreStore()
+    await store.init()
+    push(sample().event, sample().meta)
+    push(sample().event, sample().meta)
+    await Promise.resolve()
+    expect(store.diagnostics).toHaveLength(2)
+    expect(client.ack).toHaveBeenCalledTimes(1)
+    expect(client.ack).toHaveBeenCalledWith(20)
+    store.dispose()
+  })
+
+  it('flushes what is queued when the window becomes visible', async () => {
+    hidden(false)
+    const store = useCoreStore()
+    await store.init()
+    push(sample().event, sample().meta)
+    await Promise.resolve()
+    expect(store.diagnostics).toHaveLength(0)
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(store.diagnostics).toHaveLength(1)
+    expect(client.ack).toHaveBeenCalledWith(10)
+    store.dispose()
+  })
+
+  it('init runs once and dispose tells the core side nobody listens', async () => {
+    const store = useCoreStore()
+    await store.init()
+    await store.init()
+    expect(client.subscribe).toHaveBeenCalledTimes(1)
+    store.dispose()
+    expect(client.unsubscribe).toHaveBeenCalledTimes(1)
+  })
+
+  it('a dispose while subscribing registers nothing and unsubscribes again', async () => {
+    const store = useCoreStore()
+    const starting = store.init()
+    store.dispose()
+    await starting
+    expect(client.onState).not.toHaveBeenCalled()
+    expect(client.unsubscribe).toHaveBeenCalledTimes(2)
+  })
+
+  it('a dispose while listening for state drops the listener', async () => {
+    const off = vi.fn<() => void>()
+    let resolveOff: (f: () => void) => void = () => {}
+    client.onState.mockReturnValue(new Promise((r) => (resolveOff = r)))
+    const store = useCoreStore()
+    const starting = store.init()
+    await vi.waitFor(() => expect(client.onState).toHaveBeenCalled())
+    store.dispose()
+    resolveOff(off)
+    await starting
+    expect(off).toHaveBeenCalled()
+    expect(client.state).not.toHaveBeenCalled()
+  })
+
+  it('logs a rejected subscribe and tears down', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    client.subscribe.mockRejectedValue(new Error('no'))
+    const store = useCoreStore()
+    await store.init()
+    expect(log).toHaveBeenCalled()
+    expect(client.unsubscribe).toHaveBeenCalled()
+    log.mockRestore()
+  })
+
+  it('acks an undecodable event and counts it', async () => {
+    const store = useCoreStore()
+    await store.init()
+    undecodable(33)
+    expect(client.ack).toHaveBeenCalledWith(33)
+    expect(store.undecodable).toBe(1)
     store.dispose()
   })
 })

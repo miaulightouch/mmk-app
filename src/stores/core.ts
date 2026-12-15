@@ -33,6 +33,9 @@ function storedRegion(): RegionName {
 
 export const useCoreStore = defineStore('core', () => {
   const state = shallowRef<SupervisorState | null>(null)
+  // When the current state arrived (ms since the epoch), for the restart countdown.
+  const stateAt = ref(0)
+  const undecodable = ref(0)
   const hello = shallowRef<Hello | null>(null)
   const version = shallowRef<VersionStatus | null>(null)
   const diagnostics = shallowRef<Diagnostic[]>([])
@@ -64,6 +67,7 @@ export const useCoreStore = defineStore('core', () => {
     // A restarted core's earlier events may be lost, so its views start over.
     if (next.kind === 'Restarting' && state.value?.kind !== 'Restarting') resetSession()
     state.value = next
+    stateAt.value = Date.now()
   }
 
   function applyEvents(items: Applied[]) {
@@ -102,7 +106,7 @@ export const useCoreStore = defineStore('core', () => {
   function applyAndAck(items: Applied[]) {
     applyEvents(items)
     const bytes = items.reduce((sum, i) => sum + i.meta.bytes, 0)
-    client.ack(bytes)?.catch(() => {})
+    client.ack(bytes).catch((e) => console.error('core_ack failed', e))
   }
 
   async function send(body: Parameters<typeof client.request>[0]) {
@@ -137,43 +141,97 @@ export const useCoreStore = defineStore('core', () => {
     return send({ case: 'stop', value: create(StopSchema) })
   }
 
-  let stopFrames: (() => void) | null = null
-  let unlisten: (() => void) | null = null
-  let timer: ReturnType<typeof setInterval> | null = null
+  let active = false
+  let session = 0
+  let teardown: (() => void) | null = null
 
+  // Starts the app-wide subscription, drain and acknowledgements once. Pages
+  // only read the store; `dispose` is for a full teardown.
   async function init() {
-    if (stopFrames) return
+    if (active) return
+    active = true
+    const mine = ++session
+    const stale = () => session !== mine
     const queue = new FrameQueue<Applied>()
-    stopFrames = onEachFrame(queue, applyAndAck)
-    timer = setInterval(() => {
+    const flush = () => {
+      const items = queue.drain()
+      if (items.length > 0) applyAndAck(items)
+    }
+    // A hidden window gets no animation frames, so events are applied from the
+    // message path instead, once per microtask.
+    let flushScheduled = false
+    const enqueue = (item: Applied) => {
+      queue.push(item)
+      if (document.hidden && !flushScheduled) {
+        flushScheduled = true
+        queueMicrotask(() => {
+          flushScheduled = false
+          flush()
+        })
+      }
+    }
+    const onVisibility = () => flush()
+    document.addEventListener('visibilitychange', onVisibility)
+    const stopFrames = onEachFrame(queue, applyAndAck)
+    const timer = setInterval(() => {
       eventsPerSec.value = windowEvents
       bytesPerSec.value = windowBytes
       windowEvents = 0
       windowBytes = 0
     }, 1000)
-    // Subscribe first: events sent before it are lost, but the state can be
-    // read afterwards. A state event that lands meanwhile is newer than the read.
-    await client.subscribe((event, meta) => queue.push({ event, meta }))
-    let sawEvent = false
-    unlisten = await client.onState((s) => {
-      sawEvent = true
-      setState(s)
-    })
-    const current = await client.state()
-    if (!sawEvent) setState(current)
+    let unlisten: (() => void) | null = null
+    teardown = () => {
+      stopFrames()
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+      unlisten?.()
+      unlisten = null
+    }
+    try {
+      // Subscribe first: events sent before it are lost, but the state can be
+      // read afterwards. A state event that lands meanwhile is newer than the read.
+      await client.subscribe(
+        (event, meta) => enqueue({ event, meta }),
+        (bytes) => {
+          undecodable.value += 1
+          client.ack(bytes).catch(() => {})
+        },
+      )
+      if (stale()) {
+        // Disposed while subscribing: that unsubscribe may have run first.
+        if (!active) await client.unsubscribe().catch(() => {})
+        return
+      }
+      let sawEvent = false
+      const off = await client.onState((s) => {
+        sawEvent = true
+        setState(s)
+      })
+      if (stale()) {
+        off()
+        return
+      }
+      unlisten = off
+      const current = await client.state()
+      if (!stale() && !sawEvent) setState(current)
+    } catch (e) {
+      console.error('core subscription failed', e)
+      if (!stale()) dispose()
+    }
   }
 
+  // Full teardown: stops draining and tells the core side nobody listens.
   function dispose() {
-    stopFrames?.()
-    stopFrames = null
-    unlisten?.()
-    unlisten = null
-    if (timer) clearInterval(timer)
-    timer = null
+    session += 1
+    active = false
+    teardown?.()
+    teardown = null
+    client.unsubscribe().catch((e) => console.error('core_unsubscribe failed', e))
   }
-
   return {
     state,
+    stateAt,
+    undecodable,
     hello,
     status,
     version,

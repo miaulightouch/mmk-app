@@ -13,10 +13,12 @@ use std::sync::{Condvar, Mutex, MutexGuard};
 /// Most forwarded bytes the front end may leave unacknowledged.
 pub const CREDIT_BYTES: usize = 4 * 1024 * 1024;
 
-#[derive(Default)]
 struct State {
     unacked: usize,
     closed: bool,
+    /// False while no page is subscribed: nobody can acknowledge, so the
+    /// gate neither waits nor counts.
+    listening: bool,
 }
 
 #[derive(Debug)]
@@ -36,7 +38,11 @@ impl Credit {
     pub fn new(limit: usize) -> Self {
         Self {
             limit,
-            state: Mutex::new(State::default()),
+            state: Mutex::new(State {
+                unacked: 0,
+                closed: false,
+                listening: true,
+            }),
             cv: Condvar::new(),
         }
     }
@@ -50,10 +56,12 @@ impl Credit {
     /// (the setter must call `wake` afterwards).
     pub fn acquire(&self, bytes: usize, cancel: &AtomicBool) {
         let mut s = self.lock();
-        while s.unacked > self.limit && !s.closed && !cancel.load(Ordering::SeqCst) {
+        while s.listening && s.unacked > self.limit && !s.closed && !cancel.load(Ordering::SeqCst) {
             s = self.cv.wait(s).unwrap_or_else(|e| e.into_inner());
         }
-        s.unacked += bytes;
+        if s.listening {
+            s.unacked += bytes;
+        }
     }
 
     /// The front end has applied `bytes` of forwarded events.
@@ -66,6 +74,15 @@ impl Credit {
     /// A new subscriber starts with a clean slate.
     pub fn reset(&self) {
         self.lock().unacked = 0;
+        self.cv.notify_all();
+    }
+
+    /// Sets whether a page is subscribed. Either way the count starts again,
+    /// and a waiter is released when the page goes away.
+    pub fn set_listening(&self, listening: bool) {
+        let mut s = self.lock();
+        s.listening = listening;
+        s.unacked = 0;
         self.cv.notify_all();
     }
 
@@ -175,6 +192,25 @@ mod tests {
         c.wake();
         rx.recv_timeout(LONG)
             .expect("wake releases a cancelled waiter");
+    }
+
+    #[test]
+    fn with_no_subscriber_the_gate_passes_and_counts_nothing() {
+        let c = Credit::new(100);
+        c.set_listening(false);
+        let cancel = AtomicBool::new(false);
+        c.acquire(1_000, &cancel);
+        c.acquire(1_000, &cancel);
+        assert_eq!(c.unacked(), 0);
+    }
+
+    #[test]
+    fn losing_the_subscriber_releases_a_waiter() {
+        let c = Arc::new(Credit::new(100));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let rx = blocked(&c, &cancel);
+        c.set_listening(false);
+        rx.recv_timeout(LONG).expect("released");
     }
 
     #[test]

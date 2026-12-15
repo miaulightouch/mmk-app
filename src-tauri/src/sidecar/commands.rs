@@ -4,6 +4,7 @@
 //! the request round trip, the subscriber slot) lives in plain functions so
 //! it can be tested directly.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -23,7 +24,7 @@ pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 pub const STATE_EVENT: &str = "core://state";
 
 /// The supervisor, kept so the exit hook can take it out and shut it down.
-/// The lock is held only to clone or take the Arc, never across a request,
+/// The lock is held only to clone or take the `Arc`, never across a request,
 /// so the exit hook does not wait behind requests in flight.
 pub type SupervisorSlot = Mutex<Option<Arc<Supervisor>>>;
 
@@ -70,20 +71,62 @@ type SendFn = Box<dyn Fn(Vec<u8>) -> bool + Send>;
 #[derive(Default)]
 pub struct Subscriber {
     send: Mutex<Option<SendFn>>,
+    credit: Option<Arc<Credit>>,
+    discarded: AtomicU64,
 }
 
 impl Subscriber {
+    /// A subscriber that tells `credit` whether anyone is listening. Starts
+    /// with nobody, so the gate does not wait before the first page loads.
+    pub fn with_credit(credit: Arc<Credit>) -> Self {
+        credit.set_listening(false);
+        Self {
+            send: Mutex::new(None),
+            credit: Some(credit),
+            discarded: AtomicU64::new(0),
+        }
+    }
+
+    fn listening(&self, on: bool) {
+        if let Some(c) = &self.credit {
+            c.set_listening(on);
+        }
+    }
+
+    /// Replaces the channel. The credit restarts under the same lock, so no
+    /// delivery sees the new channel with the old count.
     pub fn set(&self, send: SendFn) {
-        *self.send.lock().unwrap_or_else(|e| e.into_inner()) = Some(send);
+        let mut slot = self.send.lock().unwrap_or_else(|e| e.into_inner());
+        self.listening(true);
+        *slot = Some(send);
+    }
+
+    /// Removes the channel: events are discarded and counted until the next
+    /// subscription, and the credit gate stops waiting.
+    pub fn clear(&self) {
+        let mut slot = self.send.lock().unwrap_or_else(|e| e.into_inner());
+        *slot = None;
+        self.listening(false);
+    }
+
+    /// Events that arrived with no channel to take them.
+    pub fn discarded(&self) -> u64 {
+        self.discarded.load(Ordering::SeqCst)
     }
 
     /// Delivers a payload to the current channel, if any.
     pub fn deliver(&self, payload: Vec<u8>) {
         let mut slot = self.send.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(send) = slot.as_ref()
-            && !send(payload)
-        {
-            *slot = None;
+        match slot.as_ref() {
+            Some(send) => {
+                if !send(payload) {
+                    *slot = None;
+                    self.listening(false);
+                }
+            }
+            None => {
+                self.discarded.fetch_add(1, Ordering::SeqCst);
+            }
         }
     }
 }
@@ -99,16 +142,20 @@ pub fn core_state(sup: State<'_, SupervisorSlot>) -> Result<SupervisorState, Str
 pub fn core_subscribe(
     channel: Channel<InvokeResponseBody>,
     subscriber: State<'_, Arc<Subscriber>>,
-    credit: State<'_, Arc<Credit>>,
 ) {
-    // The new page has seen nothing yet, so it owes no acknowledgements.
-    credit.reset();
+    // The credit restarts inside `set`: the new page owes no acknowledgements.
     subscriber.set(Box::new(move |payload| {
         channel.send(InvokeResponseBody::Raw(payload)).is_ok()
     }));
 }
 
-/// The front end has applied ytes of forwarded event payload.
+/// The front end is going away for good: stop forwarding to it.
+#[tauri::command]
+pub fn core_unsubscribe(subscriber: State<'_, Arc<Subscriber>>) {
+    subscriber.clear();
+}
+
+/// The front end has applied `bytes` of forwarded event payload.
 #[tauri::command]
 pub fn core_ack(bytes: u64, credit: State<'_, Arc<Credit>>) {
     credit.ack(usize::try_from(bytes).unwrap_or(usize::MAX));
@@ -256,7 +303,20 @@ mod tests {
     }
 
     #[test]
-    fn deliver_without_a_channel_is_a_no_op() {
-        Subscriber::default().deliver(vec![1]);
+    fn deliver_without_a_channel_is_counted_and_never_parks_the_gate() {
+        let credit = Arc::new(Credit::new(10));
+        let s = Subscriber::with_credit(credit.clone());
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        credit.acquire(1_000, &cancel);
+        credit.acquire(1_000, &cancel);
+        s.deliver(vec![1]);
+        assert_eq!(s.discarded(), 1);
+        s.set(Box::new(|_| true));
+        s.deliver(vec![2]);
+        assert_eq!(s.discarded(), 1);
+        s.clear();
+        credit.acquire(1_000, &cancel);
+        s.deliver(vec![3]);
+        assert_eq!(s.discarded(), 2);
     }
 }

@@ -176,7 +176,7 @@ struct Data {
     /// A `Stop` arrived while the resend was active; the helper sends it
     /// after the resend, before `Running`.
     pending_stop: bool,
-    /// Set once shutdown starts; requests then fail with Closed.
+    /// Set once `shutdown` starts; requests then fail with `Closed`.
     shutting_down: bool,
 }
 
@@ -200,7 +200,7 @@ impl Data {
 
 /// The capture ended on its own. The remembered configure goes with it only
 /// if no request is in flight (it still equals the acknowledged one); an
-/// in-flight Configure is the user's newer intent and must survive.
+/// in-flight `Configure` is the user's newer intent and must survive.
 fn capture_ended(d: &mut Data) {
     if d.remembered == d.confirmed {
         d.remembered = None;

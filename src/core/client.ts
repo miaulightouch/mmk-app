@@ -80,16 +80,24 @@ function bytesOf(raw: ArrayBuffer | ArrayLike<number>): Uint8Array {
  * Subscribes to forwarded core events. A later call replaces the earlier
  * subscription on the Rust side.
  */
-export async function subscribe(onEvent: (e: Event, meta: EventMeta) => void): Promise<void> {
+export async function subscribe(
+  onEvent: (e: Event, meta: EventMeta) => void,
+  onUndecodable: (bytes: number) => void = () => {},
+): Promise<void> {
   const channel = new Channel<ArrayBuffer | number[]>()
   channel.onmessage = (raw) => {
     const buf = raw instanceof ArrayBuffer ? raw : bytesOf(raw).buffer
     const { receivedUnixNs, forwardedUnixNs, event } = splitForwarded(buf as ArrayBuffer)
-    onEvent(fromBinary(EventSchema, event), {
-      receivedUnixNs,
-      forwardedUnixNs,
-      bytes: event.byteLength,
-    })
+    let decoded: Event
+    try {
+      decoded = fromBinary(EventSchema, event)
+    } catch (e) {
+      // Still owed back to the credit gate, or it would never open again.
+      console.error('undecodable core event', e)
+      onUndecodable(event.byteLength)
+      return
+    }
+    onEvent(decoded, { receivedUnixNs, forwardedUnixNs, bytes: event.byteLength })
   }
   await invoke('core_subscribe', { channel })
 }
@@ -108,6 +116,11 @@ export function state(): Promise<SupervisorState> {
 /** Calls `cb` on every state change; resolves to the unlisten function. */
 export function onState(cb: (s: SupervisorState) => void): Promise<() => void> {
   return listen<SupervisorState>(STATE_EVENT, (e) => cb(e.payload))
+}
+
+/** Tells the core side that no page listens any more. */
+export function unsubscribe(): Promise<void> {
+  return invoke('core_unsubscribe')
 }
 
 /** Gives back `bytes` of forwarded payload the page has applied. */

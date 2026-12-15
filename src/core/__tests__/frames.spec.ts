@@ -71,6 +71,21 @@ describe('onEachFrame', () => {
     expect(applied).toEqual([[1, 2], [3]])
   })
 
+  it('keeps running after apply throws', () => {
+    const frames = fakeFrames()
+    const q = new FrameQueue<number>()
+    const applied: number[][] = []
+    onEachFrame(q, (items) => {
+      applied.push(items)
+      if (items[0] === 1) throw new Error('boom')
+    })
+    q.push(1)
+    expect(() => frames.frame()).toThrow(/boom/)
+    q.push(2)
+    frames.frame()
+    expect(applied).toEqual([[1], [2]])
+  })
+
   it('stops after cancel', () => {
     const frames = fakeFrames()
     const q = new FrameQueue<number>()

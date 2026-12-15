@@ -41,9 +41,10 @@ export function onEachFrame<T>(queue: FrameQueue<T>, apply: (items: T[]) => void
   let stopped = false
   const tick = () => {
     if (stopped) return
+    // Schedule first, so an exception in `apply` cannot end the loop.
+    id = requestAnimationFrame(tick)
     const items = queue.drain()
     if (items.length > 0) apply(items)
-    id = requestAnimationFrame(tick)
   }
   id = requestAnimationFrame(tick)
   return () => {
