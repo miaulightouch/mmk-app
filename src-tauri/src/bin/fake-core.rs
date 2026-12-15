@@ -156,7 +156,6 @@ impl Synth {
                     .collect();
                 for chunk in split_facts(facts, MAX_FRAME) {
                     let batch = fact_batch(chunk);
-                    debug_assert!(batch.encoded_len() <= MAX_FRAME);
                     if batch.encoded_len() > MAX_FRAME {
                         eprintln!("fake-core: a fact batch exceeds the frame limit");
                         std::process::exit(5);

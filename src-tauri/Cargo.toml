@@ -21,6 +21,10 @@ name = "fake-core"
 path = "src/bin/fake-core.rs"
 required-features = ["fake-core"]
 
+[[test]]
+name = "supervisor"
+required-features = ["fake-core"]
+
 [lib]
 name = "mmk_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]

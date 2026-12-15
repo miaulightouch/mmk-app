@@ -38,9 +38,19 @@ pub fn spawn(path: &Path, args: &[&str], envs: &[(&str, &str)]) -> io::Result<Co
         .stderr(Stdio::piped())
         .creation_flags(CREATE_NO_WINDOW);
     let mut child = cmd.spawn()?;
+    // The job is assigned after the process starts: std has no way to spawn
+    // suspended or into a job. A core that dies before the assignment is a
+    // normal early exit, not a spawn failure.
     match create_job_for(&child) {
         Ok(job) => Ok(CoreProcess { child, job }),
         Err(e) => {
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                // Already exited: hand it back so the caller reads its exit
+                // status. An empty job only holds nothing.
+                if let Ok(job) = create_empty_job() {
+                    return Ok(CoreProcess { child, job });
+                }
+            }
             let _ = child.kill();
             let _ = child.wait();
             Err(e)
@@ -48,17 +58,16 @@ pub fn spawn(path: &Path, args: &[&str], envs: &[(&str, &str)]) -> io::Result<Co
     }
 }
 
-/// Creates a kill-on-close Job Object and assigns `child` to it.
+/// Creates a kill-on-close Job Object that holds no process yet.
 ///
-/// This is the only place with `unsafe` for job handling.
-fn create_job_for(child: &Child) -> io::Result<Job> {
+/// This and `create_job_for` are the only places with `unsafe` for jobs.
+fn create_empty_job() -> io::Result<Job> {
     let to_io = |e: windows::core::Error| io::Error::other(e);
     // SAFETY: every call receives valid arguments. The structure passed to
     // `SetInformationJobObject` is fully initialised, lives across the call
     // and its size is given exactly. `CreateJobObjectW` returns a fresh
     // handle that nothing else owns, so `OwnedHandle` may take ownership and
-    // close it once. The child handle is borrowed from `child`, which
-    // outlives the call.
+    // close it once.
     unsafe {
         let raw = CreateJobObjectW(None, PCWSTR::null()).map_err(to_io)?;
         let owned = OwnedHandle::from_raw_handle(raw.0);
@@ -71,11 +80,21 @@ fn create_job_for(child: &Child) -> io::Result<Job> {
             size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
         )
         .map_err(to_io)?;
-        AssignProcessToJobObject(raw, HANDLE(child.as_raw_handle())).map_err(to_io)?;
         Ok(Job(owned))
     }
 }
 
+/// Creates a kill-on-close Job Object and assigns `child` to it.
+fn create_job_for(child: &Child) -> io::Result<Job> {
+    let job = create_empty_job()?;
+    // SAFETY: both handles are valid; the child handle is borrowed from
+    // `child`, which outlives the call, and the job handle from `job`.
+    unsafe {
+        AssignProcessToJobObject(HANDLE(job.0.as_raw_handle()), HANDLE(child.as_raw_handle()))
+            .map_err(io::Error::other)?;
+    }
+    Ok(job)
+}
 impl CoreProcess {
     /// The operating-system process id.
     pub fn id(&self) -> u32 {
