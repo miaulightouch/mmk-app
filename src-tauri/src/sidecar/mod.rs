@@ -1,6 +1,7 @@
 //! Locating, spawning and supervising the core process.
 
 pub mod backoff;
+pub mod commands;
 pub mod locate;
 pub mod process;
 pub mod session;

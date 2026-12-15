@@ -1,0 +1,247 @@
+//! Tauri commands that expose the supervisor to the front end.
+//!
+//! The logic that does not need a running app (the channel payload layout,
+//! the request round trip, the subscriber slot) lives in plain functions so
+//! it can be tested directly.
+
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
+
+use mmk_proto::v1::{self, response};
+use prost::Message;
+use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use super::session::{Forwarded, RequestError};
+use super::supervisor::{Supervisor, SupervisorState};
+
+/// How long `core_request` waits for the core's answer.
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Name of the Tauri event that carries supervisor state changes as JSON.
+pub const STATE_EVENT: &str = "core://state";
+
+/// The supervisor, kept so the exit hook can take it out and shut it down.
+/// Requests share the read lock; the exit hook takes the write lock.
+pub type SupervisorSlot = Arc<RwLock<Option<Supervisor>>>;
+
+/// Payload of one forwarded event: `received_unix_ns` (i64 LE),
+/// `forwarded_unix_ns` (i64 LE), then the encoded event bytes.
+pub fn channel_payload(f: &Forwarded) -> Vec<u8> {
+    let mut out = Vec::with_capacity(16 + f.event.len());
+    out.extend_from_slice(&f.received_unix_ns.to_le_bytes());
+    out.extend_from_slice(&f.forwarded_unix_ns.to_le_bytes());
+    out.extend_from_slice(&f.event);
+    out
+}
+
+/// Decodes an encoded `Request`, asks the core through `ask` and encodes the
+/// answer as a `Response`. The request id on either side is not used.
+/// Errors are short fixed strings; nothing from the core's stderr.
+pub fn round_trip(
+    request: &[u8],
+    ask: impl FnOnce(v1::request::Body) -> Result<response::Body, RequestError>,
+) -> Result<Vec<u8>, String> {
+    let req = v1::Request::decode(request).map_err(|_| "bad request".to_string())?;
+    let body = req.body.ok_or_else(|| "empty request".to_string())?;
+    let answer = ask(body).map_err(|e| e.to_string())?;
+    let resp = v1::Response {
+        id: req.id,
+        body: Some(answer),
+    };
+    Ok(resp.encode_to_vec())
+}
+
+type SendFn = Box<dyn Fn(Vec<u8>) -> bool + Send>;
+
+/// The front end's event channel. A new subscription replaces the old one,
+/// so a reload never delivers each event twice. A channel that fails to send
+/// is dropped; events then go nowhere until the next subscription.
+#[derive(Default)]
+pub struct Subscriber {
+    send: Mutex<Option<SendFn>>,
+}
+
+impl Subscriber {
+    pub fn set(&self, send: SendFn) {
+        *self.send.lock().unwrap_or_else(|e| e.into_inner()) = Some(send);
+    }
+
+    /// Delivers a payload to the current channel, if any.
+    pub fn deliver(&self, payload: Vec<u8>) {
+        let mut slot = self.send.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(send) = slot.as_ref()
+            && !send(payload)
+        {
+            *slot = None;
+        }
+    }
+}
+
+#[tauri::command]
+pub fn core_state(sup: State<'_, SupervisorSlot>) -> Result<SupervisorState, String> {
+    let guard = sup.read().unwrap_or_else(|e| e.into_inner());
+    guard
+        .as_ref()
+        .map(Supervisor::state)
+        .ok_or_else(|| "core is shutting down".to_string())
+}
+
+#[tauri::command]
+pub fn core_subscribe(
+    channel: Channel<InvokeResponseBody>,
+    subscriber: State<'_, Arc<Subscriber>>,
+) {
+    subscriber.set(Box::new(move |payload| {
+        channel.send(InvokeResponseBody::Raw(payload)).is_ok()
+    }));
+}
+
+#[tauri::command]
+pub async fn core_request(
+    request: Vec<u8>,
+    sup: State<'_, SupervisorSlot>,
+) -> Result<Vec<u8>, String> {
+    let sup = sup.inner().clone();
+    // The wait is blocking, so it must not run on the async executor.
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = sup.read().unwrap_or_else(|e| e.into_inner());
+        let Some(s) = guard.as_ref() else {
+            return Err("core is shutting down".to_string());
+        };
+        round_trip(&request, |body| s.request(body, REQUEST_TIMEOUT))
+    })
+    .await
+    .map_err(|_| "request failed".to_string())?
+}
+
+#[tauri::command]
+pub fn core_data_dir(app: AppHandle) -> Result<String, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| "no data directory".to_string())?
+        .join("core");
+    std::fs::create_dir_all(&dir).map_err(|_| "cannot create the data directory".to_string())?;
+    Ok(dir.to_string_lossy().into_owned())
+}
+
+/// Forwards supervisor state changes to the front end as `core://state`.
+pub fn spawn_state_emitter(app: AppHandle, states: std::sync::mpsc::Receiver<SupervisorState>) {
+    std::thread::spawn(move || {
+        while let Ok(state) = states.recv() {
+            let _ = app.emit(STATE_EVENT, &state);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn payload_is_two_le_timestamps_then_the_event() {
+        let f = Forwarded {
+            received_unix_ns: 0x0102_0304_0506_0708,
+            forwarded_unix_ns: -2,
+            event: vec![9, 8, 7],
+        };
+        let p = channel_payload(&f);
+        assert_eq!(p.len(), 19);
+        assert_eq!(p[..8], [8, 7, 6, 5, 4, 3, 2, 1]);
+        assert_eq!(p[8..16], (-2i64).to_le_bytes());
+        assert_eq!(p[16..], [9, 8, 7]);
+    }
+
+    #[test]
+    fn payload_of_an_empty_event_is_just_the_header() {
+        let f = Forwarded {
+            received_unix_ns: 1,
+            forwarded_unix_ns: 2,
+            event: vec![],
+        };
+        assert_eq!(channel_payload(&f).len(), 16);
+    }
+
+    #[test]
+    fn round_trip_passes_the_body_and_encodes_the_response() {
+        let req = v1::Request {
+            id: 77,
+            body: Some(v1::request::Body::Stop(v1::Stop {})),
+        }
+        .encode_to_vec();
+        let out = round_trip(&req, |body| {
+            assert!(matches!(body, v1::request::Body::Stop(_)));
+            Ok(response::Body::Ok(v1::Ok {}))
+        })
+        .unwrap();
+        let resp = v1::Response::decode(out.as_slice()).unwrap();
+        assert!(matches!(resp.body, Some(response::Body::Ok(_))));
+    }
+
+    #[test]
+    fn round_trip_rejects_garbage_and_empty_requests() {
+        let never = |_| -> Result<response::Body, RequestError> { panic!("must not ask") };
+        assert!(round_trip(&[0xff, 0xff, 0xff], never).is_err());
+        let empty = v1::Request { id: 1, body: None }.encode_to_vec();
+        assert!(round_trip(&empty, never).is_err());
+    }
+
+    #[test]
+    fn round_trip_maps_errors_to_plain_strings() {
+        let req = v1::Request {
+            id: 1,
+            body: Some(v1::request::Body::Ping(v1::Ping {})),
+        }
+        .encode_to_vec();
+        let err = round_trip(&req, |_| Err(RequestError::Timeout)).unwrap_err();
+        assert_eq!(err, "request timed out");
+    }
+
+    #[test]
+    fn subscriber_replaces_the_old_channel() {
+        let a = Arc::new(AtomicUsize::new(0));
+        let b = Arc::new(AtomicUsize::new(0));
+        let s = Subscriber::default();
+        let a2 = a.clone();
+        s.set(Box::new(move |_| {
+            a2.fetch_add(1, Ordering::SeqCst);
+            true
+        }));
+        s.deliver(vec![1]);
+        let b2 = b.clone();
+        s.set(Box::new(move |_| {
+            b2.fetch_add(1, Ordering::SeqCst);
+            true
+        }));
+        s.deliver(vec![2]);
+        assert_eq!((a.load(Ordering::SeqCst), b.load(Ordering::SeqCst)), (1, 1));
+    }
+
+    #[test]
+    fn a_dead_channel_is_dropped_and_forwarding_continues_after_resubscribe() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let s = Subscriber::default();
+        let c = calls.clone();
+        s.set(Box::new(move |_| {
+            c.fetch_add(1, Ordering::SeqCst);
+            false
+        }));
+        s.deliver(vec![1]);
+        s.deliver(vec![2]); // dropped after the first failure
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        let c = calls.clone();
+        s.set(Box::new(move |_| {
+            c.fetch_add(10, Ordering::SeqCst);
+            true
+        }));
+        s.deliver(vec![3]);
+        assert_eq!(calls.load(Ordering::SeqCst), 11);
+    }
+
+    #[test]
+    fn deliver_without_a_channel_is_a_no_op() {
+        Subscriber::default().deliver(vec![1]);
+    }
+}
