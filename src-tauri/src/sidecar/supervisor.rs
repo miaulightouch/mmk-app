@@ -184,12 +184,14 @@ struct Data {
     pending_stop: bool,
     /// Set once `shutdown` starts; requests then fail with `Closed`.
     shutting_down: bool,
-    /// When the current session last answered a `Ping`; the age in a
+    /// When the core last answered a `Ping`. A `Running` state with a pong
+    /// age is only published right after this is set, so the age in a
     /// snapshot is worked out from it when the snapshot is taken.
-    last_pong: Option<Instant>,
-    /// When the restart after a failure begins; `next_in_ms` in a snapshot
-    /// is the time left until then.
-    restart_at: Option<Instant>,
+    last_pong: Instant,
+    /// When the restart after a failure begins; set in the same lock scope as
+    /// the `Restarting` state, and `next_in_ms` in a snapshot is the time
+    /// left until then.
+    restart_at: Instant,
 }
 
 impl Data {
@@ -207,8 +209,8 @@ impl Data {
             resend_active: false,
             pending_stop: false,
             shutting_down: false,
-            last_pong: None,
-            restart_at: None,
+            last_pong: Instant::now(),
+            restart_at: Instant::now(),
         }
     }
 }
@@ -237,14 +239,13 @@ fn aged(d: &Data) -> SupervisorState {
             pong_age_ms: Some(age),
             ..
         } => {
-            if let Some(at) = d.last_pong {
-                *age = at.elapsed().as_millis() as u64;
-            }
+            *age = d.last_pong.elapsed().as_millis() as u64;
         }
         SupervisorState::Restarting { next_in_ms, .. } => {
-            if let Some(at) = d.restart_at {
-                *next_in_ms = at.saturating_duration_since(Instant::now()).as_millis() as u64;
-            }
+            *next_in_ms = d
+                .restart_at
+                .saturating_duration_since(Instant::now())
+                .as_millis() as u64;
         }
         _ => {}
     }
@@ -523,17 +524,20 @@ impl Ctx {
                     }
                     interrupted |= now;
                     let delay = self.timeouts.backoff.next_delay();
-                    lock(&self.data).restart_at = Some(Instant::now() + delay);
-                    set_state(
-                        &self.data,
-                        SupervisorState::Restarting {
-                            attempt: starts + 1,
-                            next_in_ms: delay.as_millis() as u64,
-                            last_exit: exit,
-                            last_stderr: stderr,
-                            interrupted,
-                        },
-                    );
+                    {
+                        let mut d = lock(&self.data);
+                        d.restart_at = Instant::now() + delay;
+                        publish(
+                            &mut d,
+                            SupervisorState::Restarting {
+                                attempt: starts + 1,
+                                next_in_ms: delay.as_millis() as u64,
+                                last_exit: exit,
+                                last_stderr: stderr,
+                                interrupted,
+                            },
+                        );
+                    }
                     match self.ctl.recv_timeout(delay) {
                         Err(RecvTimeoutError::Timeout) => {}
                         Ok(_) | Err(RecvTimeoutError::Disconnected) => break,
@@ -581,7 +585,6 @@ impl Ctx {
             let mut d = lock(&self.data);
             d.epoch += 1;
             d.discard_base = self.discarded();
-            d.last_pong = None;
             d.resend_active = false;
             d.pending_stop = false;
             // The new core starts idle; the resend confirms a live configure.
@@ -705,7 +708,7 @@ impl Ctx {
                         at.map(|t| t.elapsed().as_secs_f64() * 1000.0)
                     });
                     let mut d = lock(&self.data);
-                    d.last_pong = Some(last_pong);
+                    d.last_pong = last_pong;
                     let app_dropped =
                         session.app_dropped() + self.discarded().saturating_sub(d.discard_base);
                     publish(
@@ -714,7 +717,8 @@ impl Ctx {
                             core_version: h.core_version.clone(),
                             dev_build: h.dev_build,
                             pongs,
-                            pong_age_ms: Some(last_pong.elapsed().as_millis() as u64),
+                            // Aged when read; see ged.
+                            pong_age_ms: Some(0),
                             rtt_ms: rtt,
                             status: Some(Box::new(StatusView::from(&status))),
                             app_dropped,

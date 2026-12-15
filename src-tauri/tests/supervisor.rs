@@ -576,13 +576,49 @@ mod supervisor {
         };
         let mut h = Harness::new("exit-now", t);
         h.wait(WAIT, is_restarting);
+        let waited = Instant::now();
         thread::sleep(ms(600));
+        // Taken before the read, so it never exceeds the time the state aged.
+        let spent = waited.elapsed().as_millis() as u64;
         let SupervisorState::Restarting { next_in_ms, .. } = h.sup.state() else {
             panic!("expected a restart wait");
         };
         assert!(
-            next_in_ms <= 1000,
-            "countdown {next_in_ms} ms was not reduced by the wait"
+            spent >= 600 && next_in_ms + spent <= 1500,
+            "countdown {next_in_ms} ms was not reduced by the {spent} ms wait"
+        );
+    }
+
+    #[test]
+    fn a_new_subscriber_first_sees_the_aged_pong() {
+        let t = Timeouts {
+            ping_every: ms(10_000),
+            pong: ms(5000),
+            ..timeouts(50)
+        };
+        let mut h = Harness::new("normal", t);
+        h.running();
+        h.wait(WAIT, |s| {
+            matches!(
+                s,
+                SupervisorState::Running {
+                    pong_age_ms: Some(_),
+                    ..
+                }
+            )
+        });
+        thread::sleep(ms(600));
+        let first = h.sup.subscribe_state().recv_timeout(WAIT).expect("a state");
+        let SupervisorState::Running {
+            pong_age_ms: Some(age),
+            ..
+        } = first
+        else {
+            panic!("expected a running core with a pong");
+        };
+        assert!(
+            age >= 600,
+            "first pong age {age} ms did not include the wait"
         );
     }
 
