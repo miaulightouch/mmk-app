@@ -610,6 +610,9 @@ export const DiagnosticSchema: GenMessage<Diagnostic> = /*@__PURE__*/
   messageDesc(file_mmk, 22);
 
 /**
+ * `count` is the number of internal resets since the core process started;
+ * it accumulates across Configure and is not per session.
+ *
  * @generated from message mmk.v1.CoreReset
  */
 export type CoreReset = Message<"mmk.v1.CoreReset"> & {

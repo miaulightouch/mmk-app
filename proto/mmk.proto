@@ -53,6 +53,8 @@ enum VersionFailure { VERSION_FAILURE_NONE = 0; VERSION_FAILURE_FILE_ACCESS = 1;
 message VersionStatus { VersionState state = 1; VersionFailure failure = 2; repeated uint32 disabled_models = 3; }
 enum DiagnosticKind { DIAGNOSTIC_KIND_UNSPECIFIED = 0; DIAGNOSTIC_KIND_UNREADABLE = 1; DIAGNOSTIC_KIND_MODEL_DISABLED = 2; DIAGNOSTIC_KIND_CONNECTION_RESET = 3; DIAGNOSTIC_KIND_SCHEMA_INCOMPLETE = 4; }
 message Diagnostic { DiagnosticKind kind = 1; uint32 model = 2; uint64 conn = 3; }   // model: opaque number
+// `count` is the number of internal resets since the core process started;
+// it accumulates across Configure and is not per session.
 message CoreReset { uint32 count = 1; }
 message CaptureEnded {}
 message FactBatch { reserved 1; reserved "sent_unix_ns"; repeated Fact facts = 2; }
