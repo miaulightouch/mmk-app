@@ -52,6 +52,7 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm proto && git diff --exit-code -- src/proto/gen
       - run: pnpm type-check
       - run: pnpm lint
       - run: pnpm test

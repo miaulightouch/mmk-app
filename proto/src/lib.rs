@@ -213,13 +213,10 @@ mod tests {
     #[test]
     fn golden_file_matches_encoding() {
         let encoded = golden().encode_to_vec();
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/envelope.bin");
         if std::env::var_os("MMK_WRITE_GOLDEN").is_some() {
-            std::fs::write(
-                concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/envelope.bin"),
-                &encoded,
-            )
-            .unwrap();
+            std::fs::write(path, &encoded).unwrap();
         }
-        assert_eq!(encoded, include_bytes!("../testdata/envelope.bin"));
+        assert_eq!(encoded, std::fs::read(path).unwrap());
     }
 }

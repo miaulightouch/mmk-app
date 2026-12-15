@@ -15,7 +15,7 @@ export default defineConfigWithVueTs(
     files: ['**/*.{vue,ts,mts,tsx}'],
   },
 
-  globalIgnores(['**/dist/**', '**/dist-ssr/**', '**/coverage/**', '**/src-tauri/target/**', '**/src-tauri/gen/**']),
+  globalIgnores(['**/dist/**', '**/dist-ssr/**', '**/coverage/**', '**/src-tauri/target/**', '**/src-tauri/gen/**', '**/src/proto/gen/**']),
 
   ...pluginVue.configs['flat/essential'],
   vueTsConfigs.recommended,
