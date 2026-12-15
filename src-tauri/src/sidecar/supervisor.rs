@@ -940,14 +940,13 @@ impl Helper {
                             d.remembered = None;
                             d.seq += 1;
                         }
-                        d.confirmed = None;
                         d.resend_error = Some(code);
                     }
                     // No answer is not a refusal. A core that died is
                     // restarted, and a stuck one misses its pongs and is
                     // restarted too; either way the next core gets the
                     // remembered configure. A slow one may still apply it.
-                    Err(NotAccepted::NoAnswer) => d.confirmed = None,
+                    Err(NotAccepted::NoAnswer) => {}
                 }
             }
         }
