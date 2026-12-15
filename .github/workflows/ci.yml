@@ -37,7 +37,7 @@ jobs:
           fi
           files=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
           echo "$files"
-          if grep -qE '^(src-tauri/|rust-toolchain\.toml$|\.github/workflows/)' <<< "$files"; then echo rust=true >> "$GITHUB_OUTPUT"; fi
+          if grep -qE '^(src-tauri/|proto/|rust-toolchain\.toml$|\.github/workflows/)' <<< "$files"; then echo rust=true >> "$GITHUB_OUTPUT"; fi
           if grep -vE '^src-tauri/|\.md$|^LICENSE$' <<< "$files" | grep -q .; then echo ui=true >> "$GITHUB_OUTPUT"; fi
 
   ui:
@@ -52,6 +52,7 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm proto && git diff --exit-code -- src/proto/gen
       - run: pnpm type-check
       - run: pnpm lint
       - run: pnpm test
@@ -78,10 +79,19 @@ jobs:
           rustc -V | grep -q "^rustc $want " || { echo "rustc is not $want"; rustc -vV; exit 1; }
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: |
+            src-tauri
+            proto
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+      # The contract crate is standalone (its own lock), so it is checked on its own.
+      - run: cargo fmt --check
+        working-directory: proto
+      - run: cargo clippy --all-targets --locked -- -D warnings
+        working-directory: proto
+      - run: cargo test --locked
+        working-directory: proto
 
   # Every job above passed or had nothing to do; also on cancel, since a skipped required check counts as passed.
   # A failed run of `rewrite` opens an issue: nobody watches runs after a merge.
