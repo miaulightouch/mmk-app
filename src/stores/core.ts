@@ -18,7 +18,7 @@ import {
   type VersionStatus,
 } from '../proto/gen/mmk_pb'
 
-export interface Applied {
+interface Applied {
   event: Event
   meta: EventMeta
   /** When the message reached the page (performance.now() ms). */
@@ -61,6 +61,10 @@ export const useCoreStore = defineStore('core', () => {
 
   const status = computed(() => (state.value?.kind === 'Running' ? state.value.status : null))
   const appDropped = computed(() => (state.value?.kind === 'Running' ? state.value.app_dropped : 0))
+  // The restarted core refused the configure that was resent to it.
+  const resendError = computed(() =>
+    state.value?.kind === 'Running' ? state.value.resend_error : null,
+  )
   // A cut-short run's notice, carried by both states it can appear in.
   const interrupted = computed(
     () =>
@@ -143,25 +147,33 @@ export const useCoreStore = defineStore('core', () => {
     client.ack(bytes).catch((e) => console.error('core_ack failed', e))
   }
 
-  async function send(body: Parameters<typeof client.request>[0]) {
+  /** One request; `error` is empty unless it was refused or failed. */
+  async function ask(body: Parameters<typeof client.request>[0]) {
     try {
       const out = await client.request(body)
-      lastError.value = out?.case === 'error' ? `core refused: ${ErrorCode[out.value.code]}` : ''
-      return out
+      // A code this page does not know is shown as its number.
+      const error =
+        out?.case === 'error'
+          ? `core refused: ${ErrorCode[out.value.code] ?? out.value.code}`
+          : ''
+      return { out, error }
     } catch (e) {
-      lastError.value = String(e)
-      return undefined
+      return { out: undefined, error: String(e) }
     }
+  }
+
+  async function send(body: Parameters<typeof client.request>[0]) {
+    lastError.value = (await ask(body)).error
   }
 
   /** Asks the core for the capture devices. */
   async function listDevices() {
-    const out = await send({ case: 'listDevices', value: create(ListDevicesSchema) })
+    const { out, error } = await ask({ case: 'listDevices', value: create(ListDevicesSchema) })
     if (out?.case === 'devices') {
       devices.value = out.value.devices
       devicesError.value = ''
     } else {
-      devicesError.value = lastError.value || 'unexpected answer'
+      devicesError.value = error || 'unexpected answer'
     }
   }
 
@@ -287,13 +299,11 @@ export const useCoreStore = defineStore('core', () => {
     bytesPerSec,
     appDropped,
     interrupted,
+    resendError,
     region,
     lastError,
     devices,
     devicesError,
-    setState,
-    applyEvents,
-    applyAndAck,
     startLive,
     startRecording,
     startSynthetic,

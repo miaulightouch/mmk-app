@@ -21,11 +21,11 @@ import { useCoreStore } from '../core'
 
 const client = vi.hoisted(() => ({
   subscribe: vi.fn<
-    (on: (e: CoreEvent, m: EventMeta) => void, bad?: (bytes: number) => void) => Promise<void>
+    (on: (e: CoreEvent, m: EventMeta) => void, bad: (bytes: number) => void) => Promise<void>
   >(),
   request: vi.fn<(body: { case: string; value: { source?: unknown } }) => Promise<unknown>>(),
   state: vi.fn<() => Promise<unknown>>(),
-  onState: vi.fn<() => Promise<() => void>>(),
+  onState: vi.fn<(cb: (s: SupervisorState) => void) => Promise<() => void>>(),
   ack: vi.fn<(bytes: number) => Promise<void>>(),
   dataDir: vi.fn<() => Promise<string>>(),
 }))
@@ -42,7 +42,6 @@ function diagnostic(model: number) {
       },
     }),
     meta,
-    arrivedPerfMs: 0,
   }
 }
 
@@ -70,35 +69,74 @@ function running(interrupted = false): SupervisorState {
     status: null,
     app_dropped: 0,
     interrupted,
+    resend_error: null,
   }
+}
+
+type OnEvent = (e: CoreEvent, m: EventMeta) => void
+let push: OnEvent
+let undecodable: (bytes: number) => void
+let emitState: (s: SupervisorState) => void
+
+function hidden(value: boolean) {
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => value })
 }
 
 beforeEach(() => {
   localStorage.clear()
   setActivePinia(createPinia())
   vi.resetAllMocks()
+  // A frame callback that never fires, and a hidden window: events are then
+  // applied from the message path, once per microtask.
+  vi.stubGlobal('requestAnimationFrame', () => 1)
+  vi.stubGlobal('cancelAnimationFrame', () => {})
+  hidden(true)
   client.dataDir.mockResolvedValue('data-dir')
   client.ack.mockResolvedValue(undefined)
-  client.subscribe.mockResolvedValue(undefined)
-  client.onState.mockResolvedValue(() => {})
+  client.subscribe.mockImplementation((on, bad) => {
+    push = on
+    undecodable = bad
+    return Promise.resolve()
+  })
+  client.onState.mockImplementation((cb) => {
+    emitState = cb
+    return Promise.resolve(() => {})
+  })
   client.state.mockResolvedValue({ kind: 'Stopped' })
   client.request.mockResolvedValue({ case: 'ok', value: {} })
 })
 
+afterEach(() => {
+  vi.unstubAllGlobals()
+  hidden(false)
+})
+
+/** A store that is listening, with the core's events and states ready to push. */
+async function listening() {
+  const store = useCoreStore()
+  await store.init()
+  return store
+}
+
+async function deliver(...items: { event: CoreEvent; meta: EventMeta }[]) {
+  for (const i of items) push(i.event, i.meta)
+  await Promise.resolve()
+}
+
 describe('core store', () => {
-  it('keeps the newest 100 diagnostics, newest first', () => {
-    const store = useCoreStore()
-    store.applyEvents(Array.from({ length: 101 }, (_, i) => diagnostic(i)))
+  it('keeps the newest 100 diagnostics, newest first', async () => {
+    const store = await listening()
+    await deliver(...Array.from({ length: 101 }, (_, i) => diagnostic(i)))
     expect(store.diagnostics).toHaveLength(100)
     expect(store.diagnostics[0]!.model).toBe(100)
     expect(store.diagnostics[99]!.model).toBe(1)
+    store.dispose()
   })
 
   it('has the hello fields from the state even when the page subscribed after the hello', async () => {
     // The hello event went out before the page listened; the state carries it.
     client.state.mockResolvedValue(running())
-    const store = useCoreStore()
-    await store.init()
+    const store = await listening()
     expect(store.state).toMatchObject({
       kind: 'Running',
       contract_major: 1,
@@ -108,17 +146,17 @@ describe('core store', () => {
     store.dispose()
   })
 
-  it('shows the core reset count the core last sent', () => {
-    const store = useCoreStore()
+  it('shows the core reset count the core last sent', async () => {
+    const store = await listening()
     const reset = (count: number) => ({
       event: create(EventSchema, {
         body: { case: 'coreReset', value: create(CoreResetSchema, { count }) },
       }),
       meta,
-      arrivedPerfMs: 0,
     })
-    store.applyEvents([reset(1), reset(3)])
+    await deliver(reset(1), reset(3))
     expect(store.coreResets).toBe(3)
+    store.dispose()
   })
 
   it('lists the devices the core reports', async () => {
@@ -138,7 +176,7 @@ describe('core store', () => {
     expect(store.devicesError).toBe('')
   })
 
-  it('shows why listing the devices failed', async () => {
+  it('shows why listing the devices failed, once', async () => {
     client.request.mockResolvedValue({
       case: 'error',
       value: create(ErrorSchema, { code: ErrorCode.UNSUPPORTED }),
@@ -147,9 +185,21 @@ describe('core store', () => {
     await store.listDevices()
     expect(store.devices).toBeNull()
     expect(store.devicesError).toContain('UNSUPPORTED')
+    // The page's other error line is for the other buttons.
+    expect(store.lastError).toBe('')
     client.request.mockRejectedValue(new Error('no core'))
     await store.listDevices()
     expect(store.devicesError).toContain('no core')
+  })
+
+  it('names an error code it does not know by its number', async () => {
+    client.request.mockResolvedValue({
+      case: 'error',
+      value: create(ErrorSchema, { code: 99 as ErrorCode }),
+    })
+    const store = useCoreStore()
+    await store.stop()
+    expect(store.lastError).toBe('core refused: 99')
   })
 
   it('reads and writes the region in localStorage', () => {
@@ -193,24 +243,26 @@ describe('core store', () => {
     expect(client.request.mock.calls[0]![0].case).toBe('stop')
   })
 
-  it('resets the per-session views when the core restarts', () => {
-    const store = useCoreStore()
-    store.applyEvents([diagnostic(1)])
-    store.setState(restarting())
+  it('resets the per-session views when the core restarts', async () => {
+    const store = await listening()
+    await deliver(diagnostic(1))
+    expect(store.diagnostics).toHaveLength(1)
+    emitState(restarting())
     expect(store.diagnostics).toHaveLength(0)
     expect(store.coreResets).toBe(0)
+    store.dispose()
   })
 
-  it('acknowledges the payload bytes of each applied batch', () => {
-    const store = useCoreStore()
-    store.applyAndAck([diagnostic(1), diagnostic(2)])
+  it('acknowledges the payload bytes of each applied batch', async () => {
+    const store = await listening()
+    await deliver(diagnostic(1), diagnostic(2))
     expect(client.ack).toHaveBeenCalledWith(20)
     expect(store.diagnostics).toHaveLength(2)
+    store.dispose()
   })
 
   it('subscribes before it reads the state', async () => {
-    const store = useCoreStore()
-    await store.init()
+    const store = await listening()
     expect(client.subscribe.mock.invocationCallOrder[0]!).toBeLessThan(
       client.state.mock.invocationCallOrder[0]!,
     )
@@ -218,84 +270,55 @@ describe('core store', () => {
     store.dispose()
   })
 
-  it('records when a Restarting state arrived', () => {
-    const store = useCoreStore()
+  it('records when a Restarting state arrived', async () => {
+    const store = await listening()
     const before = performance.now()
-    store.setState(restarting())
+    emitState(restarting())
     expect(store.stateAt).toBeGreaterThanOrEqual(before)
+    store.dispose()
   })
 
-  it('carries the interrupted notice in both states it can appear in', () => {
-    const store = useCoreStore()
-    expect(store.interrupted).toBe(false)
-    store.setState(restarting(true))
-    expect(store.interrupted).toBe(true)
-    store.setState(running(true))
-    expect(store.interrupted).toBe(true)
-    store.setState(running())
-    expect(store.interrupted).toBe(false)
-  })
-
-  it('shows a restart countdown that a system clock step cannot move', () => {
-    const store = useCoreStore()
+  it('shows a restart countdown that a system clock step cannot move', async () => {
+    const store = await listening()
     const realNow = Date.now
     const before = performance.now()
     Date.now = () => realNow() - 5000
     try {
-      store.setState(restarting())
+      emitState(restarting())
     } finally {
       Date.now = realNow
     }
     expect(store.stateAt).toBeGreaterThanOrEqual(before)
     expect(store.stateAt).toBeLessThan(before + 1000)
+    store.dispose()
+  })
+
+  it('carries the interrupted notice in both states it can appear in', async () => {
+    const store = await listening()
+    expect(store.interrupted).toBe(false)
+    emitState(restarting(true))
+    expect(store.interrupted).toBe(true)
+    emitState(running(true))
+    expect(store.interrupted).toBe(true)
+    emitState(running())
+    expect(store.interrupted).toBe(false)
+    store.dispose()
+  })
+
+  it('shows the error the restarted core gave to the resent configure', async () => {
+    const store = await listening()
+    expect(store.resendError).toBeNull()
+    emitState({ ...(running() as Extract<SupervisorState, { kind: 'Running' }>), resend_error: 'INVALID' })
+    expect(store.resendError).toBe('INVALID')
+    store.dispose()
   })
 })
 
 describe('core store subscription lifetime', () => {
-  type OnEvent = (e: CoreEvent, m: EventMeta) => void
-  let push: OnEvent
-  let undecodable: (bytes: number) => void
-
-  function hidden(value: boolean) {
-    Object.defineProperty(document, 'hidden', { configurable: true, get: () => value })
-  }
-
-  beforeEach(() => {
-    // A frame callback that never fires, as in a hidden window.
-    vi.stubGlobal('requestAnimationFrame', () => 1)
-    vi.stubGlobal('cancelAnimationFrame', () => {})
-    client.subscribe.mockImplementation((on, bad) => {
-      push = on
-      undecodable = bad!
-      return Promise.resolve()
-    })
-  })
-
-  afterEach(() => {
-    vi.unstubAllGlobals()
-    hidden(false)
-  })
-
-  const sample = () => diagnostic(7)
-
-  it('applies and acks from the message path while the window is hidden', async () => {
-    hidden(true)
-    const store = useCoreStore()
-    await store.init()
-    push(sample().event, sample().meta)
-    push(sample().event, sample().meta)
-    await Promise.resolve()
-    expect(store.diagnostics).toHaveLength(2)
-    expect(client.ack).toHaveBeenCalledTimes(1)
-    expect(client.ack).toHaveBeenCalledWith(20)
-    store.dispose()
-  })
-
   it('flushes what is queued when the window becomes visible', async () => {
     hidden(false)
-    const store = useCoreStore()
-    await store.init()
-    push(sample().event, sample().meta)
+    const store = await listening()
+    push(diagnostic(7).event, meta)
     await Promise.resolve()
     expect(store.diagnostics).toHaveLength(0)
     document.dispatchEvent(new Event('visibilitychange'))
@@ -304,9 +327,17 @@ describe('core store subscription lifetime', () => {
     store.dispose()
   })
 
+  it('applies and acks from the message path while the window is hidden', async () => {
+    const store = await listening()
+    await deliver(diagnostic(7), diagnostic(7))
+    expect(store.diagnostics).toHaveLength(2)
+    expect(client.ack).toHaveBeenCalledTimes(1)
+    expect(client.ack).toHaveBeenCalledWith(20)
+    store.dispose()
+  })
+
   it('init runs once', async () => {
-    const store = useCoreStore()
-    await store.init()
+    const store = await listening()
     await store.init()
     expect(client.subscribe).toHaveBeenCalledTimes(1)
     store.dispose()
@@ -344,8 +375,7 @@ describe('core store subscription lifetime', () => {
   })
 
   it('acks an undecodable event', async () => {
-    const store = useCoreStore()
-    await store.init()
+    const store = await listening()
     undecodable(33)
     expect(client.ack).toHaveBeenCalledWith(33)
     store.dispose()

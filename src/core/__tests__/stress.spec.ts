@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   runLevel,
-  stressBusy,
-  untilRunning,
   type Counters,
   type FactObservation,
   type Level,
@@ -196,26 +194,5 @@ describe('runLevel', () => {
     expect(calls).toEqual(['start', 'stop'])
     expect(r.ended).toBe(false)
     expect(r.interrupted).toBe(false)
-  })
-
-  it('is busy while it runs and free afterwards', async () => {
-    const { deps } = fakeDeps({})
-    expect(stressBusy.value).toBe(false)
-    const run = runLevel(level, deps, opts)
-    expect(stressBusy.value).toBe(true)
-    await run
-    expect(stressBusy.value).toBe(false)
-  })
-})
-
-describe('untilRunning', () => {
-  it('resolves at once when the core is already running', async () => {
-    const core = { state: { kind: 'Running' } } as unknown as Parameters<typeof untilRunning>[0]
-    await expect(untilRunning(core, 1000)).resolves.toBe(true)
-  })
-
-  it('gives up when the core never runs', async () => {
-    const core = { state: { kind: 'Starting' } } as unknown as Parameters<typeof untilRunning>[0]
-    await expect(untilRunning(core, 20)).resolves.toBe(false)
   })
 })

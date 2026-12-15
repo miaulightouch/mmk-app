@@ -1,17 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useCoreStore, type PaceName, type RegionName } from '../stores/core'
 import type { FailReason } from '../core/client'
-import {
-  levelSerial,
-  realDeps,
-  runLevel,
-  stressBusy,
-  stressMode,
-  type Level,
-  type LevelResult,
-} from '../core/stress'
+import { levelSerial, stressMode } from '../core/stress'
 import { CaptureState, DiagnosticKind, VersionFailure, VersionState } from '../proto/gen/mmk_pb'
 
 const core = useCoreStore()
@@ -21,39 +13,18 @@ const path = ref('')
 const pace = ref<PaceName>('FAST')
 let tick: ReturnType<typeof setInterval> | undefined
 
-// Stress test panel, shown only when the app was started for a stress run. The
-// list of recent facts is the screen load the test measures.
+// The list of recent facts, shown only when the app was started for a stress
+// run: it is the screen load the test measures. The run itself is automatic.
 const SHOWN_FACTS = 200
-const level = ref<Level>({ factsPerSec: 1000, factBytes: 128, seconds: 5 })
 // Each entry carries the level it came from, so keys stay unique across levels.
 const recent = shallowRef<{ run: number; seq: bigint }[]>([])
 const factCount = ref(0)
-// An empty or non-numeric input reads as '' or NaN and cannot start a level.
-const levelValid = computed(() => {
-  const l = level.value
-  const whole = (n: unknown, min: number) => Number.isInteger(n) && (n as number) >= min
-  return whole(l.factsPerSec, 1) && whole(l.factBytes, 0) && whole(l.seconds, 1)
-})
-const canStart = computed(() => levelValid.value && !stressBusy.value)
-const stressResult = shallowRef<LevelResult | null>(null)
-const stressError = ref('')
 let offFacts: (() => void) | undefined
-
-async function runStress() {
-  if (!canStart.value) return
-  stressError.value = ''
-  stressResult.value = null
-  try {
-    stressResult.value = await runLevel({ ...level.value }, realDeps(core))
-  } catch (e) {
-    stressError.value = String(e)
-  }
-}
 
 onMounted(() => {
   tick = setInterval(() => (now.value = performance.now()), 250)
 })
-// The panel's fact list listens only while the stress panel is shown.
+// The fact list listens only while it is shown.
 watch(
   stressMode,
   (on) => {
@@ -126,23 +97,20 @@ function pongAge(ageMs: number | null) {
         </p>
         <p v-else-if="core.state.kind === 'NotFound'">找不到核心執行檔。</p>
         <template v-else-if="core.state.kind === 'Running'">
-          <p>核心版本：{{ core.state.core_version }}{{ core.state.dev_build ? '（dev）' : '' }}</p>
+          <p>
+            核心版本：{{ core.state.core_version }}{{ core.state.dev_build ? '（dev）' : '' }}，合約
+            {{ core.state.contract_major }}
+          </p>
           <p>
             最後 Pong：{{ pongAge(core.state.pong_age_ms) }} 前，來回
             {{ core.state.rtt_ms === null ? '-' : core.state.rtt_ms.toFixed(1) + ' ms' }}
           </p>
         </template>
         <p v-if="core.interrupted">上次執行被中斷（不會自動重送），下次設定後清除</p>
+        <p v-if="core.resendError" class="text-red-600">
+          重啟後的核心沒有接受先前的設定（{{ core.resendError }}），設定已捨棄，下次設定後清除
+        </p>
       </template>
-    </section>
-
-    <section>
-      <h2 class="font-bold">Hello</h2>
-      <p v-if="core.state?.kind !== 'Running'">（尚未收到）</p>
-      <p v-else>
-        contract {{ core.state.contract_major }}，版本 {{ core.state.core_version }}，dev
-        {{ core.state.dev_build }}
-      </p>
     </section>
 
     <section>
@@ -236,18 +204,6 @@ function pongAge(ageMs: number | null) {
 
     <section v-if="stressMode" class="space-y-2">
       <h2 class="font-bold">壓力測試</h2>
-      <div class="flex items-center gap-2">
-        <label>每秒事實 <input v-model.number="level.factsPerSec" type="number" class="w-24 border px-1" /></label>
-        <label>每筆位元組 <input v-model.number="level.factBytes" type="number" class="w-20 border px-1" /></label>
-        <label>秒數 <input v-model.number="level.seconds" type="number" class="w-16 border px-1" /></label>
-        <button type="button" :disabled="!canStart" @click="runStress()">
-          {{ stressBusy ? '執行中...' : '開始' }}
-        </button>
-      </div>
-      <p v-if="stressError" class="text-red-600">{{ stressError }}</p>
-      <pre v-if="stressResult" class="max-h-48 overflow-auto bg-gray-100 p-2">{{
-        JSON.stringify(stressResult, null, 2)
-      }}</pre>
       <p>畫面上的事實：{{ factCount }}（最近 {{ SHOWN_FACTS }} 筆）</p>
       <ul class="max-h-48 overflow-auto">
         <li v-for="f in recent" :key="`${f.run}-${f.seq}`">#{{ f.seq }}</li>

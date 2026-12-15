@@ -30,12 +30,15 @@ describe('client', () => {
   it('reports the encoded event size', async () => {
     tauri.invoke.mockResolvedValue(undefined)
     const seen: { bytes: number; core: string }[] = []
-    await subscribe((e, meta) => {
-      seen.push({
-        bytes: meta.bytes,
-        core: e.body.case === 'hello' ? e.body.value.coreVersion : '',
-      })
-    })
+    await subscribe(
+      (e, meta) => {
+        seen.push({
+          bytes: meta.bytes,
+          core: e.body.case === 'hello' ? e.body.value.coreVersion : '',
+        })
+      },
+      () => {},
+    )
     expect(tauri.invoke.mock.calls[0]![0]).toBe('core_subscribe')
     const channel = tauri.invoke.mock.calls[0]![1]!.channel as InstanceType<
       typeof tauri.FakeChannel<ArrayBuffer>

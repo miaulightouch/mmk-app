@@ -1,5 +1,6 @@
-import { computed, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import * as client from './client'
+import { levelsError } from './levels'
 import { percentiles, SeqTracker, type Percentiles } from './stats'
 import type { useCoreStore } from '../stores/core'
 
@@ -99,13 +100,9 @@ function perSecond(points: { at: number; amount: number }[], t0: number): number
   return buckets
 }
 
-/** Levels being run now, and a number that tells one run's facts from another's. */
-const levelsRunning = ref(0)
-const autoRunning = ref(false)
+/** A number that tells one level's facts from another's. */
 export const levelSerial = ref(0)
-/** True while a level or the automatic run is going; the panel waits for it. */
-export const stressBusy = computed(() => levelsRunning.value > 0 || autoRunning.value)
-/** True once the app knows it was started for a stress run; the panel shows only then. */
+/** True once the app knows it was started for a stress run; the fact list shows only then. */
 export const stressMode = ref(false)
 
 /** Runs one level and measures what the front end saw. */
@@ -152,7 +149,6 @@ export async function runLevel(
     }),
     deps.onPong((r) => rtt.push(r)),
   ]
-  levelsRunning.value += 1
   levelSerial.value += 1
   try {
     const base = deps.counters()
@@ -197,7 +193,6 @@ export async function runLevel(
       pongRttMs: percentiles(rtt),
     }
   } finally {
-    levelsRunning.value -= 1
     for (const off of offs) off()
   }
 }
@@ -275,7 +270,7 @@ export function realDeps(core: CoreStore): StressDeps {
 }
 
 /** Waits until the core is running, or gives up after `limitMs`. */
-export function untilRunning(core: CoreStore, limitMs: number): Promise<boolean> {
+function untilRunning(core: CoreStore, limitMs: number): Promise<boolean> {
   if (core.state?.kind === 'Running') return Promise.resolve(true)
   return new Promise((resolve) => {
     // Both are set before either callback can run, which is always later.
@@ -293,19 +288,6 @@ export function untilRunning(core: CoreStore, limitMs: number): Promise<boolean>
   })
 }
 
-/**
- * The error of a run, or an empty string if every level finished cleanly: it
- * ended, was not interrupted, and every fact that did not arrive is accounted
- * for by a counted drop.
- */
-export function levelsError(results: LevelResult[]): string {
-  for (const [i, r] of results.entries()) {
-    if (!r.ended || r.interrupted) return `level ${i} did not finish cleanly`
-    const lost = r.factsExpected - r.factsReceived - r.appDropped - r.coreFactsDropped
-    if (lost !== 0) return `level ${i} has ${lost} facts that arrived or were dropped without a count`
-  }
-  return ''
-}
 
 /**
  * If the app was started with a stress configuration, runs every level and
@@ -329,7 +311,6 @@ export async function runAuto(
   }
   if (!config) return false
   stressMode.value = true
-  autoRunning.value = true
   const results: LevelResult[] = []
   let error = ''
   try {

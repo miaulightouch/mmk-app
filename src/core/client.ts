@@ -74,6 +74,8 @@ export type SupervisorState =
       app_dropped: number
       /** An earlier run was cut short and could not be resumed; lasts until the next Configure. */
       interrupted: boolean
+      /** The restarted core did not accept the resent configure (an error code name, `timeout`, `closed` or `io`); lasts until the next Configure. */
+      resend_error: string | null
     }
   | {
       kind: 'Restarting'
@@ -100,7 +102,7 @@ function bytesOf(raw: ArrayBuffer | ArrayLike<number>): Uint8Array {
  */
 export async function subscribe(
   onEvent: (e: Event, meta: EventMeta) => void,
-  onUndecodable: (bytes: number) => void = () => {},
+  onUndecodable: (bytes: number) => void,
 ): Promise<void> {
   const channel = new Channel<ArrayBuffer | number[]>()
   channel.onmessage = (raw) => {
@@ -134,7 +136,6 @@ export function state(): Promise<SupervisorState> {
 export function onState(cb: (s: SupervisorState) => void): Promise<() => void> {
   return listen<SupervisorState>(STATE_EVENT, (e) => cb(e.payload))
 }
-
 
 /** Gives back `bytes` of forwarded payload the page has applied. */
 export function ack(bytes: number): Promise<void> {

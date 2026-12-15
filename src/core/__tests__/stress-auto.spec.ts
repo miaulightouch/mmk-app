@@ -6,7 +6,8 @@ const client = vi.hoisted(() => ({
 }))
 vi.mock('../client', () => client)
 
-import { levelsError, realDeps, runAuto, stressMode, type LevelResult } from '../stress'
+import { levelsError } from '../levels'
+import { realDeps, runAuto, stressMode, type LevelResult } from '../stress'
 
 type Store = Parameters<typeof runAuto>[0]
 
@@ -78,6 +79,36 @@ describe('runAuto', () => {
     expect(stressMode.value).toBe(true)
     const sent = JSON.parse(client.stressFinish.mock.calls[0]![0]) as { error: string }
     expect(sent.error).toContain('Running')
+  })
+})
+
+describe('runAuto with a core that refuses the load', () => {
+  it('puts the start error in the result, which ends the app with a failure', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+    client.stressConfig.mockResolvedValue({ levels: [{ factsPerSec: 1, factBytes: 1, seconds: 1 }] })
+    client.stressFinish.mockClear()
+    client.stressFinish.mockResolvedValue(undefined)
+    const core = {
+      state: { kind: 'Running' },
+      captureEnded: false,
+      lastError: 'core refused: UNSUPPORTED',
+      startSynthetic: async () => {},
+      onFacts: () => () => {},
+    } as unknown as Store
+    const done = runAuto(core)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(await done).toBe(true)
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    const sent = JSON.parse(client.stressFinish.mock.calls[0]![0]) as {
+      levels: unknown[]
+      error: string
+    }
+    // A result with an error is what makes the app exit with a failure code.
+    expect(sent.error).toMatch(/UNSUPPORTED/)
+    expect(sent.levels).toEqual([])
   })
 })
 
