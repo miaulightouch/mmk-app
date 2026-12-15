@@ -84,11 +84,27 @@ jobs:
       - run: cargo test --locked
 
   # Every job above passed or had nothing to do; also on cancel, since a skipped required check counts as passed.
+  # A failed run of `rewrite` opens an issue: nobody watches runs after a merge.
   ci-ok:
     needs: [changes, ui, rust]
     if: always()
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
     steps:
+      - name: Report a failed run of rewrite
+        if: github.event_name == 'push' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # No checkout here, so gh needs the repository named.
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh label create rewrite-red --color b60205 --description "CI failed on rewrite after a merge" 2>/dev/null || true
+          open=$(gh issue list --label rewrite-red --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then echo "issue #$open is open already"; exit 0; fi
+          gh issue create --label rewrite-red --title "rewrite is red after ${GITHUB_SHA::7}" \
+            --body "CI failed on rewrite at $GITHUB_SHA: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Fix it, then close this issue."
       - run: |
           echo '${{ toJSON(needs) }}'
           [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = false ]
