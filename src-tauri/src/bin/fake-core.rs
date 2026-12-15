@@ -3,17 +3,21 @@
 //! Speaks the framed contract on stdin/stdout. Modes: `normal` (also the
 //! default and `serve`), `wrong-major`, `no-hello`, `no-pong`, `exit-now`,
 //! `bad-length`, `half-frame`, `ignore-shutdown`.
+//!
+//! `no-hello` sends nothing and answers nothing; it drains stdin until EOF.
+//! Malformed input from the app ends the process with exit code 4.
 
 use mmk_proto::v1::{
     self, configure::Source, envelope::Body as EnvBody, event::Body as EventBody,
     fact::Body as FactBody, request::Body as ReqBody, response::Body as RespBody,
 };
-use mmk_proto::{CONTRACT_MAJOR, read_frame, write_frame};
+use mmk_proto::{CONTRACT_MAJOR, FrameError, MAX_FRAME, read_frame, write_frame};
+use prost::Message;
 use std::io::{self, BufWriter, Stdout, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 type Out = Arc<Mutex<BufWriter<Stdout>>>;
 
@@ -92,8 +96,13 @@ impl Synth {
             let mut seq = 0u64;
             // Facts owed, in thousandths, so slow rates still add up per batch.
             let mut credit = 0u64;
+            // Pace from a deadline so sleep overshoot does not lower the rate.
+            let mut next = Instant::now();
             while seq < total {
-                thread::sleep(BATCH_INTERVAL);
+                next += BATCH_INTERVAL;
+                if let Some(wait) = next.checked_duration_since(Instant::now()) {
+                    thread::sleep(wait);
+                }
                 if flag.load(Ordering::SeqCst) {
                     return;
                 }
@@ -103,21 +112,28 @@ impl Synth {
                 if n == 0 {
                     continue;
                 }
-                let facts = (0..n)
-                    .map(|i| v1::Fact {
-                        ts_ns: 0,
-                        body: Some(FactBody::Synthetic(v1::SyntheticFact {
-                            seq: seq + i,
-                            pad: vec![0; src.fact_bytes as usize],
-                        })),
-                    })
-                    .collect();
-                let batch = event(EventBody::Facts(v1::FactBatch {
-                    sent_unix_ns: 0,
-                    facts,
-                }));
-                if send(&out, &batch).is_err() {
-                    return;
+                let one = |i: u64| v1::Fact {
+                    ts_ns: 0,
+                    body: Some(FactBody::Synthetic(v1::SyntheticFact {
+                        seq: seq + i,
+                        pad: vec![0; src.fact_bytes as usize],
+                    })),
+                };
+                // Every fact has the same size; leave room for the envelope,
+                // event and batch headers so each frame stays within MAX_FRAME.
+                let per_fact = one(0).encoded_len() + 6;
+                let per_frame = (MAX_FRAME.saturating_sub(64) / per_fact).max(1) as u64;
+                let mut i = 0;
+                while i < n {
+                    let take = per_frame.min(n - i);
+                    let batch = event(EventBody::Facts(v1::FactBatch {
+                        sent_unix_ns: 0,
+                        facts: (i..i + take).map(one).collect(),
+                    }));
+                    if send(&out, &batch).is_err() {
+                        return;
+                    }
+                    i += take;
                 }
                 seq += n;
                 sent.fetch_add(n, Ordering::SeqCst);
@@ -180,14 +196,25 @@ fn main() {
     let sent = Arc::new(AtomicU64::new(0));
     let mut synth: Option<Synth> = None;
 
-    // Reads until stdin EOF (or a protocol error), which ends the process.
-    while let Ok(Some(env)) = read_frame(&mut stdin) {
+    // Reads until stdin EOF, which ends the process. Malformed input exits 4.
+    loop {
+        let env = match read_frame(&mut stdin) {
+            Ok(Some(env)) => env,
+            Ok(None) => break,
+            Err(e) => fail_input(&e),
+        };
+        if mode == Mode::NoHello {
+            continue;
+        }
         let Some(EnvBody::Request(req)) = env.body else {
             continue;
         };
         let id = req.id;
         match req.body {
-            Some(ReqBody::Ping(_)) if mode != Mode::NoPong => {
+            Some(ReqBody::Ping(_)) if mode == Mode::NoPong => {
+                // Deliberately ignored: this mode never answers a ping.
+            }
+            Some(ReqBody::Ping(_)) => {
                 let status = v1::Status {
                     facts: sent.load(Ordering::SeqCst),
                     ..Default::default()
@@ -222,17 +249,33 @@ fn main() {
                 }
                 send(&out, &response(id, RespBody::Ok(v1::Ok {}))).expect("send ok");
             }
-            Some(ReqBody::Shutdown(_)) if mode != Mode::IgnoreShutdown => {
+            Some(ReqBody::Shutdown(_)) if mode == Mode::IgnoreShutdown => {
+                // Deliberately ignored: this mode never shuts down on request.
+            }
+            Some(ReqBody::Shutdown(_)) => {
                 if let Some(s) = synth.take() {
                     s.stop();
                 }
                 send(&out, &response(id, RespBody::Ok(v1::Ok {}))).expect("send ok");
                 std::process::exit(0);
             }
-            _ => {}
+            // ListDevices and requests with no body: the fake supports neither.
+            Some(ReqBody::ListDevices(_)) | None => {
+                let err = v1::Error {
+                    code: v1::ErrorCode::Unsupported as i32,
+                    message: "unsupported".into(),
+                };
+                send(&out, &response(id, RespBody::Error(err))).expect("send error");
+            }
         }
     }
     if let Some(s) = synth.take() {
         s.stop();
     }
+}
+
+/// Reports malformed input from the app and exits non-zero.
+fn fail_input(e: &FrameError) -> ! {
+    eprintln!("fake-core: bad input: {e}");
+    std::process::exit(4);
 }
