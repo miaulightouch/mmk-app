@@ -339,12 +339,17 @@ mod supervisor {
 
     impl Harness {
         fn new(mode: &str, t: Timeouts) -> Self {
+            Self::with_env(mode, t, &[])
+        }
+
+        fn with_env(mode: &str, t: Timeouts, extra: &[(&str, &str)]) -> Self {
             let dir = tempfile::tempdir().expect("tempdir");
             let counter = dir.path().join("starts.txt");
-            let envs = vec![(
+            let mut envs = vec![(
                 "FAKE_CORE_COUNTER".to_string(),
                 counter.to_string_lossy().into_owned(),
             )];
+            envs.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
             let sink: Arc<dyn Fn(Forwarded) + Send + Sync> = Arc::new(|_| {});
             let sup = start(
                 Some(fake_core().to_path_buf()),
@@ -757,5 +762,75 @@ mod supervisor {
             "state changed after NotFound"
         );
         assert!(!seen.iter().any(is_restarting));
+    }
+
+    #[test]
+    fn a_failed_stop_does_not_restore_an_unacknowledged_configure() {
+        // The core is busy with the configure for seconds, so neither the
+        // configure nor the stop gets an answer within its timeout.
+        // A long pong timeout so the busy core is not killed meanwhile.
+        let t = Timeouts {
+            pong: Duration::from_secs(10),
+            ..timeouts(50)
+        };
+        let mut h = Harness::with_env("normal", t, &[("FAKE_CORE_CONFIGURE_DELAY_MS", "3000")]);
+        h.running();
+        thread::scope(|s| {
+            let sup = &h.sup;
+            let a = s.spawn(move || {
+                let body = ReqBody::Configure(v1::Configure {
+                    source: Some(live()),
+                    ..Default::default()
+                });
+                sup.request(body, ms(800))
+            });
+            thread::sleep(ms(150));
+            let stop = h.sup.request(ReqBody::Stop(v1::Stop {}), ms(200));
+            assert!(matches!(stop, Err(RequestError::Timeout)), "{stop:?}");
+            let first = a.join().unwrap();
+            assert!(matches!(first, Err(RequestError::Timeout)), "{first:?}");
+        });
+        h.kill_core();
+        h.wait(WAIT, is_restarting);
+        h.wait(WAIT, |s| {
+            matches!(
+                s,
+                SupervisorState::Running {
+                    last_pong_ms: Some(_),
+                    ..
+                }
+            )
+        });
+        thread::sleep(ms(300));
+        assert!(!h.stderr_has("configure"), "{:?}", h.sup.stderr_tail());
+    }
+
+    #[test]
+    fn a_slow_resend_does_not_get_a_healthy_core_killed() {
+        let mut h = Harness::with_env(
+            "normal",
+            timeouts(50),
+            &[("FAKE_CORE_CONFIGURE_DELAY_MS", "200")],
+        );
+        h.running();
+        h.configure(live());
+        h.kill_core();
+        h.wait(WAIT, is_restarting);
+        h.wait(WAIT, |s| {
+            matches!(
+                s,
+                SupervisorState::Running {
+                    last_pong_ms: Some(_),
+                    ..
+                }
+            )
+        });
+        thread::sleep(ms(1200));
+        assert!(
+            matches!(h.sup.state(), SupervisorState::Running { .. }),
+            "{:?}",
+            h.sup.state()
+        );
+        assert_eq!(h.starts(), 2);
     }
 }

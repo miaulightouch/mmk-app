@@ -132,9 +132,8 @@ pub enum SupervisorState {
         dev_build: bool,
         /// Unix time in milliseconds of the last `Pong`.
         last_pong_ms: Option<u64>,
-        /// Round trip of the last ping, in milliseconds. Pings are matched
-        /// to pongs by order, so this is approximate if a reply is slower
-        /// than the ping interval.
+        /// Round trip, in milliseconds, of the ping the last `Pong` answered.
+        /// `None` if that pong arrived while the pinger was still writing.
         rtt_ms: Option<f64>,
         status: Option<StatusView>,
     },
@@ -159,6 +158,9 @@ struct Data {
     pid: Option<u32>,
     /// The last accepted `Configure`, kept for a restart.
     remembered: Option<v1::Configure>,
+    /// The configure the core last acknowledged; a failed request rolls
+    /// `remembered` back to this, never to another request's guess.
+    confirmed: Option<v1::Configure>,
     /// Bumped on every change to `remembered`, so a rollback can tell
     /// whether something else changed it since.
     seq: u64,
@@ -221,6 +223,7 @@ pub fn start(
         current: None,
         pid: None,
         remembered: None,
+        confirmed: None,
         seq: 0,
         epoch: 0,
         resend_active: false,
@@ -291,6 +294,7 @@ impl Supervisor {
                     if is_stop =>
                 {
                     d.remembered = None;
+                    d.confirmed = None;
                     d.seq += 1;
                     if d.resend_active {
                         d.pending_stop = true;
@@ -306,19 +310,21 @@ impl Supervisor {
                 _ => None,
             };
             let undo = new.map(|n| {
-                let prior = std::mem::replace(&mut d.remembered, n);
+                d.remembered = n.clone();
                 d.seq += 1;
-                (prior, d.seq)
+                (n, d.seq)
             });
             (requester, undo)
         };
         let result = requester.request(body, timeout);
-        if !matches!(result, Ok(response::Body::Ok(_)))
-            && let Some((prior, seq)) = undo
-        {
+        if let Some((new, seq)) = undo {
             let mut d = lock(&self.data);
-            if d.seq == seq {
-                d.remembered = prior;
+            if matches!(result, Ok(response::Body::Ok(_))) {
+                d.confirmed = new;
+            } else if d.seq == seq {
+                // Back to what the core last acknowledged, only if nothing
+                // newer has changed `remembered` since.
+                d.remembered = d.confirmed.clone();
                 d.seq += 1;
             }
         }
@@ -471,14 +477,14 @@ impl Ctx {
             d.epoch += 1;
             d.resend_active = false;
             d.pending_stop = false;
+            // The new core starts idle; the resend confirms a live configure.
+            d.confirmed = None;
             d.current = Some(session.requester());
             d.pid = Some(session.process_id());
             d.epoch
         };
         let started = Instant::now();
         let out = self.watch(&session, started, epoch);
-        // From here a helper of this session must not publish anything.
-        lock(&self.data).epoch += 1;
         let end = match out {
             Watched::Stop => End::Stop,
             Watched::Incompatible(m) => {
@@ -512,6 +518,8 @@ impl Ctx {
             Some(c) if is_live(c) => false,
             Some(_) => {
                 d.remembered = None;
+                d.confirmed = None;
+                d.seq += 1;
                 true
             }
             None => false,
@@ -526,32 +534,47 @@ impl Ctx {
         let sent: SentPings = Arc::new(Mutex::new(HashMap::new()));
         // Dropping this when `watch` returns ends the helper's ping loop.
         let mut _pinger_guard: Option<Sender<()>> = None;
+        // The helper signals here once `Running` is published.
+        let (ready_tx, ready_rx) = mpsc::channel::<()>();
+        let mut ready = false;
+        let mut hello_at = started;
+        // Once this session is over, its helper must not publish or write
+        // shared state; bumping the epoch under the lock ensures that.
+        let end_epoch = || lock(&self.data).epoch += 1;
         loop {
             match self.ctl.try_recv() {
                 Ok(Ctl::Shutdown) => {
+                    end_epoch();
                     self.graceful(session);
                     return Watched::Stop;
                 }
                 Ok(Ctl::Kill) | Err(mpsc::TryRecvError::Disconnected) => {
+                    end_epoch();
                     session.kill();
                     return Watched::Stop;
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
             }
-            let failed = Watched::Failed { running_since };
+            if !ready && ready_rx.try_recv().is_ok() {
+                // The pong deadline starts when `Running` is published, not
+                // while the resend is still waiting for the core.
+                ready = true;
+                let now = Instant::now();
+                running_since = Some(now);
+                last_pong = now;
+            }
             match session.inbound().recv_timeout(POLL) {
                 Ok(Inbound::Hello(h)) => {
                     if hello.is_some() {
                         continue;
                     }
                     if h.contract_major != CONTRACT_MAJOR {
+                        end_epoch();
                         return Watched::Incompatible(h.contract_major);
                     }
-                    let now = Instant::now();
-                    running_since = Some(now);
-                    last_pong = now;
+                    hello_at = Instant::now();
                     let (stop, stop_rx) = mpsc::channel::<()>();
-                    self.start_helper(session, &h, epoch, stop_rx, sent.clone());
+                    self.start_helper(session, &h, epoch, stop_rx, sent.clone(), ready_tx.clone());
                     _pinger_guard = Some(stop);
                     hello = Some(h);
                 }
@@ -581,17 +604,26 @@ impl Ctx {
                 Ok(Inbound::CaptureEnded) => {
                     let mut d = lock(&self.data);
                     d.remembered = None;
+                    d.confirmed = None;
                     d.seq += 1;
                 }
-                Ok(Inbound::Failed(_)) | Err(RecvTimeoutError::Disconnected) => return failed,
+                Ok(Inbound::Failed(_)) | Err(RecvTimeoutError::Disconnected) => {
+                    end_epoch();
+                    return Watched::Failed { running_since };
+                }
                 Err(RecvTimeoutError::Timeout) => {}
             }
             let late = if hello.is_none() {
                 started.elapsed() > t.hello
+            } else if !ready {
+                // Resend and a pending stop are each bounded by half a pong
+                // timeout; twice the timeout covers both with room to spare.
+                hello_at.elapsed() > t.pong * 2
             } else {
                 last_pong.elapsed() > t.pong
             };
             if late {
+                end_epoch();
                 return Watched::Failed { running_since };
             }
         }
@@ -610,16 +642,18 @@ impl Ctx {
         epoch: u64,
         stop_rx: Receiver<()>,
         sent: SentPings,
+        ready: Sender<()>,
     ) {
         let h = Helper {
             req: session.requester(),
             data: self.data.clone(),
             epoch,
             hello: hello.clone(),
-            wait: self.timeouts.pong,
+            wait: self.timeouts.pong / 2,
             every: self.timeouts.ping_every,
             stop_rx,
             sent,
+            ready,
         };
         thread::spawn(move || h.run());
     }
@@ -660,31 +694,42 @@ struct Helper {
     every: Duration,
     stop_rx: Receiver<()>,
     sent: SentPings,
+    ready: Sender<()>,
 }
 
 impl Helper {
     fn run(self) {
         let resend = {
             let mut d = lock(&self.data);
+            if d.epoch != self.epoch {
+                return;
+            }
             d.resend_active = true;
             d.pending_stop = false;
             d.remembered.clone().filter(is_live)
         };
-        if let Some(cfg) = resend {
-            self.send("resend", request::Body::Configure(cfg));
+        if let Some(cfg) = resend
+            && self.send("resend", request::Body::Configure(cfg.clone()))
+        {
+            let mut d = lock(&self.data);
+            if d.epoch == self.epoch {
+                d.confirmed = Some(cfg);
+            }
         }
         loop {
             // Checking for a pending stop and publishing happen in one
             // critical section, so a `Stop` is never lost in between.
             let stop = {
                 let mut d = lock(&self.data);
+                if d.epoch != self.epoch {
+                    return;
+                }
                 if d.pending_stop {
                     d.pending_stop = false;
                     true
                 } else {
                     d.resend_active = false;
-                    if d.epoch == self.epoch && matches!(d.state, SupervisorState::Starting { .. })
-                    {
+                    if matches!(d.state, SupervisorState::Starting { .. }) {
                         let state = SupervisorState::Running {
                             core_version: self.hello.core_version.clone(),
                             dev_build: self.hello.dev_build,
@@ -700,14 +745,21 @@ impl Helper {
             if !stop {
                 break;
             }
-            self.send("stop", request::Body::Stop(v1::Stop {}));
+            if self.send("stop", request::Body::Stop(v1::Stop {})) {
+                let mut d = lock(&self.data);
+                if d.epoch == self.epoch {
+                    d.confirmed = None;
+                }
+            }
         }
+        let _ = self.ready.send(());
         loop {
             {
                 // Held across the send so the pong handler can find the entry.
                 let mut s = lock(&self.sent);
+                let at = Instant::now();
                 let id = self.req.send_ping();
-                s.insert(id, Instant::now());
+                s.insert(id, at);
             }
             match self.stop_rx.recv_timeout(self.every) {
                 Err(RecvTimeoutError::Timeout) => {}
@@ -715,17 +767,17 @@ impl Helper {
             }
         }
     }
-
     /// Sends a request and logs a refusal or timeout; nothing from the core
     /// is logged beyond the fact.
-    fn send(&self, what: &str, body: request::Body) {
+    fn send(&self, what: &str, body: request::Body) -> bool {
         match self.req.request(body, self.wait) {
-            Ok(response::Body::Ok(_)) => {}
+            Ok(response::Body::Ok(_)) => return true,
             Ok(response::Body::Error(_)) => {
                 log::warn!(target: "supervisor", "the core refused the {what} request");
             }
             Ok(_) => log::warn!(target: "supervisor", "unexpected answer to the {what} request"),
             Err(e) => log::warn!(target: "supervisor", "the {what} request failed: {e}"),
         }
+        false
     }
 }

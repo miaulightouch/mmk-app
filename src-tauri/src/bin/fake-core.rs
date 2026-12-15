@@ -257,6 +257,13 @@ fn main() {
                 send(&out, &pong).expect("send pong");
             }
             Some(ReqBody::Configure(cfg)) => {
+                // Test hook: a core that is slow to answer a configure.
+                if let Some(ms) = std::env::var("FAKE_CORE_CONFIGURE_DELAY_MS")
+                    .ok()
+                    .and_then(|v| v.parse::<u64>().ok())
+                {
+                    thread::sleep(Duration::from_millis(ms));
+                }
                 if let Some(s) = synth.take() {
                     s.stop();
                 }
