@@ -29,9 +29,6 @@ impl Backoff {
             self.attempt = 0;
         }
     }
-    pub fn attempt(&self) -> u32 {
-        self.attempt
-    }
 }
 
 impl Default for Backoff {
@@ -58,7 +55,6 @@ mod tests {
         let got: Vec<_> = (0..8).map(|_| b.next_delay()).collect();
         let want = [500, 1000, 2000, 4000, 8000, 16000, 30000, 30000].map(ms);
         assert_eq!(got, want);
-        assert_eq!(b.attempt(), 8);
     }
 
     #[test]
@@ -76,7 +72,6 @@ mod tests {
             b.next_delay();
         }
         b.ran_for(Duration::from_secs(60));
-        assert_eq!(b.attempt(), 0);
         assert_eq!(b.next_delay(), ms(500));
     }
 
@@ -87,7 +82,6 @@ mod tests {
             b.next_delay();
         }
         b.ran_for(Duration::from_secs(59));
-        assert_eq!(b.attempt(), 3);
         assert_eq!(b.next_delay(), ms(4000));
     }
 }
