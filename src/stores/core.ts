@@ -21,8 +21,8 @@ import {
 export interface Applied {
   event: Event
   meta: EventMeta
-  /** When the message reached the page (ms since the epoch), if stamped. */
-  arrivedMs?: number
+  /** When the message reached the page: system time (ms) and page clock (ms). */
+  arrived?: { wallMs: number; perfMs: number }
 }
 
 export type RegionName = 'TW' | 'JP'
@@ -30,8 +30,12 @@ export type PaceName = 'FAST' | 'REALTIME'
 
 const MAX_DIAGNOSTICS = 100
 
-/** The front end's clock in ms since the epoch, comparable to core timestamps. */
-const wallMs = () => performance.timeOrigin + performance.now()
+// Core and Rust stamps are system time, so a stamp compared with one uses
+// Date.now(): performance.now() ignores clock steps and sleep, and would
+// drift from them for good after one. Intervals inside the page use
+// performance.now(), which a clock step cannot disturb.
+const wallMs = () => Date.now()
+const perfMs = () => performance.now()
 const REGION_KEY = 'mmk.region'
 
 function storedRegion(): RegionName {
@@ -84,7 +88,13 @@ export const useCoreStore = defineStore('core', () => {
     return () => void factTaps.delete(cb)
   }
 
-  function observe(facts: Fact[], meta: EventMeta, sentUnixNs: bigint, arrivedMs: number, appliedMs: number) {
+  function observe(
+    facts: Fact[],
+    meta: EventMeta,
+    sentUnixNs: bigint,
+    arrived: { wallMs: number; perfMs: number },
+    appliedPerfMs: number,
+  ) {
     const seqs: bigint[] = []
     for (const f of facts) if (f.body.case === 'synthetic') seqs.push(f.body.value.seq)
     const o: FactObservation = {
@@ -93,16 +103,17 @@ export const useCoreStore = defineStore('core', () => {
       receivedUnixNs: meta.receivedUnixNs,
       forwardedUnixNs: meta.forwardedUnixNs,
       bytes: meta.bytes,
-      arrivedMs,
-      appliedMs,
+      arrivedWallMs: arrived.wallMs,
+      arrivedPerfMs: arrived.perfMs,
+      appliedPerfMs,
     }
     for (const cb of factTaps) cb(o)
   }
 
   function applyEvents(items: Applied[]) {
     const fresh: Diagnostic[] = []
-    const appliedMs = factTaps.size > 0 ? wallMs() : 0
-    for (const { event, meta, arrivedMs } of items) {
+    const appliedPerfMs = factTaps.size > 0 ? perfMs() : 0
+    for (const { event, meta, arrived } of items) {
       windowEvents += 1
       windowBytes += meta.bytes
       const body = event.body
@@ -125,7 +136,13 @@ export const useCoreStore = defineStore('core', () => {
         case 'facts':
           factsReceived.value += body.value.facts.length
           if (factTaps.size > 0) {
-            observe(body.value.facts, meta, body.value.sentUnixNs, arrivedMs ?? appliedMs, appliedMs)
+            observe(
+              body.value.facts,
+              meta,
+              body.value.sentUnixNs,
+              arrived ?? { wallMs: wallMs(), perfMs: appliedPerfMs },
+              appliedPerfMs,
+            )
           }
           break
       }
@@ -199,7 +216,7 @@ export const useCoreStore = defineStore('core', () => {
     // message path instead, once per microtask.
     let flushScheduled = false
     const enqueue = (item: Applied) => {
-      item.arrivedMs = wallMs()
+      item.arrived = { wallMs: wallMs(), perfMs: perfMs() }
       queue.push(item)
       if (document.hidden && !flushScheduled) {
         flushScheduled = true

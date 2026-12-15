@@ -339,8 +339,11 @@ mod session {
 mod supervisor {
     use super::{fake_core, gone_within};
     use mmk_lib::sidecar::Backoff;
+    use mmk_lib::sidecar::credit::Credit;
     use mmk_lib::sidecar::session::{Forwarded, RequestError};
-    use mmk_lib::sidecar::supervisor::{Supervisor, SupervisorState, Timeouts, start};
+    use mmk_lib::sidecar::supervisor::{
+        Supervisor, SupervisorState, Timeouts, start, start_with_credit,
+    };
     use mmk_proto::v1::{
         self, configure::Source, request::Body as ReqBody, response::Body as RespBody,
     };
@@ -381,6 +384,19 @@ mod supervisor {
         }
 
         fn with_env(mode: &str, t: Timeouts, extra: &[(&str, &str)]) -> Self {
+            Self::build(mode, t, extra, None)
+        }
+
+        fn with_credit(mode: &str, t: Timeouts, credit: Arc<Credit>) -> Self {
+            Self::build(mode, t, &[], Some(credit))
+        }
+
+        fn build(
+            mode: &str,
+            t: Timeouts,
+            extra: &[(&str, &str)],
+            credit: Option<Arc<Credit>>,
+        ) -> Self {
             let dir = tempfile::tempdir().expect("tempdir");
             let counter = dir.path().join("starts.txt");
             let mut envs = vec![(
@@ -389,12 +405,13 @@ mod supervisor {
             )];
             envs.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
             let sink: Arc<dyn Fn(Forwarded) + Send + Sync> = Arc::new(|_| {});
-            let sup = start(
+            let sup = start_with_credit(
                 Some(fake_core().to_path_buf()),
                 vec![mode.to_string()],
                 envs,
                 t,
                 sink,
+                credit,
             );
             let rx = sup.subscribe_state();
             Self {
@@ -467,6 +484,17 @@ mod supervisor {
                 .expect("taskkill");
             assert!(st.success());
         }
+    }
+
+    fn synthetic(facts_per_sec: u32, fact_bytes: u32, seconds: u32) -> ReqBody {
+        ReqBody::Configure(v1::Configure {
+            source: Some(Source::Synthetic(v1::SyntheticSource {
+                facts_per_sec,
+                fact_bytes,
+                seconds,
+            })),
+            ..Default::default()
+        })
     }
 
     fn live() -> Source {
@@ -906,68 +934,89 @@ mod supervisor {
         ));
     }
 
-    #[test]
-    fn facts_discarded_with_no_subscriber_reach_the_running_state() {
-        use mmk_lib::sidecar::credit::Credit;
-        use mmk_lib::sidecar::supervisor::start_with_credit;
-        let credit = Arc::new(Credit::new(1024));
-        let sink: Arc<dyn Fn(Forwarded) + Send + Sync> = Arc::new(|_| {});
-        let sup = start_with_credit(
-            Some(fake_core().to_path_buf()),
-            vec!["normal".to_string()],
-            vec![],
-            timeouts(50),
-            sink,
-            Some(credit.clone()),
-        );
-        let rx = sup.subscribe_state();
-        // Next Running state that has seen a pong; returns its drop count.
-        let next_ponged = |rx: &Receiver<SupervisorState>| {
-            let deadline = Instant::now() + WAIT;
-            loop {
-                let left = deadline.saturating_duration_since(Instant::now());
-                let s = rx.recv_timeout(left).expect("a Running state with a pong");
-                if let SupervisorState::Running {
-                    app_dropped,
-                    last_pong_ms: Some(_),
-                    ..
-                } = s
-                {
-                    return app_dropped;
-                }
-            }
-        };
-        assert_eq!(next_ponged(&rx), 0);
-        credit.add_discarded_facts(12);
-        // The session itself dropped nothing, so the sum is exactly 12. Later
-        // pongs repeat it.
+    /// Drops of the next ponged Running state.
+    fn next_ponged(rx: &Receiver<SupervisorState>) -> u64 {
         let deadline = Instant::now() + WAIT;
-        while next_ponged(&rx) != 12 {
-            assert!(Instant::now() < deadline, "app_dropped never reached 12");
-        }
-        assert_eq!(next_ponged(&rx), 12);
-
-        // A restart begins a new session; the old discards do not carry over.
-        let pid = sup.core_pid().expect("a running core");
-        let st = Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/F"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .expect("taskkill");
-        assert!(st.success());
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
-            let s = rx.recv_timeout(left).expect("a restart");
-            if matches!(s, SupervisorState::Restarting { .. }) {
-                break;
+            let s = rx.recv_timeout(left).expect("a Running state with a pong");
+            if let SupervisorState::Running {
+                app_dropped,
+                last_pong_ms: Some(_),
+                ..
+            } = s
+            {
+                return app_dropped;
             }
         }
-        assert_eq!(next_ponged(&rx), 0);
-        credit.add_discarded_facts(3);
+    }
+
+    /// Reads ponged states until the drop count differs from `from`.
+    fn ponged_other_than(rx: &Receiver<SupervisorState>, from: u64) -> u64 {
         let deadline = Instant::now() + WAIT;
-        while next_ponged(&rx) != 3 {
-            assert!(Instant::now() < deadline, "app_dropped never reached 3");
+        loop {
+            let n = next_ponged(rx);
+            if n != from {
+                return n;
+            }
+            assert!(Instant::now() < deadline, "app_dropped stayed {from}");
         }
+    }
+
+    #[test]
+    fn facts_discarded_with_no_subscriber_reach_the_running_state() {
+        let credit = Arc::new(Credit::new(1024));
+        let mut h = Harness::with_credit("normal", timeouts(50), credit.clone());
+        h.running();
+        assert_eq!(next_ponged(&h.rx), 0);
+        credit.add_discarded_facts(12);
+        // The session itself dropped nothing, so the sum is exactly 12 and
+        // later pongs repeat it.
+        assert_eq!(ponged_other_than(&h.rx, 0), 12);
+        assert_eq!(next_ponged(&h.rx), 12);
+
+        // A restart begins a new session; the old discards do not carry over.
+        h.kill_core();
+        h.wait(WAIT, is_restarting);
+        h.running();
+        assert_eq!(next_ponged(&h.rx), 0);
+        credit.add_discarded_facts(3);
+        assert_eq!(ponged_other_than(&h.rx, 0), 3);
+    }
+
+    #[test]
+    fn app_dropped_is_the_session_drops_plus_the_discards_since_it_started() {
+        // Nobody acknowledges, so the forwarder stalls and the queue fills.
+        let credit = Arc::new(Credit::new(1024));
+        let mut h = Harness::with_credit("normal", timeouts(50), credit.clone());
+        h.running();
+        let r = h
+            .sup
+            .request(synthetic(20_000, 1024, 3), WAIT)
+            .expect("configure");
+        assert!(matches!(r, RespBody::Ok(_)));
+        thread::sleep(ms(1500));
+        // Stopping the source freezes the session's drop count.
+        let r = h
+            .sup
+            .request(ReqBody::Stop(v1::Stop {}), WAIT)
+            .expect("stop");
+        assert!(matches!(r, RespBody::Ok(_)));
+        thread::sleep(ms(300));
+        // States queued before the stop are stale; read until the count repeats.
+        let mut session = next_ponged(&h.rx);
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let n = next_ponged(&h.rx);
+            if n == session && n > 0 {
+                break;
+            }
+            session = n;
+            assert!(Instant::now() < deadline, "the count never settled");
+        }
+        assert!(session > 0, "nothing was dropped");
+        credit.add_discarded_facts(5);
+        assert_eq!(ponged_other_than(&h.rx, session), session + 5);
+        assert_eq!(next_ponged(&h.rx), session + 5);
     }
 }

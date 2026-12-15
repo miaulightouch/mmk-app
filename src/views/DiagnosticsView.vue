@@ -1,8 +1,15 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useCoreStore, type PaceName, type RegionName } from '../stores/core'
-import { realDeps, runLevel, type Level, type LevelResult } from '../core/stress'
+import {
+  levelSerial,
+  realDeps,
+  runLevel,
+  stressBusy,
+  type Level,
+  type LevelResult,
+} from '../core/stress'
 import { CaptureState, DiagnosticKind, VersionFailure, VersionState } from '../proto/gen/mmk_pb'
 
 const core = useCoreStore()
@@ -16,23 +23,28 @@ let tick: ReturnType<typeof setInterval> | undefined
 const SHOWN_FACTS = 200
 const dev = import.meta.env.DEV
 const level = ref<Level>({ factsPerSec: 1000, factBytes: 128, seconds: 5 })
-const recent = shallowRef<bigint[]>([])
+// Each entry carries the level it came from, so keys stay unique across levels.
+const recent = shallowRef<{ run: number; seq: bigint }[]>([])
 const factCount = ref(0)
-const running = ref(false)
+// An empty or non-numeric input reads as '' or NaN and cannot start a level.
+const levelValid = computed(() => {
+  const l = level.value
+  const whole = (n: unknown, min: number) => Number.isInteger(n) && (n as number) >= min
+  return whole(l.factsPerSec, 1) && whole(l.factBytes, 0) && whole(l.seconds, 1)
+})
+const canStart = computed(() => levelValid.value && !stressBusy.value)
 const stressResult = shallowRef<LevelResult | null>(null)
 const stressError = ref('')
 let offFacts: (() => void) | undefined
 
 async function runStress() {
-  running.value = true
+  if (!canStart.value) return
   stressError.value = ''
   stressResult.value = null
   try {
     stressResult.value = await runLevel({ ...level.value }, realDeps(core))
   } catch (e) {
     stressError.value = String(e)
-  } finally {
-    running.value = false
   }
 }
 
@@ -41,7 +53,9 @@ onMounted(() => {
   if (dev) {
     offFacts = core.onFacts((o) => {
       factCount.value += o.seqs.length
-      recent.value = [...o.seqs.slice(-SHOWN_FACTS), ...recent.value].slice(0, SHOWN_FACTS)
+      const run = levelSerial.value
+      const fresh = o.seqs.slice(-SHOWN_FACTS).map((seq) => ({ run, seq }))
+      recent.value = [...fresh, ...recent.value].slice(0, SHOWN_FACTS)
     })
   }
 })
@@ -188,8 +202,8 @@ function pongAge(ms: number | null) {
         <label>每秒事實 <input v-model.number="level.factsPerSec" type="number" class="w-24 border px-1" /></label>
         <label>每筆位元組 <input v-model.number="level.factBytes" type="number" class="w-20 border px-1" /></label>
         <label>秒數 <input v-model.number="level.seconds" type="number" class="w-16 border px-1" /></label>
-        <button type="button" :disabled="running" @click="runStress()">
-          {{ running ? '執行中...' : '開始' }}
+        <button type="button" :disabled="!canStart" @click="runStress()">
+          {{ stressBusy ? '執行中...' : '開始' }}
         </button>
       </div>
       <p v-if="stressError" class="text-red-600">{{ stressError }}</p>
@@ -198,7 +212,7 @@ function pongAge(ms: number | null) {
       }}</pre>
       <p>畫面上的事實：{{ factCount }}（最近 {{ SHOWN_FACTS }} 筆）</p>
       <ul class="max-h-48 overflow-auto">
-        <li v-for="seq in recent" :key="String(seq)">#{{ seq }}</li>
+        <li v-for="f in recent" :key="`${f.run}-${f.seq}`">#{{ f.seq }}</li>
       </ul>
     </section>
   </main>

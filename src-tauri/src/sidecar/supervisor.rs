@@ -820,11 +820,12 @@ impl Helper {
                             last_pong_ms: None,
                             rtt_ms: None,
                             status: None,
-                            app_dropped: self
-                                .credit
-                                .as_ref()
-                                .map_or(0, |c| c.discarded_facts())
-                                .saturating_sub(d.discard_base),
+                            app_dropped: self.req.app_dropped()
+                                + self
+                                    .credit
+                                    .as_ref()
+                                    .map_or(0, |c| c.discarded_facts())
+                                    .saturating_sub(d.discard_base),
                         };
                         publish(&mut d, state);
                     }

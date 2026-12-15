@@ -53,4 +53,25 @@ describe('SeqTracker', () => {
     for (const s of [0n, 1n, 1n, 2n]) t.observe(s)
     expect(t.missing).toBe(0n)
   })
+
+  it('counts a huge jump without filling a set for it', () => {
+    const t = new SeqTracker()
+    t.observe(0n)
+    const started = Date.now()
+    t.observe(10n ** 12n)
+    expect(Date.now() - started).toBeLessThan(500)
+    expect(t.missing).toBe(10n ** 12n - 1n)
+    // A seq inside a counted gap cannot be recognised; it changes nothing.
+    t.observe(5n)
+    expect(t.missing).toBe(10n ** 12n - 1n)
+  })
+
+  it('still names small gaps after a huge one', () => {
+    const t = new SeqTracker()
+    t.observe(10n ** 9n)
+    t.observe(10n ** 9n + 3n)
+    t.observe(10n ** 9n + 2n)
+    expect(t.missing).toBe(10n ** 9n + 1n)
+    expect(t.outOfOrder).toBe(1)
+  })
 })

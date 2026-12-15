@@ -244,36 +244,55 @@ pub fn write_stress_result(dir: &Path, result: &str) -> std::io::Result<()> {
     std::fs::rename(&tmp, dir.join(RESULT_FILE))
 }
 
-/// The stress levels, or nothing if the app was not started for a stress run
-/// or the levels file cannot be used.
+/// The exit code for a stress result: nonzero if it carries an error.
+pub fn stress_exit_code(result: &str) -> i32 {
+    let failed = serde_json::from_str::<serde_json::Value>(result)
+        .ok()
+        .and_then(|v| {
+            v.get("error")
+                .and_then(|e| e.as_str())
+                .map(|e| !e.is_empty())
+        })
+        .unwrap_or(true);
+    i32::from(failed)
+}
+
+/// The stress levels, or nothing if the app was not started for a stress run.
+/// If it was but the levels cannot be used, a result with the error is
+/// written and the app exits with a failure, so a run never hangs open.
 #[tauri::command]
-pub fn stress_config(dir: State<'_, StressDir>) -> Option<StressConfig> {
+pub fn stress_config(dir: State<'_, StressDir>, app: AppHandle) -> Option<StressConfig> {
     let dir = dir.0.as_deref()?;
     match read_stress_levels(dir) {
         Ok(c) => Some(c),
         Err(e) => {
             log::error!(target: "stress", "{e}");
+            let result = serde_json::json!({ "levels": [], "error": e }).to_string();
+            let _ = write_stress_result(dir, &result);
+            app.exit(1);
             None
         }
     }
 }
 
-/// Stores the result of a stress run and ends the app.
+/// Stores the result of a stress run and ends the app, with a failure code if
+/// the result carries an error or cannot be written.
 #[tauri::command]
 pub fn stress_finish(
     result: String,
     dir: State<'_, StressDir>,
     app: AppHandle,
 ) -> Result<(), String> {
-    let dir = dir
-        .0
-        .as_deref()
-        .ok_or_else(|| "no stress run".to_string())?;
-    write_stress_result(dir, &result).map_err(|_| "cannot write the result".to_string())?;
-    app.exit(0);
+    let Some(dir) = dir.0.as_deref() else {
+        return Err("no stress run".to_string());
+    };
+    if write_stress_result(dir, &result).is_err() {
+        app.exit(1);
+        return Err("cannot write the result".to_string());
+    }
+    app.exit(stress_exit_code(&result));
     Ok(())
 }
-
 /// Forwards supervisor state changes to the front end as `core://state`.
 pub fn spawn_state_emitter(app: AppHandle, states: std::sync::mpsc::Receiver<SupervisorState>) {
     std::thread::spawn(move || {
@@ -417,6 +436,14 @@ mod tests {
         assert!(read_stress_levels(dir.path()).is_err());
         std::fs::write(dir.path().join("levels.json"), "[{\"factsPerSec\":-1}]").unwrap();
         assert!(read_stress_levels(dir.path()).is_err());
+    }
+
+    #[test]
+    fn a_stress_result_with_an_error_exits_nonzero() {
+        assert_eq!(stress_exit_code(r#"{"levels":[],"error":""}"#), 0);
+        assert_eq!(stress_exit_code(r#"{"levels":[],"error":"boom"}"#), 1);
+        assert_eq!(stress_exit_code("not json"), 1);
+        assert_eq!(stress_exit_code("{}"), 1);
     }
 
     #[test]

@@ -29,13 +29,23 @@ export function percentiles(samples: number[]): Percentiles {
  * it counts as out of order instead.
  */
 export class SeqTracker {
+  /** Most skipped seqs remembered by name; larger gaps are only counted. */
+  static readonly MAX_TRACKED = 1_000_000n
+
   private highest = -1n
   private gaps = new Set<bigint>()
+  /** Skipped seqs that were counted but not remembered; they cannot be filled. */
+  private bulk = 0n
   private late = 0
 
   observe(seq: bigint): void {
     if (seq > this.highest) {
-      for (let s = this.highest + 1n; s < seq; s++) this.gaps.add(s)
+      const skipped = seq - this.highest - 1n
+      if (BigInt(this.gaps.size) + skipped <= SeqTracker.MAX_TRACKED) {
+        for (let s = this.highest + 1n; s < seq; s++) this.gaps.add(s)
+      } else {
+        this.bulk += skipped
+      }
       this.highest = seq
     } else if (this.gaps.delete(seq)) {
       this.late += 1
@@ -44,7 +54,7 @@ export class SeqTracker {
   }
 
   get missing(): bigint {
-    return BigInt(this.gaps.size)
+    return BigInt(this.gaps.size) + this.bulk
   }
 
   get outOfOrder(): number {

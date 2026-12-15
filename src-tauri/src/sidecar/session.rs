@@ -430,6 +430,11 @@ impl Requester {
     pub fn stderr_tail(&self) -> Vec<String> {
         lock(&self.shared.stderr).to_vec()
     }
+
+    /// Facts this session dropped; the same count as `Session::app_dropped`.
+    pub fn app_dropped(&self) -> u64 {
+        self.shared.dropped_facts.load(Ordering::SeqCst)
+    }
 }
 
 pub struct Session {

@@ -1,4 +1,4 @@
-import { watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import * as client from './client'
 import { percentiles, SeqTracker, type Percentiles } from './stats'
 import type { useCoreStore } from '../stores/core'
@@ -12,17 +12,19 @@ export interface Level {
 /** One applied fact batch, with the clock readings taken along its path. */
 export interface FactObservation {
   seqs: bigint[]
-  /** When the core sent the batch (ns since the epoch, core clock). */
+  /** When the core sent the batch (ns since the epoch, system time). */
   sentUnixNs: bigint
-  /** When the app's reader thread got it. */
+  /** When the app's reader thread got it (system time). */
   receivedUnixNs: bigint
-  /** When the app handed it to the webview. */
+  /** When the app handed it to the webview (system time). */
   forwardedUnixNs: bigint
   bytes: number
-  /** When the page got the message (ms since the epoch). */
-  arrivedMs: number
-  /** When the page applied it, in the frame that showed it. */
-  appliedMs: number
+  /** When the page got the message, on the system clock (ms since the epoch). */
+  arrivedWallMs: number
+  /** The same moment on the page clock (`performance.now()`). */
+  arrivedPerfMs: number
+  /** When the page applied the batch, on the page clock. */
+  appliedPerfMs: number
 }
 
 export interface Counters {
@@ -34,8 +36,8 @@ export interface Counters {
 
 /** What a level needs from the app; the real one is `realDeps`. */
 export interface StressDeps {
-  /** The page's clock in ms since the epoch. */
-  nowMs(): number
+  /** The page clock in ms (`performance.now()`), for intervals inside the page. */
+  perfMs(): number
   /** Starts the synthetic source for a level. */
   start(level: Level): Promise<void>
   /** Stops it again. */
@@ -45,7 +47,9 @@ export interface StressDeps {
   onFacts(cb: (o: FactObservation) => void): () => void
   /** Called when the source says it is done. */
   onEnded(cb: () => void): () => void
-  /** Called on every animation frame with its time in ms. */
+  /** Called when the core stops running or a new session begins. */
+  onInterrupted(cb: () => void): () => void
+  /** Called on every animation frame with its page-clock time in ms. */
   onFrame(cb: (ms: number) => void): () => void
   /** Called with the round trip of each new pong, in ms. */
   onPong(cb: (rttMs: number) => void): () => void
@@ -53,6 +57,14 @@ export interface StressDeps {
 
 export interface LevelResult {
   level: Level
+  /** True only if the source's end arrived for this level. */
+  ended: boolean
+  /** The core restarted or a counter went backwards during the level. */
+  interrupted: boolean
+  factsReceived: number
+  factsExpected: number
+  /** Cross-process samples that came out negative (a clock step) and were set to 0. */
+  clockSkewSamples: number
   pipeMs: Percentiles
   tauriMs: Percentiles
   paintMs: Percentiles
@@ -62,6 +74,7 @@ export interface LevelResult {
   bytesPerSec: Percentiles
   missing: number
   outOfOrder: number
+  /** Drops during the level; after an interruption, the new session's count. */
   appDropped: number
   coreFactsDropped: number
   pongRttMs: Percentiles
@@ -87,19 +100,28 @@ function sleep(t: number): Promise<void> {
 /** Per-second totals over the whole seconds of the run; a short run gives one rate. */
 function perSecond(points: { at: number; amount: number }[], t0: number): number[] {
   if (points.length === 0) return []
-  const last = Math.max(...points.map((p) => p.at))
+  let last = -Infinity
+  for (const p of points) if (p.at > last) last = p.at
   const whole = Math.floor((last - t0) / 1000)
   if (whole < 1) {
-    const total = points.reduce((s, p) => s + p.amount, 0)
+    let total = 0
+    for (const p of points) total += p.amount
     return [(total * 1000) / Math.max(1, last - t0)]
   }
   const buckets = Array.from({ length: whole }, () => 0)
   for (const p of points) {
     const i = Math.floor((p.at - t0) / 1000)
-    if (i < whole) buckets[i]! += p.amount
+    if (i >= 0 && i < whole) buckets[i]! += p.amount
   }
   return buckets
 }
+
+/** Levels being run now, and a number that tells one run's facts from another's. */
+const levelsRunning = ref(0)
+const autoRunning = ref(false)
+export const levelSerial = ref(0)
+/** True while a level or the automatic run is going; the panel waits for it. */
+export const stressBusy = computed(() => levelsRunning.value > 0 || autoRunning.value)
 
 /** Runs one level and measures what the front end saw. */
 export async function runLevel(
@@ -117,38 +139,80 @@ export async function runLevel(
   const factPoints: { at: number; amount: number }[] = []
   const bytePoints: { at: number; amount: number }[] = []
   const seq = new SeqTracker()
+  let skew = 0
+  let received = 0
+  let interrupted = false
+  // Frames and facts count only while the level is on, not during the waits.
+  let active = true
+  // A cross-process difference below 0 is a clock step, not a fast path.
+  const crossProcess = (v: number) => {
+    if (v >= 0) return v
+    skew += 1
+    return 0
+  }
 
   let ended!: () => void
-  const endedP = new Promise<boolean>((resolve) => {
-    ended = () => resolve(true)
+  let interrupt!: () => void
+  const endedP = new Promise<'ended'>((resolve) => {
+    ended = () => resolve('ended')
+  })
+  const interruptedP = new Promise<'interrupted'>((resolve) => {
+    interrupt = () => {
+      interrupted = true
+      resolve('interrupted')
+    }
   })
   const offs = [
     deps.onFacts((o) => {
       // A batch the core did not stamp has no pipe time.
-      if (o.sentUnixNs > 0n) pipe.push(ms(o.receivedUnixNs - o.sentUnixNs))
-      tauri.push(o.arrivedMs - ms(o.forwardedUnixNs))
-      paint.push(o.appliedMs - o.arrivedMs)
-      factPoints.push({ at: o.appliedMs, amount: o.seqs.length })
-      bytePoints.push({ at: o.appliedMs, amount: o.bytes })
+      if (o.sentUnixNs > 0n) pipe.push(crossProcess(ms(o.receivedUnixNs - o.sentUnixNs)))
+      tauri.push(crossProcess(o.arrivedWallMs - ms(o.forwardedUnixNs)))
+      paint.push(o.appliedPerfMs - o.arrivedPerfMs)
+      factPoints.push({ at: o.appliedPerfMs, amount: o.seqs.length })
+      bytePoints.push({ at: o.appliedPerfMs, amount: o.bytes })
+      received += o.seqs.length
       for (const s of o.seqs) seq.observe(s)
     }),
     deps.onEnded(ended),
-    deps.onFrame((t) => frames.push(t)),
+    deps.onInterrupted(interrupt),
+    deps.onFrame((t) => {
+      if (active) frames.push(t)
+    }),
     deps.onPong((r) => rtt.push(r)),
   ]
+  levelsRunning.value += 1
+  levelSerial.value += 1
   try {
     const base = deps.counters()
-    const t0 = deps.nowMs()
+    const t0 = deps.perfMs()
     await deps.start(level)
-    const timeout = sleep(level.seconds * 1000 + endGraceMs).then(() => false)
-    const done = await Promise.race([endedP, timeout])
-    if (!done) await deps.stop()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), level.seconds * 1000 + endGraceMs)
+    })
+    const how = await Promise.race([endedP, interruptedP, timeout])
+    clearTimeout(timer)
+    active = false
+    if (how !== 'ended') {
+      // After a restart there may be nothing to stop; that is not an error here.
+      await deps.stop().catch(() => {})
+    }
     if (settleMs > 0) await sleep(settleMs)
     const end = deps.counters()
+    const backwards =
+      end.appDropped < base.appDropped || end.coreFactsDropped < base.coreFactsDropped
+    if (backwards) interrupted = true
+    // A counter that went backwards belongs to a new session: report its value.
+    const delta = (e: number, b: number) => (e < b ? e : e - b)
     const intervals = frames.slice(1).map((t, i) => t - frames[i]!)
     const span = frames.length > 1 ? frames[frames.length - 1]! - frames[0]! : 0
     return {
       level,
+      ended: how === 'ended',
+      interrupted,
+      factsReceived: received,
+      factsExpected: level.factsPerSec * level.seconds,
+      clockSkewSamples: skew,
       pipeMs: percentiles(pipe),
       tauriMs: percentiles(tauri),
       paintMs: percentiles(paint),
@@ -158,11 +222,12 @@ export async function runLevel(
       bytesPerSec: percentiles(perSecond(bytePoints, t0)),
       missing: Number(seq.missing),
       outOfOrder: seq.outOfOrder,
-      appDropped: Math.max(0, end.appDropped - base.appDropped),
-      coreFactsDropped: Math.max(0, end.coreFactsDropped - base.coreFactsDropped),
+      appDropped: delta(end.appDropped, base.appDropped),
+      coreFactsDropped: delta(end.coreFactsDropped, base.coreFactsDropped),
       pongRttMs: percentiles(rtt),
     }
   } finally {
+    levelsRunning.value -= 1
     for (const off of offs) off()
   }
 }
@@ -171,9 +236,8 @@ type CoreStore = ReturnType<typeof useCoreStore>
 
 /** The real deps, built on the app-wide store; nothing subscribes again. */
 export function realDeps(core: CoreStore): StressDeps {
-  const wall = () => performance.timeOrigin + performance.now()
   return {
-    nowMs: wall,
+    perfMs: () => performance.now(),
     async start(level) {
       await core.startSynthetic(level)
       if (core.lastError) throw new Error(core.lastError)
@@ -191,6 +255,14 @@ export function realDeps(core: CoreStore): StressDeps {
       return watch(
         () => core.captureEnded,
         (v) => v && cb(),
+        { flush: 'sync' },
+      )
+    },
+    onInterrupted(cb) {
+      // Anything but Running mid-level means the core went away or restarted.
+      return watch(
+        () => core.state,
+        (s) => s?.kind !== 'Running' && cb(),
         { flush: 'sync' },
       )
     },
@@ -223,32 +295,42 @@ export function realDeps(core: CoreStore): StressDeps {
 }
 
 /** Waits until the core is running, or gives up after `limitMs`. */
-function untilRunning(core: CoreStore, limitMs: number): Promise<boolean> {
+export function untilRunning(core: CoreStore, limitMs: number): Promise<boolean> {
+  if (core.state?.kind === 'Running') return Promise.resolve(true)
   return new Promise((resolve) => {
+    // Both are set before either callback can run, which is always later.
     const done = (ok: boolean) => {
       stop()
       clearTimeout(timer)
       resolve(ok)
     }
+    const timer = setTimeout(() => done(false), limitMs)
     const stop = watch(
       () => core.state,
       (s) => s?.kind === 'Running' && done(true),
-      { immediate: true, flush: 'sync' },
+      { flush: 'sync' },
     )
-    const timer = setTimeout(() => done(false), limitMs)
   })
 }
 
 /**
  * If the app was started with a stress configuration, runs every level and
- * hands the result over; the app then exits. False if there was nothing to do.
+ * hands the result over; the app then exits (with a failure code if the result
+ * carries an error). False if there was nothing to do.
  */
 export async function runAuto(
   core: CoreStore,
   showPanel: () => Promise<unknown> = async () => {},
 ): Promise<boolean> {
-  const config = await client.stressConfig()
+  let config: Awaited<ReturnType<typeof client.stressConfig>>
+  try {
+    config = await client.stressConfig()
+  } catch (e) {
+    console.error('stress_config failed', e)
+    return false
+  }
   if (!config) return false
+  autoRunning.value = true
   const results: LevelResult[] = []
   let error = ''
   try {
@@ -258,9 +340,16 @@ export async function runAuto(
     await sleep(500)
     const deps = realDeps(core)
     for (const level of config.levels) results.push(await runLevel(level, deps))
+    const bad = results.findIndex((r) => !r.ended || r.interrupted)
+    if (bad >= 0) error = `level ${bad} did not finish cleanly`
   } catch (e) {
     error = String(e)
   }
-  await client.stressFinish(JSON.stringify({ levels: results, error }, null, 2))
+  try {
+    await client.stressFinish(JSON.stringify({ levels: results, error }, null, 2))
+  } catch (e) {
+    // The app side exits with a failure when it cannot write; nothing more to do.
+    console.error('stress_finish failed', e)
+  }
   return true
 }
