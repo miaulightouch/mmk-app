@@ -9,6 +9,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::{ChildStderr, ChildStdin, ChildStdout, ExitStatus};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -17,10 +18,13 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mmk_proto::v1::{self, envelope, event, request, response};
-use mmk_proto::{FrameError, MAX_FRAME, read_frame, write_frame};
+use mmk_proto::{FrameError, read_frame, write_frame};
 use prost::Message;
 
 use super::process::CoreProcess;
+
+/// Most bytes of events waiting for the sink by default.
+const FORWARD_BYTES: usize = 16 * 1024 * 1024;
 
 /// Longest stderr line kept, in bytes; longer lines are cut.
 const MAX_STDERR_LINE: usize = 8 * 1024;
@@ -46,7 +50,7 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            forward_bytes: MAX_FRAME,
+            forward_bytes: FORWARD_BYTES,
             stderr_lines: 200,
         }
     }
@@ -56,7 +60,12 @@ impl Default for Limits {
 #[derive(Debug)]
 pub enum Inbound {
     Hello(v1::Hello),
-    Pong { id: u64, status: v1::Status },
+    Pong {
+        id: u64,
+        status: v1::Status,
+    },
+    /// The capture ended on its own.
+    CaptureEnded,
     Failed(SessionFailure),
 }
 
@@ -80,6 +89,8 @@ pub enum RequestError {
     Timeout,
     /// The session ended before a response arrived.
     Closed,
+    /// The supervisor has no running core to ask.
+    NotRunning,
     Io(io::Error),
 }
 
@@ -88,6 +99,7 @@ impl fmt::Display for RequestError {
         match self {
             Self::Timeout => write!(f, "request timed out"),
             Self::Closed => write!(f, "session closed"),
+            Self::NotRunning => write!(f, "core not running"),
             Self::Io(e) => write!(f, "request write failed: {e}"),
         }
     }
@@ -145,6 +157,10 @@ struct Shared {
     dropped_facts: AtomicU64,
     stderr: Mutex<LineRing>,
     closed: AtomicBool,
+    /// Set once the first failure is sent; later ones are not.
+    failed: AtomicBool,
+    /// Set on kill and drop: the forwarder stops without delivering more.
+    discard: AtomicBool,
     queue: Mutex<Queue>,
     queue_cv: Condvar,
     forward_bytes: usize,
@@ -176,7 +192,9 @@ impl Shared {
     }
 
     fn fail(&self, why: SessionFailure) {
-        let _ = self.inbound.send(Inbound::Failed(why));
+        if !self.failed.swap(true, Ordering::SeqCst) {
+            let _ = self.inbound.send(Inbound::Failed(why));
+        }
     }
 
     fn request(
@@ -222,17 +240,21 @@ impl Shared {
     /// Queues an event for the sink. Whole `FactBatch` events are dropped
     /// when the queue is over its limit; every other event is always kept.
     fn forward(&self, received_unix_ns: i64, ev: &v1::Event) {
-        let bytes = ev.encode_to_vec();
-        let mut q = lock(&self.queue);
+        let len = ev.encoded_len();
         if let Some(event::Body::Facts(batch)) = &ev.body {
-            // An empty queue always accepts, so a batch larger than the
-            // limit still gets through when the sink keeps up.
-            if !q.items.is_empty() && q.bytes + bytes.len() > self.forward_bytes {
+            // The reader is the only producer, so the queue can only shrink
+            // between this check and the push below. An empty queue always
+            // accepts, so a batch larger than the limit still gets through
+            // when the sink keeps up.
+            let q = lock(&self.queue);
+            if !q.items.is_empty() && q.bytes + len > self.forward_bytes {
                 self.dropped_facts
                     .fetch_add(batch.facts.len() as u64, Ordering::SeqCst);
                 return;
             }
         }
+        let bytes = ev.encode_to_vec();
+        let mut q = lock(&self.queue);
         q.bytes += bytes.len();
         q.items.push_back(QueuedEvent {
             received_unix_ns,
@@ -246,6 +268,9 @@ impl Shared {
             Some(envelope::Body::Event(ev)) => {
                 if let Some(event::Body::Hello(h)) = &ev.body {
                     let _ = self.inbound.send(Inbound::Hello(h.clone()));
+                }
+                if let Some(event::Body::CaptureEnded(_)) = &ev.body {
+                    let _ = self.inbound.send(Inbound::CaptureEnded);
                 }
                 self.forward(received_unix_ns, &ev);
             }
@@ -296,21 +321,30 @@ fn forward_loop(shared: &Shared, sink: Box<dyn Fn(Forwarded) + Send>) {
         let item = {
             let mut q = lock(&shared.queue);
             loop {
+                // After a kill or drop nothing more is delivered, so a
+                // restarted core's events never mix with the old ones.
+                if shared.discard.load(Ordering::SeqCst) {
+                    return;
+                }
                 if let Some(item) = q.items.pop_front() {
                     q.bytes -= item.event.len();
                     break item;
                 }
+                // Plain end of input: the queue was drained above first.
                 if q.closed {
                     return;
                 }
                 q = shared.queue_cv.wait(q).unwrap_or_else(|e| e.into_inner());
             }
         };
-        sink(Forwarded {
+        let fwd = Forwarded {
             received_unix_ns: item.received_unix_ns,
-            forwarded_unix_ns: now_ns(),
+            forwarded_unix_ns: now_ns().max(item.received_unix_ns),
             event: item.event,
-        });
+        };
+        if catch_unwind(AssertUnwindSafe(|| sink(fwd))).is_err() {
+            log::error!(target: "core", "the event sink panicked; continuing");
+        }
     }
 }
 
@@ -354,6 +388,11 @@ impl Requester {
     pub fn send_ping(&self) -> u64 {
         self.shared.send_ping()
     }
+
+    /// The last stderr lines, oldest first.
+    pub fn stderr_tail(&self) -> Vec<String> {
+        lock(&self.shared.stderr).to_vec()
+    }
 }
 
 pub struct Session {
@@ -379,6 +418,8 @@ pub fn start(
         dropped_facts: AtomicU64::new(0),
         stderr: Mutex::new(LineRing::new(limits.stderr_lines)),
         closed: AtomicBool::new(false),
+        failed: AtomicBool::new(false),
+        discard: AtomicBool::new(false),
         queue: Mutex::new(Queue::default()),
         queue_cv: Condvar::new(),
         forward_bytes: limits.forward_bytes,
@@ -440,6 +481,13 @@ impl Session {
 
     /// Kills the core and reaps it; the reader then ends on EOF.
     pub fn kill(&self) {
+        self.shared.discard.store(true, Ordering::SeqCst);
+        {
+            // Taking the lock orders the flag before a waiting forwarder's
+            // next check.
+            let _q = lock(&self.shared.queue);
+            self.shared.queue_cv.notify_all();
+        }
         lock(&self.process).kill();
     }
 }

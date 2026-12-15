@@ -219,6 +219,70 @@ mod session {
     }
 
     #[test]
+    fn only_the_first_failure_is_reported() {
+        let (sink, _rx) = collecting_sink();
+        let s = session_with("half-frame", Limits::default(), sink);
+        assert!(matches!(next_failure(&s), SessionFailure::Truncated));
+        // The core is gone: this write fails, which must not report again.
+        let deadline = Instant::now() + WAIT;
+        while s.try_wait().expect("try_wait").is_none() {
+            assert!(Instant::now() < deadline, "core did not exit");
+            thread::sleep(Duration::from_millis(10));
+        }
+        s.send_ping();
+        let _ = s.request(ReqBody::Stop(v1::Stop {}), Duration::from_millis(200));
+        let mut extra = 0;
+        while let Ok(m) = s.inbound().recv_timeout(Duration::from_millis(300)) {
+            if matches!(m, Inbound::Failed(_)) {
+                extra += 1;
+            }
+        }
+        assert_eq!(extra, 0, "later failures must not be sent");
+    }
+
+    #[test]
+    fn kill_discards_queued_events() {
+        let count = Arc::new(Mutex::new(0u64));
+        let sink: Box<dyn Fn(Forwarded) + Send> = {
+            let count = count.clone();
+            Box::new(move |_| {
+                thread::sleep(Duration::from_millis(100));
+                *count.lock().unwrap() += 1;
+            })
+        };
+        let s = session_with("normal", Limits::default(), sink);
+        s.request(synthetic(5_000, 256, 5), WAIT)
+            .expect("configure");
+        thread::sleep(Duration::from_millis(600));
+        s.kill();
+        // Let a call already in progress finish, then nothing may follow.
+        thread::sleep(Duration::from_millis(400));
+        let after_kill = *count.lock().unwrap();
+        assert!(after_kill > 0, "the sink never ran");
+        thread::sleep(Duration::from_millis(800));
+        assert_eq!(*count.lock().unwrap(), after_kill, "delivered after kill");
+    }
+
+    #[test]
+    fn a_panicking_sink_does_not_stop_forwarding() {
+        let first = Arc::new(Mutex::new(true));
+        let (ended_tx, ended_rx) = mpsc::channel();
+        let sink: Box<dyn Fn(Forwarded) + Send> = Box::new(move |f| {
+            if std::mem::replace(&mut *first.lock().unwrap(), false) {
+                panic!("sink failure for the test");
+            }
+            if matches!(decode(&f), EventBody::CaptureEnded(_)) {
+                let _ = ended_tx.send(());
+            }
+        });
+        let s = session_with("normal", Limits::default(), sink);
+        s.request(synthetic(1000, 16, 1), WAIT).expect("configure");
+        ended_rx
+            .recv_timeout(WAIT)
+            .expect("CaptureEnded after the panic");
+    }
+
+    #[test]
     fn stderr_is_kept() {
         let (sink, _rx) = collecting_sink();
         let s = session_with("normal", Limits::default(), sink);
