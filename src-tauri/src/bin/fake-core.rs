@@ -81,6 +81,39 @@ fn hello(major: u32) -> v1::Envelope {
     }))
 }
 
+fn fact_batch(facts: Vec<v1::Fact>) -> v1::Envelope {
+    event(EventBody::Facts(v1::FactBatch {
+        sent_unix_ns: 0,
+        facts,
+    }))
+}
+
+/// Splits `facts` into consecutive chunks whose batch envelope each encodes
+/// to at most `limit` bytes. Fills greedily by each fact's exact encoded size
+/// (tag + length varint + body), so varint-sized `seq` values are accounted.
+fn split_facts(facts: Vec<v1::Fact>, limit: usize) -> Vec<Vec<v1::Fact>> {
+    // Three nested length-delimited wrappers (envelope, event, batch), each
+    // a tag plus a length varint of at most 5 bytes, on top of the empty
+    // envelope; the empty-envelope size already covers the tags.
+    let overhead = fact_batch(Vec::new()).encoded_len() + 3 * 5;
+    let mut chunks = Vec::new();
+    let mut cur: Vec<v1::Fact> = Vec::new();
+    let mut size = overhead;
+    for fact in facts {
+        let len = fact.encoded_len();
+        let entry = 1 + prost::encoding::encoded_len_varint(len as u64) + len;
+        if !cur.is_empty() && size + entry > limit {
+            chunks.push(std::mem::take(&mut cur));
+            size = overhead;
+        }
+        size += entry;
+        cur.push(fact);
+    }
+    if !cur.is_empty() {
+        chunks.push(cur);
+    }
+    chunks
+}
 /// Sends synthetic batches every 16 ms until done or stopped, then `CaptureEnded`.
 struct Synth {
     stop: Arc<AtomicBool>,
@@ -112,28 +145,25 @@ impl Synth {
                 if n == 0 {
                     continue;
                 }
-                let one = |i: u64| v1::Fact {
-                    ts_ns: 0,
-                    body: Some(FactBody::Synthetic(v1::SyntheticFact {
-                        seq: seq + i,
-                        pad: vec![0; src.fact_bytes as usize],
-                    })),
-                };
-                // Every fact has the same size; leave room for the envelope,
-                // event and batch headers so each frame stays within MAX_FRAME.
-                let per_fact = one(0).encoded_len() + 6;
-                let per_frame = (MAX_FRAME.saturating_sub(64) / per_fact).max(1) as u64;
-                let mut i = 0;
-                while i < n {
-                    let take = per_frame.min(n - i);
-                    let batch = event(EventBody::Facts(v1::FactBatch {
-                        sent_unix_ns: 0,
-                        facts: (i..i + take).map(one).collect(),
-                    }));
+                let facts: Vec<v1::Fact> = (0..n)
+                    .map(|i| v1::Fact {
+                        ts_ns: 0,
+                        body: Some(FactBody::Synthetic(v1::SyntheticFact {
+                            seq: seq + i,
+                            pad: vec![0; src.fact_bytes as usize],
+                        })),
+                    })
+                    .collect();
+                for chunk in split_facts(facts, MAX_FRAME) {
+                    let batch = fact_batch(chunk);
+                    debug_assert!(batch.encoded_len() <= MAX_FRAME);
+                    if batch.encoded_len() > MAX_FRAME {
+                        eprintln!("fake-core: a fact batch exceeds the frame limit");
+                        std::process::exit(5);
+                    }
                     if send(&out, &batch).is_err() {
                         return;
                     }
-                    i += take;
                 }
                 seq += n;
                 sent.fetch_add(n, Ordering::SeqCst);
@@ -278,4 +308,61 @@ fn main() {
 fn fail_input(e: &FrameError) -> ! {
     eprintln!("fake-core: bad input: {e}");
     std::process::exit(4);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn facts(first: u64, n: u64, pad: usize) -> Vec<v1::Fact> {
+        (first..first + n)
+            .map(|seq| v1::Fact {
+                ts_ns: 0,
+                body: Some(FactBody::Synthetic(v1::SyntheticFact {
+                    seq,
+                    pad: vec![0; pad],
+                })),
+            })
+            .collect()
+    }
+
+    fn check(first: u64, n: u64, pad: usize, limit: usize) {
+        let chunks = split_facts(facts(first, n, pad), limit);
+        let mut next = first;
+        for c in &chunks {
+            assert!(!c.is_empty());
+            let size = fact_batch(c.clone()).encoded_len();
+            assert!(size <= limit, "chunk of {size} bytes exceeds {limit}");
+            for f in c {
+                let Some(FactBody::Synthetic(s)) = &f.body else {
+                    panic!("not synthetic");
+                };
+                assert_eq!(s.seq, next);
+                next += 1;
+            }
+        }
+        assert_eq!(next, first + n);
+    }
+
+    #[test]
+    fn first_batch_from_zero_crosses_varint_widths() {
+        // seq 0 has no seq field; 128 and 16384 widen the varint.
+        check(0, 300, 20, 200);
+        check(0, 20_000, 0, 500);
+        check(0, 300, 1000, 1500);
+    }
+
+    #[test]
+    fn later_batches_and_tight_limits() {
+        check(16_000, 2_000, 7, 333);
+        // Limit just above one fact: one fact per chunk.
+        let one = fact_batch(facts(0, 1, 50)).encoded_len();
+        check(0, 10, 50, one + 15);
+    }
+
+    #[test]
+    fn small_batch_stays_in_one_chunk() {
+        assert_eq!(split_facts(facts(0, 5, 4), MAX_FRAME).len(), 1);
+        assert!(split_facts(Vec::new(), 100).is_empty());
+    }
 }
