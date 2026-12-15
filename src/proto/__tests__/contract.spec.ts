@@ -19,7 +19,6 @@ describe('core contract', () => {
     const body = env.body.value.body
     expect(body.case).toBe('facts')
     if (body.case !== 'facts') return
-    expect(body.value.sentUnixNs).toBe(1700000000123456789n)
     const fact = body.value.facts[0]!
     expect(fact.tsNs).toBe(-5n)
     expect(fact.body.case).toBe('synthetic')
@@ -36,7 +35,6 @@ describe('core contract', () => {
           body: {
             case: 'facts',
             value: {
-              sentUnixNs: 1700000000123456789n,
               facts: [
                 {
                   tsNs: -5n,

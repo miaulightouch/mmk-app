@@ -82,10 +82,7 @@ fn hello(major: u32) -> v1::Envelope {
 }
 
 fn fact_batch(facts: Vec<v1::Fact>) -> v1::Envelope {
-    event(EventBody::Facts(v1::FactBatch {
-        sent_unix_ns: 0,
-        facts,
-    }))
+    event(EventBody::Facts(v1::FactBatch { facts }))
 }
 
 /// Splits `facts` into consecutive chunks whose batch envelope each encodes

@@ -426,7 +426,6 @@ mod tests {
         };
         let ev = v1::Event {
             body: Some(v1::event::Body::Facts(v1::FactBatch {
-                sent_unix_ns: 0,
                 facts: vec![fact; n],
             })),
         };

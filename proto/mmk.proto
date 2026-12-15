@@ -55,7 +55,7 @@ enum DiagnosticKind { DIAGNOSTIC_KIND_UNSPECIFIED = 0; DIAGNOSTIC_KIND_UNREADABL
 message Diagnostic { DiagnosticKind kind = 1; uint32 model = 2; uint64 conn = 3; }   // model: opaque number
 message CoreReset { uint32 count = 1; }
 message CaptureEnded {}
-message FactBatch { int64 sent_unix_ns = 1; repeated Fact facts = 2; }
+message FactBatch { reserved 1; reserved "sent_unix_ns"; repeated Fact facts = 2; }
 message Fact { int64 ts_ns = 1; oneof body { SyntheticFact synthetic = 2; } }   // ts_ns: the source packet's time
 message SyntheticFact { uint64 seq = 1; bytes pad = 2; }
 
