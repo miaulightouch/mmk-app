@@ -10,6 +10,17 @@ rust-version = "1.92"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
+default-run = "mmk"
+
+[features]
+# Builds the fake core binary used by the supervisor tests.
+fake-core = []
+
+[[bin]]
+name = "fake-core"
+path = "src/bin/fake-core.rs"
+required-features = ["fake-core"]
+
 [lib]
 name = "mmk_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
@@ -23,3 +34,5 @@ serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
 tauri = { version = "2.13.1", features = [] }
 tauri-plugin-log = "2"
+mmk-proto = { path = "../proto" }
+prost = "0.14.6"

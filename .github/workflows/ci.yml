@@ -53,6 +53,10 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm proto && git diff --exit-code -- src/proto/gen
+      - name: No untracked generated files
+        run: |
+          out=$(git status --porcelain -- src/proto/gen)
+          if [ -n "$out" ]; then echo "$out"; exit 1; fi
       - run: pnpm type-check
       - run: pnpm lint
       - run: pnpm test
@@ -83,8 +87,8 @@ jobs:
             src-tauri
             proto
       - run: cargo fmt --check
-      - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo test --locked
+      - run: cargo clippy --all-targets --features fake-core --locked -- -D warnings
+      - run: cargo test --features fake-core --locked
       # The contract crate is standalone (its own lock), so it is checked on its own.
       - run: cargo fmt --check
         working-directory: proto

@@ -1,9 +1,11 @@
+// @vitest-environment node
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
 import { ContractVersion, EnvelopeSchema } from '../gen/mmk_pb'
 
-const golden = readFileSync('proto/testdata/envelope.bin') // vitest runs from the repo root
+const golden = readFileSync(join(import.meta.dirname, '../../../proto/testdata/envelope.bin'))
 
 describe('core contract', () => {
   it('is contract version 1', () => {
