@@ -68,6 +68,22 @@ describe('client', () => {
     expect(sent.body.case).toBe('stop')
   })
 
+  it('routes a payload shorter than the header through the undecodable path', async () => {
+    tauri.invoke.mockResolvedValue(undefined)
+    const bad = vi.fn<(bytes: number) => void>()
+    const good = vi.fn<() => void>()
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await subscribe(good, bad)
+    const channel = tauri.invoke.mock.calls[0]![1]!.channel as InstanceType<
+      typeof tauri.FakeChannel<ArrayBuffer>
+    >
+    expect(() => channel.onmessage(new ArrayBuffer(5))).not.toThrow()
+    expect(good).not.toHaveBeenCalled()
+    expect(bad).toHaveBeenCalledWith(0)
+    expect(log).toHaveBeenCalled()
+    log.mockRestore()
+  })
+
   it('acks and drops an event that does not decode', async () => {
     tauri.invoke.mockResolvedValue(undefined)
     const bad = vi.fn<(bytes: number) => void>()

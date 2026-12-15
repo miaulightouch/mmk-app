@@ -585,6 +585,11 @@ impl Ctx {
 
     /// Drops a remembered configure that cannot be resent. True if one was
     /// dropped, which marks the run as interrupted.
+    /// Facts discarded with no subscriber, on top of a session's own drops.
+    fn discarded(&self) -> u64 {
+        self.credit.as_ref().map_or(0, |c| c.discarded_facts())
+    }
+
     fn take_interrupted(&self) -> bool {
         let mut d = lock(&self.data);
         match &d.remembered {
@@ -671,7 +676,7 @@ impl Ctx {
                             last_pong_ms: Some(unix_ms()),
                             rtt_ms: rtt,
                             status: Some(Box::new(StatusView::from(&status))),
-                            app_dropped: session.app_dropped(),
+                            app_dropped: session.app_dropped() + self.discarded(),
                         },
                     );
                 }
@@ -718,6 +723,7 @@ impl Ctx {
             data: self.data.clone(),
             epoch,
             hello: hello.clone(),
+            credit: self.credit.clone(),
             wait: self.timeouts.pong / 2,
             every: self.timeouts.ping_every,
             stop_rx,
@@ -759,6 +765,7 @@ struct Helper {
     data: Arc<Mutex<Data>>,
     epoch: u64,
     hello: v1::Hello,
+    credit: Option<Arc<Credit>>,
     wait: Duration,
     every: Duration,
     stop_rx: Receiver<()>,
@@ -805,7 +812,7 @@ impl Helper {
                             last_pong_ms: None,
                             rtt_ms: None,
                             status: None,
-                            app_dropped: 0,
+                            app_dropped: self.credit.as_ref().map_or(0, |c| c.discarded_facts()),
                         };
                         publish(&mut d, state);
                     }

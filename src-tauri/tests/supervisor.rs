@@ -905,4 +905,32 @@ mod supervisor {
             Err(RequestError::Closed)
         ));
     }
+
+    #[test]
+    fn facts_discarded_with_no_subscriber_reach_the_running_state() {
+        use mmk_lib::sidecar::credit::Credit;
+        use mmk_lib::sidecar::supervisor::start_with_credit;
+        let credit = Arc::new(Credit::new(1024));
+        let sink: Arc<dyn Fn(Forwarded) + Send + Sync> = Arc::new(|_| {});
+        let sup = start_with_credit(
+            Some(fake_core().to_path_buf()),
+            vec!["normal".to_string()],
+            vec![],
+            timeouts(50),
+            sink,
+            Some(credit.clone()),
+        );
+        let rx = sup.subscribe_state();
+        credit.add_discarded_facts(12);
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let s = rx.recv_timeout(left).expect("a Running state with drops");
+            if let SupervisorState::Running { app_dropped, .. } = s
+                && app_dropped >= 12
+            {
+                break;
+            }
+        }
+    }
 }

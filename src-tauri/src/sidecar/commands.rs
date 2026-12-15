@@ -60,6 +60,20 @@ pub fn round_trip(
     Ok(resp.encode_to_vec())
 }
 
+/// Facts carried by a channel payload (header, then an encoded event); 0 for
+/// any event that is not a fact batch.
+fn facts_in(payload: &[u8]) -> u64 {
+    let Some(event) = payload.get(16..) else {
+        return 0;
+    };
+    match v1::Event::decode(event) {
+        Ok(v1::Event {
+            body: Some(v1::event::Body::Facts(batch)),
+        }) => batch.facts.len() as u64,
+        _ => 0,
+    }
+}
+
 type SendFn = Box<dyn Fn(Vec<u8>) -> bool + Send>;
 
 /// The front end's event channel. A new subscription replaces the old one,
@@ -126,6 +140,9 @@ impl Subscriber {
             }
             None => {
                 self.discarded.fetch_add(1, Ordering::SeqCst);
+                if let Some(c) = &self.credit {
+                    c.add_discarded_facts(facts_in(&payload));
+                }
             }
         }
     }
@@ -300,6 +317,45 @@ mod tests {
         }));
         s.deliver(vec![3]);
         assert_eq!(calls.load(Ordering::SeqCst), 11);
+    }
+
+    fn facts_payload(n: usize) -> Vec<u8> {
+        let fact = v1::Fact {
+            ts_ns: 0,
+            body: None,
+        };
+        let ev = v1::Event {
+            body: Some(v1::event::Body::Facts(v1::FactBatch {
+                sent_unix_ns: 0,
+                facts: vec![fact; n],
+            })),
+        };
+        channel_payload(&Forwarded {
+            received_unix_ns: 0,
+            forwarded_unix_ns: 0,
+            event: ev.encode_to_vec(),
+        })
+    }
+
+    #[test]
+    fn facts_discarded_without_a_subscriber_are_counted_as_dropped() {
+        let credit = Arc::new(Credit::new(10));
+        let s = Subscriber::with_credit(credit.clone());
+        s.deliver(facts_payload(3));
+        s.deliver(facts_payload(4));
+        // An event that carries no facts adds nothing.
+        let hello = v1::Event {
+            body: Some(v1::event::Body::CaptureEnded(v1::CaptureEnded {})),
+        };
+        s.deliver(channel_payload(&Forwarded {
+            received_unix_ns: 0,
+            forwarded_unix_ns: 0,
+            event: hello.encode_to_vec(),
+        }));
+        assert_eq!(credit.discarded_facts(), 7);
+        s.set(Box::new(|_| true));
+        s.deliver(facts_payload(5));
+        assert_eq!(credit.discarded_facts(), 7);
     }
 
     #[test]

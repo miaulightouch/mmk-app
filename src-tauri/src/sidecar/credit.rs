@@ -7,7 +7,7 @@
 //! are unacknowledged the forwarder waits, so the session's queue fills and
 //! whole fact batches are dropped and counted, as designed.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard};
 
 /// Most forwarded bytes the front end may leave unacknowledged.
@@ -26,6 +26,9 @@ pub struct Credit {
     limit: usize,
     state: Mutex<State>,
     cv: Condvar,
+    /// Facts discarded because no page was subscribed. The supervisor adds
+    /// this to the session's own drops when it publishes pp_dropped.
+    discarded_facts: AtomicU64,
 }
 
 impl std::fmt::Debug for State {
@@ -44,11 +47,20 @@ impl Credit {
                 listening: true,
             }),
             cv: Condvar::new(),
+            discarded_facts: AtomicU64::new(0),
         }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn add_discarded_facts(&self, n: u64) {
+        self.discarded_facts.fetch_add(n, Ordering::SeqCst);
+    }
+
+    pub fn discarded_facts(&self) -> u64 {
+        self.discarded_facts.load(Ordering::SeqCst)
     }
 
     /// Waits while more than `limit` bytes are unacknowledged, then counts

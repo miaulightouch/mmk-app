@@ -87,17 +87,22 @@ export async function subscribe(
   const channel = new Channel<ArrayBuffer | number[]>()
   channel.onmessage = (raw) => {
     const buf = raw instanceof ArrayBuffer ? raw : bytesOf(raw).buffer
-    const { receivedUnixNs, forwardedUnixNs, event } = splitForwarded(buf as ArrayBuffer)
+    let split: ReturnType<typeof splitForwarded>
     let decoded: Event
     try {
-      decoded = fromBinary(EventSchema, event)
+      split = splitForwarded(buf as ArrayBuffer)
+      decoded = fromBinary(EventSchema, split.event)
     } catch (e) {
       // Still owed back to the credit gate, or it would never open again.
       console.error('undecodable core event', e)
-      onUndecodable(event.byteLength)
+      onUndecodable(Math.max(0, buf.byteLength - 16))
       return
     }
-    onEvent(decoded, { receivedUnixNs, forwardedUnixNs, bytes: event.byteLength })
+    onEvent(decoded, {
+      receivedUnixNs: split.receivedUnixNs,
+      forwardedUnixNs: split.forwardedUnixNs,
+      bytes: split.event.byteLength,
+    })
   }
   await invoke('core_subscribe', { channel })
 }
