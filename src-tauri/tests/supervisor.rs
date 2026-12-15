@@ -297,3 +297,385 @@ mod session {
         }
     }
 }
+
+mod supervisor {
+    use super::{fake_core, gone_within};
+    use mmk_lib::sidecar::Backoff;
+    use mmk_lib::sidecar::session::{Forwarded, RequestError};
+    use mmk_lib::sidecar::supervisor::{Supervisor, SupervisorState, Timeouts, start};
+    use mmk_proto::v1::{
+        self, configure::Source, request::Body as ReqBody, response::Body as RespBody,
+    };
+    use std::path::PathBuf;
+    use std::process::{Command, Stdio};
+    use std::sync::Arc;
+    use std::sync::mpsc::Receiver;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    const WAIT: Duration = Duration::from_secs(10);
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    fn timeouts(base: u64) -> Timeouts {
+        Timeouts {
+            hello: ms(1000),
+            ping_every: ms(100),
+            pong: ms(500),
+            shutdown: ms(500),
+            backoff: Backoff::new(ms(base), ms(400.max(base)), Duration::from_secs(2)),
+        }
+    }
+
+    struct Harness {
+        sup: Supervisor,
+        rx: Receiver<SupervisorState>,
+        seen: Vec<SupervisorState>,
+        counter: PathBuf,
+        _dir: tempfile::TempDir,
+    }
+
+    impl Harness {
+        fn new(mode: &str, t: Timeouts) -> Self {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let counter = dir.path().join("starts.txt");
+            let envs = vec![(
+                "FAKE_CORE_COUNTER".to_string(),
+                counter.to_string_lossy().into_owned(),
+            )];
+            let sink: Arc<dyn Fn(Forwarded) + Send + Sync> = Arc::new(|_| {});
+            let sup = start(
+                Some(fake_core().to_path_buf()),
+                vec![mode.to_string()],
+                envs,
+                t,
+                sink,
+            );
+            let rx = sup.subscribe_state();
+            Self {
+                sup,
+                rx,
+                seen: Vec::new(),
+                counter,
+                _dir: dir,
+            }
+        }
+
+        /// Reads states until one matches; every state read is kept in `seen`.
+        fn wait(
+            &mut self,
+            limit: Duration,
+            pred: impl Fn(&SupervisorState) -> bool,
+        ) -> SupervisorState {
+            let deadline = Instant::now() + limit;
+            loop {
+                let left = deadline.saturating_duration_since(Instant::now());
+                let s = self
+                    .rx
+                    .recv_timeout(left)
+                    .unwrap_or_else(|_| panic!("no matching state; saw {:?}", self.seen));
+                self.seen.push(s.clone());
+                if pred(&s) {
+                    return s;
+                }
+            }
+        }
+
+        fn running(&mut self) -> SupervisorState {
+            self.wait(WAIT, |s| matches!(s, SupervisorState::Running { .. }))
+        }
+
+        fn starts(&self) -> usize {
+            std::fs::read_to_string(&self.counter)
+                .map(|s| s.lines().count())
+                .unwrap_or(0)
+        }
+
+        fn wait_starts(&self, n: usize) {
+            let deadline = Instant::now() + WAIT;
+            while self.starts() < n {
+                assert!(Instant::now() < deadline, "only {} starts", self.starts());
+                thread::sleep(ms(20));
+            }
+        }
+
+        fn stderr_has(&self, what: &str) -> bool {
+            self.sup.stderr_tail().iter().any(|l| l.contains(what))
+        }
+
+        fn configure(&self, source: Source) {
+            let body = ReqBody::Configure(v1::Configure {
+                source: Some(source),
+                ..Default::default()
+            });
+            let r = self.sup.request(body, WAIT).expect("configure");
+            assert!(matches!(r, RespBody::Ok(_)));
+        }
+
+        fn kill_core(&self) {
+            let pid = self.sup.core_pid().expect("a running core");
+            let st = Command::new("taskkill")
+                .args(["/PID", &pid.to_string(), "/F"])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .expect("taskkill");
+            assert!(st.success());
+        }
+    }
+
+    fn live() -> Source {
+        Source::Live(v1::LiveSource::default())
+    }
+
+    fn recording() -> Source {
+        Source::Recording(v1::RecordingSource::default())
+    }
+
+    fn is_restarting(s: &SupervisorState) -> bool {
+        matches!(s, SupervisorState::Restarting { .. })
+    }
+
+    #[test]
+    fn reaches_running_and_pongs() {
+        let mut h = Harness::new("normal", timeouts(50));
+        h.running();
+        let first = h.wait(WAIT, |s| {
+            matches!(
+                s,
+                SupervisorState::Running {
+                    last_pong_ms: Some(_),
+                    ..
+                }
+            )
+        });
+        let SupervisorState::Running {
+            last_pong_ms: Some(t1),
+            ..
+        } = first
+        else {
+            unreachable!()
+        };
+        let next = h.wait(
+            ms(3000),
+            |s| matches!(s, SupervisorState::Running { last_pong_ms: Some(t), .. } if *t > t1),
+        );
+        let SupervisorState::Running { rtt_ms, status, .. } = next else {
+            unreachable!()
+        };
+        assert!(rtt_ms.is_some());
+        assert!(status.is_some());
+    }
+
+    #[test]
+    fn wrong_major_is_incompatible_and_not_restarted() {
+        let mut h = Harness::new("wrong-major", timeouts(50));
+        let s = h.wait(WAIT, |s| matches!(s, SupervisorState::Incompatible { .. }));
+        assert!(matches!(s, SupervisorState::Incompatible { core_major: 2 }));
+        thread::sleep(ms(2000));
+        assert_eq!(h.starts(), 1);
+        assert!(matches!(
+            h.sup.state(),
+            SupervisorState::Incompatible { core_major: 2 }
+        ));
+    }
+
+    #[test]
+    fn no_hello_restarts() {
+        let mut h = Harness::new("no-hello", timeouts(50));
+        h.wait(WAIT, is_restarting);
+        h.wait_starts(3);
+    }
+
+    #[test]
+    fn no_pong_restarts() {
+        let mut h = Harness::new("no-pong", timeouts(50));
+        h.running();
+        h.wait(WAIT, is_restarting);
+        h.wait_starts(3);
+    }
+
+    #[test]
+    fn exit_restarts_with_backoff() {
+        let mut h = Harness::new("exit-now", timeouts(50));
+        h.wait_starts(3);
+        // Waits grow: 50, 100, 200 ms, then the cap.
+        let mut delays = Vec::new();
+        while delays.len() < 3 {
+            if let SupervisorState::Restarting {
+                next_in_ms,
+                last_exit,
+                ..
+            } = h.wait(WAIT, is_restarting)
+            {
+                assert_eq!(last_exit, Some(3));
+                delays.push(next_in_ms);
+            }
+        }
+        assert_eq!(delays, vec![50, 100, 200]);
+    }
+
+    #[test]
+    fn live_configure_is_resent_after_restart() {
+        let mut h = Harness::new("normal", timeouts(50));
+        h.running();
+        h.configure(live());
+        h.kill_core();
+        h.wait(WAIT, is_restarting);
+        h.running();
+        let deadline = Instant::now() + WAIT;
+        while !h.stderr_has("configure live") {
+            assert!(Instant::now() < deadline, "configure was not resent");
+            thread::sleep(ms(20));
+        }
+    }
+
+    #[test]
+    fn recording_is_not_resent_and_marked_interrupted() {
+        let mut h = Harness::new("normal", timeouts(50));
+        h.running();
+        h.configure(recording());
+        h.kill_core();
+        let s = h.wait(WAIT, is_restarting);
+        assert!(matches!(
+            s,
+            SupervisorState::Restarting {
+                interrupted: true,
+                ..
+            }
+        ));
+        h.wait(WAIT, |s| {
+            matches!(
+                s,
+                SupervisorState::Running {
+                    last_pong_ms: Some(_),
+                    ..
+                }
+            )
+        });
+        thread::sleep(ms(300));
+        assert!(!h.stderr_has("configure"), "{:?}", h.sup.stderr_tail());
+    }
+
+    #[test]
+    fn stop_clears_remembered_configure() {
+        let mut h = Harness::new("normal", timeouts(50));
+        h.running();
+        h.configure(live());
+        let r = h
+            .sup
+            .request(ReqBody::Stop(v1::Stop {}), WAIT)
+            .expect("stop");
+        assert!(matches!(r, RespBody::Ok(_)));
+        h.kill_core();
+        h.wait(WAIT, is_restarting);
+        h.wait(WAIT, |s| {
+            matches!(
+                s,
+                SupervisorState::Running {
+                    last_pong_ms: Some(_),
+                    ..
+                }
+            )
+        });
+        thread::sleep(ms(300));
+        assert!(!h.stderr_has("configure"), "{:?}", h.sup.stderr_tail());
+    }
+
+    #[test]
+    fn configure_during_backoff_is_refused_and_keeps_remembered() {
+        // A long wait so the request lands inside the backoff window.
+        let t = Timeouts {
+            backoff: Backoff::new(ms(1500), ms(1500), Duration::from_secs(60)),
+            ..timeouts(50)
+        };
+        let mut h = Harness::new("normal", t);
+        h.running();
+        h.configure(live());
+        h.kill_core();
+        h.wait(WAIT, is_restarting);
+        let body = ReqBody::Configure(v1::Configure {
+            source: Some(recording()),
+            ..Default::default()
+        });
+        assert!(matches!(
+            h.sup.request(body, WAIT),
+            Err(RequestError::NotRunning)
+        ));
+        h.wait(WAIT, |s| {
+            matches!(
+                s,
+                SupervisorState::Running {
+                    last_pong_ms: Some(_),
+                    ..
+                }
+            )
+        });
+        let deadline = Instant::now() + WAIT;
+        while !h.stderr_has("configure live") {
+            assert!(Instant::now() < deadline, "live configure was lost");
+            thread::sleep(ms(20));
+        }
+        assert!(!h.stderr_has("configure recording"));
+    }
+
+    #[test]
+    fn shutdown_kills_a_core_that_ignores_it() {
+        let mut h = Harness::new("ignore-shutdown", timeouts(50));
+        h.running();
+        let pid = h.sup.core_pid().expect("pid");
+        let rx = std::mem::replace(&mut h.rx, std::sync::mpsc::channel().1);
+        let started = Instant::now();
+        h.sup.shutdown();
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(gone_within(pid, ms(1000)));
+        let last = rx.try_iter().last().expect("states");
+        assert!(matches!(last, SupervisorState::Stopped), "{last:?}");
+    }
+
+    #[test]
+    fn shutdown_during_backoff_stops() {
+        let t = Timeouts {
+            backoff: Backoff::new(ms(5000), ms(5000), Duration::from_secs(60)),
+            ..timeouts(50)
+        };
+        let mut h = Harness::new("exit-now", t);
+        h.wait(WAIT, is_restarting);
+        let started = Instant::now();
+        let rx = std::mem::replace(&mut h.rx, std::sync::mpsc::channel().1);
+        h.sup.shutdown();
+        assert!(started.elapsed() < Duration::from_secs(3));
+        assert!(matches!(
+            rx.try_iter().last(),
+            Some(SupervisorState::Stopped)
+        ));
+    }
+
+    #[test]
+    fn missing_core_is_not_found() {
+        let sink: Arc<dyn Fn(Forwarded) + Send + Sync> = Arc::new(|_| {});
+        let sup = start(None, vec![], vec![], timeouts(50), sink);
+        let rx = sup.subscribe_state();
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if matches!(
+                rx.recv_timeout(left).expect("state"),
+                SupervisorState::NotFound
+            ) {
+                break;
+            }
+        }
+        assert!(matches!(sup.state(), SupervisorState::NotFound));
+        assert!(matches!(
+            sup.request(ReqBody::Stop(v1::Stop {}), ms(100)),
+            Err(RequestError::NotRunning)
+        ));
+    }
+}
