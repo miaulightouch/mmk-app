@@ -21,7 +21,6 @@ struct State {
     listening: bool,
 }
 
-#[derive(Debug)]
 pub struct Credit {
     limit: usize,
     state: Mutex<State>,
@@ -29,12 +28,6 @@ pub struct Credit {
     /// Facts discarded because no page was subscribed. The supervisor adds
     /// this to the session's own drops when it publishes `app_dropped`.
     discarded_facts: AtomicU64,
-}
-
-impl std::fmt::Debug for State {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "unacked {}", self.unacked)
-    }
 }
 
 impl Credit {

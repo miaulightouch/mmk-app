@@ -36,7 +36,6 @@ pub struct Forwarded {
     pub event: Vec<u8>,
 }
 
-#[derive(Clone, Debug)]
 pub struct Limits {
     /// Most bytes of events waiting for the sink.
     pub forward_bytes: usize,

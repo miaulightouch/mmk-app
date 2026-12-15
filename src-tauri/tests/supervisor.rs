@@ -36,8 +36,8 @@ fn logged_pid(log: &Path) -> Option<u32> {
 fn spawn_reads_hello_and_job_close_kills_the_child() {
     let dir = tempfile::tempdir().expect("tempdir");
     let log = dir.path().join("core.log");
-    let envs = [("FAKE_CORE_LOG", log.to_str().expect("utf-8 path"))];
-    let mut core = spawn(fake_core(), &["normal"], &envs).expect("spawn");
+    let args = ["normal", "--log", log.to_str().expect("utf-8 path")];
+    let mut core = spawn(fake_core(), &args).expect("spawn");
     let (stdin, mut stdout, _stderr) = core.take_io();
 
     let env = read_frame(&mut stdout).expect("frame").expect("not eof");
@@ -82,7 +82,7 @@ mod session {
     }
 
     fn session_with(mode: &str, limits: Limits, sink: Box<dyn Fn(Forwarded) + Send>) -> Session {
-        let core = spawn(fake_core(), &[mode], &[]).expect("spawn");
+        let core = spawn(fake_core(), &[mode]).expect("spawn");
         start(core, sink, limits)
     }
 
@@ -406,17 +406,16 @@ mod supervisor {
         sup: Supervisor,
         rx: Receiver<SupervisorState>,
         seen: Vec<SupervisorState>,
-        counter: PathBuf,
         log: PathBuf,
         _dir: tempfile::TempDir,
     }
 
     impl Harness {
         fn new(mode: &str, t: Timeouts) -> Self {
-            Self::with_env(mode, t, &[])
+            Self::with_args(mode, t, &[])
         }
 
-        fn with_env(mode: &str, t: Timeouts, extra: &[(&str, &str)]) -> Self {
+        fn with_args(mode: &str, t: Timeouts, extra: &[&str]) -> Self {
             Self::build(mode, t, extra, unlimited())
         }
 
@@ -424,36 +423,22 @@ mod supervisor {
             Self::build(mode, t, &[], credit)
         }
 
-        fn build(mode: &str, t: Timeouts, extra: &[(&str, &str)], credit: Arc<Credit>) -> Self {
+        fn build(mode: &str, t: Timeouts, extra: &[&str], credit: Arc<Credit>) -> Self {
             let dir = tempfile::tempdir().expect("tempdir");
-            let counter = dir.path().join("starts.txt");
             let log = dir.path().join("core.log");
-            let mut envs = vec![
-                (
-                    "FAKE_CORE_COUNTER".to_string(),
-                    counter.to_string_lossy().into_owned(),
-                ),
-                (
-                    "FAKE_CORE_LOG".to_string(),
-                    log.to_string_lossy().into_owned(),
-                ),
+            let mut args = vec![
+                mode.to_string(),
+                "--log".to_string(),
+                log.to_string_lossy().into_owned(),
             ];
-            envs.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+            args.extend(extra.iter().map(|a| a.to_string()));
             let sink: Arc<dyn Fn(Forwarded) + Send + Sync> = Arc::new(|_| {});
-            let sup = start(
-                Some(fake_core().to_path_buf()),
-                vec![mode.to_string()],
-                envs,
-                t,
-                sink,
-                credit,
-            );
+            let sup = start(Some(fake_core().to_path_buf()), args, t, sink, credit);
             let rx = sup.subscribe_state();
             Self {
                 sup,
                 rx,
                 seen: Vec::new(),
-                counter,
                 log,
                 _dir: dir,
             }
@@ -484,8 +469,8 @@ mod supervisor {
         }
 
         fn starts(&self) -> usize {
-            std::fs::read_to_string(&self.counter)
-                .map(|s| s.lines().count())
+            std::fs::read_to_string(&self.log)
+                .map(|s| s.lines().filter(|l| l.starts_with("pid ")).count())
                 .unwrap_or(0)
         }
 
@@ -867,6 +852,39 @@ mod supervisor {
     }
 
     #[test]
+    fn a_configure_the_restarted_core_refuses_is_dropped_and_reported() {
+        let t = Timeouts {
+            backoff: Backoff::new(ms(1500), ms(1500), Duration::from_secs(60)),
+            ..timeouts(50)
+        };
+        let mut h = Harness::new("refuse-configure", t);
+        h.running();
+        h.kill_core();
+        h.wait(WAIT, is_restarting);
+        // Taken while restarting; the core that starts next refuses it.
+        h.configure(live());
+        let s = h.wait(WAIT, |s| {
+            matches!(
+                s,
+                SupervisorState::Running {
+                    resend_error: Some(_),
+                    ..
+                }
+            )
+        });
+        let SupervisorState::Running { resend_error, .. } = s else {
+            unreachable!()
+        };
+        assert_eq!(resend_error.as_deref(), Some("INVALID"));
+        // It is forgotten: the next restart does not send it again.
+        h.kill_core();
+        h.wait(WAIT, is_restarting);
+        h.running();
+        thread::sleep(ms(300));
+        assert!(!h.core_did("configure"), "{:?}", h.core_log());
+    }
+
+    #[test]
     fn the_interrupted_notice_stays_until_the_next_configure() {
         let mut h = Harness::new("normal", timeouts(50));
         h.running();
@@ -980,7 +998,7 @@ mod supervisor {
     #[test]
     fn missing_core_is_not_found() {
         let sink: Arc<dyn Fn(Forwarded) + Send + Sync> = Arc::new(|_| {});
-        let sup = start(None, vec![], vec![], timeouts(50), sink, unlimited());
+        let sup = start(None, vec![], timeouts(50), sink, unlimited());
         let rx = sup.subscribe_state();
         let deadline = Instant::now() + WAIT;
         loop {
@@ -1060,14 +1078,7 @@ mod supervisor {
     fn a_missing_core_file_is_not_found_and_not_retried() {
         let sink: Arc<dyn Fn(Forwarded) + Send + Sync> = Arc::new(|_| {});
         let missing = fake_core().with_file_name("no-such-core.exe");
-        let sup = start(
-            Some(missing),
-            vec![],
-            vec![],
-            timeouts(50),
-            sink,
-            unlimited(),
-        );
+        let sup = start(Some(missing), vec![], timeouts(50), sink, unlimited());
         let rx = sup.subscribe_state();
         let mut seen = Vec::new();
         let deadline = Instant::now() + WAIT;
@@ -1092,7 +1103,7 @@ mod supervisor {
             pong: Duration::from_secs(10),
             ..timeouts(50)
         };
-        let mut h = Harness::with_env("normal", t, &[("FAKE_CORE_CONFIGURE_DELAY_MS", "3000")]);
+        let mut h = Harness::with_args("normal", t, &["--configure-delay-ms", "3000"]);
         h.running();
         thread::scope(|s| {
             let sup = &h.sup;
@@ -1126,11 +1137,7 @@ mod supervisor {
 
     #[test]
     fn a_slow_resend_does_not_get_a_healthy_core_killed() {
-        let mut h = Harness::with_env(
-            "normal",
-            timeouts(50),
-            &[("FAKE_CORE_CONFIGURE_DELAY_MS", "200")],
-        );
+        let mut h = Harness::with_args("normal", timeouts(50), &["--configure-delay-ms", "200"]);
         h.running();
         h.configure(live());
         h.kill_core();
@@ -1161,7 +1168,7 @@ mod supervisor {
             pong: Duration::from_secs(10),
             ..timeouts(50)
         };
-        let mut h = Harness::with_env("normal", t, &[("FAKE_CORE_CONFIGURE_DELAY_MS", "3000")]);
+        let mut h = Harness::with_args("normal", t, &["--configure-delay-ms", "3000"]);
         h.running();
         thread::scope(|s| {
             let sup = &h.sup;

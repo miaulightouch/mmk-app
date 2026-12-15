@@ -1,8 +1,12 @@
-//! A fake core process for supervisor tests: `fake-core <mode>`.
+//! A fake core process for supervisor tests: `fake-core <mode> [options]`.
 //!
 //! Speaks the framed contract on stdin/stdout. Modes: `normal` (also the
 //! default and `serve`), `wrong-major`, `no-hello`, `no-pong`, `exit-now`,
-//! `bad-length`, `half-frame`, `ignore-shutdown`.
+//! `bad-length`, `half-frame`, `ignore-shutdown`, `refuse-configure`.
+//! Options: `--log <file>` appends a line for each start (`pid <id>`), each
+//! configure (`configure <source>`) and each stop (`stop`), so a test can read
+//! what the core did after it is gone; `--configure-delay-ms <n>` makes it
+//! slow to answer a configure.
 //!
 //! `no-hello` sends nothing and answers nothing; it drains stdin until EOF.
 //! Malformed input from the app ends the process with exit code 4.
@@ -14,6 +18,7 @@ use mmk_proto::v1::{
 use mmk_proto::{CONTRACT_MAJOR, FrameError, MAX_FRAME, read_frame, write_frame};
 use prost::Message;
 use std::io::{self, BufWriter, Stdout, Write};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -33,6 +38,7 @@ enum Mode {
     BadLength,
     HalfFrame,
     IgnoreShutdown,
+    RefuseConfigure,
 }
 
 fn parse_mode(arg: Option<&str>) -> (Mode, &str) {
@@ -45,6 +51,7 @@ fn parse_mode(arg: Option<&str>) -> (Mode, &str) {
         Some("bad-length") => (Mode::BadLength, "bad-length"),
         Some("half-frame") => (Mode::HalfFrame, "half-frame"),
         Some("ignore-shutdown") => (Mode::IgnoreShutdown, "ignore-shutdown"),
+        Some("refuse-configure") => (Mode::RefuseConfigure, "refuse-configure"),
         Some(other) => {
             eprintln!("fake-core: unknown mode {other}");
             std::process::exit(2);
@@ -52,18 +59,44 @@ fn parse_mode(arg: Option<&str>) -> (Mode, &str) {
     }
 }
 
-/// Reports `what` on stderr and, if `FAKE_CORE_LOG` names a file, appends it
-/// there too, so a test can read what this core did after it is gone.
-fn note(what: &str) {
-    eprintln!("{what}");
-    if let Some(path) = std::env::var_os("FAKE_CORE_LOG") {
-        let mut f = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-            .expect("open log file");
-        writeln!(f, "{what}").expect("write log file");
+/// The options after the mode.
+#[derive(Default)]
+struct Options {
+    log: Option<PathBuf>,
+    configure_delay: Option<Duration>,
+}
+
+fn parse_options(args: &[String]) -> Options {
+    let mut opts = Options::default();
+    let mut it = args.iter();
+    while let Some(flag) = it.next() {
+        let value = it.next();
+        match (flag.as_str(), value) {
+            ("--log", Some(v)) => opts.log = Some(PathBuf::from(v)),
+            ("--configure-delay-ms", Some(v)) => {
+                let ms = v.parse().unwrap_or_else(|_| usage(flag));
+                opts.configure_delay = Some(Duration::from_millis(ms));
+            }
+            _ => usage(flag),
+        }
     }
+    opts
+}
+
+fn usage(flag: &str) -> ! {
+    eprintln!("fake-core: bad option {flag}");
+    std::process::exit(2);
+}
+
+/// Appends `what` to the log file, if there is one.
+fn note(log: &Option<PathBuf>, what: &str) {
+    let Some(path) = log else { return };
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .expect("open log file");
+    writeln!(f, "{what}").expect("write log file");
 }
 
 fn send(out: &Out, env: &v1::Envelope) -> io::Result<()> {
@@ -196,16 +229,9 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let (mode, name) = parse_mode(args.get(1).map(String::as_str));
 
-    note(&format!("pid {}", std::process::id()));
+    let opts = parse_options(args.get(2..).unwrap_or_default());
+    note(&opts.log, &format!("pid {}", std::process::id()));
     eprintln!("fake-core {name} start");
-    if let Some(path) = std::env::var_os("FAKE_CORE_COUNTER") {
-        let mut f = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-            .expect("open counter file");
-        writeln!(f, "{name}").expect("write counter file");
-    }
 
     let out: Out = Arc::new(Mutex::new(BufWriter::new(io::stdout())));
     let mut stdin = io::stdin().lock();
@@ -271,11 +297,8 @@ fn main() {
             }
             Some(ReqBody::Configure(cfg)) => {
                 // Test hook: a core that is slow to answer a configure.
-                if let Some(ms) = std::env::var("FAKE_CORE_CONFIGURE_DELAY_MS")
-                    .ok()
-                    .and_then(|v| v.parse::<u64>().ok())
-                {
-                    thread::sleep(Duration::from_millis(ms));
+                if let Some(delay) = opts.configure_delay {
+                    thread::sleep(delay);
                 }
                 if let Some(s) = synth.take() {
                     s.stop();
@@ -286,7 +309,15 @@ fn main() {
                     Some(Source::Synthetic(_)) => "synthetic",
                     None => "none",
                 };
-                note(&format!("configure {kind}"));
+                note(&opts.log, &format!("configure {kind}"));
+                if mode == Mode::RefuseConfigure {
+                    let err = v1::Error {
+                        code: v1::ErrorCode::Invalid as i32,
+                        message: "refused".into(),
+                    };
+                    send(&out, &response(id, RespBody::Error(err))).expect("send error");
+                    continue;
+                }
                 send(&out, &response(id, RespBody::Ok(v1::Ok {}))).expect("send ok");
                 if let Some(Source::Synthetic(src)) = cfg.source {
                     synth = Some(Synth::start(out.clone(), src, sent.clone()));
@@ -296,7 +327,7 @@ fn main() {
                 if let Some(s) = synth.take() {
                     s.stop();
                 }
-                note("stop");
+                note(&opts.log, "stop");
                 send(&out, &response(id, RespBody::Ok(v1::Ok {}))).expect("send ok");
             }
             Some(ReqBody::Shutdown(_)) if mode == Mode::IgnoreShutdown => {

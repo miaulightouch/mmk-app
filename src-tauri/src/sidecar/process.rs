@@ -26,10 +26,9 @@ pub struct CoreProcess {
 }
 
 /// Starts the core with piped stdio and no console window, inside a new job.
-pub fn spawn(path: &Path, args: &[&str], envs: &[(&str, &str)]) -> io::Result<CoreProcess> {
+pub fn spawn(path: &Path, args: &[&str]) -> io::Result<CoreProcess> {
     let mut cmd = Command::new(path);
     cmd.args(args)
-        .envs(envs.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

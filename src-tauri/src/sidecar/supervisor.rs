@@ -185,6 +185,11 @@ pub enum SupervisorState {
         /// An earlier run was cut short and its configure could not be
         /// resent; stays until the next `Configure`.
         interrupted: bool,
+        /// The restarted core refused or did not answer the resent
+        /// configure: a short code (an error code name, `timeout`, `closed`
+        /// or `io`). The configure was dropped; stays until the next
+        /// `Configure`.
+        resend_error: Option<String>,
     },
     Restarting {
         attempt: u32,
@@ -241,6 +246,8 @@ struct Data {
     /// A remembered configure was dropped because it cannot be resent; shown
     /// until the user sends the next `Configure`.
     interrupted: bool,
+    /// See `Running::resend_error`.
+    resend_error: Option<String>,
 }
 
 impl Data {
@@ -260,6 +267,7 @@ impl Data {
             last_pong: Instant::now(),
             restart_at: Instant::now(),
             interrupted: false,
+            resend_error: None,
         }
     }
 }
@@ -310,17 +318,25 @@ fn set_state(data: &Mutex<Data>, state: SupervisorState) {
     publish(&mut lock(data), state);
 }
 
-/// The user sent a new `Configure`: the earlier run's notice ends, in the
+/// The user sent a new `Configure`: the earlier run's notices end, in the
 /// current state too.
-fn clear_interrupted(d: &mut Data) {
-    if !d.interrupted {
+fn clear_notices(d: &mut Data) {
+    if !d.interrupted && d.resend_error.is_none() {
         return;
     }
     d.interrupted = false;
+    d.resend_error = None;
     let mut s = aged(d);
     match &mut s {
-        SupervisorState::Running { interrupted, .. }
-        | SupervisorState::Restarting { interrupted, .. } => *interrupted = false,
+        SupervisorState::Running {
+            interrupted,
+            resend_error,
+            ..
+        } => {
+            *interrupted = false;
+            *resend_error = None;
+        }
+        SupervisorState::Restarting { interrupted, .. } => *interrupted = false,
         _ => return,
     }
     publish(d, s);
@@ -350,7 +366,6 @@ type Sink = Arc<dyn Fn(Forwarded) + Send + Sync>;
 pub fn start(
     path: Option<PathBuf>,
     args: Vec<String>,
-    envs: Vec<(String, String)>,
     timeouts: Timeouts,
     sink: Sink,
     credit: Arc<Credit>,
@@ -367,7 +382,6 @@ pub fn start(
         ctl: ctl_rx,
         path,
         args,
-        envs,
         timeouts,
         sink,
         credit: credit.clone(),
@@ -422,7 +436,7 @@ impl Supervisor {
                     if matches!(body, request::Body::Configure(_)) =>
                 {
                     if let request::Body::Configure(c) = body {
-                        clear_interrupted(&mut d);
+                        clear_notices(&mut d);
                         d.remembered = Some(c);
                         d.seq += 1;
                     }
@@ -448,7 +462,7 @@ impl Supervisor {
                 _ => None,
             };
             if matches!(body, request::Body::Configure(_)) {
-                clear_interrupted(&mut d);
+                clear_notices(&mut d);
             }
             let undo = new.map(|n| {
                 d.remembered = n.clone();
@@ -515,7 +529,6 @@ struct Ctx {
     ctl: Receiver<Ctl>,
     path: Option<PathBuf>,
     args: Vec<String>,
-    envs: Vec<(String, String)>,
     timeouts: Timeouts,
     sink: Sink,
     credit: Arc<Credit>,
@@ -610,12 +623,7 @@ impl Ctx {
     fn run_once(&mut self) -> End {
         let path = self.path.clone().expect("path checked by run");
         let args: Vec<&str> = self.args.iter().map(String::as_str).collect();
-        let envs: Vec<(&str, &str)> = self
-            .envs
-            .iter()
-            .map(|(k, v)| (k.as_str(), v.as_str()))
-            .collect();
-        let process = match spawn(&path, &args, &envs) {
+        let process = match spawn(&path, &args) {
             Ok(p) => p,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 log::error!(target: "supervisor", "the core file is missing");
@@ -762,6 +770,7 @@ impl Ctx {
                     let app_dropped = session.app_dropped()
                         + self.credit.discarded_facts().saturating_sub(d.discard_base);
                     let interrupted = d.interrupted;
+                    let resend_error = d.resend_error.clone();
                     publish(
                         &mut d,
                         SupervisorState::Running {
@@ -775,6 +784,7 @@ impl Ctx {
                             status: Some(Box::new(StatusView::from(&status))),
                             app_dropped,
                             interrupted,
+                            resend_error,
                         },
                     );
                 }
@@ -904,12 +914,23 @@ impl Helper {
             // core was restarting; one that ran before was dropped on failure.
             d.remembered.clone()
         };
-        if let Some(cfg) = resend
-            && self.send("resend", request::Body::Configure(cfg.clone()))
-        {
+        if let Some(cfg) = resend {
+            let sent = self.send("resend", request::Body::Configure(cfg.clone()));
             let mut d = lock(&self.data);
             if d.epoch == self.epoch {
-                d.confirmed = Some(cfg);
+                match sent {
+                    Ok(()) => d.confirmed = Some(cfg),
+                    Err(code) => {
+                        // The core did not take it: forget it, so it is not
+                        // resent on every restart, and tell the user.
+                        if d.remembered.as_ref() == Some(&cfg) {
+                            d.remembered = None;
+                            d.seq += 1;
+                        }
+                        d.confirmed = None;
+                        d.resend_error = Some(code);
+                    }
+                }
             }
         }
         loop {
@@ -937,6 +958,7 @@ impl Helper {
                             app_dropped: self.req.app_dropped()
                                 + self.credit.discarded_facts().saturating_sub(d.discard_base),
                             interrupted: d.interrupted,
+                            resend_error: d.resend_error.clone(),
                         };
                         publish(&mut d, state);
                     }
@@ -946,7 +968,7 @@ impl Helper {
             if !stop {
                 break;
             }
-            if self.send("stop", request::Body::Stop(v1::Stop {})) {
+            if self.send("stop", request::Body::Stop(v1::Stop {})).is_ok() {
                 let mut d = lock(&self.data);
                 if d.epoch == self.epoch {
                     d.confirmed = None;
@@ -969,18 +991,25 @@ impl Helper {
         }
     }
 
-    /// Sends a request and logs a refusal or timeout; nothing from the core
-    /// is logged beyond the fact.
-    fn send(&self, what: &str, body: request::Body) -> bool {
-        match self.req.request(body, self.wait) {
-            Ok(response::Body::Ok(_)) => return true,
-            Ok(response::Body::Error(_)) => {
-                log::warn!(target: "supervisor", "the core refused the {what} request");
-            }
-            Ok(_) => log::warn!(target: "supervisor", "unexpected answer to the {what} request"),
-            Err(e) => log::warn!(target: "supervisor", "the {what} request failed: {e}"),
-        }
-        false
+    /// Sends a request. A refusal, a wrong answer or a failure is logged and
+    /// returned as a short code; nothing from the core's own text is kept.
+    fn send(&self, what: &str, body: request::Body) -> Result<(), String> {
+        let code = match self.req.request(body, self.wait) {
+            Ok(response::Body::Ok(_)) => return Ok(()),
+            Ok(response::Body::Error(e)) => match v1::ErrorCode::try_from(e.code) {
+                Ok(c) => c
+                    .as_str_name()
+                    .trim_start_matches("ERROR_CODE_")
+                    .to_string(),
+                Err(_) => e.code.to_string(),
+            },
+            Ok(_) => "unexpected_answer".to_string(),
+            Err(RequestError::Timeout) => "timeout".to_string(),
+            Err(RequestError::Io) => "io".to_string(),
+            Err(_) => "closed".to_string(),
+        };
+        log::warn!(target: "supervisor", "the {what} request was not accepted: {code}");
+        Err(code)
     }
 }
 

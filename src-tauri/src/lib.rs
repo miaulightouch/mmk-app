@@ -40,7 +40,6 @@ pub fn run() {
             let sup = Arc::new(supervisor::start(
                 path,
                 vec!["serve".into()],
-                vec![],
                 Timeouts::default(),
                 sink,
                 credit.clone(),
