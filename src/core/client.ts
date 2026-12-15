@@ -1,0 +1,120 @@
+import { create, fromBinary, toBinary } from '@bufbuild/protobuf'
+import { Channel, invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import {
+  type Event,
+  EventSchema,
+  type Request,
+  RequestSchema,
+  type Response,
+  ResponseSchema,
+} from '../proto/gen/mmk_pb'
+import { splitForwarded } from './frames'
+
+export interface EventMeta {
+  receivedUnixNs: bigint
+  forwardedUnixNs: bigint
+  /** Encoded event size; what `ack` gives back once the event is applied. */
+  bytes: number
+}
+
+export interface LatencyView {
+  p50_us: number
+  p99_us: number
+  max_us: number
+  samples: number
+}
+
+/** Mirrors the supervisor's `StatusView`; field names are the wire names. */
+export interface StatusView {
+  state: number
+  error: string
+  packets: number
+  latency_ms: number
+  pcap_dropped: number
+  connections: number
+  frames: number
+  gaps: number
+  resyncs: number
+  messages: number
+  unreadable: number
+  unknown_opcodes: number
+  facts: number
+  facts_dropped: number
+  pending_dropped: number
+  bytes_out: number
+  decode_latency: LatencyView | null
+  output_latency: LatencyView | null
+}
+
+export type SupervisorState =
+  | { kind: 'NotFound' }
+  | { kind: 'Starting'; attempt: number }
+  | {
+      kind: 'Running'
+      core_version: string
+      dev_build: boolean
+      last_pong_ms: number | null
+      rtt_ms: number | null
+      status: StatusView | null
+      app_dropped: number
+    }
+  | {
+      kind: 'Restarting'
+      attempt: number
+      next_in_ms: number
+      last_exit: number | null
+      last_stderr: string[]
+      interrupted: boolean
+    }
+  | { kind: 'Incompatible'; core_major: number }
+  | { kind: 'Stopped' }
+
+const STATE_EVENT = 'core://state'
+
+function bytesOf(raw: ArrayBuffer | ArrayLike<number>): Uint8Array {
+  return raw instanceof ArrayBuffer ? new Uint8Array(raw) : Uint8Array.from(raw)
+}
+
+/**
+ * Subscribes to forwarded core events. A later call replaces the earlier
+ * subscription on the Rust side.
+ */
+export async function subscribe(onEvent: (e: Event, meta: EventMeta) => void): Promise<void> {
+  const channel = new Channel<ArrayBuffer | number[]>()
+  channel.onmessage = (raw) => {
+    const buf = raw instanceof ArrayBuffer ? raw : bytesOf(raw).buffer
+    const { receivedUnixNs, forwardedUnixNs, event } = splitForwarded(buf as ArrayBuffer)
+    onEvent(fromBinary(EventSchema, event), {
+      receivedUnixNs,
+      forwardedUnixNs,
+      bytes: event.byteLength,
+    })
+  }
+  await invoke('core_subscribe', { channel })
+}
+
+/** Sends one request and returns the response body. */
+export async function request(body: Request['body']): Promise<Response['body']> {
+  const bytes = toBinary(RequestSchema, create(RequestSchema, { id: 0n, body }))
+  const raw = await invoke<number[] | ArrayBuffer>('core_request', { request: Array.from(bytes) })
+  return fromBinary(ResponseSchema, bytesOf(raw)).body
+}
+
+export function state(): Promise<SupervisorState> {
+  return invoke<SupervisorState>('core_state')
+}
+
+/** Calls `cb` on every state change; resolves to the unlisten function. */
+export function onState(cb: (s: SupervisorState) => void): Promise<() => void> {
+  return listen<SupervisorState>(STATE_EVENT, (e) => cb(e.payload))
+}
+
+/** Gives back `bytes` of forwarded payload the page has applied. */
+export function ack(bytes: number): Promise<void> {
+  return invoke('core_ack', { bytes })
+}
+
+export function dataDir(): Promise<string> {
+  return invoke<string>('core_data_dir')
+}

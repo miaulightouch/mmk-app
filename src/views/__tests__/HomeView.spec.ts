@@ -4,6 +4,6 @@ import HomeView from '../HomeView.vue'
 
 describe('HomeView', () => {
   it('shows the app name', () => {
-    expect(mount(HomeView).text()).toContain('MMK')
+    expect(mount(HomeView, { global: { stubs: { RouterLink: true } } }).text()).toContain('MMK')
   })
 })
