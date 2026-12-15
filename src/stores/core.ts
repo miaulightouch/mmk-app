@@ -9,8 +9,9 @@ import {
   ConfigureSchema,
   type Diagnostic,
   ErrorCode,
+  type Device,
   type Event,
-  type Hello,
+  ListDevicesSchema,
   Pace,
   Region,
   StopSchema,
@@ -20,8 +21,8 @@ import {
 export interface Applied {
   event: Event
   meta: EventMeta
-  /** When the message reached the page (performance.now() ms), if stamped. */
-  arrivedPerfMs?: number
+  /** When the message reached the page (performance.now() ms). */
+  arrivedPerfMs: number
 }
 
 export type RegionName = 'TW' | 'JP'
@@ -44,28 +45,34 @@ export const useCoreStore = defineStore('core', () => {
   // When the current state arrived, on the page clock (performance.now() ms), for
   // the restart countdown.
   const stateAt = ref(0)
-  const undecodable = ref(0)
-  const hello = shallowRef<Hello | null>(null)
   const version = shallowRef<VersionStatus | null>(null)
   const diagnostics = shallowRef<Diagnostic[]>([])
   const factsReceived = ref(0)
   const captureEnded = ref(false)
+  // Internal resets of the core process, as the core last counted them.
   const coreResets = ref(0)
   const eventsPerSec = ref(0)
   const bytesPerSec = ref(0)
   const lastError = ref('')
+  const devices = shallowRef<Device[] | null>(null)
+  const devicesError = ref('')
   const region = ref<RegionName>(storedRegion())
   watch(region, (r) => localStorage.setItem(REGION_KEY, r), { flush: 'sync' })
 
   const status = computed(() => (state.value?.kind === 'Running' ? state.value.status : null))
   const appDropped = computed(() => (state.value?.kind === 'Running' ? state.value.app_dropped : 0))
+  // A cut-short run's notice, carried by both states it can appear in.
+  const interrupted = computed(
+    () =>
+      (state.value?.kind === 'Running' || state.value?.kind === 'Restarting') &&
+      state.value.interrupted,
+  )
 
   const factTaps = new Set<(o: FactObservation) => void>()
   let windowEvents = 0
   let windowBytes = 0
 
   function resetSession() {
-    hello.value = null
     version.value = null
     diagnostics.value = []
     factsReceived.value = 0
@@ -94,9 +101,6 @@ export const useCoreStore = defineStore('core', () => {
       windowBytes += meta.bytes
       const body = event.body
       switch (body.case) {
-        case 'hello':
-          hello.value = body.value
-          break
         case 'version':
           version.value = body.value
           break
@@ -104,7 +108,7 @@ export const useCoreStore = defineStore('core', () => {
           fresh.push(body.value)
           break
         case 'coreReset':
-          coreResets.value += 1
+          coreResets.value = body.value.count
           break
         case 'captureEnded':
           captureEnded.value = true
@@ -119,7 +123,7 @@ export const useCoreStore = defineStore('core', () => {
             const o: FactObservation = {
               seqs,
               bytes: meta.bytes,
-              arrivedPerfMs: arrivedPerfMs ?? appliedPerfMs,
+              arrivedPerfMs,
               appliedPerfMs,
             }
             for (const cb of factTaps) cb(o)
@@ -143,8 +147,21 @@ export const useCoreStore = defineStore('core', () => {
     try {
       const out = await client.request(body)
       lastError.value = out?.case === 'error' ? `core refused: ${ErrorCode[out.value.code]}` : ''
+      return out
     } catch (e) {
       lastError.value = String(e)
+      return undefined
+    }
+  }
+
+  /** Asks the core for the capture devices. */
+  async function listDevices() {
+    const out = await send({ case: 'listDevices', value: create(ListDevicesSchema) })
+    if (out?.case === 'devices') {
+      devices.value = out.value.devices
+      devicesError.value = ''
+    } else {
+      devicesError.value = lastError.value || 'unexpected answer'
     }
   }
 
@@ -196,7 +213,6 @@ export const useCoreStore = defineStore('core', () => {
     // message path instead, once per microtask.
     let flushScheduled = false
     const enqueue = (item: Applied) => {
-      item.arrivedPerfMs = perfMs()
       queue.push(item)
       if (document.hidden && !flushScheduled) {
         flushScheduled = true
@@ -227,17 +243,11 @@ export const useCoreStore = defineStore('core', () => {
       // Subscribe first: events sent before it are lost, but the state can be
       // read afterwards. A state event that lands meanwhile is newer than the read.
       await client.subscribe(
-        (event, meta) => enqueue({ event, meta }),
-        (bytes) => {
-          undecodable.value += 1
-          client.ack(bytes).catch(() => {})
-        },
+        (event, meta) => enqueue({ event, meta, arrivedPerfMs: perfMs() }),
+        // Owed back to the credit gate even though nothing could be shown.
+        (bytes) => client.ack(bytes).catch(() => {}),
       )
-      if (stale()) {
-        // Disposed while subscribing: that unsubscribe may have run first.
-        if (!active) await client.unsubscribe().catch(() => {})
-        return
-      }
+      if (stale()) return
       let sawEvent = false
       const off = await client.onState((s) => {
         sawEvent = true
@@ -256,19 +266,17 @@ export const useCoreStore = defineStore('core', () => {
     }
   }
 
-  // Full teardown: stops draining and tells the core side nobody listens.
+  // Full teardown: stops draining and listening. The core side notices a page
+  // that is gone when the next one subscribes.
   function dispose() {
     session += 1
     active = false
     teardown?.()
     teardown = null
-    client.unsubscribe().catch((e) => console.error('core_unsubscribe failed', e))
   }
   return {
     state,
     stateAt,
-    undecodable,
-    hello,
     status,
     version,
     diagnostics,
@@ -278,14 +286,18 @@ export const useCoreStore = defineStore('core', () => {
     eventsPerSec,
     bytesPerSec,
     appDropped,
+    interrupted,
     region,
     lastError,
+    devices,
+    devicesError,
     setState,
     applyEvents,
     applyAndAck,
     startLive,
     startRecording,
     startSynthetic,
+    listDevices,
     onFacts,
     stop,
     init,

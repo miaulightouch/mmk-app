@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useCoreStore, type PaceName, type RegionName } from '../stores/core'
+import type { FailReason } from '../core/client'
 import {
   levelSerial,
   realDeps,
   runLevel,
   stressBusy,
+  stressMode,
   type Level,
   type LevelResult,
 } from '../core/stress'
@@ -19,10 +21,9 @@ const path = ref('')
 const pace = ref<PaceName>('FAST')
 let tick: ReturnType<typeof setInterval> | undefined
 
-// Stress test panel (development builds only). The list of recent facts is the
-// screen load the test measures.
+// Stress test panel, shown only when the app was started for a stress run. The
+// list of recent facts is the screen load the test measures.
 const SHOWN_FACTS = 200
-const dev = import.meta.env.DEV
 const level = ref<Level>({ factsPerSec: 1000, factBytes: 128, seconds: 5 })
 // Each entry carries the level it came from, so keys stay unique across levels.
 const recent = shallowRef<{ run: number; seq: bigint }[]>([])
@@ -51,19 +52,39 @@ async function runStress() {
 
 onMounted(() => {
   tick = setInterval(() => (now.value = performance.now()), 250)
-  if (dev) {
+})
+// The panel's fact list listens only while the stress panel is shown.
+watch(
+  stressMode,
+  (on) => {
+    offFacts?.()
+    offFacts = undefined
+    if (!on) return
     offFacts = core.onFacts((o) => {
       factCount.value += o.seqs.length
       const run = levelSerial.value
       const fresh = o.seqs.slice(-SHOWN_FACTS).map((seq) => ({ run, seq }))
       recent.value = [...fresh, ...recent.value].slice(0, SHOWN_FACTS)
     })
-  }
-})
+  },
+  { immediate: true },
+)
 onUnmounted(() => {
   clearInterval(tick)
   offFacts?.()
 })
+
+const REASONS: Record<FailReason, string> = {
+  exited: '核心結束',
+  pong_timeout: 'Pong 逾時',
+  hello_timeout: 'Hello 逾時',
+  resend_timeout: '重送設定逾時',
+  frame_too_long: '訊框長度超過上限',
+  truncated: '訊框被截斷',
+  bad_frame: '訊框無法解碼',
+  io: '管線讀寫失敗',
+  spawn_failed: '無法啟動核心',
+}
 
 function restartIn(nextInMs: number) {
   const left = Math.max(0, nextInMs - (now.value - core.stateAt))
@@ -97,8 +118,7 @@ function pongAge(ageMs: number | null) {
         </template>
         <template v-else-if="core.state.kind === 'Restarting'">
           <p>第 {{ core.state.attempt }} 次啟動，{{ restartIn(core.state.next_in_ms) }} s 後重試</p>
-          <p>上次結束碼：{{ core.state.last_exit ?? '-' }}</p>
-          <p v-if="core.state.interrupted">上次執行被中斷（不會自動重送）</p>
+          <p>原因：{{ REASONS[core.state.reason] }}，上次結束碼：{{ core.state.last_exit ?? '-' }}</p>
           <pre class="max-h-48 overflow-auto bg-gray-100 p-2">{{ core.state.last_stderr.join('\n') }}</pre>
         </template>
         <p v-else-if="core.state.kind === 'Incompatible'">
@@ -112,15 +132,16 @@ function pongAge(ageMs: number | null) {
             {{ core.state.rtt_ms === null ? '-' : core.state.rtt_ms.toFixed(1) + ' ms' }}
           </p>
         </template>
+        <p v-if="core.interrupted">上次執行被中斷（不會自動重送），下次設定後清除</p>
       </template>
     </section>
 
     <section>
       <h2 class="font-bold">Hello</h2>
-      <p v-if="!core.hello">（尚未收到）</p>
+      <p v-if="core.state?.kind !== 'Running'">（尚未收到）</p>
       <p v-else>
-        contract {{ core.hello.contractMajor }}，版本 {{ core.hello.coreVersion }}，dev
-        {{ core.hello.devBuild }}
+        contract {{ core.state.contract_major }}，版本 {{ core.state.core_version }}，dev
+        {{ core.state.dev_build }}
       </p>
     </section>
 
@@ -174,6 +195,7 @@ function pongAge(ageMs: number | null) {
       <h2 class="font-bold">流量</h2>
       <p>每秒事件數：{{ core.eventsPerSec }}，每秒位元組：{{ core.bytesPerSec }}</p>
       <p>收到的事實：{{ core.factsReceived }}，app_dropped：{{ core.appDropped }}</p>
+      <p>核心內部重置次數：{{ core.coreResets }}</p>
       <p v-if="core.captureEnded">擷取已結束</p>
     </section>
 
@@ -200,10 +222,20 @@ function pongAge(ageMs: number | null) {
           播放錄檔
         </button>
       </div>
+      <div class="space-y-1">
+        <button type="button" @click="core.listDevices()">列出裝置</button>
+        <p v-if="core.devicesError" class="text-red-600">{{ core.devicesError }}</p>
+        <ul v-else-if="core.devices">
+          <li v-for="(d, i) in core.devices" :key="i">
+            {{ d.name }}：{{ d.description }}{{ d.loopback ? '（loopback）' : '' }}
+          </li>
+          <li v-if="core.devices.length === 0">（沒有裝置）</li>
+        </ul>
+      </div>
     </section>
 
-    <section v-if="dev" class="space-y-2">
-      <h2 class="font-bold">壓力測試（開發用）</h2>
+    <section v-if="stressMode" class="space-y-2">
+      <h2 class="font-bold">壓力測試</h2>
       <div class="flex items-center gap-2">
         <label>每秒事實 <input v-model.number="level.factsPerSec" type="number" class="w-24 border px-1" /></label>
         <label>每筆位元組 <input v-model.number="level.factBytes" type="number" class="w-20 border px-1" /></label>

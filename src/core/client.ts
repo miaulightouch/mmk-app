@@ -44,25 +44,43 @@ export interface StatusView {
   output_latency: LatencyView | null
 }
 
+/** Why the supervisor restarted the core. */
+export type FailReason =
+  | 'exited'
+  | 'pong_timeout'
+  | 'hello_timeout'
+  | 'resend_timeout'
+  | 'frame_too_long'
+  | 'truncated'
+  | 'bad_frame'
+  | 'io'
+  | 'spawn_failed'
+
 export type SupervisorState =
   | { kind: 'NotFound' }
   | { kind: 'Starting'; attempt: number }
   | {
       kind: 'Running'
+      /** From the core's hello. */
+      contract_major: number
       core_version: string
       dev_build: boolean
       /** Pongs answered this session; a new one means a new sample. */
       pongs: number
-      /** Age of the last pong when this state was published, measured in the app on a monotonic clock. */
+      /** Age of the last pong when the app read or sent this state, measured there on a monotonic clock. */
       pong_age_ms: number | null
       rtt_ms: number | null
       status: StatusView | null
       app_dropped: number
+      /** An earlier run was cut short and could not be resumed; lasts until the next Configure. */
+      interrupted: boolean
     }
   | {
       kind: 'Restarting'
       attempt: number
+      /** Time left until the restart when the app read or sent this state. */
       next_in_ms: number
+      reason: FailReason
       last_exit: number | null
       last_stderr: string[]
       interrupted: boolean
@@ -117,10 +135,6 @@ export function onState(cb: (s: SupervisorState) => void): Promise<() => void> {
   return listen<SupervisorState>(STATE_EVENT, (e) => cb(e.payload))
 }
 
-/** Tells the core side that no page listens any more. */
-export function unsubscribe(): Promise<void> {
-  return invoke('core_unsubscribe')
-}
 
 /** Gives back `bytes` of forwarded payload the page has applied. */
 export function ack(bytes: number): Promise<void> {

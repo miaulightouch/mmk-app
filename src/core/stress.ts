@@ -105,6 +105,8 @@ const autoRunning = ref(false)
 export const levelSerial = ref(0)
 /** True while a level or the automatic run is going; the panel waits for it. */
 export const stressBusy = computed(() => levelsRunning.value > 0 || autoRunning.value)
+/** True once the app knows it was started for a stress run; the panel shows only then. */
+export const stressMode = ref(false)
 
 /** Runs one level and measures what the front end saw. */
 export async function runLevel(
@@ -208,7 +210,14 @@ export function realDeps(core: CoreStore): StressDeps {
     perfMs: () => performance.now(),
     async start(level) {
       await core.startSynthetic(level)
-      if (core.lastError) throw new Error(core.lastError)
+      const refused = core.lastError
+      if (!refused) return
+      // A release core answers synthetic traffic with UNSUPPORTED.
+      throw new Error(
+        refused.endsWith('UNSUPPORTED')
+          ? `${refused}（這個核心不接受合成流量，壓力測試需要開發版核心）`
+          : refused,
+      )
     },
     async stop() {
       await core.stop()
@@ -285,6 +294,20 @@ export function untilRunning(core: CoreStore, limitMs: number): Promise<boolean>
 }
 
 /**
+ * The error of a run, or an empty string if every level finished cleanly: it
+ * ended, was not interrupted, and every fact that did not arrive is accounted
+ * for by a counted drop.
+ */
+export function levelsError(results: LevelResult[]): string {
+  for (const [i, r] of results.entries()) {
+    if (!r.ended || r.interrupted) return `level ${i} did not finish cleanly`
+    const lost = r.factsExpected - r.factsReceived - r.appDropped - r.coreFactsDropped
+    if (lost !== 0) return `level ${i} has ${lost} facts that arrived or were dropped without a count`
+  }
+  return ''
+}
+
+/**
  * If the app was started with a stress configuration, runs every level and
  * hands the result over; the app then exits (with a failure code if the result
  * carries an error). False if there was nothing to do.
@@ -298,9 +321,14 @@ export async function runAuto(
     config = await client.stressConfig()
   } catch (e) {
     console.error('stress_config failed', e)
+    // The app cannot tell whether it was meant to run a test; if it was, this
+    // ends it with a failure, otherwise the call is refused and nothing happens.
+    const result = JSON.stringify({ levels: [], error: String(e) })
+    await client.stressFinish(result).catch(() => {})
     return false
   }
   if (!config) return false
+  stressMode.value = true
   autoRunning.value = true
   const results: LevelResult[] = []
   let error = ''
@@ -311,8 +339,7 @@ export async function runAuto(
     await sleep(500)
     const deps = realDeps(core)
     for (const level of config.levels) results.push(await runLevel(level, deps))
-    const bad = results.findIndex((r) => !r.ended || r.interrupted)
-    if (bad >= 0) error = `level ${bad} did not finish cleanly`
+    error = levelsError(results)
   } catch (e) {
     error = String(e)
   }

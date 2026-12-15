@@ -3,14 +3,19 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ConfigureSchema,
+  CoreResetSchema,
+  DeviceSchema,
+  DevicesSchema,
   DiagnosticKind,
   DiagnosticSchema,
+  ErrorCode,
+  ErrorSchema,
   EventSchema,
-  HelloSchema,
+  ListDevicesSchema,
   Pace,
   Region,
 } from '../../proto/gen/mmk_pb'
-import type { EventMeta } from '../../core/client'
+import type { EventMeta, SupervisorState } from '../../core/client'
 import type { Event as CoreEvent } from '../../proto/gen/mmk_pb'
 import { useCoreStore } from '../core'
 
@@ -22,7 +27,6 @@ const client = vi.hoisted(() => ({
   state: vi.fn<() => Promise<unknown>>(),
   onState: vi.fn<() => Promise<() => void>>(),
   ack: vi.fn<(bytes: number) => Promise<void>>(),
-  unsubscribe: vi.fn<() => Promise<void>>(),
   dataDir: vi.fn<() => Promise<string>>(),
 }))
 vi.mock('../../core/client', () => client)
@@ -38,6 +42,34 @@ function diagnostic(model: number) {
       },
     }),
     meta,
+    arrivedPerfMs: 0,
+  }
+}
+
+function restarting(interrupted = false): SupervisorState {
+  return {
+    kind: 'Restarting',
+    attempt: 2,
+    next_in_ms: 500,
+    reason: 'exited',
+    last_exit: 1,
+    last_stderr: [],
+    interrupted,
+  }
+}
+
+function running(interrupted = false): SupervisorState {
+  return {
+    kind: 'Running',
+    contract_major: 1,
+    core_version: '1.2.3',
+    dev_build: false,
+    pongs: 0,
+    pong_age_ms: null,
+    rtt_ms: null,
+    status: null,
+    app_dropped: 0,
+    interrupted,
   }
 }
 
@@ -47,7 +79,6 @@ beforeEach(() => {
   vi.resetAllMocks()
   client.dataDir.mockResolvedValue('data-dir')
   client.ack.mockResolvedValue(undefined)
-  client.unsubscribe.mockResolvedValue(undefined)
   client.subscribe.mockResolvedValue(undefined)
   client.onState.mockResolvedValue(() => {})
   client.state.mockResolvedValue({ kind: 'Stopped' })
@@ -63,17 +94,62 @@ describe('core store', () => {
     expect(store.diagnostics[99]!.model).toBe(1)
   })
 
-  it('keeps the hello', () => {
+  it('has the hello fields from the state even when the page subscribed after the hello', async () => {
+    // The hello event went out before the page listened; the state carries it.
+    client.state.mockResolvedValue(running())
     const store = useCoreStore()
-    store.applyEvents([
-      {
-        event: create(EventSchema, {
-          body: { case: 'hello', value: create(HelloSchema, { coreVersion: 'x' }) },
-        }),
-        meta,
-      },
-    ])
-    expect(store.hello?.coreVersion).toBe('x')
+    await store.init()
+    expect(store.state).toMatchObject({
+      kind: 'Running',
+      contract_major: 1,
+      core_version: '1.2.3',
+      dev_build: false,
+    })
+    store.dispose()
+  })
+
+  it('shows the core reset count the core last sent', () => {
+    const store = useCoreStore()
+    const reset = (count: number) => ({
+      event: create(EventSchema, {
+        body: { case: 'coreReset', value: create(CoreResetSchema, { count }) },
+      }),
+      meta,
+      arrivedPerfMs: 0,
+    })
+    store.applyEvents([reset(1), reset(3)])
+    expect(store.coreResets).toBe(3)
+  })
+
+  it('lists the devices the core reports', async () => {
+    client.request.mockResolvedValue({
+      case: 'devices',
+      value: create(DevicesSchema, {
+        devices: [create(DeviceSchema, { name: 'eth0', description: 'Ethernet' })],
+      }),
+    })
+    const store = useCoreStore()
+    await store.listDevices()
+    expect(client.request.mock.calls[0]![0]).toEqual({
+      case: 'listDevices',
+      value: create(ListDevicesSchema),
+    })
+    expect(store.devices?.map((d) => d.name)).toEqual(['eth0'])
+    expect(store.devicesError).toBe('')
+  })
+
+  it('shows why listing the devices failed', async () => {
+    client.request.mockResolvedValue({
+      case: 'error',
+      value: create(ErrorSchema, { code: ErrorCode.UNSUPPORTED }),
+    })
+    const store = useCoreStore()
+    await store.listDevices()
+    expect(store.devices).toBeNull()
+    expect(store.devicesError).toContain('UNSUPPORTED')
+    client.request.mockRejectedValue(new Error('no core'))
+    await store.listDevices()
+    expect(store.devicesError).toContain('no core')
   })
 
   it('reads and writes the region in localStorage', () => {
@@ -120,16 +196,9 @@ describe('core store', () => {
   it('resets the per-session views when the core restarts', () => {
     const store = useCoreStore()
     store.applyEvents([diagnostic(1)])
-    store.setState({
-      kind: 'Restarting',
-      attempt: 2,
-      next_in_ms: 500,
-      last_exit: 1,
-      last_stderr: [],
-      interrupted: false,
-    })
+    store.setState(restarting())
     expect(store.diagnostics).toHaveLength(0)
-    expect(store.hello).toBeNull()
+    expect(store.coreResets).toBe(0)
   })
 
   it('acknowledges the payload bytes of each applied batch', () => {
@@ -152,30 +221,28 @@ describe('core store', () => {
   it('records when a Restarting state arrived', () => {
     const store = useCoreStore()
     const before = performance.now()
-    store.setState({
-      kind: 'Restarting',
-      attempt: 2,
-      next_in_ms: 500,
-      last_exit: 1,
-      last_stderr: [],
-      interrupted: false,
-    })
+    store.setState(restarting())
     expect(store.stateAt).toBeGreaterThanOrEqual(before)
   })
+
+  it('carries the interrupted notice in both states it can appear in', () => {
+    const store = useCoreStore()
+    expect(store.interrupted).toBe(false)
+    store.setState(restarting(true))
+    expect(store.interrupted).toBe(true)
+    store.setState(running(true))
+    expect(store.interrupted).toBe(true)
+    store.setState(running())
+    expect(store.interrupted).toBe(false)
+  })
+
   it('shows a restart countdown that a system clock step cannot move', () => {
     const store = useCoreStore()
     const realNow = Date.now
     const before = performance.now()
     Date.now = () => realNow() - 5000
     try {
-      store.setState({
-        kind: 'Restarting',
-        attempt: 2,
-        next_in_ms: 500,
-        last_exit: 1,
-        last_stderr: [],
-        interrupted: false,
-      })
+      store.setState(restarting())
     } finally {
       Date.now = realNow
     }
@@ -237,22 +304,20 @@ describe('core store subscription lifetime', () => {
     store.dispose()
   })
 
-  it('init runs once and dispose tells the core side nobody listens', async () => {
+  it('init runs once', async () => {
     const store = useCoreStore()
     await store.init()
     await store.init()
     expect(client.subscribe).toHaveBeenCalledTimes(1)
     store.dispose()
-    expect(client.unsubscribe).toHaveBeenCalledTimes(1)
   })
 
-  it('a dispose while subscribing registers nothing and unsubscribes again', async () => {
+  it('a dispose while subscribing registers nothing', async () => {
     const store = useCoreStore()
     const starting = store.init()
     store.dispose()
     await starting
     expect(client.onState).not.toHaveBeenCalled()
-    expect(client.unsubscribe).toHaveBeenCalledTimes(2)
   })
 
   it('a dispose while listening for state drops the listener', async () => {
@@ -269,22 +334,20 @@ describe('core store subscription lifetime', () => {
     expect(client.state).not.toHaveBeenCalled()
   })
 
-  it('logs a rejected subscribe and tears down', async () => {
+  it('logs a rejected subscribe', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     client.subscribe.mockRejectedValue(new Error('no'))
     const store = useCoreStore()
     await store.init()
     expect(log).toHaveBeenCalled()
-    expect(client.unsubscribe).toHaveBeenCalled()
     log.mockRestore()
   })
 
-  it('acks an undecodable event and counts it', async () => {
+  it('acks an undecodable event', async () => {
     const store = useCoreStore()
     await store.init()
     undecodable(33)
     expect(client.ack).toHaveBeenCalledWith(33)
-    expect(store.undecodable).toBe(1)
     store.dispose()
   })
 })

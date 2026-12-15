@@ -9,8 +9,8 @@ const core = useCoreStore()
 const router = useRouter()
 onMounted(() => {
   void core.init()
-  // Development only: a stress run asked for by the launcher.
-  if (import.meta.env.DEV) void runAuto(core, () => router.push('/diagnostics'))
+  // Runs only if the launcher asked for a stress test.
+  void runAuto(core, () => router.push('/diagnostics'))
 })
 onUnmounted(() => core.dispose())
 </script>

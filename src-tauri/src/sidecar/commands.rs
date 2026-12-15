@@ -188,6 +188,9 @@ fn read_stress_levels(dir: &Path) -> Result<StressConfig, String> {
         .map_err(|_| "cannot read the levels file".to_string())?;
     let levels: Vec<StressLevel> =
         serde_json::from_str(&text).map_err(|_| "the levels file is not valid".to_string())?;
+    if levels.is_empty() {
+        return Err("the levels file has no levels".to_string());
+    }
     Ok(StressConfig { levels })
 }
 
@@ -370,6 +373,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(read_stress_levels(dir.path()).is_err());
         std::fs::write(dir.path().join("levels.json"), "[{\"factsPerSec\":-1}]").unwrap();
+        assert!(read_stress_levels(dir.path()).is_err());
+        // A run with nothing to do must not pass as a success.
+        std::fs::write(dir.path().join("levels.json"), "[]").unwrap();
         assert!(read_stress_levels(dir.path()).is_err());
     }
 
