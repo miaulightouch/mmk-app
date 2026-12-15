@@ -185,10 +185,13 @@ pub enum SupervisorState {
         /// An earlier run was cut short and its configure could not be
         /// resent; stays until the next `Configure`.
         interrupted: bool,
-        /// The restarted core refused or did not answer the resent
-        /// configure: a short code (an error code name, `timeout`, `closed`
-        /// or `io`). The configure was dropped; stays until the next
-        /// `Configure`.
+        /// The restarted core refused the resent configure, which was then
+        /// dropped. A short code: the name of the error code the core
+        /// answered with, without its prefix (such as `INVALID`); the code's
+        /// number if it is not a known one; or `unexpected_answer` for an
+        /// answer that is neither `Ok` nor an error. A resend the core did not
+        /// answer leaves no code and keeps the configure for the next restart.
+        /// Stays until the next `Configure`.
         resend_error: Option<String>,
     },
     Restarting {
@@ -901,6 +904,16 @@ struct Helper {
     ready: Sender<()>,
 }
 
+/// Why a request to the core was not accepted.
+enum NotAccepted {
+    /// The core answered with an error or something other than `Ok`; the
+    /// code is short and fixed (see `Running::resend_error`).
+    Refused(String),
+    /// No answer: it timed out, or the session ended first (the core died
+    /// or the pipe broke).
+    NoAnswer,
+}
+
 impl Helper {
     fn run(self) {
         let resend = {
@@ -920,9 +933,9 @@ impl Helper {
             if d.epoch == self.epoch {
                 match sent {
                     Ok(()) => d.confirmed = Some(cfg),
-                    Err(code) => {
-                        // The core did not take it: forget it, so it is not
-                        // resent on every restart, and tell the user.
+                    Err(NotAccepted::Refused(code)) => {
+                        // The core looked at it and said no: forget it, so it
+                        // is not resent on every restart, and tell the user.
                         if d.remembered.as_ref() == Some(&cfg) {
                             d.remembered = None;
                             d.seq += 1;
@@ -930,6 +943,11 @@ impl Helper {
                         d.confirmed = None;
                         d.resend_error = Some(code);
                     }
+                    // No answer is not a refusal. A core that died is
+                    // restarted, and a stuck one misses its pongs and is
+                    // restarted too; either way the next core gets the
+                    // remembered configure. A slow one may still apply it.
+                    Err(NotAccepted::NoAnswer) => d.confirmed = None,
                 }
             }
         }
@@ -991,9 +1009,9 @@ impl Helper {
         }
     }
 
-    /// Sends a request. A refusal, a wrong answer or a failure is logged and
-    /// returned as a short code; nothing from the core's own text is kept.
-    fn send(&self, what: &str, body: request::Body) -> Result<(), String> {
+    /// Sends a request. A refusal, a wrong answer or no answer is logged and
+    /// returned; nothing from the core's own text is kept.
+    fn send(&self, what: &str, body: request::Body) -> Result<(), NotAccepted> {
         let code = match self.req.request(body, self.wait) {
             Ok(response::Body::Ok(_)) => return Ok(()),
             Ok(response::Body::Error(e)) => match v1::ErrorCode::try_from(e.code) {
@@ -1004,12 +1022,13 @@ impl Helper {
                 Err(_) => e.code.to_string(),
             },
             Ok(_) => "unexpected_answer".to_string(),
-            Err(RequestError::Timeout) => "timeout".to_string(),
-            Err(RequestError::Io) => "io".to_string(),
-            Err(_) => "closed".to_string(),
+            Err(e) => {
+                log::warn!(target: "supervisor", "the {what} request got no answer: {e:?}");
+                return Err(NotAccepted::NoAnswer);
+            }
         };
-        log::warn!(target: "supervisor", "the {what} request was not accepted: {code}");
-        Err(code)
+        log::warn!(target: "supervisor", "the core refused the {what} request: {code}");
+        Err(NotAccepted::Refused(code))
     }
 }
 

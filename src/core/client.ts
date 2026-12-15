@@ -74,7 +74,12 @@ export type SupervisorState =
       app_dropped: number
       /** An earlier run was cut short and could not be resumed; lasts until the next Configure. */
       interrupted: boolean
-      /** The restarted core did not accept the resent configure (an error code name, `timeout`, `closed` or `io`); lasts until the next Configure. */
+      /**
+       * The restarted core refused the resent configure, which was dropped: the error code's name
+       * without its prefix (such as `INVALID`), the code's number if it is not a known one, or
+       * `unexpected_answer` for an answer that is neither Ok nor an error. A resend that got no
+       * answer leaves this null and keeps the configure. Lasts until the next Configure.
+       */
       resend_error: string | null
     }
   | {

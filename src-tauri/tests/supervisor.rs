@@ -885,6 +885,86 @@ mod supervisor {
     }
 
     #[test]
+    fn a_new_configure_clears_the_resend_error() {
+        let t = Timeouts {
+            backoff: Backoff::new(ms(1500), ms(1500), Duration::from_secs(60)),
+            ..timeouts(50)
+        };
+        let mut h = Harness::new("refuse-configure", t);
+        h.running();
+        h.kill_core();
+        h.wait(WAIT, is_restarting);
+        h.configure(live());
+        h.wait(WAIT, |s| {
+            matches!(
+                s,
+                SupervisorState::Running {
+                    resend_error: Some(_),
+                    ..
+                }
+            )
+        });
+        // This core refuses the new one as well, but the old notice ends at once.
+        let body = ReqBody::Configure(v1::Configure {
+            source: Some(live()),
+            ..Default::default()
+        });
+        let r = h.sup.request(body, WAIT).expect("an answer");
+        assert!(matches!(r, RespBody::Error(_)));
+        h.wait(WAIT, |s| {
+            matches!(
+                s,
+                SupervisorState::Running {
+                    resend_error: None,
+                    ..
+                }
+            )
+        });
+    }
+
+    #[test]
+    fn a_core_that_dies_during_the_resend_does_not_lose_the_configure() {
+        // A wait long enough for the request to land inside it.
+        let t = Timeouts {
+            backoff: Backoff::new(ms(1000), ms(1000), Duration::from_secs(60)),
+            ..timeouts(50)
+        };
+        let mut h = Harness::new("exit-on-first-configure", t);
+        h.running();
+        h.kill_core();
+        h.wait(WAIT, is_restarting);
+        // The second core exits on the resent configure; the third is healthy.
+        h.configure(live());
+        h.wait_starts(3);
+        // The third core is sent the configure again, not left idle.
+        let deadline = Instant::now() + WAIT;
+        while !h.core_did("configure live") {
+            assert!(Instant::now() < deadline, "{:?}", h.core_log());
+            thread::sleep(ms(20));
+        }
+        let s = h.wait(WAIT, |s| {
+            matches!(
+                s,
+                SupervisorState::Running {
+                    pong_age_ms: Some(_),
+                    ..
+                }
+            )
+        });
+        assert!(
+            matches!(
+                s,
+                SupervisorState::Running {
+                    resend_error: None,
+                    ..
+                }
+            ),
+            "{s:?}"
+        );
+        assert_eq!(h.starts(), 3);
+    }
+
+    #[test]
     fn the_interrupted_notice_stays_until_the_next_configure() {
         let mut h = Harness::new("normal", timeouts(50));
         h.running();

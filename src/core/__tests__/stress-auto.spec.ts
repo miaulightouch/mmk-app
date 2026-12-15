@@ -11,6 +11,9 @@ import { realDeps, runAuto, stressMode, type LevelResult } from '../stress'
 
 type Store = Parameters<typeof runAuto>[0]
 
+/** Stands in for the router call that opens the page with the fact list. */
+const showPanel = vi.fn<() => Promise<void>>(async () => {})
+
 function result(over: Partial<LevelResult> = {}): LevelResult {
   const p = { n: 0, p50: 0, p99: 0, max: 0 }
   return {
@@ -52,7 +55,7 @@ describe('levelsError', () => {
 describe('runAuto', () => {
   it('does nothing when the app was not started for a stress run', async () => {
     client.stressConfig.mockResolvedValue(null)
-    expect(await runAuto({} as Store)).toBe(false)
+    expect(await runAuto({} as Store, showPanel)).toBe(false)
     expect(client.stressFinish).not.toHaveBeenCalled()
   })
 
@@ -60,7 +63,7 @@ describe('runAuto', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     client.stressConfig.mockRejectedValue(new Error('no config'))
     client.stressFinish.mockResolvedValue(undefined)
-    expect(await runAuto({} as Store)).toBe(false)
+    expect(await runAuto({} as Store, showPanel)).toBe(false)
     const sent = JSON.parse(client.stressFinish.mock.calls[0]![0]) as { error: string }
     expect(sent.error).toContain('no config')
     log.mockRestore()
@@ -71,12 +74,14 @@ describe('runAuto', () => {
     client.stressConfig.mockResolvedValue({ levels: [{ factsPerSec: 1, factBytes: 1, seconds: 1 }] })
     client.stressFinish.mockClear()
     client.stressFinish.mockResolvedValue(undefined)
+    showPanel.mockClear()
     const core = { state: { kind: 'Starting' } } as unknown as Store
-    const done = runAuto(core)
+    const done = runAuto(core, showPanel)
     await vi.advanceTimersByTimeAsync(31_000)
     expect(await done).toBe(true)
     vi.useRealTimers()
     expect(stressMode.value).toBe(true)
+    expect(showPanel).not.toHaveBeenCalled()
     const sent = JSON.parse(client.stressFinish.mock.calls[0]![0]) as { error: string }
     expect(sent.error).toContain('Running')
   })
@@ -90,6 +95,7 @@ describe('runAuto with a core that refuses the load', () => {
     client.stressConfig.mockResolvedValue({ levels: [{ factsPerSec: 1, factBytes: 1, seconds: 1 }] })
     client.stressFinish.mockClear()
     client.stressFinish.mockResolvedValue(undefined)
+    showPanel.mockClear()
     const core = {
       state: { kind: 'Running' },
       captureEnded: false,
@@ -97,7 +103,7 @@ describe('runAuto with a core that refuses the load', () => {
       startSynthetic: async () => {},
       onFacts: () => () => {},
     } as unknown as Store
-    const done = runAuto(core)
+    const done = runAuto(core, showPanel)
     await vi.advanceTimersByTimeAsync(1000)
     expect(await done).toBe(true)
     vi.useRealTimers()
@@ -109,6 +115,8 @@ describe('runAuto with a core that refuses the load', () => {
     // A result with an error is what makes the app exit with a failure code.
     expect(sent.error).toMatch(/UNSUPPORTED/)
     expect(sent.levels).toEqual([])
+    // The page was opened before the load started.
+    expect(showPanel).toHaveBeenCalledOnce()
   })
 })
 

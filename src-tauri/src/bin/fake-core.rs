@@ -2,13 +2,17 @@
 //!
 //! Speaks the framed contract on stdin/stdout. Modes: `normal` (also the
 //! default and `serve`), `wrong-major`, `no-hello`, `no-pong`, `exit-now`,
-//! `bad-length`, `half-frame`, `ignore-shutdown`, `refuse-configure`.
+//! `bad-length`, `half-frame`, `ignore-shutdown`, `refuse-configure`,
+//! `exit-on-first-configure`.
 //! Options: `--log <file>` appends a line for each start (`pid <id>`), each
 //! configure (`configure <source>`) and each stop (`stop`), so a test can read
 //! what the core did after it is gone; `--configure-delay-ms <n>` makes it
 //! slow to answer a configure.
 //!
 //! `no-hello` sends nothing and answers nothing; it drains stdin until EOF.
+//! `exit-on-first-configure` exits without answering a configure unless the
+//! `--log` file already has a configure from an earlier start; after that it
+//! behaves like `normal`.
 //! Malformed input from the app ends the process with exit code 4.
 
 use mmk_proto::v1::{
@@ -39,6 +43,7 @@ enum Mode {
     HalfFrame,
     IgnoreShutdown,
     RefuseConfigure,
+    ExitOnFirstConfigure,
 }
 
 fn parse_mode(arg: Option<&str>) -> (Mode, &str) {
@@ -52,6 +57,7 @@ fn parse_mode(arg: Option<&str>) -> (Mode, &str) {
         Some("half-frame") => (Mode::HalfFrame, "half-frame"),
         Some("ignore-shutdown") => (Mode::IgnoreShutdown, "ignore-shutdown"),
         Some("refuse-configure") => (Mode::RefuseConfigure, "refuse-configure"),
+        Some("exit-on-first-configure") => (Mode::ExitOnFirstConfigure, "exit-on-first-configure"),
         Some(other) => {
             eprintln!("fake-core: unknown mode {other}");
             std::process::exit(2);
@@ -97,6 +103,13 @@ fn note(log: &Option<PathBuf>, what: &str) {
         .open(path)
         .expect("open log file");
     writeln!(f, "{what}").expect("write log file");
+}
+
+/// Whether the log file, if there is one, already has a configure.
+fn logged_configure(log: &Option<PathBuf>) -> bool {
+    log.as_ref()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .is_some_and(|t| t.lines().any(|l| l.starts_with("configure ")))
 }
 
 fn send(out: &Out, env: &v1::Envelope) -> io::Result<()> {
@@ -309,7 +322,11 @@ fn main() {
                     Some(Source::Synthetic(_)) => "synthetic",
                     None => "none",
                 };
+                let first = mode == Mode::ExitOnFirstConfigure && !logged_configure(&opts.log);
                 note(&opts.log, &format!("configure {kind}"));
+                if first {
+                    std::process::exit(5);
+                }
                 if mode == Mode::RefuseConfigure {
                     let err = v1::Error {
                         code: v1::ErrorCode::Invalid as i32,

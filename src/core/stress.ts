@@ -70,12 +70,10 @@ export interface LevelResult {
   pongRttMs: Percentiles
 }
 
-export interface RunOptions {
-  /** How long to wait after the end for the last counters (ms). */
-  settleMs?: number
-  /** How long past the level's own length to wait for its end (ms). */
-  endGraceMs?: number
-}
+/** How long to wait after the end for the last counters (ms). */
+const SETTLE_MS = 1200
+/** How long past the level's own length to wait for its end (ms). */
+const END_GRACE_MS = 10_000
 
 function sleep(t: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, t))
@@ -106,13 +104,7 @@ export const levelSerial = ref(0)
 export const stressMode = ref(false)
 
 /** Runs one level and measures what the front end saw. */
-export async function runLevel(
-  level: Level,
-  deps: StressDeps,
-  opts: RunOptions = {},
-): Promise<LevelResult> {
-  const settleMs = opts.settleMs ?? 1200
-  const endGraceMs = opts.endGraceMs ?? 10_000
+export async function runLevel(level: Level, deps: StressDeps): Promise<LevelResult> {
   const paint: number[] = []
   const rtt: number[] = []
   const frames: number[] = []
@@ -156,7 +148,7 @@ export async function runLevel(
     await deps.start(level)
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<'timeout'>((resolve) => {
-      timer = setTimeout(() => resolve('timeout'), level.seconds * 1000 + endGraceMs)
+      timer = setTimeout(() => resolve('timeout'), level.seconds * 1000 + END_GRACE_MS)
     })
     const how = await Promise.race([endedP, interruptedP, timeout])
     clearTimeout(timer)
@@ -165,7 +157,7 @@ export async function runLevel(
       // After a restart there may be nothing to stop; that is not an error here.
       await deps.stop().catch(() => {})
     }
-    if (settleMs > 0) await sleep(settleMs)
+    await sleep(SETTLE_MS)
     const end = deps.counters()
     const backwards =
       end.appDropped < base.appDropped ||
@@ -288,16 +280,12 @@ function untilRunning(core: CoreStore, limitMs: number): Promise<boolean> {
   })
 }
 
-
 /**
  * If the app was started with a stress configuration, runs every level and
  * hands the result over; the app then exits (with a failure code if the result
  * carries an error). False if there was nothing to do.
  */
-export async function runAuto(
-  core: CoreStore,
-  showPanel: () => Promise<unknown> = async () => {},
-): Promise<boolean> {
+export async function runAuto(core: CoreStore, showPanel: () => Promise<unknown>): Promise<boolean> {
   let config: Awaited<ReturnType<typeof client.stressConfig>>
   try {
     config = await client.stressConfig()
