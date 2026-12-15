@@ -136,7 +136,9 @@ pub enum SupervisorState {
         /// Round trip, in milliseconds, of the ping the last `Pong` answered.
         /// `None` if that pong arrived while the pinger was still writing.
         rtt_ms: Option<f64>,
-        status: Option<StatusView>,
+        status: Option<Box<StatusView>>,
+        /// Facts this session dropped because the front end was too slow.
+        app_dropped: u64,
     },
     Restarting {
         attempt: u32,
@@ -668,7 +670,8 @@ impl Ctx {
                             dev_build: h.dev_build,
                             last_pong_ms: Some(unix_ms()),
                             rtt_ms: rtt,
-                            status: Some(StatusView::from(&status)),
+                            status: Some(Box::new(StatusView::from(&status))),
+                            app_dropped: session.app_dropped(),
                         },
                     );
                 }
@@ -802,6 +805,7 @@ impl Helper {
                             last_pong_ms: None,
                             rtt_ms: None,
                             status: None,
+                            app_dropped: 0,
                         };
                         publish(&mut d, state);
                     }
