@@ -20,7 +20,6 @@ pub fn run() {
             commands::core_state,
             commands::core_subscribe,
             commands::core_ack,
-            commands::core_unsubscribe,
             commands::core_request,
             commands::core_data_dir,
             commands::stress_config,
@@ -28,7 +27,7 @@ pub fn run() {
         ])
         .setup(|app| {
             let credit = Arc::new(Credit::new(CREDIT_BYTES));
-            let subscriber = Arc::new(Subscriber::with_credit(credit.clone()));
+            let subscriber = Arc::new(Subscriber::new(credit.clone()));
             let sink_subscriber = subscriber.clone();
             let sink = Arc::new(move |f: sidecar::session::Forwarded| {
                 sink_subscriber.deliver(f.event);
@@ -38,21 +37,19 @@ pub fn run() {
                 .and_then(|p| p.parent().map(|d| d.to_path_buf()))
                 .unwrap_or_default();
             let path = sidecar::core_path(std::env::var_os("MMK_CORE_PATH"), &exe_dir);
-            let sup = Arc::new(supervisor::start_with_credit(
+            let sup = Arc::new(supervisor::start(
                 path,
                 vec!["serve".into()],
                 vec![],
                 Timeouts::default(),
                 sink,
-                Some(credit.clone()),
+                credit.clone(),
             ));
             commands::spawn_state_emitter(app.handle().clone(), sup.subscribe_state());
             let slot: SupervisorSlot = Mutex::new(Some(sup));
             app.manage(slot);
-            // The stress run is a development tool: release builds ignore it.
-            let stress = std::env::var_os("MMK_STRESS")
-                .filter(|_| cfg!(debug_assertions))
-                .map(std::path::PathBuf::from);
+            // A stress run is asked for by the launcher alone, in any build.
+            let stress = std::env::var_os("MMK_STRESS").map(std::path::PathBuf::from);
             app.manage(StressDir(stress));
             app.manage(credit);
             app.manage(subscriber);

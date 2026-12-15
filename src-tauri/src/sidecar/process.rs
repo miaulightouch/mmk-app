@@ -3,8 +3,6 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
-use std::thread;
-use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::JobObjects::{
@@ -17,15 +15,14 @@ use windows::core::PCWSTR;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// A Job Object that kills its processes when the last handle closes.
-struct Job(#[allow(dead_code)] OwnedHandle);
+struct Job(OwnedHandle);
 
 /// The core process, tied to a kill-on-close Job Object so it cannot outlive
 /// the app. Dropping this closes the job and ends the core.
 pub struct CoreProcess {
     child: Child,
     // Closed on drop, after `child`'s handle; the job kills the core then.
-    #[allow(dead_code)]
-    job: Job,
+    _job: Job,
 }
 
 /// Starts the core with piped stdio and no console window, inside a new job.
@@ -42,13 +39,13 @@ pub fn spawn(path: &Path, args: &[&str], envs: &[(&str, &str)]) -> io::Result<Co
     // suspended or into a job. A core that dies before the assignment is a
     // normal early exit, not a spawn failure.
     match create_job_for(&child) {
-        Ok(job) => Ok(CoreProcess { child, job }),
+        Ok(job) => Ok(CoreProcess { child, _job: job }),
         Err(e) => {
             if matches!(child.try_wait(), Ok(Some(_))) {
                 // Already exited: hand it back so the caller reads its exit
                 // status. An empty job only holds nothing.
                 if let Ok(job) = create_empty_job() {
-                    return Ok(CoreProcess { child, job });
+                    return Ok(CoreProcess { child, _job: job });
                 }
             }
             let _ = child.kill();
@@ -95,12 +92,8 @@ fn create_job_for(child: &Child) -> io::Result<Job> {
     }
     Ok(job)
 }
-impl CoreProcess {
-    /// The operating-system process id.
-    pub fn id(&self) -> u32 {
-        self.child.id()
-    }
 
+impl CoreProcess {
     /// Hands out the three pipes. Call once; panics if already taken.
     pub fn take_io(&mut self) -> (ChildStdin, ChildStdout, ChildStderr) {
         (
@@ -118,20 +111,5 @@ impl CoreProcess {
 
     pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
         self.child.try_wait()
-    }
-
-    /// Polls until the core exits or `d` passes; `None` means still running.
-    pub fn wait_timeout(&mut self, d: Duration) -> io::Result<Option<ExitStatus>> {
-        let deadline = Instant::now() + d;
-        loop {
-            if let Some(status) = self.child.try_wait()? {
-                return Ok(Some(status));
-            }
-            let now = Instant::now();
-            if now >= deadline {
-                return Ok(None);
-            }
-            thread::sleep((deadline - now).min(Duration::from_millis(10)));
-        }
     }
 }

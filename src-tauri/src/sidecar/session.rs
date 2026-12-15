@@ -44,15 +44,16 @@ pub struct Limits {
     pub stderr_lines: usize,
     /// Gate on bytes the front end has not acknowledged. The forwarder waits
     /// on it before each delivery; the reader never does.
-    pub credit: Option<Arc<Credit>>,
+    pub credit: Arc<Credit>,
 }
 
-impl Default for Limits {
-    fn default() -> Self {
+impl Limits {
+    /// The default limits around `credit`.
+    pub fn new(credit: Arc<Credit>) -> Self {
         Self {
             forward_bytes: FORWARD_BYTES,
             stderr_lines: 200,
-            credit: None,
+            credit,
         }
     }
 }
@@ -92,7 +93,8 @@ pub enum RequestError {
     Closed,
     /// The supervisor has no running core to ask.
     NotRunning,
-    Io(io::Error),
+    /// Writing the request failed.
+    Io,
 }
 
 impl fmt::Display for RequestError {
@@ -101,7 +103,7 @@ impl fmt::Display for RequestError {
             Self::Timeout => write!(f, "request timed out"),
             Self::Closed => write!(f, "session closed"),
             Self::NotRunning => write!(f, "core not running"),
-            Self::Io(e) => write!(f, "request write failed: {e}"),
+            Self::Io => write!(f, "request write failed"),
         }
     }
 }
@@ -160,7 +162,7 @@ struct Shared {
     queue: Mutex<Queue>,
     queue_cv: Condvar,
     forward_bytes: usize,
-    credit: Option<Arc<Credit>>,
+    credit: Arc<Credit>,
     /// Set by `Requester::reject_requests`: new requests fail at once.
     rejecting: AtomicBool,
 }
@@ -209,8 +211,9 @@ impl Shared {
         }
         if let Err(e) = self.send_request(id, body) {
             lock(&self.pending).remove(&id);
+            log::warn!(target: "core", "writing a request failed: {e}");
             self.fail(SessionFailure::Io);
-            return Err(RequestError::Io(e));
+            return Err(RequestError::Io);
         }
         match rx.recv_timeout(timeout) {
             Ok(body) => Ok(body),
@@ -329,13 +332,11 @@ fn forward_loop(shared: &Shared, sink: Box<dyn Fn(Forwarded) + Send>) {
                 q = shared.queue_cv.wait(q).unwrap_or_else(|e| e.into_inner());
             }
         };
-        if let Some(credit) = &shared.credit {
-            // Waits on this thread only; the reader keeps reading, so pongs
-            // are unaffected and the queue above fills and drops facts.
-            credit.acquire(item.len(), &shared.discard);
-            if shared.discard.load(Ordering::SeqCst) {
-                return;
-            }
+        // Waits on this thread only; the reader keeps reading, so pongs are
+        // unaffected and the queue above fills and drops facts.
+        shared.credit.acquire(item.len(), &shared.discard);
+        if shared.discard.load(Ordering::SeqCst) {
+            return;
         }
         let fwd = Forwarded { event: item };
         if catch_unwind(AssertUnwindSafe(|| sink(fwd))).is_err() {
@@ -402,11 +403,6 @@ impl Requester {
         self.shared.send_ping()
     }
 
-    /// The last stderr lines, oldest first.
-    pub fn stderr_tail(&self) -> Vec<String> {
-        lock(&self.shared.stderr).to_vec()
-    }
-
     /// Facts this session dropped; the same count as `Session::app_dropped`.
     pub fn app_dropped(&self) -> u64 {
         self.shared.dropped_facts.load(Ordering::SeqCst)
@@ -468,18 +464,6 @@ impl Session {
         }
     }
 
-    pub fn request(
-        &self,
-        body: request::Body,
-        timeout: Duration,
-    ) -> Result<response::Body, RequestError> {
-        self.shared.request(body, timeout, false)
-    }
-
-    pub fn send_ping(&self) -> u64 {
-        self.shared.send_ping()
-    }
-
     /// Facts lost because the forward queue was full: the sum of the fact
     /// counts of every whole `FactBatch` dropped, not the number of batches.
     pub fn app_dropped(&self) -> u64 {
@@ -489,10 +473,6 @@ impl Session {
     /// The last stderr lines, oldest first.
     pub fn stderr_tail(&self) -> Vec<String> {
         lock(&self.shared.stderr).to_vec()
-    }
-
-    pub fn process_id(&self) -> u32 {
-        lock(&self.process).id()
     }
 
     pub fn try_wait(&self) -> io::Result<Option<ExitStatus>> {
@@ -508,9 +488,7 @@ impl Session {
             let _q = lock(&self.shared.queue);
             self.shared.queue_cv.notify_all();
         }
-        if let Some(credit) = &self.shared.credit {
-            credit.wake();
-        }
+        self.shared.credit.wake();
         lock(&self.process).kill();
     }
 }

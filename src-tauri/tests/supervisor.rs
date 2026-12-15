@@ -1,4 +1,4 @@
-use mmk_lib::sidecar::spawn;
+use mmk_lib::sidecar::process::spawn;
 use mmk_proto::read_frame;
 use mmk_proto::v1::{envelope::Body, event::Body as EventBody};
 use std::path::Path;
@@ -23,10 +23,21 @@ fn gone_within(pid: u32, limit: Duration) -> bool {
     }
 }
 
+/// The process id the fake core wrote to its log file, last one if several.
+fn logged_pid(log: &Path) -> Option<u32> {
+    std::fs::read_to_string(log)
+        .ok()?
+        .lines()
+        .rev()
+        .find_map(|l| l.strip_prefix("pid ")?.parse().ok())
+}
+
 #[test]
 fn spawn_reads_hello_and_job_close_kills_the_child() {
-    let mut core = spawn(fake_core(), &["normal"], &[]).expect("spawn");
-    let pid = core.id();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let log = dir.path().join("core.log");
+    let envs = [("FAKE_CORE_LOG", log.to_str().expect("utf-8 path"))];
+    let mut core = spawn(fake_core(), &["normal"], &envs).expect("spawn");
     let (stdin, mut stdout, _stderr) = core.take_io();
 
     let env = read_frame(&mut stdout).expect("frame").expect("not eof");
@@ -34,6 +45,8 @@ fn spawn_reads_hello_and_job_close_kills_the_child() {
         panic!("expected an event");
     };
     assert!(matches!(ev.body, Some(EventBody::Hello(_))));
+    // The core writes its id before it says hello.
+    let pid = logged_pid(&log).expect("the core logged its id");
 
     // Keep stdin open so only the job closing can end the child.
     let _keep = stdin;
@@ -48,8 +61,9 @@ fn spawn_reads_hello_and_job_close_kills_the_child() {
 
 mod session {
     use super::fake_core;
+    use mmk_lib::sidecar::credit::Credit;
+    use mmk_lib::sidecar::process::spawn;
     use mmk_lib::sidecar::session::{Forwarded, Inbound, Limits, Session, SessionFailure, start};
-    use mmk_lib::sidecar::spawn;
     use mmk_proto::v1::{
         self, configure::Source, event::Body as EventBody, request::Body as ReqBody,
         response::Body as RespBody,
@@ -61,6 +75,11 @@ mod session {
     use std::time::{Duration, Instant};
 
     const WAIT: Duration = Duration::from_secs(10);
+
+    /// Default limits around a gate that never waits.
+    fn limits() -> Limits {
+        Limits::new(Arc::new(Credit::new(usize::MAX)))
+    }
 
     fn session_with(mode: &str, limits: Limits, sink: Box<dyn Fn(Forwarded) + Send>) -> Session {
         let core = spawn(fake_core(), &[mode], &[]).expect("spawn");
@@ -108,7 +127,7 @@ mod session {
     #[test]
     fn request_gets_its_own_response() {
         let (sink, _rx) = collecting_sink();
-        let s = session_with("normal", Limits::default(), sink);
+        let s = session_with("normal", limits(), sink);
         let (a, b) = (s.requester(), s.requester());
         // `ListDevices` is unsupported by the fake; `Stop` is answered `Ok`.
         let ha = thread::spawn(move || a.request(ReqBody::ListDevices(v1::ListDevices {}), WAIT));
@@ -122,8 +141,11 @@ mod session {
     #[test]
     fn events_are_forwarded_in_order() {
         let (sink, rx) = collecting_sink();
-        let s = session_with("normal", Limits::default(), sink);
-        let r = s.request(synthetic(1000, 64, 1), WAIT).expect("configure");
+        let s = session_with("normal", limits(), sink);
+        let r = s
+            .requester()
+            .request(synthetic(1000, 64, 1), WAIT)
+            .expect("configure");
         assert!(matches!(r, RespBody::Ok(_)));
 
         let mut next_seq = 0u64;
@@ -168,10 +190,11 @@ mod session {
         };
         let limits = Limits {
             forward_bytes: 64 * 1024,
-            ..Limits::default()
+            ..limits()
         };
         let s = session_with("normal", limits, sink);
         let r = s
+            .requester()
             .request(synthetic(20_000, 256, 2), WAIT)
             .expect("configure");
         assert!(matches!(r, RespBody::Ok(_)));
@@ -179,15 +202,16 @@ mod session {
         let started = Instant::now();
         let mut pongs = 0;
         while started.elapsed() < Duration::from_millis(2200) {
-            let id = s.send_ping();
-            let deadline = Instant::now() + Duration::from_millis(500);
+            let id = s.requester().send_ping();
+            // Far above a healthy answer, far below a stall behind the sink.
+            let deadline = Instant::now() + Duration::from_secs(3);
             loop {
                 let left = deadline.saturating_duration_since(Instant::now());
                 match s.inbound().recv_timeout(left) {
                     Ok(Inbound::Pong { id: got, .. }) if got == id => break,
                     Ok(Inbound::Failed(f)) => panic!("session failed: {f:?}"),
                     Ok(_) => {}
-                    Err(_) => panic!("no pong for ping {id} within 500 ms"),
+                    Err(_) => panic!("no pong for ping {id} within 3 s"),
                 }
             }
             pongs += 1;
@@ -203,7 +227,7 @@ mod session {
     #[test]
     fn bad_length_fails_session() {
         let (sink, _rx) = collecting_sink();
-        let s = session_with("bad-length", Limits::default(), sink);
+        let s = session_with("bad-length", limits(), sink);
         assert!(matches!(
             next_failure(&s),
             SessionFailure::TooLong(4_294_967_295)
@@ -213,14 +237,14 @@ mod session {
     #[test]
     fn half_frame_is_truncated() {
         let (sink, _rx) = collecting_sink();
-        let s = session_with("half-frame", Limits::default(), sink);
+        let s = session_with("half-frame", limits(), sink);
         assert!(matches!(next_failure(&s), SessionFailure::Truncated));
     }
 
     #[test]
     fn only_the_first_failure_is_reported() {
         let (sink, _rx) = collecting_sink();
-        let s = session_with("half-frame", Limits::default(), sink);
+        let s = session_with("half-frame", limits(), sink);
         assert!(matches!(next_failure(&s), SessionFailure::Truncated));
         // The core is gone: this write fails, which must not report again.
         let deadline = Instant::now() + WAIT;
@@ -228,8 +252,10 @@ mod session {
             assert!(Instant::now() < deadline, "core did not exit");
             thread::sleep(Duration::from_millis(10));
         }
-        s.send_ping();
-        let _ = s.request(ReqBody::Stop(v1::Stop {}), Duration::from_millis(200));
+        s.requester().send_ping();
+        let _ = s
+            .requester()
+            .request(ReqBody::Stop(v1::Stop {}), Duration::from_millis(200));
         let mut extra = 0;
         while let Ok(m) = s.inbound().recv_timeout(Duration::from_millis(300)) {
             if matches!(m, Inbound::Failed(_)) {
@@ -249,8 +275,9 @@ mod session {
                 *count.lock().unwrap() += 1;
             })
         };
-        let s = session_with("normal", Limits::default(), sink);
-        s.request(synthetic(5_000, 256, 5), WAIT)
+        let s = session_with("normal", limits(), sink);
+        s.requester()
+            .request(synthetic(5_000, 256, 5), WAIT)
             .expect("configure");
         thread::sleep(Duration::from_millis(600));
         s.kill();
@@ -274,8 +301,10 @@ mod session {
                 let _ = ended_tx.send(());
             }
         });
-        let s = session_with("normal", Limits::default(), sink);
-        s.request(synthetic(1000, 16, 1), WAIT).expect("configure");
+        let s = session_with("normal", limits(), sink);
+        s.requester()
+            .request(synthetic(1000, 16, 1), WAIT)
+            .expect("configure");
         ended_rx
             .recv_timeout(WAIT)
             .expect("CaptureEnded after the panic");
@@ -283,7 +312,6 @@ mod session {
 
     #[test]
     fn an_unacknowledged_front_end_stops_forwarding_and_facts_are_dropped() {
-        use mmk_lib::sidecar::credit::Credit;
         let delivered = Arc::new(Mutex::new(0usize));
         let sink: Box<dyn Fn(Forwarded) + Send> = {
             let delivered = delivered.clone();
@@ -291,11 +319,12 @@ mod session {
         };
         let limits = Limits {
             forward_bytes: 256 * 1024,
-            credit: Some(Arc::new(Credit::new(64 * 1024))),
-            ..Limits::default()
+            credit: Arc::new(Credit::new(64 * 1024)),
+            ..limits()
         };
         let s = session_with("normal", limits, sink);
-        s.request(synthetic(20_000, 256, 2), WAIT)
+        s.requester()
+            .request(synthetic(20_000, 256, 2), WAIT)
             .expect("configure");
         thread::sleep(Duration::from_millis(1500));
         // About 10 MB were produced; nothing was acknowledged.
@@ -303,8 +332,8 @@ mod session {
         assert!(got < 1024 * 1024, "delivered {got} bytes without any ack");
         assert!(s.app_dropped() > 0, "nothing was dropped");
         // The reader is not held up: a ping is still answered.
-        let id = s.send_ping();
-        let deadline = Instant::now() + Duration::from_millis(500);
+        let id = s.requester().send_ping();
+        let deadline = Instant::now() + Duration::from_secs(3);
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             match s.inbound().recv_timeout(left).expect("a pong") {
@@ -322,7 +351,7 @@ mod session {
     #[test]
     fn stderr_is_kept() {
         let (sink, _rx) = collecting_sink();
-        let s = session_with("normal", Limits::default(), sink);
+        let s = session_with("normal", limits(), sink);
         let deadline = Instant::now() + WAIT;
         while !s
             .stderr_tail()
@@ -337,12 +366,11 @@ mod session {
 
 mod supervisor {
     use super::{fake_core, gone_within};
-    use mmk_lib::sidecar::Backoff;
+    use mmk_lib::sidecar::backoff::Backoff;
     use mmk_lib::sidecar::credit::Credit;
     use mmk_lib::sidecar::session::{Forwarded, RequestError};
-    use mmk_lib::sidecar::supervisor::{
-        Supervisor, SupervisorState, Timeouts, start, start_with_credit,
-    };
+    use mmk_lib::sidecar::supervisor::{FailReason, Supervisor, SupervisorState, Timeouts, start};
+    use mmk_proto::CONTRACT_MAJOR;
     use mmk_proto::v1::{
         self, configure::Source, request::Body as ReqBody, response::Body as RespBody,
     };
@@ -357,6 +385,11 @@ mod supervisor {
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
+    }
+
+    /// A gate that never waits.
+    fn unlimited() -> Arc<Credit> {
+        Arc::new(Credit::new(usize::MAX))
     }
 
     fn timeouts(base: u64) -> Timeouts {
@@ -374,6 +407,7 @@ mod supervisor {
         rx: Receiver<SupervisorState>,
         seen: Vec<SupervisorState>,
         counter: PathBuf,
+        log: PathBuf,
         _dir: tempfile::TempDir,
     }
 
@@ -383,28 +417,30 @@ mod supervisor {
         }
 
         fn with_env(mode: &str, t: Timeouts, extra: &[(&str, &str)]) -> Self {
-            Self::build(mode, t, extra, None)
+            Self::build(mode, t, extra, unlimited())
         }
 
         fn with_credit(mode: &str, t: Timeouts, credit: Arc<Credit>) -> Self {
-            Self::build(mode, t, &[], Some(credit))
+            Self::build(mode, t, &[], credit)
         }
 
-        fn build(
-            mode: &str,
-            t: Timeouts,
-            extra: &[(&str, &str)],
-            credit: Option<Arc<Credit>>,
-        ) -> Self {
+        fn build(mode: &str, t: Timeouts, extra: &[(&str, &str)], credit: Arc<Credit>) -> Self {
             let dir = tempfile::tempdir().expect("tempdir");
             let counter = dir.path().join("starts.txt");
-            let mut envs = vec![(
-                "FAKE_CORE_COUNTER".to_string(),
-                counter.to_string_lossy().into_owned(),
-            )];
+            let log = dir.path().join("core.log");
+            let mut envs = vec![
+                (
+                    "FAKE_CORE_COUNTER".to_string(),
+                    counter.to_string_lossy().into_owned(),
+                ),
+                (
+                    "FAKE_CORE_LOG".to_string(),
+                    log.to_string_lossy().into_owned(),
+                ),
+            ];
             envs.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
             let sink: Arc<dyn Fn(Forwarded) + Send + Sync> = Arc::new(|_| {});
-            let sup = start_with_credit(
+            let sup = start(
                 Some(fake_core().to_path_buf()),
                 vec![mode.to_string()],
                 envs,
@@ -418,6 +454,7 @@ mod supervisor {
                 rx,
                 seen: Vec::new(),
                 counter,
+                log,
                 _dir: dir,
             }
         }
@@ -460,8 +497,24 @@ mod supervisor {
             }
         }
 
-        fn stderr_has(&self, what: &str) -> bool {
-            self.sup.stderr_tail().iter().any(|l| l.contains(what))
+        /// What the running core has done so far: the lines the fake core
+        /// logged since its last start.
+        fn core_log(&self) -> Vec<String> {
+            let text = std::fs::read_to_string(&self.log).unwrap_or_default();
+            let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+            if let Some(start) = lines.iter().rposition(|l| l.starts_with("pid ")) {
+                lines.drain(..start);
+            }
+            lines
+        }
+
+        fn core_did(&self, what: &str) -> bool {
+            self.core_log().iter().any(|l| l.contains(what))
+        }
+
+        /// The id of the running core, from its log.
+        fn core_pid(&self) -> u32 {
+            super::logged_pid(&self.log).expect("a core that logged its id")
         }
 
         fn configure(&self, source: Source) {
@@ -474,7 +527,7 @@ mod supervisor {
         }
 
         fn kill_core(&self) {
-            let pid = self.sup.core_pid().expect("a running core");
+            let pid = self.core_pid();
             let st = Command::new("taskkill")
                 .args(["/PID", &pid.to_string(), "/F"])
                 .stdout(Stdio::null())
@@ -531,11 +584,22 @@ mod supervisor {
             matches!(s, SupervisorState::Running { pongs, rtt_ms: Some(_), .. }
                     if *pongs > first_pongs)
         });
-        let SupervisorState::Running { rtt_ms, status, .. } = next else {
+        let SupervisorState::Running {
+            rtt_ms,
+            status,
+            contract_major,
+            core_version,
+            ..
+        } = next
+        else {
             unreachable!()
         };
         assert!(rtt_ms.is_some());
         assert!(status.is_some());
+        // What the core said in its hello stays in the state for a page that
+        // subscribes later.
+        assert_eq!(contract_major, CONTRACT_MAJOR);
+        assert_eq!(core_version, "fake");
     }
 
     #[test]
@@ -635,10 +699,18 @@ mod supervisor {
         ));
     }
 
+    fn restart_reason(s: SupervisorState) -> FailReason {
+        let SupervisorState::Restarting { reason, .. } = s else {
+            panic!("not restarting: {s:?}");
+        };
+        reason
+    }
+
     #[test]
     fn no_hello_restarts() {
         let mut h = Harness::new("no-hello", timeouts(50));
-        h.wait(WAIT, is_restarting);
+        let s = h.wait(WAIT, is_restarting);
+        assert_eq!(restart_reason(s), FailReason::HelloTimeout);
         h.wait_starts(3);
     }
 
@@ -646,8 +718,25 @@ mod supervisor {
     fn no_pong_restarts() {
         let mut h = Harness::new("no-pong", timeouts(50));
         h.running();
-        h.wait(WAIT, is_restarting);
+        let s = h.wait(WAIT, is_restarting);
+        assert_eq!(restart_reason(s), FailReason::PongTimeout);
         h.wait_starts(3);
+    }
+
+    #[test]
+    fn a_bad_frame_length_restarts_the_core() {
+        let mut h = Harness::new("bad-length", timeouts(50));
+        let s = h.wait(WAIT, is_restarting);
+        assert_eq!(restart_reason(s), FailReason::FrameTooLong);
+        h.wait_starts(2);
+    }
+
+    #[test]
+    fn a_half_frame_restarts_the_core() {
+        let mut h = Harness::new("half-frame", timeouts(50));
+        let s = h.wait(WAIT, is_restarting);
+        assert_eq!(restart_reason(s), FailReason::Truncated);
+        h.wait_starts(2);
     }
 
     #[test]
@@ -660,10 +749,12 @@ mod supervisor {
             if let SupervisorState::Restarting {
                 next_in_ms,
                 last_exit,
+                reason,
                 ..
             } = h.wait(WAIT, is_restarting)
             {
                 assert_eq!(last_exit, Some(3));
+                assert_eq!(reason, FailReason::Exited);
                 delays.push(next_in_ms);
             }
         }
@@ -679,7 +770,7 @@ mod supervisor {
         h.wait(WAIT, is_restarting);
         h.running();
         let deadline = Instant::now() + WAIT;
-        while !h.stderr_has("configure live") {
+        while !h.core_did("configure live") {
             assert!(Instant::now() < deadline, "configure was not resent");
             thread::sleep(ms(20));
         }
@@ -709,7 +800,7 @@ mod supervisor {
             )
         });
         thread::sleep(ms(300));
-        assert!(!h.stderr_has("configure"), "{:?}", h.sup.stderr_tail());
+        assert!(!h.core_did("configure"), "{:?}", h.core_log());
     }
 
     #[test]
@@ -734,11 +825,11 @@ mod supervisor {
             )
         });
         thread::sleep(ms(300));
-        assert!(!h.stderr_has("configure"), "{:?}", h.sup.stderr_tail());
+        assert!(!h.core_did("configure"), "{:?}", h.core_log());
     }
 
     #[test]
-    fn configure_during_backoff_is_refused_and_keeps_remembered() {
+    fn configure_during_backoff_replaces_the_remembered_one() {
         // A long wait so the request lands inside the backoff window.
         let t = Timeouts {
             backoff: Backoff::new(ms(1500), ms(1500), Duration::from_secs(60)),
@@ -753,10 +844,11 @@ mod supervisor {
             source: Some(recording()),
             ..Default::default()
         });
-        assert!(matches!(
-            h.sup.request(body, WAIT),
-            Err(RequestError::NotRunning)
-        ));
+        let r = h
+            .sup
+            .request(body, WAIT)
+            .expect("accepted while restarting");
+        assert!(matches!(r, RespBody::Ok(_)));
         h.wait(WAIT, |s| {
             matches!(
                 s,
@@ -767,18 +859,92 @@ mod supervisor {
             )
         });
         let deadline = Instant::now() + WAIT;
-        while !h.stderr_has("configure live") {
-            assert!(Instant::now() < deadline, "live configure was lost");
+        while !h.core_did("configure recording") {
+            assert!(Instant::now() < deadline, "the new configure was lost");
             thread::sleep(ms(20));
         }
-        assert!(!h.stderr_has("configure recording"));
+        assert!(!h.core_did("configure live"), "the old configure came back");
+    }
+
+    #[test]
+    fn the_interrupted_notice_stays_until_the_next_configure() {
+        let mut h = Harness::new("normal", timeouts(50));
+        h.running();
+        h.configure(recording());
+        h.kill_core();
+        h.wait(WAIT, is_restarting);
+        // The restarted core is running again, and the notice is still there.
+        let s = h.wait(WAIT, |s| {
+            matches!(
+                s,
+                SupervisorState::Running {
+                    pong_age_ms: Some(_),
+                    ..
+                }
+            )
+        });
+        assert!(matches!(
+            s,
+            SupervisorState::Running {
+                interrupted: true,
+                ..
+            }
+        ));
+        thread::sleep(ms(300));
+        assert!(matches!(
+            h.sup.state(),
+            SupervisorState::Running {
+                interrupted: true,
+                ..
+            }
+        ));
+        // A new configure ends it, in the state sent at once.
+        h.configure(live());
+        h.wait(WAIT, |s| {
+            matches!(
+                s,
+                SupervisorState::Running {
+                    interrupted: false,
+                    ..
+                }
+            )
+        });
+        assert!(matches!(
+            h.sup.state(),
+            SupervisorState::Running {
+                interrupted: false,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn shutdown_ends_a_core_that_obeys_before_the_timeout() {
+        let t = Timeouts {
+            shutdown: Duration::from_secs(5),
+            ..timeouts(50)
+        };
+        let mut h = Harness::new("normal", t);
+        h.running();
+        let pid = h.core_pid();
+        let rx = std::mem::replace(&mut h.rx, std::sync::mpsc::channel().1);
+        let started = Instant::now();
+        h.sup.shutdown();
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "waited for the timeout: {:?}",
+            started.elapsed()
+        );
+        assert!(gone_within(pid, ms(1000)));
+        let last = rx.try_iter().last().expect("states");
+        assert!(matches!(last, SupervisorState::Stopped), "{last:?}");
     }
 
     #[test]
     fn shutdown_kills_a_core_that_ignores_it() {
         let mut h = Harness::new("ignore-shutdown", timeouts(50));
         h.running();
-        let pid = h.sup.core_pid().expect("pid");
+        let pid = h.core_pid();
         let rx = std::mem::replace(&mut h.rx, std::sync::mpsc::channel().1);
         let started = Instant::now();
         h.sup.shutdown();
@@ -814,7 +980,7 @@ mod supervisor {
     #[test]
     fn missing_core_is_not_found() {
         let sink: Arc<dyn Fn(Forwarded) + Send + Sync> = Arc::new(|_| {});
-        let sup = start(None, vec![], vec![], timeouts(50), sink);
+        let sup = start(None, vec![], vec![], timeouts(50), sink, unlimited());
         let rx = sup.subscribe_state();
         let deadline = Instant::now() + WAIT;
         loop {
@@ -833,8 +999,8 @@ mod supervisor {
         ));
     }
 
-    fn stderr_index(h: &Harness, what: &str) -> Option<usize> {
-        h.sup.stderr_tail().iter().position(|l| l == what)
+    fn log_index(h: &Harness, what: &str) -> Option<usize> {
+        h.core_log().iter().position(|l| l == what)
     }
 
     #[test]
@@ -863,7 +1029,7 @@ mod supervisor {
             )
         });
         thread::sleep(ms(300));
-        assert!(!h.stderr_has("configure"), "{:?}", h.sup.stderr_tail());
+        assert!(!h.core_did("configure"), "{:?}", h.core_log());
     }
 
     #[test]
@@ -881,13 +1047,11 @@ mod supervisor {
         assert!(matches!(r, RespBody::Ok(_)));
         let deadline = Instant::now() + WAIT;
         loop {
-            if let (Some(c), Some(s)) =
-                (stderr_index(&h, "configure live"), stderr_index(&h, "stop"))
-            {
+            if let (Some(c), Some(s)) = (log_index(&h, "configure live"), log_index(&h, "stop")) {
                 assert!(c < s, "stop reached the core before the resend");
                 break;
             }
-            assert!(Instant::now() < deadline, "{:?}", h.sup.stderr_tail());
+            assert!(Instant::now() < deadline, "{:?}", h.core_log());
             thread::sleep(ms(20));
         }
     }
@@ -896,7 +1060,14 @@ mod supervisor {
     fn a_missing_core_file_is_not_found_and_not_retried() {
         let sink: Arc<dyn Fn(Forwarded) + Send + Sync> = Arc::new(|_| {});
         let missing = fake_core().with_file_name("no-such-core.exe");
-        let sup = start(Some(missing), vec![], vec![], timeouts(50), sink);
+        let sup = start(
+            Some(missing),
+            vec![],
+            vec![],
+            timeouts(50),
+            sink,
+            unlimited(),
+        );
         let rx = sup.subscribe_state();
         let mut seen = Vec::new();
         let deadline = Instant::now() + WAIT;
@@ -950,7 +1121,7 @@ mod supervisor {
             )
         });
         thread::sleep(ms(300));
-        assert!(!h.stderr_has("configure"), "{:?}", h.sup.stderr_tail());
+        assert!(!h.core_did("configure"), "{:?}", h.core_log());
     }
 
     #[test]

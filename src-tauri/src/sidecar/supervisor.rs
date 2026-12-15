@@ -22,7 +22,9 @@ use serde::Serialize;
 use super::backoff::Backoff;
 use super::credit::Credit;
 use super::process::spawn;
-use super::session::{self, Forwarded, Inbound, Limits, RequestError, Requester, Session};
+use super::session::{
+    self, Forwarded, Inbound, Limits, RequestError, Requester, Session, SessionFailure,
+};
 
 /// How often the state machine looks at its inputs and deadlines.
 const POLL: Duration = Duration::from_millis(10);
@@ -121,6 +123,42 @@ impl From<&v1::Status> for StatusView {
     }
 }
 
+/// Why the core was stopped and restarted: a short fixed category.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailReason {
+    /// The core closed its output or exited.
+    Exited,
+    /// No `Pong` within the timeout.
+    PongTimeout,
+    /// No `Hello` within the timeout.
+    HelloTimeout,
+    /// The configure resend after `Hello` did not finish in time.
+    ResendTimeout,
+    /// A frame announced a length over the limit.
+    FrameTooLong,
+    /// The output ended inside a frame.
+    Truncated,
+    /// A frame did not decode.
+    BadFrame,
+    /// Reading or writing the pipe failed.
+    Io,
+    /// The core could not be started.
+    SpawnFailed,
+}
+
+impl From<SessionFailure> for FailReason {
+    fn from(f: SessionFailure) -> Self {
+        match f {
+            SessionFailure::Eof => Self::Exited,
+            SessionFailure::Truncated => Self::Truncated,
+            SessionFailure::TooLong(_) => Self::FrameTooLong,
+            SessionFailure::Decode => Self::BadFrame,
+            SessionFailure::Io => Self::Io,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "kind")]
 pub enum SupervisorState {
@@ -129,12 +167,14 @@ pub enum SupervisorState {
         attempt: u32,
     },
     Running {
+        /// From the core's `Hello`.
+        contract_major: u32,
         core_version: String,
         dev_build: bool,
         /// `Pong`s this session has answered; a new one means a new sample.
         pongs: u64,
-        /// Milliseconds since the last `Pong` when this state was published,
-        /// measured on `Instant`.
+        /// Milliseconds since the last `Pong`, worked out when the state is
+        /// read or sent, measured on `Instant`.
         pong_age_ms: Option<u64>,
         /// Round trip, in milliseconds, of the ping the last `Pong` answered.
         /// `None` if that pong arrived while the pinger was still writing.
@@ -142,12 +182,19 @@ pub enum SupervisorState {
         status: Option<Box<StatusView>>,
         /// Facts this session dropped because the front end was too slow.
         app_dropped: u64,
+        /// An earlier run was cut short and its configure could not be
+        /// resent; stays until the next `Configure`.
+        interrupted: bool,
     },
     Restarting {
         attempt: u32,
+        /// Milliseconds until the restart, worked out when the state is read
+        /// or sent.
         next_in_ms: u64,
+        reason: FailReason,
         last_exit: Option<i32>,
         last_stderr: Vec<String>,
+        /// See `Running::interrupted`.
         interrupted: bool,
     },
     Incompatible {
@@ -161,7 +208,6 @@ struct Data {
     subscribers: Vec<Sender<SupervisorState>>,
     /// The running session's handle, set from spawn until it ends.
     current: Option<Requester>,
-    pid: Option<u32>,
     /// The last accepted `Configure`, kept for a restart.
     remembered: Option<v1::Configure>,
     /// The configure the core last acknowledged; a failed request rolls
@@ -192,6 +238,9 @@ struct Data {
     /// the `Restarting` state, and `next_in_ms` in a snapshot is the time
     /// left until then.
     restart_at: Instant,
+    /// A remembered configure was dropped because it cannot be resent; shown
+    /// until the user sends the next `Configure`.
+    interrupted: bool,
 }
 
 impl Data {
@@ -200,7 +249,6 @@ impl Data {
             state,
             subscribers: Vec::new(),
             current: None,
-            pid: None,
             remembered: None,
             confirmed: None,
             seq: 0,
@@ -211,6 +259,7 @@ impl Data {
             shutting_down: false,
             last_pong: Instant::now(),
             restart_at: Instant::now(),
+            interrupted: false,
         }
     }
 }
@@ -261,6 +310,22 @@ fn set_state(data: &Mutex<Data>, state: SupervisorState) {
     publish(&mut lock(data), state);
 }
 
+/// The user sent a new `Configure`: the earlier run's notice ends, in the
+/// current state too.
+fn clear_interrupted(d: &mut Data) {
+    if !d.interrupted {
+        return;
+    }
+    d.interrupted = false;
+    let mut s = aged(d);
+    match &mut s {
+        SupervisorState::Running { interrupted, .. }
+        | SupervisorState::Restarting { interrupted, .. } => *interrupted = false,
+        _ => return,
+    }
+    publish(d, s);
+}
+
 enum Ctl {
     /// Ask the core to shut down, then kill it after the timeout.
     Shutdown,
@@ -272,32 +337,23 @@ pub struct Supervisor {
     data: Arc<Mutex<Data>>,
     ctl: Sender<Ctl>,
     thread: Mutex<Option<JoinHandle<()>>>,
-    credit: Option<Arc<Credit>>,
+    credit: Arc<Credit>,
 }
 
 type Sink = Arc<dyn Fn(Forwarded) + Send + Sync>;
 
 /// Starts supervising. `path == None` means the core was not found: the state
 /// is `NotFound` and nothing is started.
+///
+/// `credit` is the gate the forwarder waits on before each delivery. The
+/// supervisor releases the gate when it shuts down.
 pub fn start(
     path: Option<PathBuf>,
     args: Vec<String>,
     envs: Vec<(String, String)>,
     timeouts: Timeouts,
     sink: Sink,
-) -> Supervisor {
-    start_with_credit(path, args, envs, timeouts, sink, None)
-}
-
-/// Like start, with a credit gate the forwarder waits on before each
-/// delivery. The supervisor releases the gate when it shuts down.
-pub fn start_with_credit(
-    path: Option<PathBuf>,
-    args: Vec<String>,
-    envs: Vec<(String, String)>,
-    timeouts: Timeouts,
-    sink: Sink,
-    credit: Option<Arc<Credit>>,
+    credit: Arc<Credit>,
 ) -> Supervisor {
     let initial = if path.is_some() {
         SupervisorState::Starting { attempt: 1 }
@@ -339,25 +395,16 @@ impl Supervisor {
         rx
     }
 
-    /// The process id of the running core, if any.
-    pub fn core_pid(&self) -> Option<u32> {
-        lock(&self.data).pid
-    }
-
-    /// The running core's last stderr lines; empty when none is running.
-    pub fn stderr_tail(&self) -> Vec<String> {
-        let current = lock(&self.data).current.clone();
-        current.map(|r| r.stderr_tail()).unwrap_or_default()
-    }
-
     /// Sends a request to the running core.
     ///
     /// `Configure` and `Stop` change the remembered configure before they
     /// are sent and are rolled back if the core does not answer `Ok`, so a
     /// restart racing with the request still sees the user's intent.
-    /// Outside `Running`, `Configure` returns `NotRunning` and changes
-    /// nothing; `Stop` while starting or restarting forgets the remembered
-    /// configure and succeeds, so the restarted core stays idle.
+    /// While restarting, `Configure` replaces the remembered configure and
+    /// succeeds; the restarted core gets it. While starting it returns
+    /// `NotRunning` and changes nothing. `Stop` while starting or restarting
+    /// forgets the remembered configure and succeeds, so the restarted core
+    /// stays idle.
     pub fn request(
         &self,
         body: request::Body,
@@ -371,6 +418,16 @@ impl Supervisor {
             }
             match d.state {
                 SupervisorState::Running { .. } => {}
+                SupervisorState::Restarting { .. }
+                    if matches!(body, request::Body::Configure(_)) =>
+                {
+                    if let request::Body::Configure(c) = body {
+                        clear_interrupted(&mut d);
+                        d.remembered = Some(c);
+                        d.seq += 1;
+                    }
+                    return Ok(response::Body::Ok(v1::Ok {}));
+                }
                 SupervisorState::Starting { .. } | SupervisorState::Restarting { .. }
                     if is_stop =>
                 {
@@ -390,6 +447,9 @@ impl Supervisor {
                 request::Body::Stop(_) => Some(None),
                 _ => None,
             };
+            if matches!(body, request::Body::Configure(_)) {
+                clear_interrupted(&mut d);
+            }
             let undo = new.map(|n| {
                 d.remembered = n.clone();
                 d.seq += 1;
@@ -427,9 +487,7 @@ impl Supervisor {
         if let Some(r) = current {
             r.reject_requests();
         }
-        if let Some(c) = &self.credit {
-            c.close();
-        }
+        self.credit.close();
         let _ = self.ctl.send(Ctl::Shutdown);
         self.join();
     }
@@ -446,13 +504,12 @@ impl Drop for Supervisor {
     fn drop(&mut self) {
         if lock(&self.thread).is_some() {
             let _ = self.ctl.send(Ctl::Kill);
-            if let Some(c) = &self.credit {
-                c.close();
-            }
+            self.credit.close();
             self.join();
         }
     }
 }
+
 struct Ctx {
     data: Arc<Mutex<Data>>,
     ctl: Receiver<Ctl>,
@@ -461,7 +518,7 @@ struct Ctx {
     envs: Vec<(String, String)>,
     timeouts: Timeouts,
     sink: Sink,
-    credit: Option<Arc<Credit>>,
+    credit: Arc<Credit>,
 }
 
 /// How one run of the core ended.
@@ -476,8 +533,7 @@ enum End {
         ran: Option<Duration>,
         exit: Option<i32>,
         stderr: Vec<String>,
-        /// The remembered configure was a non-live one and was dropped.
-        interrupted: bool,
+        reason: FailReason,
     },
 }
 
@@ -488,7 +544,6 @@ fn is_live(c: &v1::Configure) -> bool {
 impl Ctx {
     fn run(mut self) {
         let mut starts: u32 = 0;
-        let mut interrupted = false;
         if self.path.is_none() {
             // Nothing to start and nothing to retry: wait to be stopped.
             let _ = self.ctl.recv();
@@ -515,23 +570,27 @@ impl Ctx {
                     ran,
                     exit,
                     stderr,
-                    interrupted: now,
+                    reason,
                 } => {
                     if let Some(ran) = ran {
                         self.timeouts.backoff.ran_for(ran);
-                        // A run that reached `Running` ends the earlier gap.
-                        interrupted = false;
                     }
-                    interrupted |= now;
                     let delay = self.timeouts.backoff.next_delay();
+                    log::warn!(
+                        target: "supervisor",
+                        "the core failed ({reason:?}); restarting in {} ms",
+                        delay.as_millis()
+                    );
                     {
                         let mut d = lock(&self.data);
                         d.restart_at = Instant::now() + delay;
+                        let interrupted = d.interrupted;
                         publish(
                             &mut d,
                             SupervisorState::Restarting {
                                 attempt: starts + 1,
                                 next_in_ms: delay.as_millis() as u64,
+                                reason,
                                 last_exit: exit,
                                 last_stderr: stderr,
                                 interrupted,
@@ -564,11 +623,12 @@ impl Ctx {
             }
             Err(e) => {
                 log::error!(target: "supervisor", "cannot start the core: {e}");
+                self.drop_unresendable();
                 return End::Failed {
                     ran: None,
                     exit: None,
                     stderr: Vec::new(),
-                    interrupted: self.take_interrupted(),
+                    reason: FailReason::SpawnFailed,
                 };
             }
         };
@@ -576,21 +636,17 @@ impl Ctx {
         let session = session::start(
             process,
             Box::new(move |f| sink(f)),
-            Limits {
-                credit: self.credit.clone(),
-                ..Limits::default()
-            },
+            Limits::new(self.credit.clone()),
         );
         let epoch = {
             let mut d = lock(&self.data);
             d.epoch += 1;
-            d.discard_base = self.discarded();
+            d.discard_base = self.credit.discarded_facts();
             d.resend_active = false;
             d.pending_stop = false;
-            // The new core starts idle; the resend confirms a live configure.
+            // The new core starts idle; the resend confirms the configure.
             d.confirmed = None;
             d.current = Some(session.requester());
-            d.pid = Some(session.process_id());
             d.epoch
         };
         let started = Instant::now();
@@ -601,43 +657,36 @@ impl Ctx {
                 session.kill();
                 End::Incompatible(m)
             }
-            Watched::Failed { running_since } => {
+            Watched::Failed {
+                running_since,
+                reason,
+            } => {
                 // Kill first: it reaps the process, so the exit code is known.
                 session.kill();
                 let exit = session.try_wait().ok().flatten().and_then(|s| s.code());
                 thread::sleep(STDERR_SETTLE);
+                self.drop_unresendable();
                 End::Failed {
                     ran: running_since.map(|t| t.elapsed()),
                     exit,
                     stderr: session.stderr_tail(),
-                    interrupted: self.take_interrupted(),
+                    reason,
                 }
             }
         };
-        let mut d = lock(&self.data);
-        d.current = None;
-        d.pid = None;
+        lock(&self.data).current = None;
         end
     }
 
-    /// Facts discarded with no subscriber since the app started.
-    fn discarded(&self) -> u64 {
-        self.credit.as_ref().map_or(0, |c| c.discarded_facts())
-    }
-
-    /// Drops a remembered configure that cannot be resent. True if one was
-    /// dropped, which marks the run as interrupted.
-    fn take_interrupted(&self) -> bool {
+    /// Drops a remembered configure that cannot be resent (a recording or a
+    /// synthetic run) and marks the run as interrupted.
+    fn drop_unresendable(&self) {
         let mut d = lock(&self.data);
-        match &d.remembered {
-            Some(c) if is_live(c) => false,
-            Some(_) => {
-                d.remembered = None;
-                d.confirmed = None;
-                d.seq += 1;
-                true
-            }
-            None => false,
+        if d.remembered.as_ref().is_some_and(|c| !is_live(c)) {
+            d.remembered = None;
+            d.confirmed = None;
+            d.seq += 1;
+            d.interrupted = true;
         }
     }
 
@@ -685,6 +734,7 @@ impl Ctx {
                         continue;
                     }
                     if h.contract_major != CONTRACT_MAJOR {
+                        log::warn!(target: "supervisor", "the core speaks contract {}", h.contract_major);
                         end_epoch();
                         return Watched::Incompatible(h.contract_major);
                     }
@@ -709,41 +759,60 @@ impl Ctx {
                     });
                     let mut d = lock(&self.data);
                     d.last_pong = last_pong;
-                    let app_dropped =
-                        session.app_dropped() + self.discarded().saturating_sub(d.discard_base);
+                    let app_dropped = session.app_dropped()
+                        + self.credit.discarded_facts().saturating_sub(d.discard_base);
+                    let interrupted = d.interrupted;
                     publish(
                         &mut d,
                         SupervisorState::Running {
+                            contract_major: h.contract_major,
                             core_version: h.core_version.clone(),
                             dev_build: h.dev_build,
                             pongs,
-                            // Aged when read; see ged.
+                            // Aged when read; see `aged`.
                             pong_age_ms: Some(0),
                             rtt_ms: rtt,
                             status: Some(Box::new(StatusView::from(&status))),
                             app_dropped,
+                            interrupted,
                         },
                     );
                 }
                 Ok(Inbound::CaptureEnded) => capture_ended(&mut lock(&self.data)),
-                Ok(Inbound::Failed(_)) | Err(RecvTimeoutError::Disconnected) => {
+                Ok(Inbound::Failed(f)) => {
+                    if let SessionFailure::TooLong(n) = f {
+                        log::warn!(target: "supervisor", "a frame announced {n} bytes");
+                    }
                     end_epoch();
-                    return Watched::Failed { running_since };
+                    return Watched::Failed {
+                        running_since,
+                        reason: f.into(),
+                    };
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    end_epoch();
+                    return Watched::Failed {
+                        running_since,
+                        reason: FailReason::Exited,
+                    };
                 }
                 Err(RecvTimeoutError::Timeout) => {}
             }
             let late = if hello.is_none() {
-                started.elapsed() > t.hello
+                (started.elapsed() > t.hello).then_some(FailReason::HelloTimeout)
             } else if !ready {
                 // Resend and a pending stop are each bounded by half a pong
                 // timeout; twice the timeout covers both with room to spare.
-                hello_at.elapsed() > t.pong * 2
+                (hello_at.elapsed() > t.pong * 2).then_some(FailReason::ResendTimeout)
             } else {
-                last_pong.elapsed() > t.pong
+                (last_pong.elapsed() > t.pong).then_some(FailReason::PongTimeout)
             };
-            if late {
+            if let Some(reason) = late {
                 end_epoch();
-                return Watched::Failed { running_since };
+                return Watched::Failed {
+                    running_since,
+                    reason,
+                };
             }
         }
     }
@@ -777,6 +846,7 @@ impl Ctx {
         };
         thread::spawn(move || h.run());
     }
+
     /// Sends `Shutdown`, waits up to `timeouts.shutdown` for the core to
     /// exit, then kills it. The request goes out from a helper thread so a
     /// core that no longer reads stdin cannot delay the kill.
@@ -800,7 +870,10 @@ impl Ctx {
 enum Watched {
     Stop,
     Incompatible(u32),
-    Failed { running_since: Option<Instant> },
+    Failed {
+        running_since: Option<Instant>,
+        reason: FailReason,
+    },
 }
 
 type SentPings = Arc<Mutex<HashMap<u64, Instant>>>;
@@ -810,7 +883,7 @@ struct Helper {
     data: Arc<Mutex<Data>>,
     epoch: u64,
     hello: v1::Hello,
-    credit: Option<Arc<Credit>>,
+    credit: Arc<Credit>,
     wait: Duration,
     every: Duration,
     stop_rx: Receiver<()>,
@@ -827,7 +900,9 @@ impl Helper {
             }
             d.resend_active = true;
             d.pending_stop = false;
-            d.remembered.clone().filter(is_live)
+            // A remembered recording can only be one the user sent while the
+            // core was restarting; one that ran before was dropped on failure.
+            d.remembered.clone()
         };
         if let Some(cfg) = resend
             && self.send("resend", request::Body::Configure(cfg.clone()))
@@ -852,6 +927,7 @@ impl Helper {
                     d.resend_active = false;
                     if matches!(d.state, SupervisorState::Starting { .. }) {
                         let state = SupervisorState::Running {
+                            contract_major: self.hello.contract_major,
                             core_version: self.hello.core_version.clone(),
                             dev_build: self.hello.dev_build,
                             pongs: 0,
@@ -859,11 +935,8 @@ impl Helper {
                             rtt_ms: None,
                             status: None,
                             app_dropped: self.req.app_dropped()
-                                + self
-                                    .credit
-                                    .as_ref()
-                                    .map_or(0, |c| c.discarded_facts())
-                                    .saturating_sub(d.discard_base),
+                                + self.credit.discarded_facts().saturating_sub(d.discard_base),
+                            interrupted: d.interrupted,
                         };
                         publish(&mut d, state);
                     }
@@ -895,6 +968,7 @@ impl Helper {
             }
         }
     }
+
     /// Sends a request and logs a refusal or timeout; nothing from the core
     /// is logged beyond the fact.
     fn send(&self, what: &str, body: request::Body) -> bool {

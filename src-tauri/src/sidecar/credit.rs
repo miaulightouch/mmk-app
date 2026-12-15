@@ -83,12 +83,6 @@ impl Credit {
         self.cv.notify_all();
     }
 
-    /// A new subscriber starts with a clean slate.
-    pub fn reset(&self) {
-        self.lock().unacked = 0;
-        self.cv.notify_all();
-    }
-
     /// Sets whether a page is subscribed. Either way the count starts again,
     /// and a waiter is released when the page goes away.
     pub fn set_listening(&self, listening: bool) {
@@ -175,12 +169,13 @@ mod tests {
     }
 
     #[test]
-    fn a_reset_releases_the_waiter_and_clears_the_count() {
+    fn a_new_subscription_releases_the_waiter_and_clears_the_count() {
         let c = Arc::new(Credit::new(100));
         let cancel = Arc::new(AtomicBool::new(false));
         let rx = blocked(&c, &cancel);
-        c.reset();
-        rx.recv_timeout(LONG).expect("a reset releases the waiter");
+        c.set_listening(true);
+        rx.recv_timeout(LONG)
+            .expect("a new page releases the waiter");
         assert_eq!(c.unacked(), 10);
     }
 

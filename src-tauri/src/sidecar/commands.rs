@@ -1,11 +1,10 @@
 //! Tauri commands that expose the supervisor to the front end.
 //!
-//! The logic that does not need a running app (the channel payload layout,
-//! the request round trip, the subscriber slot) lives in plain functions so
-//! it can be tested directly.
+//! The logic that does not need a running app (the request round trip, the
+//! subscriber slot, the stress files) lives in plain functions so it can be
+//! tested directly.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -20,10 +19,10 @@ use super::session::RequestError;
 use super::supervisor::{Supervisor, SupervisorState};
 
 /// How long `core_request` waits for the core's answer.
-pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Name of the Tauri event that carries supervisor state changes as JSON.
-pub const STATE_EVENT: &str = "core://state";
+const STATE_EVENT: &str = "core://state";
 
 /// The supervisor, kept so the exit hook can take it out and shut it down.
 /// The lock is held only to clone or take the `Arc`, never across a request,
@@ -37,8 +36,8 @@ fn current(slot: &SupervisorSlot) -> Option<Arc<Supervisor>> {
 
 /// Decodes an encoded `Request`, asks the core through `ask` and encodes the
 /// answer as a `Response`. The request id on either side is not used.
-/// Errors are short fixed strings; nothing from the core's stderr.
-pub fn round_trip(
+/// Errors are short fixed strings; nothing from the core's stderr or the OS.
+fn round_trip(
     request: &[u8],
     ask: impl FnOnce(v1::request::Body) -> Result<response::Body, RequestError>,
 ) -> Result<Vec<u8>, String> {
@@ -71,28 +70,19 @@ type SendFn = Box<dyn Fn(Vec<u8>) -> bool + Send>;
 /// A send does not fail for a slow or reloaded page, so this is not how a
 /// dead page is noticed: the page subscribes again when it loads, and the
 /// credit gate holds the forwarder back while it does not acknowledge.
-#[derive(Default)]
 pub struct Subscriber {
     send: Mutex<Option<SendFn>>,
-    credit: Option<Arc<Credit>>,
-    discarded: AtomicU64,
+    credit: Arc<Credit>,
 }
 
 impl Subscriber {
     /// A subscriber that tells `credit` whether anyone is listening. Starts
     /// with nobody, so the gate does not wait before the first page loads.
-    pub fn with_credit(credit: Arc<Credit>) -> Self {
+    pub fn new(credit: Arc<Credit>) -> Self {
         credit.set_listening(false);
         Self {
             send: Mutex::new(None),
-            credit: Some(credit),
-            discarded: AtomicU64::new(0),
-        }
-    }
-
-    fn listening(&self, on: bool) {
-        if let Some(c) = &self.credit {
-            c.set_listening(on);
+            credit,
         }
     }
 
@@ -100,39 +90,22 @@ impl Subscriber {
     /// delivery sees the new channel with the old count.
     pub fn set(&self, send: SendFn) {
         let mut slot = self.send.lock().unwrap_or_else(|e| e.into_inner());
-        self.listening(true);
+        self.credit.set_listening(true);
         *slot = Some(send);
     }
 
-    /// Removes the channel: events are discarded and counted until the next
-    /// subscription, and the credit gate stops waiting.
-    pub fn clear(&self) {
-        let mut slot = self.send.lock().unwrap_or_else(|e| e.into_inner());
-        *slot = None;
-        self.listening(false);
-    }
-
-    /// Events that arrived with no channel to take them.
-    pub fn discarded(&self) -> u64 {
-        self.discarded.load(Ordering::SeqCst)
-    }
-
-    /// Delivers a payload to the current channel, if any.
+    /// Delivers a payload to the current channel. With no channel the facts
+    /// in it are counted as discarded.
     pub fn deliver(&self, payload: Vec<u8>) {
         let mut slot = self.send.lock().unwrap_or_else(|e| e.into_inner());
         match slot.as_ref() {
             Some(send) => {
                 if !send(payload) {
                     *slot = None;
-                    self.listening(false);
+                    self.credit.set_listening(false);
                 }
             }
-            None => {
-                self.discarded.fetch_add(1, Ordering::SeqCst);
-                if let Some(c) = &self.credit {
-                    c.add_discarded_facts(facts_in(&payload));
-                }
-            }
+            None => self.credit.add_discarded_facts(facts_in(&payload)),
         }
     }
 }
@@ -153,12 +126,6 @@ pub fn core_subscribe(
     subscriber.set(Box::new(move |payload| {
         channel.send(InvokeResponseBody::Raw(payload)).is_ok()
     }));
-}
-
-/// The front end is going away for good: stop forwarding to it.
-#[tauri::command]
-pub fn core_unsubscribe(subscriber: State<'_, Arc<Subscriber>>) {
-    subscriber.clear();
 }
 
 /// The front end has applied `bytes` of forwarded event payload.
@@ -216,7 +183,7 @@ const LEVELS_FILE: &str = "levels.json";
 const RESULT_FILE: &str = "result.json";
 
 /// Reads `levels.json` from the stress folder.
-pub fn read_stress_levels(dir: &Path) -> Result<StressConfig, String> {
+fn read_stress_levels(dir: &Path) -> Result<StressConfig, String> {
     let text = std::fs::read_to_string(dir.join(LEVELS_FILE))
         .map_err(|_| "cannot read the levels file".to_string())?;
     let levels: Vec<StressLevel> =
@@ -225,14 +192,14 @@ pub fn read_stress_levels(dir: &Path) -> Result<StressConfig, String> {
 }
 
 /// Writes `result.json` in one step, so a reader never sees half of it.
-pub fn write_stress_result(dir: &Path, result: &str) -> std::io::Result<()> {
+fn write_stress_result(dir: &Path, result: &str) -> std::io::Result<()> {
     let tmp = dir.join(format!("{RESULT_FILE}.tmp"));
     std::fs::write(&tmp, result)?;
     std::fs::rename(&tmp, dir.join(RESULT_FILE))
 }
 
 /// The exit code for a stress result: nonzero if it carries an error.
-pub fn stress_exit_code(result: &str) -> i32 {
+fn stress_exit_code(result: &str) -> i32 {
     let failed = serde_json::from_str::<serde_json::Value>(result)
         .ok()
         .and_then(|v| {
@@ -280,6 +247,7 @@ pub fn stress_finish(
     app.exit(stress_exit_code(&result));
     Ok(())
 }
+
 /// Forwards supervisor state changes to the front end as `core://state`.
 pub fn spawn_state_emitter(app: AppHandle, states: std::sync::mpsc::Receiver<SupervisorState>) {
     std::thread::spawn(move || {
@@ -329,11 +297,15 @@ mod tests {
         assert_eq!(err, "request timed out");
     }
 
+    fn subscriber() -> Subscriber {
+        Subscriber::new(Arc::new(Credit::new(usize::MAX)))
+    }
+
     #[test]
     fn subscriber_replaces_the_old_channel() {
         let a = Arc::new(AtomicUsize::new(0));
         let b = Arc::new(AtomicUsize::new(0));
-        let s = Subscriber::default();
+        let s = subscriber();
         let a2 = a.clone();
         s.set(Box::new(move |_| {
             a2.fetch_add(1, Ordering::SeqCst);
@@ -352,7 +324,7 @@ mod tests {
     #[test]
     fn a_dead_channel_is_dropped_and_forwarding_continues_after_resubscribe() {
         let calls = Arc::new(AtomicUsize::new(0));
-        let s = Subscriber::default();
+        let s = subscriber();
         let c = calls.clone();
         s.set(Box::new(move |_| {
             c.fetch_add(1, Ordering::SeqCst);
@@ -435,14 +407,14 @@ mod tests {
     #[test]
     fn facts_discarded_without_a_subscriber_are_counted_as_dropped() {
         let credit = Arc::new(Credit::new(10));
-        let s = Subscriber::with_credit(credit.clone());
+        let s = Subscriber::new(credit.clone());
         s.deliver(facts_payload(3));
         s.deliver(facts_payload(4));
         // An event that carries no facts adds nothing.
-        let hello = v1::Event {
+        let ended = v1::Event {
             body: Some(v1::event::Body::CaptureEnded(v1::CaptureEnded {})),
         };
-        s.deliver(hello.encode_to_vec());
+        s.deliver(ended.encode_to_vec());
         assert_eq!(credit.discarded_facts(), 7);
         s.set(Box::new(|_| true));
         s.deliver(facts_payload(5));
@@ -452,18 +424,20 @@ mod tests {
     #[test]
     fn deliver_without_a_channel_is_counted_and_never_parks_the_gate() {
         let credit = Arc::new(Credit::new(10));
-        let s = Subscriber::with_credit(credit.clone());
+        let s = Subscriber::new(credit.clone());
         let cancel = std::sync::atomic::AtomicBool::new(false);
+        // Nobody listens yet: the gate lets everything through.
         credit.acquire(1_000, &cancel);
         credit.acquire(1_000, &cancel);
-        s.deliver(vec![1]);
-        assert_eq!(s.discarded(), 1);
-        s.set(Box::new(|_| true));
-        s.deliver(vec![2]);
-        assert_eq!(s.discarded(), 1);
-        s.clear();
+        s.deliver(facts_payload(2));
+        assert_eq!(credit.discarded_facts(), 2);
+        // A page subscribes and its channel then dies: the gate is released
+        // again and what follows is counted.
+        s.set(Box::new(|_| false));
+        s.deliver(facts_payload(1));
         credit.acquire(1_000, &cancel);
-        s.deliver(vec![3]);
-        assert_eq!(s.discarded(), 2);
+        credit.acquire(1_000, &cancel);
+        s.deliver(facts_payload(4));
+        assert_eq!(credit.discarded_facts(), 6);
     }
 }

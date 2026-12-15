@@ -8,6 +8,4 @@ pub mod process;
 pub mod session;
 pub mod supervisor;
 
-pub use backoff::Backoff;
 pub use locate::core_path;
-pub use process::{CoreProcess, spawn};

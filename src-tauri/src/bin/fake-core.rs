@@ -52,6 +52,20 @@ fn parse_mode(arg: Option<&str>) -> (Mode, &str) {
     }
 }
 
+/// Reports `what` on stderr and, if `FAKE_CORE_LOG` names a file, appends it
+/// there too, so a test can read what this core did after it is gone.
+fn note(what: &str) {
+    eprintln!("{what}");
+    if let Some(path) = std::env::var_os("FAKE_CORE_LOG") {
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .expect("open log file");
+        writeln!(f, "{what}").expect("write log file");
+    }
+}
+
 fn send(out: &Out, env: &v1::Envelope) -> io::Result<()> {
     let mut w = out.lock().expect("stdout lock");
     write_frame(&mut *w, env)?;
@@ -89,10 +103,10 @@ fn fact_batch(facts: Vec<v1::Fact>) -> v1::Envelope {
 /// to at most `limit` bytes. Fills greedily by each fact's exact encoded size
 /// (tag + length varint + body), so varint-sized `seq` values are accounted.
 fn split_facts(facts: Vec<v1::Fact>, limit: usize) -> Vec<Vec<v1::Fact>> {
-    // Three nested length-delimited wrappers (envelope, event, batch), each
-    // a tag plus a length varint of at most 5 bytes, on top of the empty
-    // envelope; the empty-envelope size already covers the tags.
-    let overhead = fact_batch(Vec::new()).encoded_len() + 3 * 5;
+    // Two length-delimited wrappers (the event in the envelope, the batch in
+    // the event), each a tag plus a length varint of at most 5 bytes, on top
+    // of the empty envelope; the empty-envelope size already covers the tags.
+    let overhead = fact_batch(Vec::new()).encoded_len() + 2 * 5;
     let mut chunks = Vec::new();
     let mut cur: Vec<v1::Fact> = Vec::new();
     let mut size = overhead;
@@ -111,6 +125,7 @@ fn split_facts(facts: Vec<v1::Fact>, limit: usize) -> Vec<Vec<v1::Fact>> {
     }
     chunks
 }
+
 /// Sends synthetic batches every 16 ms until done or stopped, then `CaptureEnded`.
 struct Synth {
     stop: Arc<AtomicBool>,
@@ -181,6 +196,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let (mode, name) = parse_mode(args.get(1).map(String::as_str));
 
+    note(&format!("pid {}", std::process::id()));
     eprintln!("fake-core {name} start");
     if let Some(path) = std::env::var_os("FAKE_CORE_COUNTER") {
         let mut f = std::fs::OpenOptions::new()
@@ -270,7 +286,7 @@ fn main() {
                     Some(Source::Synthetic(_)) => "synthetic",
                     None => "none",
                 };
-                eprintln!("configure {kind}");
+                note(&format!("configure {kind}"));
                 send(&out, &response(id, RespBody::Ok(v1::Ok {}))).expect("send ok");
                 if let Some(Source::Synthetic(src)) = cfg.source {
                     synth = Some(Synth::start(out.clone(), src, sent.clone()));
@@ -280,7 +296,7 @@ fn main() {
                 if let Some(s) = synth.take() {
                     s.stop();
                 }
-                eprintln!("stop");
+                note("stop");
                 send(&out, &response(id, RespBody::Ok(v1::Ok {}))).expect("send ok");
             }
             Some(ReqBody::Shutdown(_)) if mode == Mode::IgnoreShutdown => {
