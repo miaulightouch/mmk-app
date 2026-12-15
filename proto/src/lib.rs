@@ -109,7 +109,6 @@ mod tests {
         v1::Envelope {
             body: Some(EnvBody::Event(v1::Event {
                 body: Some(EventBody::Facts(v1::FactBatch {
-                    sent_unix_ns: 1_700_000_000_123_456_789,
                     facts: vec![v1::Fact {
                         ts_ns: -5,
                         body: Some(FactBody::Synthetic(v1::SyntheticFact {
@@ -126,7 +125,6 @@ mod tests {
         v1::Envelope {
             body: Some(EnvBody::Event(v1::Event {
                 body: Some(EventBody::Facts(v1::FactBatch {
-                    sent_unix_ns: 0,
                     facts: vec![v1::Fact {
                         ts_ns: 0,
                         body: Some(FactBody::Synthetic(v1::SyntheticFact {

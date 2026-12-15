@@ -1,16 +1,72 @@
+pub mod sidecar;
+
+use std::sync::{Arc, Mutex};
+
+use tauri::{Manager, RunEvent};
+
+use sidecar::commands::{self, StressDir, Subscriber, SupervisorSlot};
+use sidecar::credit::{CREDIT_BYTES, Credit};
+use sidecar::supervisor::{self, Timeouts};
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
+        .plugin(
+            tauri_plugin_log::Builder::default()
+                .level(log::LevelFilter::Info)
+                .build(),
+        )
+        .invoke_handler(tauri::generate_handler![
+            commands::core_state,
+            commands::core_subscribe,
+            commands::core_ack,
+            commands::core_request,
+            commands::core_data_dir,
+            commands::stress_config,
+            commands::stress_finish,
+        ])
         .setup(|app| {
-            if cfg!(debug_assertions) {
-                app.handle().plugin(
-                    tauri_plugin_log::Builder::default()
-                        .level(log::LevelFilter::Info)
-                        .build(),
-                )?;
-            }
+            let credit = Arc::new(Credit::new(CREDIT_BYTES));
+            let subscriber = Arc::new(Subscriber::new(credit.clone()));
+            let sink_subscriber = subscriber.clone();
+            let sink = Arc::new(move |f: sidecar::session::Forwarded| {
+                sink_subscriber.deliver(f.event);
+            });
+            let exe_dir = std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+                .unwrap_or_default();
+            let path = sidecar::core_path(std::env::var_os("MMK_CORE_PATH"), &exe_dir);
+            let sup = Arc::new(supervisor::start(
+                path,
+                vec!["serve".into()],
+                Timeouts::default(),
+                sink,
+                credit.clone(),
+            ));
+            commands::spawn_state_emitter(app.handle().clone(), sup.subscribe_state());
+            let slot: SupervisorSlot = Mutex::new(Some(sup));
+            app.manage(slot);
+            // A stress run is asked for by the launcher alone, in any build.
+            let stress = std::env::var_os("MMK_STRESS").map(std::path::PathBuf::from);
+            app.manage(StressDir(stress));
+            app.manage(credit);
+            app.manage(subscriber);
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("error while building tauri application");
+
+    app.run(|handle, event| {
+        if let RunEvent::Exit = event {
+            // Shutdown, wait for the core to exit (bounded), then kill it.
+            // `try_state`: the hook may run when setup never finished.
+            let sup = handle
+                .try_state::<SupervisorSlot>()
+                .and_then(|slot| slot.lock().unwrap_or_else(|e| e.into_inner()).take());
+            if let Some(sup) = sup {
+                sup.shutdown();
+            }
+        }
+    });
 }
