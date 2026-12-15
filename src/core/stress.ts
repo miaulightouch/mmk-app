@@ -1,5 +1,6 @@
 import { computed, ref, watch } from 'vue'
 import * as client from './client'
+import { clock } from './clock'
 import { percentiles, SeqTracker, type Percentiles } from './stats'
 import type { useCoreStore } from '../stores/core'
 
@@ -12,16 +13,18 @@ export interface Level {
 /** One applied fact batch, with the clock readings taken along its path. */
 export interface FactObservation {
   seqs: bigint[]
-  /** When the core sent the batch (ns since the epoch, system time). */
+  /** When the core sent the batch (ns, system time; for the pipe time only). */
   sentUnixNs: bigint
   /** When the app's reader thread got it (system time). */
   receivedUnixNs: bigint
-  /** When the app handed it to the webview (system time). */
-  forwardedUnixNs: bigint
+  /** When the app handed it to the webview, on the app's monotonic clock. */
+  forwardedMonoNs: bigint
+  /** The system clock stepped around this batch: its pipe time is not valid. */
+  clockSuspect: boolean
   bytes: number
-  /** When the page got the message, on the system clock (ms since the epoch). */
-  arrivedWallMs: number
-  /** The same moment on the page clock (`performance.now()`). */
+  /** When the page got the message, on the app's monotonic clock. */
+  arrivedMonoNs: bigint
+  /** The same moment on the page clock (performance.now()). */
   arrivedPerfMs: number
   /** When the page applied the batch, on the page clock. */
   appliedPerfMs: number
@@ -32,12 +35,16 @@ export interface Counters {
   appDropped: number
   /** Facts the core dropped before sending. */
   coreFactsDropped: number
+  /** Steps of the system clock the app has seen this session. */
+  clockSteps: number
 }
 
 /** What a level needs from the app; the real one is `realDeps`. */
 export interface StressDeps {
   /** The page clock in ms (`performance.now()`), for intervals inside the page. */
   perfMs(): number
+  /** Lines the page clock up with the app's again. */
+  calibrate(): Promise<void>
   /** Starts the synthetic source for a level. */
   start(level: Level): Promise<void>
   /** Stops it again. */
@@ -63,8 +70,12 @@ export interface LevelResult {
   interrupted: boolean
   factsReceived: number
   factsExpected: number
-  /** Cross-process samples that came out negative (a clock step) and were set to 0. */
-  clockSkewSamples: number
+  /** Steps of the system clock during the level. */
+  clockStepsSeen: number
+  /** Pipe samples left out because a clock step made them untrustworthy. */
+  samplesExcluded: number
+  /** Latency samples below 0 that are still in the figures; a bug if not 0. */
+  negativeSamples: number
   pipeMs: Percentiles
   tauriMs: Percentiles
   paintMs: Percentiles
@@ -139,16 +150,17 @@ export async function runLevel(
   const factPoints: { at: number; amount: number }[] = []
   const bytePoints: { at: number; amount: number }[] = []
   const seq = new SeqTracker()
-  let skew = 0
+  let excluded = 0
+  let negative = 0
   let received = 0
   let interrupted = false
   // Frames and facts count only while the level is on, not during the waits.
   let active = true
-  // A cross-process difference below 0 is a clock step, not a fast path.
-  const crossProcess = (v: number) => {
-    if (v >= 0) return v
-    skew += 1
-    return 0
+  // Nothing is clamped: a latency below 0 stays in the figures, counted, as the
+  // sign of a bug. Steps of the system clock are kept out by the app instead.
+  const keep = (list: number[], v: number) => {
+    if (v < 0) negative += 1
+    list.push(v)
   }
 
   let ended!: () => void
@@ -164,9 +176,14 @@ export async function runLevel(
   })
   const offs = [
     deps.onFacts((o) => {
-      // A batch the core did not stamp has no pipe time.
-      if (o.sentUnixNs > 0n) pipe.push(crossProcess(ms(o.receivedUnixNs - o.sentUnixNs)))
-      tauri.push(crossProcess(o.arrivedWallMs - ms(o.forwardedUnixNs)))
+      // A batch the core did not stamp has no pipe time. One that a step of the
+      // system clock straddles has a wrong one, and is left out.
+      if (o.sentUnixNs > 0n) {
+        if (o.clockSuspect) excluded += 1
+        else keep(pipe, ms(o.receivedUnixNs - o.sentUnixNs))
+      }
+      // Both stamps are on the app's monotonic clock.
+      keep(tauri, ms(o.arrivedMonoNs - o.forwardedMonoNs))
       paint.push(o.appliedPerfMs - o.arrivedPerfMs)
       factPoints.push({ at: o.appliedPerfMs, amount: o.seqs.length })
       bytePoints.push({ at: o.appliedPerfMs, amount: o.bytes })
@@ -183,6 +200,8 @@ export async function runLevel(
   levelsRunning.value += 1
   levelSerial.value += 1
   try {
+    // The offset between the page and the app clocks may have moved.
+    await deps.calibrate().catch(() => {})
     const base = deps.counters()
     const t0 = deps.perfMs()
     await deps.start(level)
@@ -200,7 +219,9 @@ export async function runLevel(
     if (settleMs > 0) await sleep(settleMs)
     const end = deps.counters()
     const backwards =
-      end.appDropped < base.appDropped || end.coreFactsDropped < base.coreFactsDropped
+      end.appDropped < base.appDropped ||
+      end.coreFactsDropped < base.coreFactsDropped ||
+      end.clockSteps < base.clockSteps
     if (backwards) interrupted = true
     // A counter that went backwards belongs to a new session: report its value.
     const delta = (e: number, b: number) => (e < b ? e : e - b)
@@ -212,7 +233,9 @@ export async function runLevel(
       interrupted,
       factsReceived: received,
       factsExpected: level.factsPerSec * level.seconds,
-      clockSkewSamples: skew,
+      clockStepsSeen: delta(end.clockSteps, base.clockSteps),
+      samplesExcluded: excluded,
+      negativeSamples: negative,
       pipeMs: percentiles(pipe),
       tauriMs: percentiles(tauri),
       paintMs: percentiles(paint),
@@ -238,6 +261,7 @@ type CoreStore = ReturnType<typeof useCoreStore>
 export function realDeps(core: CoreStore): StressDeps {
   return {
     perfMs: () => performance.now(),
+    calibrate: () => clock.calibrate(),
     async start(level) {
       await core.startSynthetic(level)
       if (core.lastError) throw new Error(core.lastError)
@@ -247,8 +271,12 @@ export function realDeps(core: CoreStore): StressDeps {
     },
     counters() {
       const s = core.state
-      if (s?.kind !== 'Running') return { appDropped: 0, coreFactsDropped: 0 }
-      return { appDropped: s.app_dropped, coreFactsDropped: s.status?.facts_dropped ?? 0 }
+      if (s?.kind !== 'Running') return { appDropped: 0, coreFactsDropped: 0, clockSteps: 0 }
+      return {
+        appDropped: s.app_dropped,
+        coreFactsDropped: s.status?.facts_dropped ?? 0,
+        clockSteps: s.clock_steps,
+      }
     },
     onFacts: (cb) => core.onFacts(cb),
     onEnded(cb) {

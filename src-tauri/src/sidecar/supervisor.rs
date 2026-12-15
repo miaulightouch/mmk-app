@@ -131,14 +131,20 @@ pub enum SupervisorState {
     Running {
         core_version: String,
         dev_build: bool,
-        /// Unix time in milliseconds of the last `Pong`.
+        /// Unix time in milliseconds of the last `Pong`; a time of day to
+        /// show, never to subtract from another clock.
         last_pong_ms: Option<u64>,
+        /// Milliseconds since the last `Pong` when this state was published,
+        /// measured on `Instant` so a clock step cannot disturb it.
+        pong_age_ms: Option<u64>,
         /// Round trip, in milliseconds, of the ping the last `Pong` answered.
         /// `None` if that pong arrived while the pinger was still writing.
         rtt_ms: Option<f64>,
         status: Option<Box<StatusView>>,
         /// Facts this session dropped because the front end was too slow.
         app_dropped: u64,
+        /// Steps of the system clock this session has seen.
+        clock_steps: u64,
     },
     Restarting {
         attempt: u32,
@@ -682,9 +688,11 @@ impl Ctx {
                             core_version: h.core_version.clone(),
                             dev_build: h.dev_build,
                             last_pong_ms: Some(unix_ms()),
+                            pong_age_ms: Some(last_pong.elapsed().as_millis() as u64),
                             rtt_ms: rtt,
                             status: Some(Box::new(StatusView::from(&status))),
                             app_dropped,
+                            clock_steps: session.clock_steps(),
                         },
                     );
                 }
@@ -818,6 +826,7 @@ impl Helper {
                             core_version: self.hello.core_version.clone(),
                             dev_build: self.hello.dev_build,
                             last_pong_ms: None,
+                            pong_age_ms: None,
                             rtt_ms: None,
                             status: None,
                             app_dropped: self.req.app_dropped()
@@ -826,6 +835,7 @@ impl Helper {
                                     .as_ref()
                                     .map_or(0, |c| c.discarded_facts())
                                     .saturating_sub(d.discard_base),
+                            clock_steps: self.req.clock_steps(),
                         };
                         publish(&mut d, state);
                     }

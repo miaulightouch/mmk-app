@@ -23,6 +23,7 @@ pub fn run() {
             commands::core_unsubscribe,
             commands::core_request,
             commands::core_data_dir,
+            commands::app_clock,
             commands::stress_config,
             commands::stress_finish,
         ])

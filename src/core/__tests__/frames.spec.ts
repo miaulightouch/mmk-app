@@ -2,24 +2,30 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FrameQueue, onEachFrame, splitForwarded } from '../frames'
 
 describe('splitForwarded', () => {
-  it('reads two little-endian timestamps and keeps the rest', () => {
-    const buf = new ArrayBuffer(19)
+  it('reads two little-endian timestamps and the flags, and keeps the rest', () => {
+    const buf = new ArrayBuffer(27)
     const view = new DataView(buf)
     view.setBigInt64(0, 1700000000123456789n, true)
     view.setBigInt64(8, -2n, true)
-    new Uint8Array(buf).set([9, 8, 7], 16)
+    view.setBigUint64(16, 1n, true)
+    new Uint8Array(buf).set([9, 8, 7], 24)
     const out = splitForwarded(buf)
     expect(out.receivedUnixNs).toBe(1700000000123456789n)
-    expect(out.forwardedUnixNs).toBe(-2n)
+    expect(out.forwardedMonoNs).toBe(-2n)
+    expect(out.clockSuspect).toBe(true)
     expect([...out.event]).toEqual([9, 8, 7])
   })
 
+  it('reports no clock step when the flag is clear', () => {
+    expect(splitForwarded(new ArrayBuffer(24)).clockSuspect).toBe(false)
+  })
+
   it('accepts a header with no event bytes', () => {
-    expect(splitForwarded(new ArrayBuffer(16)).event.length).toBe(0)
+    expect(splitForwarded(new ArrayBuffer(24)).event.length).toBe(0)
   })
 
   it('rejects a payload shorter than the header', () => {
-    expect(() => splitForwarded(new ArrayBuffer(15))).toThrow(/shorter than its header/)
+    expect(() => splitForwarded(new ArrayBuffer(23))).toThrow(/shorter than its header/)
   })
 })
 

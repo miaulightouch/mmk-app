@@ -1,9 +1,17 @@
-const HEADER_BYTES = 16
+const HEADER_BYTES = 24
 
-/** Splits a forwarded payload: two i64 LE timestamps, then the encoded event. */
+/** Set in the header flags when the system clock stepped around the event. */
+const FLAG_CLOCK_SUSPECT = 1n
+
+/**
+ * Splits a forwarded payload: the receive time (i64 LE, system clock), the
+ * forward time (i64 LE, the app's monotonic clock), u64 flags, then the encoded
+ * event.
+ */
 export function splitForwarded(buf: ArrayBuffer): {
   receivedUnixNs: bigint
-  forwardedUnixNs: bigint
+  forwardedMonoNs: bigint
+  clockSuspect: boolean
   event: Uint8Array
 } {
   if (buf.byteLength < HEADER_BYTES) {
@@ -12,7 +20,8 @@ export function splitForwarded(buf: ArrayBuffer): {
   const view = new DataView(buf)
   return {
     receivedUnixNs: view.getBigInt64(0, true),
-    forwardedUnixNs: view.getBigInt64(8, true),
+    forwardedMonoNs: view.getBigInt64(8, true),
+    clockSuspect: (view.getBigUint64(16, true) & FLAG_CLOCK_SUSPECT) !== 0n,
     event: new Uint8Array(buf, HEADER_BYTES),
   }
 }

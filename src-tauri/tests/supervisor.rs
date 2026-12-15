@@ -131,7 +131,8 @@ mod session {
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             let f = rx.recv_timeout(left).expect("event before the deadline");
-            assert!(f.received_unix_ns <= f.forwarded_unix_ns);
+            assert!(f.forwarded_mono_ns >= 0);
+            assert!(!f.clock_suspect, "no clock step happened");
             let body = decode(&f);
             if let EventBody::Facts(batch) = &body {
                 for fact in &batch.facts {

@@ -12,8 +12,12 @@ import {
 import { splitForwarded } from './frames'
 
 export interface EventMeta {
+  /** When the app read the event, on the system clock. */
   receivedUnixNs: bigint
-  forwardedUnixNs: bigint
+  /** When the app forwarded it, on the app's monotonic clock. */
+  forwardedMonoNs: bigint
+  /** The system clock stepped around the event: its pipe latency is not valid. */
+  clockSuspect: boolean
   /** Encoded event size; what `ack` gives back once the event is applied. */
   bytes: number
 }
@@ -55,9 +59,12 @@ export type SupervisorState =
       core_version: string
       dev_build: boolean
       last_pong_ms: number | null
+      /** Age of the last pong when this state was published; from the app's monotonic clock. */
+      pong_age_ms: number | null
       rtt_ms: number | null
       status: StatusView | null
       app_dropped: number
+      clock_steps: number
     }
   | {
       kind: 'Restarting'
@@ -95,12 +102,13 @@ export async function subscribe(
     } catch (e) {
       // Still owed back to the credit gate, or it would never open again.
       console.error('undecodable core event', e)
-      onUndecodable(Math.max(0, buf.byteLength - 16))
+      onUndecodable(Math.max(0, buf.byteLength - 24))
       return
     }
     onEvent(decoded, {
       receivedUnixNs: split.receivedUnixNs,
-      forwardedUnixNs: split.forwardedUnixNs,
+      forwardedMonoNs: split.forwardedMonoNs,
+      clockSuspect: split.clockSuspect,
       bytes: split.event.byteLength,
     })
   }
@@ -131,6 +139,11 @@ export function unsubscribe(): Promise<void> {
 /** Gives back `bytes` of forwarded payload the page has applied. */
 export function ack(bytes: number): Promise<void> {
   return invoke('core_ack', { bytes })
+}
+
+/** The app's monotonic clock in ns, as a decimal string. */
+export function appClock(): Promise<string> {
+  return invoke<string>('app_clock')
 }
 
 export function dataDir(): Promise<string> {

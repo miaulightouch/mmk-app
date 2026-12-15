@@ -2,6 +2,7 @@ import { create, type MessageInitShape } from '@bufbuild/protobuf'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import * as client from '../core/client'
+import { clock } from '../core/clock'
 import type { EventMeta, SupervisorState } from '../core/client'
 import { FrameQueue, onEachFrame } from '../core/frames'
 import type { FactObservation, Level } from '../core/stress'
@@ -21,8 +22,8 @@ import {
 export interface Applied {
   event: Event
   meta: EventMeta
-  /** When the message reached the page: system time (ms) and page clock (ms). */
-  arrived?: { wallMs: number; perfMs: number }
+  /** When the message reached the page: page clock (ms) and the app's clock (ns). */
+  arrived?: { perfMs: number; monoNs: bigint }
 }
 
 export type RegionName = 'TW' | 'JP'
@@ -30,12 +31,15 @@ export type PaceName = 'FAST' | 'REALTIME'
 
 const MAX_DIAGNOSTICS = 100
 
-// Core and Rust stamps are system time, so a stamp compared with one uses
-// Date.now(): performance.now() ignores clock steps and sleep, and would
-// drift from them for good after one. Intervals inside the page use
-// performance.now(), which a clock step cannot disturb.
-const wallMs = () => Date.now()
+// Durations are measured on performance.now() and on the app's monotonic clock
+// (lined up with it by `clock`). Neither moves when the system clock is set, so
+// a clock step cannot leave a stuck offset in anything shown. Date.now() is for
+// a time of day only.
 const perfMs = () => performance.now()
+
+/** How often the page clock is lined up with the app's again (ms). */
+const RECALIBRATE_MS = 10_000
+
 const REGION_KEY = 'mmk.region'
 
 function storedRegion(): RegionName {
@@ -46,6 +50,9 @@ export const useCoreStore = defineStore('core', () => {
   const state = shallowRef<SupervisorState | null>(null)
   // When the current state arrived (ms since the epoch), for the restart countdown.
   const stateAt = ref(0)
+  // Steps of the system clock seen by the current session; a change means the
+  // calibration may be off.
+  let clockSteps = -1
   const undecodable = ref(0)
   const hello = shallowRef<Hello | null>(null)
   const version = shallowRef<VersionStatus | null>(null)
@@ -75,11 +82,19 @@ export const useCoreStore = defineStore('core', () => {
     coreResets.value = 0
   }
 
+  function recalibrate() {
+    clock.calibrate().catch((e) => console.error('clock calibration failed', e))
+  }
+
   function setState(next: SupervisorState) {
     // A restarted core's earlier events may be lost, so its views start over.
     if (next.kind === 'Restarting' && state.value?.kind !== 'Restarting') resetSession()
     state.value = next
-    stateAt.value = Date.now()
+    stateAt.value = perfMs()
+    if (next.kind === 'Running' && next.clock_steps !== clockSteps) {
+      clockSteps = next.clock_steps
+      recalibrate()
+    }
   }
 
   /** Calls cb for every applied fact batch; returns the unsubscribe. */
@@ -92,7 +107,7 @@ export const useCoreStore = defineStore('core', () => {
     facts: Fact[],
     meta: EventMeta,
     sentUnixNs: bigint,
-    arrived: { wallMs: number; perfMs: number },
+    arrived: { perfMs: number; monoNs: bigint },
     appliedPerfMs: number,
   ) {
     const seqs: bigint[] = []
@@ -101,9 +116,10 @@ export const useCoreStore = defineStore('core', () => {
       seqs,
       sentUnixNs,
       receivedUnixNs: meta.receivedUnixNs,
-      forwardedUnixNs: meta.forwardedUnixNs,
+      forwardedMonoNs: meta.forwardedMonoNs,
+      clockSuspect: meta.clockSuspect,
       bytes: meta.bytes,
-      arrivedWallMs: arrived.wallMs,
+      arrivedMonoNs: arrived.monoNs,
       arrivedPerfMs: arrived.perfMs,
       appliedPerfMs,
     }
@@ -140,7 +156,7 @@ export const useCoreStore = defineStore('core', () => {
               body.value.facts,
               meta,
               body.value.sentUnixNs,
-              arrived ?? { wallMs: wallMs(), perfMs: appliedPerfMs },
+              arrived ?? { perfMs: appliedPerfMs, monoNs: clock.appMonoNowNs() },
               appliedPerfMs,
             )
           }
@@ -216,7 +232,7 @@ export const useCoreStore = defineStore('core', () => {
     // message path instead, once per microtask.
     let flushScheduled = false
     const enqueue = (item: Applied) => {
-      item.arrived = { wallMs: wallMs(), perfMs: perfMs() }
+      item.arrived = { perfMs: perfMs(), monoNs: clock.appMonoNowNs() }
       queue.push(item)
       if (document.hidden && !flushScheduled) {
         flushScheduled = true
@@ -229,6 +245,8 @@ export const useCoreStore = defineStore('core', () => {
     const onVisibility = () => flush()
     document.addEventListener('visibilitychange', onVisibility)
     const stopFrames = onEachFrame(queue, applyAndAck)
+    recalibrate()
+    const calibrating = setInterval(recalibrate, RECALIBRATE_MS)
     const timer = setInterval(() => {
       eventsPerSec.value = windowEvents
       bytesPerSec.value = windowBytes
@@ -239,6 +257,7 @@ export const useCoreStore = defineStore('core', () => {
     teardown = () => {
       stopFrames()
       clearInterval(timer)
+      clearInterval(calibrating)
       document.removeEventListener('visibilitychange', onVisibility)
       unlisten?.()
       unlisten = null
@@ -304,6 +323,7 @@ export const useCoreStore = defineStore('core', () => {
     applyEvents,
     applyAndAck,
     startLive,
+    recalibrate,
     startRecording,
     startSynthetic,
     onFacts,

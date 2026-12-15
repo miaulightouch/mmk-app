@@ -15,12 +15,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use mmk_proto::v1::{self, envelope, event, request, response};
 use mmk_proto::{FrameError, read_frame, write_frame};
 use prost::Message;
 
+use super::clock::{ClockStep, mono_ns};
 use super::credit::Credit;
 use super::process::CoreProcess;
 
@@ -32,10 +33,15 @@ const MAX_STDERR_LINE: usize = 8 * 1024;
 
 /// One event on its way to the sink.
 pub struct Forwarded {
-    /// When the reader finished reading the frame.
+    /// When the reader finished reading the frame, on the system clock (the
+    /// core stamps its batches with the same clock).
     pub received_unix_ns: i64,
-    /// When the forwarder handed the event to the sink.
-    pub forwarded_unix_ns: i64,
+    /// When the forwarder handed the event to the sink, on the app's own
+    /// clock that cannot step (see clock::mono_ns).
+    pub forwarded_mono_ns: i64,
+    /// The system clock stepped around this event, so its pipe latency is
+    /// not to be trusted.
+    pub clock_suspect: bool,
     /// An encoded `Event` (not an `Envelope`).
     pub event: Vec<u8>,
 }
@@ -143,6 +149,7 @@ impl LineRing {
 
 struct QueuedEvent {
     received_unix_ns: i64,
+    clock_suspect: bool,
     event: Vec<u8>,
 }
 
@@ -160,6 +167,8 @@ struct Shared {
     pending: Mutex<HashMap<u64, Sender<response::Body>>>,
     inbound: Sender<Inbound>,
     dropped_facts: AtomicU64,
+    /// System-clock steps the reader has seen in this session.
+    clock_steps: AtomicU64,
     stderr: Mutex<LineRing>,
     closed: AtomicBool,
     /// Set once the first failure is sent; later ones are not.
@@ -251,7 +260,11 @@ impl Shared {
 
     /// Queues an event for the sink. Whole `FactBatch` events are dropped
     /// when the queue is over its limit; every other event is always kept.
-    fn forward(&self, received_unix_ns: i64, ev: &v1::Event) {
+    fn forward(&self, received_unix_ns: i64, ev: &v1::Event, clock: &ClockStep) {
+        let clock_suspect = match &ev.body {
+            Some(event::Body::Facts(b)) => clock.suspect(b.sent_unix_ns, received_unix_ns),
+            _ => false,
+        };
         let len = ev.encoded_len();
         if let Some(event::Body::Facts(batch)) = &ev.body {
             // The reader is the only producer, so the queue can only shrink
@@ -270,12 +283,13 @@ impl Shared {
         q.bytes += bytes.len();
         q.items.push_back(QueuedEvent {
             received_unix_ns,
+            clock_suspect,
             event: bytes,
         });
         self.queue_cv.notify_one();
     }
 
-    fn dispatch(&self, env: v1::Envelope, received_unix_ns: i64) {
+    fn dispatch(&self, env: v1::Envelope, received_unix_ns: i64, clock: &ClockStep) {
         match env.body {
             Some(envelope::Body::Event(ev)) => {
                 if let Some(event::Body::Hello(h)) = &ev.body {
@@ -284,7 +298,7 @@ impl Shared {
                 if let Some(event::Body::CaptureEnded(_)) = &ev.body {
                     let _ = self.inbound.send(Inbound::CaptureEnded);
                 }
-                self.forward(received_unix_ns, &ev);
+                self.forward(received_unix_ns, &ev, clock);
             }
             Some(envelope::Body::Response(resp)) => {
                 let Some(body) = resp.body else { return };
@@ -312,11 +326,14 @@ impl Shared {
 }
 
 fn read_loop(shared: &Shared, mut stdout: BufReader<ChildStdout>) {
+    let mut clock = ClockStep::new();
     let why = loop {
         match read_frame(&mut stdout) {
             Ok(Some(env)) => {
                 let at = now_ns();
-                shared.dispatch(env, at);
+                clock.observe(at, Instant::now());
+                shared.clock_steps.store(clock.steps(), Ordering::SeqCst);
+                shared.dispatch(env, at, &clock);
             }
             Ok(None) => break SessionFailure::Eof,
             Err(FrameError::Truncated) => break SessionFailure::Truncated,
@@ -359,7 +376,8 @@ fn forward_loop(shared: &Shared, sink: Box<dyn Fn(Forwarded) + Send>) {
         }
         let fwd = Forwarded {
             received_unix_ns: item.received_unix_ns,
-            forwarded_unix_ns: now_ns().max(item.received_unix_ns),
+            forwarded_mono_ns: mono_ns(),
+            clock_suspect: item.clock_suspect,
             event: item.event,
         };
         if catch_unwind(AssertUnwindSafe(|| sink(fwd))).is_err() {
@@ -435,6 +453,11 @@ impl Requester {
     pub fn app_dropped(&self) -> u64 {
         self.shared.dropped_facts.load(Ordering::SeqCst)
     }
+
+    /// System-clock steps this session has seen.
+    pub fn clock_steps(&self) -> u64 {
+        self.shared.clock_steps.load(Ordering::SeqCst)
+    }
 }
 
 pub struct Session {
@@ -458,6 +481,7 @@ pub fn start(
         pending: Mutex::new(HashMap::new()),
         inbound: tx,
         dropped_facts: AtomicU64::new(0),
+        clock_steps: AtomicU64::new(0),
         stderr: Mutex::new(LineRing::new(limits.stderr_lines)),
         closed: AtomicBool::new(false),
         failed: AtomicBool::new(false),
@@ -513,6 +537,11 @@ impl Session {
     /// The last stderr lines, oldest first.
     pub fn stderr_tail(&self) -> Vec<String> {
         lock(&self.shared.stderr).to_vec()
+    }
+
+    /// System-clock steps this session has seen.
+    pub fn clock_steps(&self) -> u64 {
+        self.shared.clock_steps.load(Ordering::SeqCst)
     }
 
     pub fn process_id(&self) -> u32 {

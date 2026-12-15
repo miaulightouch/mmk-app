@@ -27,7 +27,7 @@ import { request, subscribe } from '../client'
 beforeEach(() => tauri.invoke.mockReset())
 
 describe('client', () => {
-  it('reports the event size without the 16-byte header', async () => {
+  it('reports the event size without the 24-byte header', async () => {
     tauri.invoke.mockResolvedValue(undefined)
     const seen: { bytes: number; received: bigint; core: string }[] = []
     await subscribe((e, meta) => {
@@ -47,9 +47,9 @@ describe('client', () => {
         body: { case: 'hello', value: create(HelloSchema, { coreVersion: 'v' }) },
       }),
     )
-    const payload = new Uint8Array(16 + event.length)
+    const payload = new Uint8Array(24 + event.length)
     new DataView(payload.buffer).setBigInt64(0, 5n, true)
-    payload.set(event, 16)
+    payload.set(event, 24)
     channel.onmessage(payload.buffer)
     expect(seen).toEqual([{ bytes: event.length, received: 5n, core: 'v' }])
   })
@@ -93,8 +93,8 @@ describe('client', () => {
     const channel = tauri.invoke.mock.calls[0]![1]!.channel as InstanceType<
       typeof tauri.FakeChannel<ArrayBuffer>
     >
-    const payload = new Uint8Array(16 + 3)
-    payload.set([0xff, 0xff, 0xff], 16)
+    const payload = new Uint8Array(24 + 3)
+    payload.set([0xff, 0xff, 0xff], 24)
     channel.onmessage(payload.buffer)
     expect(good).not.toHaveBeenCalled()
     expect(bad).toHaveBeenCalledWith(3)

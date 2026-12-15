@@ -13,7 +13,8 @@ import {
 import { CaptureState, DiagnosticKind, VersionFailure, VersionState } from '../proto/gen/mmk_pb'
 
 const core = useCoreStore()
-const now = ref(Date.now())
+// Page clock (performance.now()), so a change of the system clock moves nothing here.
+const now = ref(performance.now())
 const path = ref('')
 const pace = ref<PaceName>('FAST')
 let tick: ReturnType<typeof setInterval> | undefined
@@ -49,7 +50,7 @@ async function runStress() {
 }
 
 onMounted(() => {
-  tick = setInterval(() => (now.value = Date.now()), 250)
+  tick = setInterval(() => (now.value = performance.now()), 250)
   if (dev) {
     offFacts = core.onFacts((o) => {
       factCount.value += o.seqs.length
@@ -69,8 +70,10 @@ function restartIn(nextInMs: number) {
   return (left / 1000).toFixed(1)
 }
 
-function pongAge(ms: number | null) {
-  return ms === null ? '-' : `${((now.value - ms) / 1000).toFixed(1)} s`
+// The age at publication comes from the app's own monotonic clock; the time
+// since then is on the page clock. No system time is subtracted from anything.
+function pongAge(ageMs: number | null) {
+  return ageMs === null ? '-' : `${((ageMs + now.value - core.stateAt) / 1000).toFixed(1)} s`
 }
 </script>
 
@@ -102,7 +105,7 @@ function pongAge(ms: number | null) {
         <template v-else-if="core.state.kind === 'Running'">
           <p>核心版本：{{ core.state.core_version }}{{ core.state.dev_build ? '（dev）' : '' }}</p>
           <p>
-            最後 Pong：{{ pongAge(core.state.last_pong_ms) }} 前，來回
+            最後 Pong：{{ pongAge(core.state.pong_age_ms) }} 前，來回
             {{ core.state.rtt_ms === null ? '-' : core.state.rtt_ms.toFixed(1) + ' ms' }}
           </p>
         </template>
