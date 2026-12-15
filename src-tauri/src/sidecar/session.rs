@@ -21,6 +21,7 @@ use mmk_proto::v1::{self, envelope, event, request, response};
 use mmk_proto::{FrameError, read_frame, write_frame};
 use prost::Message;
 
+use super::credit::Credit;
 use super::process::CoreProcess;
 
 /// Most bytes of events waiting for the sink by default.
@@ -39,12 +40,15 @@ pub struct Forwarded {
     pub event: Vec<u8>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Limits {
     /// Most bytes of events waiting for the sink.
     pub forward_bytes: usize,
     /// Most stderr lines kept.
     pub stderr_lines: usize,
+    /// Gate on bytes the front end has not acknowledged. The forwarder waits
+    /// on it before each delivery; the reader never does.
+    pub credit: Option<Arc<Credit>>,
 }
 
 impl Default for Limits {
@@ -52,6 +56,7 @@ impl Default for Limits {
         Self {
             forward_bytes: FORWARD_BYTES,
             stderr_lines: 200,
+            credit: None,
         }
     }
 }
@@ -164,6 +169,9 @@ struct Shared {
     queue: Mutex<Queue>,
     queue_cv: Condvar,
     forward_bytes: usize,
+    credit: Option<Arc<Credit>>,
+    /// Set by `Requester::reject_requests`: new requests fail at once.
+    rejecting: AtomicBool,
 }
 
 fn now_ns() -> i64 {
@@ -201,13 +209,17 @@ impl Shared {
         &self,
         body: request::Body,
         timeout: Duration,
+        bypass_reject: bool,
     ) -> Result<response::Body, RequestError> {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = mpsc::channel();
         lock(&self.pending).insert(id, tx);
         // The reader clears `pending` after setting `closed`, so a request
-        // registered after the reader ended is caught here.
-        if self.closed.load(Ordering::SeqCst) {
+        // registered after the reader ended is caught here. The same goes for
+        // a request that races with `reject_requests`.
+        if self.closed.load(Ordering::SeqCst)
+            || (!bypass_reject && self.rejecting.load(Ordering::SeqCst))
+        {
             lock(&self.pending).remove(&id);
             return Err(RequestError::Closed);
         }
@@ -337,6 +349,14 @@ fn forward_loop(shared: &Shared, sink: Box<dyn Fn(Forwarded) + Send>) {
                 q = shared.queue_cv.wait(q).unwrap_or_else(|e| e.into_inner());
             }
         };
+        if let Some(credit) = &shared.credit {
+            // Waits on this thread only; the reader keeps reading, so pongs
+            // are unaffected and the queue above fills and drops facts.
+            credit.acquire(item.event.len(), &shared.discard);
+            if shared.discard.load(Ordering::SeqCst) {
+                return;
+            }
+        }
         let fwd = Forwarded {
             received_unix_ns: item.received_unix_ns,
             forwarded_unix_ns: now_ns().max(item.received_unix_ns),
@@ -380,7 +400,24 @@ impl Requester {
         body: request::Body,
         timeout: Duration,
     ) -> Result<response::Body, RequestError> {
-        self.shared.request(body, timeout)
+        self.shared.request(body, timeout, false)
+    }
+
+    /// Like `request`, but still works after `reject_requests`. For the
+    /// final `Shutdown` only.
+    pub fn request_final(
+        &self,
+        body: request::Body,
+        timeout: Duration,
+    ) -> Result<response::Body, RequestError> {
+        self.shared.request(body, timeout, true)
+    }
+
+    /// Fails every request in flight with `Closed` and makes later ones fail
+    /// at once, so a shutdown does not wait behind them.
+    pub fn reject_requests(&self) {
+        self.shared.rejecting.store(true, Ordering::SeqCst);
+        lock(&self.shared.pending).clear();
     }
 
     /// Sends a `Ping` without waiting. The `Pong` arrives on the session's
@@ -423,6 +460,8 @@ pub fn start(
         queue: Mutex::new(Queue::default()),
         queue_cv: Condvar::new(),
         forward_bytes: limits.forward_bytes,
+        credit: limits.credit,
+        rejecting: AtomicBool::new(false),
     });
     let s = shared.clone();
     thread::spawn(move || read_loop(&s, BufReader::new(stdout)));
@@ -453,7 +492,7 @@ impl Session {
         body: request::Body,
         timeout: Duration,
     ) -> Result<response::Body, RequestError> {
-        self.shared.request(body, timeout)
+        self.shared.request(body, timeout, false)
     }
 
     pub fn send_ping(&self) -> u64 {
@@ -487,6 +526,9 @@ impl Session {
             // next check.
             let _q = lock(&self.shared.queue);
             self.shared.queue_cv.notify_all();
+        }
+        if let Some(credit) = &self.shared.credit {
+            credit.wake();
         }
         lock(&self.process).kill();
     }

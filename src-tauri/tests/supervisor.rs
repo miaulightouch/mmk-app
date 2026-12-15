@@ -283,6 +283,44 @@ mod session {
     }
 
     #[test]
+    fn an_unacknowledged_front_end_stops_forwarding_and_facts_are_dropped() {
+        use mmk_lib::sidecar::credit::Credit;
+        let delivered = Arc::new(Mutex::new(0usize));
+        let sink: Box<dyn Fn(Forwarded) + Send> = {
+            let delivered = delivered.clone();
+            Box::new(move |f| *delivered.lock().unwrap() += f.event.len())
+        };
+        let limits = Limits {
+            forward_bytes: 256 * 1024,
+            credit: Some(Arc::new(Credit::new(64 * 1024))),
+            ..Limits::default()
+        };
+        let s = session_with("normal", limits, sink);
+        s.request(synthetic(20_000, 256, 2), WAIT)
+            .expect("configure");
+        thread::sleep(Duration::from_millis(1500));
+        // About 10 MB were produced; nothing was acknowledged.
+        let got = *delivered.lock().unwrap();
+        assert!(got < 1024 * 1024, "delivered {got} bytes without any ack");
+        assert!(s.app_dropped() > 0, "nothing was dropped");
+        // The reader is not held up: a ping is still answered.
+        let id = s.send_ping();
+        let deadline = Instant::now() + Duration::from_millis(500);
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match s.inbound().recv_timeout(left).expect("a pong") {
+                Inbound::Pong { id: got, .. } if got == id => break,
+                _ => {}
+            }
+        }
+        // Killing releases the waiting forwarder.
+        let started = Instant::now();
+        s.kill();
+        drop(s);
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
     fn stderr_is_kept() {
         let (sink, _rx) = collecting_sink();
         let s = session_with("normal", Limits::default(), sink);
@@ -832,5 +870,39 @@ mod supervisor {
             h.sup.state()
         );
         assert_eq!(h.starts(), 2);
+    }
+
+    #[test]
+    fn shutdown_fails_an_in_flight_request_at_once() {
+        // The core sits on the configure for seconds, so only the shutdown
+        // can end the request before its own timeout.
+        let t = Timeouts {
+            pong: Duration::from_secs(10),
+            ..timeouts(50)
+        };
+        let mut h = Harness::with_env("normal", t, &[("FAKE_CORE_CONFIGURE_DELAY_MS", "3000")]);
+        h.running();
+        thread::scope(|s| {
+            let sup = &h.sup;
+            let a = s.spawn(move || {
+                let body = ReqBody::Configure(v1::Configure {
+                    source: Some(live()),
+                    ..Default::default()
+                });
+                let r = sup.request(body, Duration::from_secs(5));
+                (r, Instant::now())
+            });
+            thread::sleep(ms(200));
+            let started = Instant::now();
+            h.sup.shutdown();
+            let (r, ended) = a.join().unwrap();
+            assert!(matches!(r, Err(RequestError::Closed)), "{r:?}");
+            let waited = ended.duration_since(started);
+            assert!(waited < ms(300), "request ended {waited:?} after shutdown");
+        });
+        assert!(matches!(
+            h.sup.request(ReqBody::Stop(v1::Stop {}), ms(100)),
+            Err(RequestError::Closed)
+        ));
     }
 }

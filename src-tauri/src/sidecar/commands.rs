@@ -4,7 +4,7 @@
 //! the request round trip, the subscriber slot) lives in plain functions so
 //! it can be tested directly.
 
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mmk_proto::v1::{self, response};
@@ -12,6 +12,7 @@ use prost::Message;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use super::credit::Credit;
 use super::session::{Forwarded, RequestError};
 use super::supervisor::{Supervisor, SupervisorState};
 
@@ -22,8 +23,14 @@ pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 pub const STATE_EVENT: &str = "core://state";
 
 /// The supervisor, kept so the exit hook can take it out and shut it down.
-/// Requests share the read lock; the exit hook takes the write lock.
-pub type SupervisorSlot = Arc<RwLock<Option<Supervisor>>>;
+/// The lock is held only to clone or take the Arc, never across a request,
+/// so the exit hook does not wait behind requests in flight.
+pub type SupervisorSlot = Mutex<Option<Arc<Supervisor>>>;
+
+/// The current supervisor, if it has not been taken for shutdown.
+fn current(slot: &SupervisorSlot) -> Option<Arc<Supervisor>> {
+    slot.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
 
 /// Payload of one forwarded event: `received_unix_ns` (i64 LE),
 /// `forwarded_unix_ns` (i64 LE), then the encoded event bytes.
@@ -55,8 +62,11 @@ pub fn round_trip(
 type SendFn = Box<dyn Fn(Vec<u8>) -> bool + Send>;
 
 /// The front end's event channel. A new subscription replaces the old one,
-/// so a reload never delivers each event twice. A channel that fails to send
-/// is dropped; events then go nowhere until the next subscription.
+/// so a reload never delivers each event twice. A channel whose send returns
+/// an error is dropped; events then go nowhere until the next subscription.
+/// A send does not fail for a slow or reloaded page, so this is not how a
+/// dead page is noticed: the page subscribes again when it loads, and the
+/// credit gate holds the forwarder back while it does not acknowledge.
 #[derive(Default)]
 pub struct Subscriber {
     send: Mutex<Option<SendFn>>,
@@ -80,10 +90,8 @@ impl Subscriber {
 
 #[tauri::command]
 pub fn core_state(sup: State<'_, SupervisorSlot>) -> Result<SupervisorState, String> {
-    let guard = sup.read().unwrap_or_else(|e| e.into_inner());
-    guard
-        .as_ref()
-        .map(Supervisor::state)
+    current(&sup)
+        .map(|s| s.state())
         .ok_or_else(|| "core is shutting down".to_string())
 }
 
@@ -91,10 +99,19 @@ pub fn core_state(sup: State<'_, SupervisorSlot>) -> Result<SupervisorState, Str
 pub fn core_subscribe(
     channel: Channel<InvokeResponseBody>,
     subscriber: State<'_, Arc<Subscriber>>,
+    credit: State<'_, Arc<Credit>>,
 ) {
+    // The new page has seen nothing yet, so it owes no acknowledgements.
+    credit.reset();
     subscriber.set(Box::new(move |payload| {
         channel.send(InvokeResponseBody::Raw(payload)).is_ok()
     }));
+}
+
+/// The front end has applied ytes of forwarded event payload.
+#[tauri::command]
+pub fn core_ack(bytes: u64, credit: State<'_, Arc<Credit>>) {
+    credit.ack(usize::try_from(bytes).unwrap_or(usize::MAX));
 }
 
 #[tauri::command]
@@ -102,13 +119,11 @@ pub async fn core_request(
     request: Vec<u8>,
     sup: State<'_, SupervisorSlot>,
 ) -> Result<Vec<u8>, String> {
-    let sup = sup.inner().clone();
+    let Some(s) = current(sup.inner()) else {
+        return Err("core is shutting down".to_string());
+    };
     // The wait is blocking, so it must not run on the async executor.
     tauri::async_runtime::spawn_blocking(move || {
-        let guard = sup.read().unwrap_or_else(|e| e.into_inner());
-        let Some(s) = guard.as_ref() else {
-            return Err("core is shutting down".to_string());
-        };
         round_trip(&request, |body| s.request(body, REQUEST_TIMEOUT))
     })
     .await

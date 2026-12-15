@@ -20,6 +20,7 @@ use mmk_proto::v1::{self, configure::Source, request, response};
 use serde::Serialize;
 
 use super::backoff::Backoff;
+use super::credit::Credit;
 use super::process::spawn;
 use super::session::{self, Forwarded, Inbound, Limits, RequestError, Requester, Session};
 
@@ -173,6 +174,37 @@ struct Data {
     /// A `Stop` arrived while the resend was active; the helper sends it
     /// after the resend, before `Running`.
     pending_stop: bool,
+    /// Set once shutdown starts; requests then fail with Closed.
+    shutting_down: bool,
+}
+
+impl Data {
+    fn new(state: SupervisorState) -> Self {
+        Self {
+            state,
+            subscribers: Vec::new(),
+            current: None,
+            pid: None,
+            remembered: None,
+            confirmed: None,
+            seq: 0,
+            epoch: 0,
+            resend_active: false,
+            pending_stop: false,
+            shutting_down: false,
+        }
+    }
+}
+
+/// The capture ended on its own. The remembered configure goes with it only
+/// if no request is in flight (it still equals the acknowledged one); an
+/// in-flight Configure is the user's newer intent and must survive.
+fn capture_ended(d: &mut Data) {
+    if d.remembered == d.confirmed {
+        d.remembered = None;
+        d.seq += 1;
+    }
+    d.confirmed = None;
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -198,7 +230,8 @@ enum Ctl {
 pub struct Supervisor {
     data: Arc<Mutex<Data>>,
     ctl: Sender<Ctl>,
-    thread: Option<JoinHandle<()>>,
+    thread: Mutex<Option<JoinHandle<()>>>,
+    credit: Option<Arc<Credit>>,
 }
 
 type Sink = Arc<dyn Fn(Forwarded) + Send + Sync>;
@@ -212,23 +245,25 @@ pub fn start(
     timeouts: Timeouts,
     sink: Sink,
 ) -> Supervisor {
+    start_with_credit(path, args, envs, timeouts, sink, None)
+}
+
+/// Like start, with a credit gate the forwarder waits on before each
+/// delivery. The supervisor releases the gate when it shuts down.
+pub fn start_with_credit(
+    path: Option<PathBuf>,
+    args: Vec<String>,
+    envs: Vec<(String, String)>,
+    timeouts: Timeouts,
+    sink: Sink,
+    credit: Option<Arc<Credit>>,
+) -> Supervisor {
     let initial = if path.is_some() {
         SupervisorState::Starting { attempt: 1 }
     } else {
         SupervisorState::NotFound
     };
-    let data = Arc::new(Mutex::new(Data {
-        state: initial,
-        subscribers: Vec::new(),
-        current: None,
-        pid: None,
-        remembered: None,
-        confirmed: None,
-        seq: 0,
-        epoch: 0,
-        resend_active: false,
-        pending_stop: false,
-    }));
+    let data = Arc::new(Mutex::new(Data::new(initial)));
     let (ctl, ctl_rx) = mpsc::channel();
     let ctx = Ctx {
         data: data.clone(),
@@ -238,12 +273,14 @@ pub fn start(
         envs,
         timeouts,
         sink,
+        credit: credit.clone(),
     };
     let thread = thread::spawn(move || ctx.run());
     Supervisor {
         data,
         ctl,
-        thread: Some(thread),
+        thread: Mutex::new(Some(thread)),
+        credit,
     }
 }
 
@@ -288,6 +325,9 @@ impl Supervisor {
         let is_stop = matches!(body, request::Body::Stop(_));
         let (requester, undo) = {
             let mut d = lock(&self.data);
+            if d.shutting_down {
+                return Err(RequestError::Closed);
+            }
             match d.state {
                 SupervisorState::Running { .. } => {}
                 SupervisorState::Starting { .. } | SupervisorState::Restarting { .. }
@@ -330,11 +370,32 @@ impl Supervisor {
         }
         result
     }
+
     /// Asks the core to shut down, kills it if it is still alive after
     /// `timeouts.shutdown`, and ends supervision with state `Stopped`.
-    pub fn shutdown(mut self) {
+    ///
+    /// Requests in flight fail with `Closed` at once and later ones are
+    /// refused, so the bounded wait starts without queueing behind them. The
+    /// credit gate is released so a stuck forwarder cannot hold anything up.
+    pub fn shutdown(&self) {
+        let current = {
+            let mut d = lock(&self.data);
+            d.shutting_down = true;
+            d.current.clone()
+        };
+        if let Some(r) = current {
+            r.reject_requests();
+        }
+        if let Some(c) = &self.credit {
+            c.close();
+        }
         let _ = self.ctl.send(Ctl::Shutdown);
-        if let Some(t) = self.thread.take() {
+        self.join();
+    }
+
+    fn join(&self) {
+        let thread = lock(&self.thread).take();
+        if let Some(t) = thread {
             let _ = t.join();
         }
     }
@@ -342,13 +403,15 @@ impl Supervisor {
 
 impl Drop for Supervisor {
     fn drop(&mut self) {
-        if let Some(t) = self.thread.take() {
+        if lock(&self.thread).is_some() {
             let _ = self.ctl.send(Ctl::Kill);
-            let _ = t.join();
+            if let Some(c) = &self.credit {
+                c.close();
+            }
+            self.join();
         }
     }
 }
-
 struct Ctx {
     data: Arc<Mutex<Data>>,
     ctl: Receiver<Ctl>,
@@ -357,6 +420,7 @@ struct Ctx {
     envs: Vec<(String, String)>,
     timeouts: Timeouts,
     sink: Sink,
+    credit: Option<Arc<Credit>>,
 }
 
 /// How one run of the core ended.
@@ -471,7 +535,14 @@ impl Ctx {
             }
         };
         let sink = self.sink.clone();
-        let session = session::start(process, Box::new(move |f| sink(f)), Limits::default());
+        let session = session::start(
+            process,
+            Box::new(move |f| sink(f)),
+            Limits {
+                credit: self.credit.clone(),
+                ..Limits::default()
+            },
+        );
         let epoch = {
             let mut d = lock(&self.data);
             d.epoch += 1;
@@ -601,12 +672,7 @@ impl Ctx {
                         },
                     );
                 }
-                Ok(Inbound::CaptureEnded) => {
-                    let mut d = lock(&self.data);
-                    d.remembered = None;
-                    d.confirmed = None;
-                    d.seq += 1;
-                }
+                Ok(Inbound::CaptureEnded) => capture_ended(&mut lock(&self.data)),
                 Ok(Inbound::Failed(_)) | Err(RecvTimeoutError::Disconnected) => {
                     end_epoch();
                     return Watched::Failed { running_since };
@@ -664,7 +730,7 @@ impl Ctx {
         let req = session.requester();
         let wait = self.timeouts.shutdown;
         thread::spawn(move || {
-            let _ = req.request(request::Body::Shutdown(v1::Shutdown {}), wait);
+            let _ = req.request_final(request::Body::Shutdown(v1::Shutdown {}), wait);
         });
         let deadline = Instant::now() + wait;
         while Instant::now() < deadline {
@@ -779,5 +845,43 @@ impl Helper {
             Err(e) => log::warn!(target: "supervisor", "the {what} request failed: {e}"),
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn configure(device: &str) -> v1::Configure {
+        v1::Configure {
+            source: Some(Source::Live(v1::LiveSource {
+                device: device.into(),
+            })),
+            ..Default::default()
+        }
+    }
+
+    fn data() -> Data {
+        Data::new(SupervisorState::Stopped)
+    }
+
+    #[test]
+    fn capture_ended_clears_an_acknowledged_configure() {
+        let mut d = data();
+        d.remembered = Some(configure("a"));
+        d.confirmed = Some(configure("a"));
+        capture_ended(&mut d);
+        assert!(d.remembered.is_none());
+        assert!(d.confirmed.is_none());
+    }
+
+    #[test]
+    fn capture_ended_keeps_a_configure_still_in_flight() {
+        let mut d = data();
+        d.confirmed = Some(configure("old"));
+        d.remembered = Some(configure("new"));
+        capture_ended(&mut d);
+        assert_eq!(d.remembered, Some(configure("new")));
+        assert!(d.confirmed.is_none());
     }
 }
