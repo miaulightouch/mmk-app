@@ -167,15 +167,18 @@ describe('core store', () => {
     const realNow = Date.now
     const before = performance.now()
     Date.now = () => realNow() - 5000
-    store.setState({
-      kind: 'Restarting',
-      attempt: 2,
-      next_in_ms: 500,
-      last_exit: 1,
-      last_stderr: [],
-      interrupted: false,
-    })
-    Date.now = realNow
+    try {
+      store.setState({
+        kind: 'Restarting',
+        attempt: 2,
+        next_in_ms: 500,
+        last_exit: 1,
+        last_stderr: [],
+        interrupted: false,
+      })
+    } finally {
+      Date.now = realNow
+    }
     expect(store.stateAt).toBeGreaterThanOrEqual(before)
     expect(store.stateAt).toBeLessThan(before + 1000)
   })

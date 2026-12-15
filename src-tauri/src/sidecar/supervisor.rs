@@ -184,6 +184,12 @@ struct Data {
     pending_stop: bool,
     /// Set once `shutdown` starts; requests then fail with `Closed`.
     shutting_down: bool,
+    /// When the current session last answered a `Ping`; the age in a
+    /// snapshot is worked out from it when the snapshot is taken.
+    last_pong: Option<Instant>,
+    /// When the restart after a failure begins; `next_in_ms` in a snapshot
+    /// is the time left until then.
+    restart_at: Option<Instant>,
 }
 
 impl Data {
@@ -201,6 +207,8 @@ impl Data {
             resend_active: false,
             pending_stop: false,
             shutting_down: false,
+            last_pong: None,
+            restart_at: None,
         }
     }
 }
@@ -218,6 +226,29 @@ fn capture_ended(d: &mut Data) {
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The state as it is now: a snapshot stores the moment of an event, so the
+/// pong age and the restart countdown are worked out again at read time.
+fn aged(d: &Data) -> SupervisorState {
+    let mut s = d.state.clone();
+    match &mut s {
+        SupervisorState::Running {
+            pong_age_ms: Some(age),
+            ..
+        } => {
+            if let Some(at) = d.last_pong {
+                *age = at.elapsed().as_millis() as u64;
+            }
+        }
+        SupervisorState::Restarting { next_in_ms, .. } => {
+            if let Some(at) = d.restart_at {
+                *next_in_ms = at.saturating_duration_since(Instant::now()).as_millis() as u64;
+            }
+        }
+        _ => {}
+    }
+    s
 }
 
 fn publish(d: &mut Data, state: SupervisorState) {
@@ -295,14 +326,14 @@ pub fn start_with_credit(
 
 impl Supervisor {
     pub fn state(&self) -> SupervisorState {
-        lock(&self.data).state.clone()
+        aged(&lock(&self.data))
     }
 
     /// A channel that gets the current state at once and every later change.
     pub fn subscribe_state(&self) -> Receiver<SupervisorState> {
         let (tx, rx) = mpsc::channel();
         let mut d = lock(&self.data);
-        let _ = tx.send(d.state.clone());
+        let _ = tx.send(aged(&d));
         d.subscribers.push(tx);
         rx
     }
@@ -492,6 +523,7 @@ impl Ctx {
                     }
                     interrupted |= now;
                     let delay = self.timeouts.backoff.next_delay();
+                    lock(&self.data).restart_at = Some(Instant::now() + delay);
                     set_state(
                         &self.data,
                         SupervisorState::Restarting {
@@ -549,6 +581,7 @@ impl Ctx {
             let mut d = lock(&self.data);
             d.epoch += 1;
             d.discard_base = self.discarded();
+            d.last_pong = None;
             d.resend_active = false;
             d.pending_stop = false;
             // The new core starts idle; the resend confirms a live configure.
@@ -672,6 +705,7 @@ impl Ctx {
                         at.map(|t| t.elapsed().as_secs_f64() * 1000.0)
                     });
                     let mut d = lock(&self.data);
+                    d.last_pong = Some(last_pong);
                     let app_dropped =
                         session.app_dropped() + self.discarded().saturating_sub(d.discard_base);
                     publish(

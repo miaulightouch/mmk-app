@@ -86,15 +86,14 @@ export async function subscribe(
 ): Promise<void> {
   const channel = new Channel<ArrayBuffer | number[]>()
   channel.onmessage = (raw) => {
-    const buf = raw instanceof ArrayBuffer ? raw : bytesOf(raw).buffer
-    const event = new Uint8Array(buf)
+    const event = bytesOf(raw)
     let decoded: Event
     try {
       decoded = fromBinary(EventSchema, event)
     } catch (e) {
       // Still owed back to the credit gate, or it would never open again.
       console.error('undecodable core event', e)
-      onUndecodable(buf.byteLength)
+      onUndecodable(event.byteLength)
       return
     }
     onEvent(decoded, { bytes: event.byteLength })

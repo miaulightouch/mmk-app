@@ -137,13 +137,9 @@ impl LineRing {
     }
 }
 
-struct QueuedEvent {
-    event: Vec<u8>,
-}
-
 #[derive(Default)]
 struct Queue {
-    items: VecDeque<QueuedEvent>,
+    items: VecDeque<Vec<u8>>,
     /// Bytes of `items`; an item leaves the count when the forwarder takes it.
     bytes: usize,
     closed: bool,
@@ -256,7 +252,7 @@ impl Shared {
         let bytes = ev.encode_to_vec();
         let mut q = lock(&self.queue);
         q.bytes += bytes.len();
-        q.items.push_back(QueuedEvent { event: bytes });
+        q.items.push_back(bytes);
         self.queue_cv.notify_one();
     }
 
@@ -323,7 +319,7 @@ fn forward_loop(shared: &Shared, sink: Box<dyn Fn(Forwarded) + Send>) {
                     return;
                 }
                 if let Some(item) = q.items.pop_front() {
-                    q.bytes -= item.event.len();
+                    q.bytes -= item.len();
                     break item;
                 }
                 // Plain end of input: the queue was drained above first.
@@ -336,12 +332,12 @@ fn forward_loop(shared: &Shared, sink: Box<dyn Fn(Forwarded) + Send>) {
         if let Some(credit) = &shared.credit {
             // Waits on this thread only; the reader keeps reading, so pongs
             // are unaffected and the queue above fills and drops facts.
-            credit.acquire(item.event.len(), &shared.discard);
+            credit.acquire(item.len(), &shared.discard);
             if shared.discard.load(Ordering::SeqCst) {
                 return;
             }
         }
-        let fwd = Forwarded { event: item.event };
+        let fwd = Forwarded { event: item };
         if catch_unwind(AssertUnwindSafe(|| sink(fwd))).is_err() {
             log::error!(target: "core", "the event sink panicked; continuing");
         }

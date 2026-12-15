@@ -521,18 +521,69 @@ mod supervisor {
                 }
             )
         });
-        let SupervisorState::Running { pongs: t1, .. } = first else {
+        let SupervisorState::Running {
+            pongs: first_pongs, ..
+        } = first
+        else {
             unreachable!()
         };
         let next = h.wait(ms(3000), |s| {
-            matches!(s, SupervisorState::Running { pongs: t, rtt_ms: Some(_), .. }
-                    if *t > t1)
+            matches!(s, SupervisorState::Running { pongs, rtt_ms: Some(_), .. }
+                    if *pongs > first_pongs)
         });
         let SupervisorState::Running { rtt_ms, status, .. } = next else {
             unreachable!()
         };
         assert!(rtt_ms.is_some());
         assert!(status.is_some());
+    }
+
+    #[test]
+    fn a_state_read_later_reports_the_age_of_the_last_pong() {
+        // Pings are far apart, so after the first pong the age can only grow.
+        let t = Timeouts {
+            ping_every: ms(10_000),
+            pong: ms(5000),
+            ..timeouts(50)
+        };
+        let mut h = Harness::new("normal", t);
+        h.running();
+        h.wait(WAIT, |s| {
+            matches!(
+                s,
+                SupervisorState::Running {
+                    pong_age_ms: Some(_),
+                    ..
+                }
+            )
+        });
+        thread::sleep(ms(600));
+        let SupervisorState::Running {
+            pong_age_ms: Some(age),
+            ..
+        } = h.sup.state()
+        else {
+            panic!("expected a running core with a pong");
+        };
+        assert!(age >= 600, "pong age {age} ms did not grow with the wait");
+    }
+
+    #[test]
+    fn a_restart_countdown_read_later_is_shorter() {
+        let t = Timeouts {
+            backoff: Backoff::new(ms(1500), ms(1500), Duration::from_secs(60)),
+            ..timeouts(50)
+        };
+        let mut h = Harness::new("exit-now", t);
+        h.wait(WAIT, is_restarting);
+        thread::sleep(ms(600));
+        let SupervisorState::Restarting { next_in_ms, .. } = h.sup.state() else {
+            panic!("expected a restart wait");
+        };
+        assert!(
+            next_in_ms <= 1000,
+            "countdown {next_in_ms} ms was not reduced by the wait"
+        );
     }
 
     #[test]
