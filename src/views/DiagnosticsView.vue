@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useCoreStore, type PaceName, type RegionName } from '../stores/core'
+import { realDeps, runLevel, type Level, type LevelResult } from '../core/stress'
 import { CaptureState, DiagnosticKind, VersionFailure, VersionState } from '../proto/gen/mmk_pb'
 
 const core = useCoreStore()
@@ -10,11 +11,43 @@ const path = ref('')
 const pace = ref<PaceName>('FAST')
 let tick: ReturnType<typeof setInterval> | undefined
 
+// Stress test panel (development builds only). The list of recent facts is the
+// screen load the test measures.
+const SHOWN_FACTS = 200
+const dev = import.meta.env.DEV
+const level = ref<Level>({ factsPerSec: 1000, factBytes: 128, seconds: 5 })
+const recent = shallowRef<bigint[]>([])
+const factCount = ref(0)
+const running = ref(false)
+const stressResult = shallowRef<LevelResult | null>(null)
+const stressError = ref('')
+let offFacts: (() => void) | undefined
+
+async function runStress() {
+  running.value = true
+  stressError.value = ''
+  stressResult.value = null
+  try {
+    stressResult.value = await runLevel({ ...level.value }, realDeps(core))
+  } catch (e) {
+    stressError.value = String(e)
+  } finally {
+    running.value = false
+  }
+}
+
 onMounted(() => {
   tick = setInterval(() => (now.value = Date.now()), 250)
+  if (dev) {
+    offFacts = core.onFacts((o) => {
+      factCount.value += o.seqs.length
+      recent.value = [...o.seqs.slice(-SHOWN_FACTS), ...recent.value].slice(0, SHOWN_FACTS)
+    })
+  }
 })
 onUnmounted(() => {
   clearInterval(tick)
+  offFacts?.()
 })
 
 function restartIn(nextInMs: number) {
@@ -147,6 +180,26 @@ function pongAge(ms: number | null) {
           播放錄檔
         </button>
       </div>
+    </section>
+
+    <section v-if="dev" class="space-y-2">
+      <h2 class="font-bold">壓力測試（開發用）</h2>
+      <div class="flex items-center gap-2">
+        <label>每秒事實 <input v-model.number="level.factsPerSec" type="number" class="w-24 border px-1" /></label>
+        <label>每筆位元組 <input v-model.number="level.factBytes" type="number" class="w-20 border px-1" /></label>
+        <label>秒數 <input v-model.number="level.seconds" type="number" class="w-16 border px-1" /></label>
+        <button type="button" :disabled="running" @click="runStress()">
+          {{ running ? '執行中...' : '開始' }}
+        </button>
+      </div>
+      <p v-if="stressError" class="text-red-600">{{ stressError }}</p>
+      <pre v-if="stressResult" class="max-h-48 overflow-auto bg-gray-100 p-2">{{
+        JSON.stringify(stressResult, null, 2)
+      }}</pre>
+      <p>畫面上的事實：{{ factCount }}（最近 {{ SHOWN_FACTS }} 筆）</p>
+      <ul class="max-h-48 overflow-auto">
+        <li v-for="seq in recent" :key="String(seq)">#{{ seq }}</li>
+      </ul>
     </section>
   </main>
 </template>

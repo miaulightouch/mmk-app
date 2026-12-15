@@ -4,12 +4,14 @@
 //! the request round trip, the subscriber slot) lives in plain functions so
 //! it can be tested directly.
 
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mmk_proto::v1::{self, response};
 use prost::Message;
+use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -205,6 +207,73 @@ pub fn core_data_dir(app: AppHandle) -> Result<String, String> {
     Ok(dir.to_string_lossy().into_owned())
 }
 
+/// One step of an automatic stress run.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StressLevel {
+    pub facts_per_sec: u32,
+    pub fact_bytes: u32,
+    pub seconds: u32,
+}
+
+/// The levels of an automatic stress run.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct StressConfig {
+    pub levels: Vec<StressLevel>,
+}
+
+/// The folder named by `MMK_STRESS`, if the app was started for a stress run.
+pub struct StressDir(pub Option<PathBuf>);
+
+const LEVELS_FILE: &str = "levels.json";
+const RESULT_FILE: &str = "result.json";
+
+/// Reads `levels.json` from the stress folder.
+pub fn read_stress_levels(dir: &Path) -> Result<StressConfig, String> {
+    let text = std::fs::read_to_string(dir.join(LEVELS_FILE))
+        .map_err(|_| "cannot read the levels file".to_string())?;
+    let levels: Vec<StressLevel> =
+        serde_json::from_str(&text).map_err(|_| "the levels file is not valid".to_string())?;
+    Ok(StressConfig { levels })
+}
+
+/// Writes `result.json` in one step, so a reader never sees half of it.
+pub fn write_stress_result(dir: &Path, result: &str) -> std::io::Result<()> {
+    let tmp = dir.join(format!("{RESULT_FILE}.tmp"));
+    std::fs::write(&tmp, result)?;
+    std::fs::rename(&tmp, dir.join(RESULT_FILE))
+}
+
+/// The stress levels, or nothing if the app was not started for a stress run
+/// or the levels file cannot be used.
+#[tauri::command]
+pub fn stress_config(dir: State<'_, StressDir>) -> Option<StressConfig> {
+    let dir = dir.0.as_deref()?;
+    match read_stress_levels(dir) {
+        Ok(c) => Some(c),
+        Err(e) => {
+            log::error!(target: "stress", "{e}");
+            None
+        }
+    }
+}
+
+/// Stores the result of a stress run and ends the app.
+#[tauri::command]
+pub fn stress_finish(
+    result: String,
+    dir: State<'_, StressDir>,
+    app: AppHandle,
+) -> Result<(), String> {
+    let dir = dir
+        .0
+        .as_deref()
+        .ok_or_else(|| "no stress run".to_string())?;
+    write_stress_result(dir, &result).map_err(|_| "cannot write the result".to_string())?;
+    app.exit(0);
+    Ok(())
+}
+
 /// Forwards supervisor state changes to the front end as `core://state`.
 pub fn spawn_state_emitter(app: AppHandle, states: std::sync::mpsc::Receiver<SupervisorState>) {
     std::thread::spawn(move || {
@@ -317,6 +386,47 @@ mod tests {
         }));
         s.deliver(vec![3]);
         assert_eq!(calls.load(Ordering::SeqCst), 11);
+    }
+
+    #[test]
+    fn stress_levels_are_read_with_camel_case_names() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("levels.json"),
+            r#"[{"factsPerSec":1000,"factBytes":128,"seconds":3}]"#,
+        )
+        .unwrap();
+        let c = read_stress_levels(dir.path()).unwrap();
+        assert_eq!(
+            c.levels,
+            vec![StressLevel {
+                facts_per_sec: 1000,
+                fact_bytes: 128,
+                seconds: 3
+            }]
+        );
+        assert_eq!(
+            serde_json::to_string(&c).unwrap(),
+            r#"{"levels":[{"factsPerSec":1000,"factBytes":128,"seconds":3}]}"#
+        );
+    }
+
+    #[test]
+    fn stress_levels_that_cannot_be_used_are_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(read_stress_levels(dir.path()).is_err());
+        std::fs::write(dir.path().join("levels.json"), "[{\"factsPerSec\":-1}]").unwrap();
+        assert!(read_stress_levels(dir.path()).is_err());
+    }
+
+    #[test]
+    fn the_stress_result_is_written_whole_and_replaces_an_old_one() {
+        let dir = tempfile::tempdir().unwrap();
+        write_stress_result(dir.path(), "{\"a\":1}").unwrap();
+        write_stress_result(dir.path(), "{\"a\":2}").unwrap();
+        let text = std::fs::read_to_string(dir.path().join("result.json")).unwrap();
+        assert_eq!(text, "{\"a\":2}");
+        assert!(!dir.path().join("result.json.tmp").exists());
     }
 
     fn facts_payload(n: usize) -> Vec<u8> {

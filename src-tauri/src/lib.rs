@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use tauri::{Manager, RunEvent};
 
-use sidecar::commands::{self, Subscriber, SupervisorSlot};
+use sidecar::commands::{self, StressDir, Subscriber, SupervisorSlot};
 use sidecar::credit::{CREDIT_BYTES, Credit};
 use sidecar::supervisor::{self, Timeouts};
 
@@ -23,6 +23,8 @@ pub fn run() {
             commands::core_unsubscribe,
             commands::core_request,
             commands::core_data_dir,
+            commands::stress_config,
+            commands::stress_finish,
         ])
         .setup(|app| {
             let credit = Arc::new(Credit::new(CREDIT_BYTES));
@@ -47,6 +49,11 @@ pub fn run() {
             commands::spawn_state_emitter(app.handle().clone(), sup.subscribe_state());
             let slot: SupervisorSlot = Mutex::new(Some(sup));
             app.manage(slot);
+            // The stress run is a development tool: release builds ignore it.
+            let stress = std::env::var_os("MMK_STRESS")
+                .filter(|_| cfg!(debug_assertions))
+                .map(std::path::PathBuf::from);
+            app.manage(StressDir(stress));
             app.manage(credit);
             app.manage(subscriber);
             Ok(())

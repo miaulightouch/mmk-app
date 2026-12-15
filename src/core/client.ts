@@ -136,3 +136,15 @@ export function ack(bytes: number): Promise<void> {
 export function dataDir(): Promise<string> {
   return invoke<string>('core_data_dir')
 }
+
+/** The levels of an automatic stress run, if the app was started for one. */
+export function stressConfig(): Promise<{
+  levels: { factsPerSec: number; factBytes: number; seconds: number }[]
+} | null> {
+  return invoke('stress_config')
+}
+
+/** Hands the result of an automatic stress run over; the app then exits. */
+export function stressFinish(result: string): Promise<void> {
+  return invoke('stress_finish', { result })
+}

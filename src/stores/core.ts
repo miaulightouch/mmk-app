@@ -4,11 +4,13 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import * as client from '../core/client'
 import type { EventMeta, SupervisorState } from '../core/client'
 import { FrameQueue, onEachFrame } from '../core/frames'
+import type { FactObservation, Level } from '../core/stress'
 import {
   ConfigureSchema,
   type Diagnostic,
   ErrorCode,
   type Event,
+  type Fact,
   type Hello,
   Pace,
   Region,
@@ -19,12 +21,17 @@ import {
 export interface Applied {
   event: Event
   meta: EventMeta
+  /** When the message reached the page (ms since the epoch), if stamped. */
+  arrivedMs?: number
 }
 
 export type RegionName = 'TW' | 'JP'
 export type PaceName = 'FAST' | 'REALTIME'
 
 const MAX_DIAGNOSTICS = 100
+
+/** The front end's clock in ms since the epoch, comparable to core timestamps. */
+const wallMs = () => performance.timeOrigin + performance.now()
 const REGION_KEY = 'mmk.region'
 
 function storedRegion(): RegionName {
@@ -51,6 +58,7 @@ export const useCoreStore = defineStore('core', () => {
   const status = computed(() => (state.value?.kind === 'Running' ? state.value.status : null))
   const appDropped = computed(() => (state.value?.kind === 'Running' ? state.value.app_dropped : 0))
 
+  const factTaps = new Set<(o: FactObservation) => void>()
   let windowEvents = 0
   let windowBytes = 0
 
@@ -70,9 +78,31 @@ export const useCoreStore = defineStore('core', () => {
     stateAt.value = Date.now()
   }
 
+  /** Calls cb for every applied fact batch; returns the unsubscribe. */
+  function onFacts(cb: (o: FactObservation) => void): () => void {
+    factTaps.add(cb)
+    return () => void factTaps.delete(cb)
+  }
+
+  function observe(facts: Fact[], meta: EventMeta, sentUnixNs: bigint, arrivedMs: number, appliedMs: number) {
+    const seqs: bigint[] = []
+    for (const f of facts) if (f.body.case === 'synthetic') seqs.push(f.body.value.seq)
+    const o: FactObservation = {
+      seqs,
+      sentUnixNs,
+      receivedUnixNs: meta.receivedUnixNs,
+      forwardedUnixNs: meta.forwardedUnixNs,
+      bytes: meta.bytes,
+      arrivedMs,
+      appliedMs,
+    }
+    for (const cb of factTaps) cb(o)
+  }
+
   function applyEvents(items: Applied[]) {
     const fresh: Diagnostic[] = []
-    for (const { event, meta } of items) {
+    const appliedMs = factTaps.size > 0 ? wallMs() : 0
+    for (const { event, meta, arrivedMs } of items) {
       windowEvents += 1
       windowBytes += meta.bytes
       const body = event.body
@@ -94,6 +124,9 @@ export const useCoreStore = defineStore('core', () => {
           break
         case 'facts':
           factsReceived.value += body.value.facts.length
+          if (factTaps.size > 0) {
+            observe(body.value.facts, meta, body.value.sentUnixNs, arrivedMs ?? appliedMs, appliedMs)
+          }
           break
       }
     }
@@ -137,6 +170,11 @@ export const useCoreStore = defineStore('core', () => {
     return configure({ case: 'recording', value: { path, pace: Pace[pace] } })
   }
 
+  /** Starts the synthetic source; only for the stress test. */
+  function startSynthetic(level: Level) {
+    return configure({ case: 'synthetic', value: level })
+  }
+
   function stop() {
     return send({ case: 'stop', value: create(StopSchema) })
   }
@@ -161,6 +199,7 @@ export const useCoreStore = defineStore('core', () => {
     // message path instead, once per microtask.
     let flushScheduled = false
     const enqueue = (item: Applied) => {
+      item.arrivedMs = wallMs()
       queue.push(item)
       if (document.hidden && !flushScheduled) {
         flushScheduled = true
@@ -249,6 +288,8 @@ export const useCoreStore = defineStore('core', () => {
     applyAndAck,
     startLive,
     startRecording,
+    startSynthetic,
+    onFacts,
     stop,
     init,
     dispose,
