@@ -9,7 +9,6 @@ import {
   type StressDeps,
 } from '../stress'
 
-const NS = 1_000_000n
 const BATCH = 10
 const TOTAL = 1000
 
@@ -24,9 +23,6 @@ interface Script {
   interruptAfter?: number
   /** Never report the end. */
   noEnd?: boolean
-  /** The system clock stepped by this many ms while these batches were in flight;
-   * the app flags them and their pipe stamps are wrong by the step. */
-  step?: { ms: number; fromBatch: number; toBatch: number }
 }
 
 /** Deps that replay a scripted event stream against a fake clock. */
@@ -43,10 +39,7 @@ function fakeDeps(script: Script) {
 
   const deps: StressDeps = {
     perfMs: () => now,
-    calibrate: async () => {
-      calls.push('calibrate')
-    },
-    counters: () => counters.shift() ?? { appDropped: 0, coreFactsDropped: 0, clockSteps: 0 },
+    counters: () => counters.shift() ?? { appDropped: 0, coreFactsDropped: 0 },
     onFacts: (cb) => {
       factCbs.push(cb)
       return () => factCbs.splice(factCbs.indexOf(cb), 1)
@@ -75,23 +68,14 @@ function fakeDeps(script: Script) {
         ;[order[a], order[b]] = [order[b]!, order[a]!]
       }
       if (script.interruptAfter !== undefined) order = order.slice(0, script.interruptAfter)
-      // One batch per 10 ms of fake time; each takes 2 ms on the pipe, 1 ms
-      // to cross the bridge and 4 ms to reach a frame.
+      // One batch per 10 ms of fake time; each takes 4 ms to reach a frame.
       for (const [pos, idx] of order.entries()) {
         now += 10
         if (idx === script.drop) continue
-        const hit = script.step && idx >= script.step.fromBatch && idx < script.step.toBatch
-        // A batch caught by the step carries a send time on the other timeline.
-        const sentMs = BigInt(now) - (hit ? BigInt(script.step!.ms) : 0n)
         factCbs.forEach((cb) =>
           cb({
             seqs: Array.from({ length: BATCH }, (_, k) => BigInt(idx * BATCH + k)),
-            sentUnixNs: sentMs * NS,
-            receivedUnixNs: (BigInt(now) + 2n) * NS,
-            forwardedMonoNs: BigInt(now + 3) * NS,
-            clockSuspect: hit === true,
             bytes: 100,
-            arrivedMonoNs: BigInt(now + 4) * NS,
             arrivedPerfMs: now + 4,
             appliedPerfMs: now + 8,
           }),
@@ -131,9 +115,6 @@ describe('runLevel', () => {
     expect(r.interrupted).toBe(false)
     expect(r.factsReceived).toBe(r.factsExpected)
     expect(r.factsExpected).toBe(TOTAL)
-    expect(r.clockStepsSeen).toBe(0)
-    expect(r.samplesExcluded).toBe(0)
-    expect(r.negativeSamples).toBe(0)
   })
 
   it('counts a batch that arrives late as out of order and not missing', async () => {
@@ -146,8 +127,8 @@ describe('runLevel', () => {
   it('reports the app and core drops that happened during the level', async () => {
     const { deps } = fakeDeps({
       counters: [
-        { appDropped: 4, coreFactsDropped: 100, clockSteps: 0 },
-        { appDropped: 11, coreFactsDropped: 130, clockSteps: 0 },
+        { appDropped: 4, coreFactsDropped: 100 },
+        { appDropped: 11, coreFactsDropped: 130 },
       ],
     })
     const r = await runLevel(level, deps, opts)
@@ -156,12 +137,10 @@ describe('runLevel', () => {
     expect(r.interrupted).toBe(false)
   })
 
-  it('measures each stage of the path per batch', async () => {
+  it('measures the paint time and the pong round trip', async () => {
     const { deps } = fakeDeps({ pongs: [1.5, 2.5, 9] })
     const r = await runLevel(level, deps, opts)
-    expect(r.pipeMs).toMatchObject({ p50: 2, max: 2, n: TOTAL / BATCH })
-    expect(r.tauriMs).toMatchObject({ p50: 1, max: 1 })
-    expect(r.paintMs).toMatchObject({ p50: 4, max: 4 })
+    expect(r.paintMs).toMatchObject({ p50: 4, max: 4, n: TOTAL / BATCH })
     expect(r.pongRttMs).toMatchObject({ n: 3, p50: 2.5, max: 9 })
   })
 
@@ -181,8 +160,8 @@ describe('runLevel', () => {
     // The restarted session counts from zero again.
     deps.counters = (() => {
       const seen = [
-        { appDropped: 9, coreFactsDropped: 50, clockSteps: 0 },
-        { appDropped: 1, coreFactsDropped: 0, clockSteps: 0 },
+        { appDropped: 9, coreFactsDropped: 50 },
+        { appDropped: 1, coreFactsDropped: 0 },
       ]
       return () => seen.shift()!
     })()
@@ -194,7 +173,7 @@ describe('runLevel', () => {
     expect(r.ended).toBe(false)
     expect(r.factsReceived).toBe(30 * BATCH)
     expect(r.factsReceived).toBeLessThan(r.factsExpected)
-    expect(calls).toEqual(['calibrate', 'start', 'stop'])
+    expect(calls).toEqual(['start', 'stop'])
     // The lower end counters are reported, not clamped to nothing.
     expect(r.appDropped).toBe(1)
   })
@@ -202,8 +181,8 @@ describe('runLevel', () => {
   it('flags a counter that went backwards even if no state change was seen', async () => {
     const { deps } = fakeDeps({
       counters: [
-        { appDropped: 5, coreFactsDropped: 0, clockSteps: 0 },
-        { appDropped: 2, coreFactsDropped: 0, clockSteps: 0 },
+        { appDropped: 5, coreFactsDropped: 0 },
+        { appDropped: 2, coreFactsDropped: 0 },
       ],
     })
     const r = await runLevel(level, deps, opts)
@@ -214,52 +193,11 @@ describe('runLevel', () => {
   it('reports a level that times out as not ended and stops the source', async () => {
     const { deps, calls } = fakeDeps({ noEnd: true })
     const r = await runLevel({ ...level, seconds: 0 }, deps, opts)
-    expect(calls).toEqual(['calibrate', 'start', 'stop'])
+    expect(calls).toEqual(['start', 'stop'])
     expect(r.ended).toBe(false)
     expect(r.interrupted).toBe(false)
   })
 
-  for (const [name, stepMs] of [
-    ['backward', -5000],
-    ['forward', 5000],
-  ] as const) {
-    it(`leaves out the samples a ${name} 5000 ms clock step straddles and keeps the rest`, async () => {
-      const { deps } = fakeDeps({
-        step: { ms: stepMs, fromBatch: 40, toBatch: 43 },
-        counters: [
-          { appDropped: 0, coreFactsDropped: 0, clockSteps: 0 },
-          { appDropped: 0, coreFactsDropped: 0, clockSteps: 1 },
-        ],
-      })
-      const r = await runLevel(level, deps, opts)
-      expect(r.clockStepsSeen).toBe(1)
-      expect(r.samplesExcluded).toBe(3)
-      // Every other pipe sample is exactly the real 2 ms; nothing was clamped.
-      expect(r.pipeMs).toMatchObject({ p50: 2, p99: 2, max: 2, n: TOTAL / BATCH - 3 })
-      expect(r.negativeSamples).toBe(0)
-      // The bridge and the page are on monotonic clocks: all samples stay.
-      expect(r.tauriMs).toMatchObject({ p50: 1, max: 1, n: TOTAL / BATCH })
-      expect(r.paintMs).toMatchObject({ p50: 4, max: 4, n: TOTAL / BATCH })
-      // The facts themselves still count.
-      expect(r.factsReceived).toBe(TOTAL)
-      expect(r.interrupted).toBe(false)
-    })
-  }
-
-  it('recalibrates the clocks before it starts', async () => {
-    const { deps, calls } = fakeDeps({})
-    await runLevel(level, deps, opts)
-    expect(calls).toEqual(['calibrate', 'start'])
-  })
-
-  it('counts a negative sample instead of hiding it', async () => {
-    const { deps } = fakeDeps({})
-    const real = deps.onFacts
-    deps.onFacts = (cb) => real((o) => cb({ ...o, arrivedMonoNs: o.forwardedMonoNs - 1_000_000n }))
-    const r = await runLevel(level, deps, opts)
-    expect(r.negativeSamples).toBe(TOTAL / BATCH)
-    expect(r.tauriMs.max).toBe(-1)
-  })
   it('is busy while it runs and free afterwards', async () => {
     const { deps } = fakeDeps({})
     expect(stressBusy.value).toBe(false)

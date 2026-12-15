@@ -15,9 +15,8 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use super::clock::mono_ns;
 use super::credit::Credit;
-use super::session::{Forwarded, RequestError};
+use super::session::RequestError;
 use super::supervisor::{Supervisor, SupervisorState};
 
 /// How long `core_request` waits for the core's answer.
@@ -34,29 +33,6 @@ pub type SupervisorSlot = Mutex<Option<Arc<Supervisor>>>;
 /// The current supervisor, if it has not been taken for shutdown.
 fn current(slot: &SupervisorSlot) -> Option<Arc<Supervisor>> {
     slot.lock().unwrap_or_else(|e| e.into_inner()).clone()
-}
-
-/// Bytes before the event in a channel payload.
-pub const HEADER_BYTES: usize = 24;
-
-/// Flag in the header: the system clock stepped around this event.
-const FLAG_CLOCK_SUSPECT: u64 = 1;
-
-/// Payload of one forwarded event: `received_unix_ns` (i64 LE, system
-/// clock), `forwarded_mono_ns` (i64 LE, the app clock of `app_clock`), flags
-/// (u64 LE), then the encoded event bytes.
-pub fn channel_payload(f: &Forwarded) -> Vec<u8> {
-    let mut out = Vec::with_capacity(HEADER_BYTES + f.event.len());
-    out.extend_from_slice(&f.received_unix_ns.to_le_bytes());
-    out.extend_from_slice(&f.forwarded_mono_ns.to_le_bytes());
-    let flags = if f.clock_suspect {
-        FLAG_CLOCK_SUSPECT
-    } else {
-        0
-    };
-    out.extend_from_slice(&flags.to_le_bytes());
-    out.extend_from_slice(&f.event);
-    out
 }
 
 /// Decodes an encoded `Request`, asks the core through `ask` and encodes the
@@ -76,13 +52,10 @@ pub fn round_trip(
     Ok(resp.encode_to_vec())
 }
 
-/// Facts carried by a channel payload (header, then an encoded event); 0 for
-/// any event that is not a fact batch.
+/// Facts carried by a channel payload (an encoded event); 0 for any event
+/// that is not a fact batch.
 fn facts_in(payload: &[u8]) -> u64 {
-    let Some(event) = payload.get(HEADER_BYTES..) else {
-        return 0;
-    };
-    match v1::Event::decode(event) {
+    match v1::Event::decode(payload) {
         Ok(v1::Event {
             body: Some(v1::event::Body::Facts(batch)),
         }) => batch.facts.len() as u64,
@@ -210,13 +183,6 @@ pub async fn core_request(
     .map_err(|_| "request failed".to_string())?
 }
 
-/// The app's monotonic clock in nanoseconds, as a decimal string. The page
-/// reads it to line its own clock up with the `forwarded_mono_ns` stamps.
-#[tauri::command]
-pub fn app_clock() -> String {
-    mono_ns().to_string()
-}
-
 #[tauri::command]
 pub fn core_data_dir(app: AppHandle) -> Result<String, String> {
     let dir = app
@@ -327,44 +293,6 @@ pub fn spawn_state_emitter(app: AppHandle, states: std::sync::mpsc::Receiver<Sup
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
-
-    #[test]
-    fn payload_is_two_le_timestamps_flags_then_the_event() {
-        let f = Forwarded {
-            received_unix_ns: 0x0102_0304_0506_0708,
-            forwarded_mono_ns: -2,
-            clock_suspect: true,
-            event: vec![9, 8, 7],
-        };
-        let p = channel_payload(&f);
-        assert_eq!(p.len(), 27);
-        assert_eq!(p[..8], [8, 7, 6, 5, 4, 3, 2, 1]);
-        assert_eq!(p[8..16], (-2i64).to_le_bytes());
-        assert_eq!(p[16..24], 1u64.to_le_bytes());
-        assert_eq!(p[24..], [9, 8, 7]);
-    }
-
-    #[test]
-    fn an_event_without_a_clock_step_has_no_flag() {
-        let f = Forwarded {
-            received_unix_ns: 1,
-            forwarded_mono_ns: 2,
-            clock_suspect: false,
-            event: vec![],
-        };
-        assert_eq!(channel_payload(&f)[16..24], 0u64.to_le_bytes());
-    }
-
-    #[test]
-    fn payload_of_an_empty_event_is_just_the_header() {
-        let f = Forwarded {
-            received_unix_ns: 1,
-            forwarded_mono_ns: 2,
-            clock_suspect: false,
-            event: vec![],
-        };
-        assert_eq!(channel_payload(&f).len(), HEADER_BYTES);
-    }
 
     #[test]
     fn round_trip_passes_the_body_and_encodes_the_response() {
@@ -502,12 +430,7 @@ mod tests {
                 facts: vec![fact; n],
             })),
         };
-        channel_payload(&Forwarded {
-            received_unix_ns: 0,
-            forwarded_mono_ns: 0,
-            clock_suspect: false,
-            event: ev.encode_to_vec(),
-        })
+        ev.encode_to_vec()
     }
 
     #[test]
@@ -520,12 +443,7 @@ mod tests {
         let hello = v1::Event {
             body: Some(v1::event::Body::CaptureEnded(v1::CaptureEnded {})),
         };
-        s.deliver(channel_payload(&Forwarded {
-            received_unix_ns: 0,
-            forwarded_mono_ns: 0,
-            clock_suspect: false,
-            event: hello.encode_to_vec(),
-        }));
+        s.deliver(hello.encode_to_vec());
         assert_eq!(credit.discarded_facts(), 7);
         s.set(Box::new(|_| true));
         s.deliver(facts_payload(5));

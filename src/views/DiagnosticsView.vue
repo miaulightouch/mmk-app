@@ -70,10 +70,13 @@ function restartIn(nextInMs: number) {
   return (left / 1000).toFixed(1)
 }
 
-// The age at publication comes from the app's own monotonic clock; the time
-// since then is on the page clock. No system time is subtracted from anything.
+// The age at publication is measured in the app; the time since then is on
+// the page clock (performance.now()).
 function pongAge(ageMs: number | null) {
-  return ageMs === null ? '-' : `${((ageMs + now.value - core.stateAt) / 1000).toFixed(1)} s`
+  if (ageMs === null) return '-'
+  // The tick can lag the state's arrival, so never show a negative age.
+  const since = Math.max(0, now.value - core.stateAt)
+  return `${((ageMs + since) / 1000).toFixed(1)} s`
 }
 </script>
 

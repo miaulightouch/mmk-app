@@ -2,7 +2,6 @@ import { create, type MessageInitShape } from '@bufbuild/protobuf'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import * as client from '../core/client'
-import { clock } from '../core/clock'
 import type { EventMeta, SupervisorState } from '../core/client'
 import { FrameQueue, onEachFrame } from '../core/frames'
 import type { FactObservation, Level } from '../core/stress'
@@ -11,7 +10,6 @@ import {
   type Diagnostic,
   ErrorCode,
   type Event,
-  type Fact,
   type Hello,
   Pace,
   Region,
@@ -22,8 +20,8 @@ import {
 export interface Applied {
   event: Event
   meta: EventMeta
-  /** When the message reached the page: page clock (ms) and the app's clock (ns). */
-  arrived?: { perfMs: number; monoNs: bigint }
+  /** When the message reached the page (performance.now() ms), if stamped. */
+  arrivedPerfMs?: number
 }
 
 export type RegionName = 'TW' | 'JP'
@@ -31,14 +29,9 @@ export type PaceName = 'FAST' | 'REALTIME'
 
 const MAX_DIAGNOSTICS = 100
 
-// Durations are measured on performance.now() and on the app's monotonic clock
-// (lined up with it by `clock`). Neither moves when the system clock is set, so
-// a clock step cannot leave a stuck offset in anything shown. Date.now() is for
-// a time of day only.
+// Durations are measured on performance.now(), which a change of the system clock
+// cannot move. Date.now() is for a time of day only.
 const perfMs = () => performance.now()
-
-/** How often the page clock is lined up with the app's again (ms). */
-const RECALIBRATE_MS = 10_000
 
 const REGION_KEY = 'mmk.region'
 
@@ -48,11 +41,9 @@ function storedRegion(): RegionName {
 
 export const useCoreStore = defineStore('core', () => {
   const state = shallowRef<SupervisorState | null>(null)
-  // When the current state arrived (ms since the epoch), for the restart countdown.
+  // When the current state arrived, on the page clock (performance.now() ms), for
+  // the restart countdown.
   const stateAt = ref(0)
-  // Steps of the system clock seen by the current session; a change means the
-  // calibration may be off.
-  let clockSteps = -1
   const undecodable = ref(0)
   const hello = shallowRef<Hello | null>(null)
   const version = shallowRef<VersionStatus | null>(null)
@@ -82,54 +73,23 @@ export const useCoreStore = defineStore('core', () => {
     coreResets.value = 0
   }
 
-  function recalibrate() {
-    clock.calibrate().catch((e) => console.error('clock calibration failed', e))
-  }
-
   function setState(next: SupervisorState) {
     // A restarted core's earlier events may be lost, so its views start over.
     if (next.kind === 'Restarting' && state.value?.kind !== 'Restarting') resetSession()
     state.value = next
     stateAt.value = perfMs()
-    if (next.kind === 'Running' && next.clock_steps !== clockSteps) {
-      clockSteps = next.clock_steps
-      recalibrate()
-    }
   }
 
-  /** Calls cb for every applied fact batch; returns the unsubscribe. */
+  /** Calls `cb` for every applied fact batch; returns the unsubscribe. */
   function onFacts(cb: (o: FactObservation) => void): () => void {
     factTaps.add(cb)
     return () => void factTaps.delete(cb)
   }
 
-  function observe(
-    facts: Fact[],
-    meta: EventMeta,
-    sentUnixNs: bigint,
-    arrived: { perfMs: number; monoNs: bigint },
-    appliedPerfMs: number,
-  ) {
-    const seqs: bigint[] = []
-    for (const f of facts) if (f.body.case === 'synthetic') seqs.push(f.body.value.seq)
-    const o: FactObservation = {
-      seqs,
-      sentUnixNs,
-      receivedUnixNs: meta.receivedUnixNs,
-      forwardedMonoNs: meta.forwardedMonoNs,
-      clockSuspect: meta.clockSuspect,
-      bytes: meta.bytes,
-      arrivedMonoNs: arrived.monoNs,
-      arrivedPerfMs: arrived.perfMs,
-      appliedPerfMs,
-    }
-    for (const cb of factTaps) cb(o)
-  }
-
   function applyEvents(items: Applied[]) {
     const fresh: Diagnostic[] = []
     const appliedPerfMs = factTaps.size > 0 ? perfMs() : 0
-    for (const { event, meta, arrived } of items) {
+    for (const { event, meta, arrivedPerfMs } of items) {
       windowEvents += 1
       windowBytes += meta.bytes
       const body = event.body
@@ -152,13 +112,17 @@ export const useCoreStore = defineStore('core', () => {
         case 'facts':
           factsReceived.value += body.value.facts.length
           if (factTaps.size > 0) {
-            observe(
-              body.value.facts,
-              meta,
-              body.value.sentUnixNs,
-              arrived ?? { perfMs: appliedPerfMs, monoNs: clock.appMonoNowNs() },
+            const seqs: bigint[] = []
+            for (const f of body.value.facts) {
+              if (f.body.case === 'synthetic') seqs.push(f.body.value.seq)
+            }
+            const o: FactObservation = {
+              seqs,
+              bytes: meta.bytes,
+              arrivedPerfMs: arrivedPerfMs ?? appliedPerfMs,
               appliedPerfMs,
-            )
+            }
+            for (const cb of factTaps) cb(o)
           }
           break
       }
@@ -232,7 +196,7 @@ export const useCoreStore = defineStore('core', () => {
     // message path instead, once per microtask.
     let flushScheduled = false
     const enqueue = (item: Applied) => {
-      item.arrived = { perfMs: perfMs(), monoNs: clock.appMonoNowNs() }
+      item.arrivedPerfMs = perfMs()
       queue.push(item)
       if (document.hidden && !flushScheduled) {
         flushScheduled = true
@@ -245,8 +209,6 @@ export const useCoreStore = defineStore('core', () => {
     const onVisibility = () => flush()
     document.addEventListener('visibilitychange', onVisibility)
     const stopFrames = onEachFrame(queue, applyAndAck)
-    recalibrate()
-    const calibrating = setInterval(recalibrate, RECALIBRATE_MS)
     const timer = setInterval(() => {
       eventsPerSec.value = windowEvents
       bytesPerSec.value = windowBytes
@@ -257,7 +219,6 @@ export const useCoreStore = defineStore('core', () => {
     teardown = () => {
       stopFrames()
       clearInterval(timer)
-      clearInterval(calibrating)
       document.removeEventListener('visibilitychange', onVisibility)
       unlisten?.()
       unlisten = null
@@ -323,7 +284,6 @@ export const useCoreStore = defineStore('core', () => {
     applyEvents,
     applyAndAck,
     startLive,
-    recalibrate,
     startRecording,
     startSynthetic,
     onFacts,

@@ -27,13 +27,12 @@ import { request, subscribe } from '../client'
 beforeEach(() => tauri.invoke.mockReset())
 
 describe('client', () => {
-  it('reports the event size without the 24-byte header', async () => {
+  it('reports the encoded event size', async () => {
     tauri.invoke.mockResolvedValue(undefined)
-    const seen: { bytes: number; received: bigint; core: string }[] = []
+    const seen: { bytes: number; core: string }[] = []
     await subscribe((e, meta) => {
       seen.push({
         bytes: meta.bytes,
-        received: meta.receivedUnixNs,
         core: e.body.case === 'hello' ? e.body.value.coreVersion : '',
       })
     })
@@ -47,11 +46,8 @@ describe('client', () => {
         body: { case: 'hello', value: create(HelloSchema, { coreVersion: 'v' }) },
       }),
     )
-    const payload = new Uint8Array(24 + event.length)
-    new DataView(payload.buffer).setBigInt64(0, 5n, true)
-    payload.set(event, 24)
-    channel.onmessage(payload.buffer)
-    expect(seen).toEqual([{ bytes: event.length, received: 5n, core: 'v' }])
+    channel.onmessage(event.slice().buffer)
+    expect(seen).toEqual([{ bytes: event.length, core: 'v' }])
   })
 
   it('round-trips a request', async () => {
@@ -68,7 +64,7 @@ describe('client', () => {
     expect(sent.body.case).toBe('stop')
   })
 
-  it('routes a payload shorter than the header through the undecodable path', async () => {
+  it('routes a payload that does not decode through the undecodable path', async () => {
     tauri.invoke.mockResolvedValue(undefined)
     const bad = vi.fn<(bytes: number) => void>()
     const good = vi.fn<() => void>()
@@ -79,7 +75,7 @@ describe('client', () => {
     >
     expect(() => channel.onmessage(new ArrayBuffer(5))).not.toThrow()
     expect(good).not.toHaveBeenCalled()
-    expect(bad).toHaveBeenCalledWith(0)
+    expect(bad).toHaveBeenCalledWith(5)
     expect(log).toHaveBeenCalled()
     log.mockRestore()
   })
@@ -93,9 +89,7 @@ describe('client', () => {
     const channel = tauri.invoke.mock.calls[0]![1]!.channel as InstanceType<
       typeof tauri.FakeChannel<ArrayBuffer>
     >
-    const payload = new Uint8Array(24 + 3)
-    payload.set([0xff, 0xff, 0xff], 24)
-    channel.onmessage(payload.buffer)
+    channel.onmessage(new Uint8Array([0xff, 0xff, 0xff]).buffer)
     expect(good).not.toHaveBeenCalled()
     expect(bad).toHaveBeenCalledWith(3)
     log.mockRestore()

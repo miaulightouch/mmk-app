@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use mmk_proto::CONTRACT_MAJOR;
 use mmk_proto::v1::{self, configure::Source, request, response};
@@ -131,11 +131,10 @@ pub enum SupervisorState {
     Running {
         core_version: String,
         dev_build: bool,
-        /// Unix time in milliseconds of the last `Pong`; a time of day to
-        /// show, never to subtract from another clock.
-        last_pong_ms: Option<u64>,
+        /// `Pong`s this session has answered; a new one means a new sample.
+        pongs: u64,
         /// Milliseconds since the last `Pong` when this state was published,
-        /// measured on `Instant` so a clock step cannot disturb it.
+        /// measured on `Instant`.
         pong_age_ms: Option<u64>,
         /// Round trip, in milliseconds, of the ping the last `Pong` answered.
         /// `None` if that pong arrived while the pinger was still writing.
@@ -143,8 +142,6 @@ pub enum SupervisorState {
         status: Option<Box<StatusView>>,
         /// Facts this session dropped because the front end was too slow.
         app_dropped: u64,
-        /// Steps of the system clock this session has seen.
-        clock_steps: u64,
     },
     Restarting {
         attempt: u32,
@@ -452,13 +449,6 @@ enum End {
     },
 }
 
-fn unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
-
 fn is_live(c: &v1::Configure) -> bool {
     matches!(c.source, Some(Source::Live(_)))
 }
@@ -620,6 +610,7 @@ impl Ctx {
         let mut hello: Option<v1::Hello> = None;
         let mut running_since: Option<Instant> = None;
         let mut last_pong = started;
+        let mut pongs: u64 = 0;
         let sent: SentPings = Arc::new(Mutex::new(HashMap::new()));
         // Dropping this when `watch` returns ends the helper's ping loop.
         let mut _pinger_guard: Option<Sender<()>> = None;
@@ -670,6 +661,7 @@ impl Ctx {
                 Ok(Inbound::Pong { id, status }) => {
                     let Some(h) = &hello else { continue };
                     last_pong = Instant::now();
+                    pongs += 1;
                     // `try_lock`: the pinger holds the lock while it writes, and a
                     // write must never stall this thread. A pong that finds the
                     // lock taken just has no round-trip time.
@@ -687,12 +679,11 @@ impl Ctx {
                         SupervisorState::Running {
                             core_version: h.core_version.clone(),
                             dev_build: h.dev_build,
-                            last_pong_ms: Some(unix_ms()),
+                            pongs,
                             pong_age_ms: Some(last_pong.elapsed().as_millis() as u64),
                             rtt_ms: rtt,
                             status: Some(Box::new(StatusView::from(&status))),
                             app_dropped,
-                            clock_steps: session.clock_steps(),
                         },
                     );
                 }
@@ -825,7 +816,7 @@ impl Helper {
                         let state = SupervisorState::Running {
                             core_version: self.hello.core_version.clone(),
                             dev_build: self.hello.dev_build,
-                            last_pong_ms: None,
+                            pongs: 0,
                             pong_age_ms: None,
                             rtt_ms: None,
                             status: None,
@@ -835,7 +826,6 @@ impl Helper {
                                     .as_ref()
                                     .map_or(0, |c| c.discarded_facts())
                                     .saturating_sub(d.discard_base),
-                            clock_steps: self.req.clock_steps(),
                         };
                         publish(&mut d, state);
                     }

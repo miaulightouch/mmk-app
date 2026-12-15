@@ -24,11 +24,10 @@ const client = vi.hoisted(() => ({
   ack: vi.fn<(bytes: number) => Promise<void>>(),
   unsubscribe: vi.fn<() => Promise<void>>(),
   dataDir: vi.fn<() => Promise<string>>(),
-  appClock: vi.fn<() => Promise<string>>(),
 }))
 vi.mock('../../core/client', () => client)
 
-const meta = { receivedUnixNs: 0n, forwardedMonoNs: 0n, clockSuspect: false, bytes: 10 }
+const meta = { bytes: 10 }
 
 function diagnostic(model: number) {
   return {
@@ -47,7 +46,6 @@ beforeEach(() => {
   setActivePinia(createPinia())
   vi.resetAllMocks()
   client.dataDir.mockResolvedValue('data-dir')
-  client.appClock.mockResolvedValue('1000000000')
   client.ack.mockResolvedValue(undefined)
   client.unsubscribe.mockResolvedValue(undefined)
   client.subscribe.mockResolvedValue(undefined)
@@ -164,28 +162,6 @@ describe('core store', () => {
     })
     expect(store.stateAt).toBeGreaterThanOrEqual(before)
   })
-  it('lines the clocks up again when the number of clock steps changes', () => {
-    const store = useCoreStore()
-    const running = (steps: number) => ({
-      kind: 'Running' as const,
-      core_version: 'v',
-      dev_build: false,
-      last_pong_ms: null,
-      pong_age_ms: null,
-      rtt_ms: null,
-      status: null,
-      app_dropped: 0,
-      clock_steps: steps,
-    })
-    store.setState(running(0))
-    const first = client.appClock.mock.calls.length
-    expect(first).toBe(1)
-    store.setState(running(0))
-    expect(client.appClock.mock.calls.length).toBe(first)
-    store.setState(running(1))
-    expect(client.appClock.mock.calls.length).toBe(first + 1)
-  })
-
   it('shows a restart countdown that a system clock step cannot move', () => {
     const store = useCoreStore()
     const realNow = Date.now

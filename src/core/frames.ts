@@ -1,31 +1,3 @@
-const HEADER_BYTES = 24
-
-/** Set in the header flags when the system clock stepped around the event. */
-const FLAG_CLOCK_SUSPECT = 1n
-
-/**
- * Splits a forwarded payload: the receive time (i64 LE, system clock), the
- * forward time (i64 LE, the app's monotonic clock), u64 flags, then the encoded
- * event.
- */
-export function splitForwarded(buf: ArrayBuffer): {
-  receivedUnixNs: bigint
-  forwardedMonoNs: bigint
-  clockSuspect: boolean
-  event: Uint8Array
-} {
-  if (buf.byteLength < HEADER_BYTES) {
-    throw new RangeError('forwarded payload is shorter than its header')
-  }
-  const view = new DataView(buf)
-  return {
-    receivedUnixNs: view.getBigInt64(0, true),
-    forwardedMonoNs: view.getBigInt64(8, true),
-    clockSuspect: (view.getBigUint64(16, true) & FLAG_CLOCK_SUSPECT) !== 0n,
-    event: new Uint8Array(buf, HEADER_BYTES),
-  }
-}
-
 /** Collects items until the next frame takes them all, in order. */
 export class FrameQueue<T> {
   private items: T[] = []

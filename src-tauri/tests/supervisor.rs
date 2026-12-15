@@ -131,8 +131,6 @@ mod session {
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             let f = rx.recv_timeout(left).expect("event before the deadline");
-            assert!(f.forwarded_mono_ns >= 0);
-            assert!(!f.clock_suspect, "no clock step happened");
             let body = decode(&f);
             if let EventBody::Facts(batch) = &body {
                 for fact in &batch.facts {
@@ -518,20 +516,16 @@ mod supervisor {
             matches!(
                 s,
                 SupervisorState::Running {
-                    last_pong_ms: Some(_),
+                    pong_age_ms: Some(_),
                     ..
                 }
             )
         });
-        let SupervisorState::Running {
-            last_pong_ms: Some(t1),
-            ..
-        } = first
-        else {
+        let SupervisorState::Running { pongs: t1, .. } = first else {
             unreachable!()
         };
         let next = h.wait(ms(3000), |s| {
-            matches!(s, SupervisorState::Running { last_pong_ms: Some(t), rtt_ms: Some(_), .. }
+            matches!(s, SupervisorState::Running { pongs: t, rtt_ms: Some(_), .. }
                     if *t > t1)
         });
         let SupervisorState::Running { rtt_ms, status, .. } = next else {
@@ -622,7 +616,7 @@ mod supervisor {
             matches!(
                 s,
                 SupervisorState::Running {
-                    last_pong_ms: Some(_),
+                    pong_age_ms: Some(_),
                     ..
                 }
             )
@@ -647,7 +641,7 @@ mod supervisor {
             matches!(
                 s,
                 SupervisorState::Running {
-                    last_pong_ms: Some(_),
+                    pong_age_ms: Some(_),
                     ..
                 }
             )
@@ -680,7 +674,7 @@ mod supervisor {
             matches!(
                 s,
                 SupervisorState::Running {
-                    last_pong_ms: Some(_),
+                    pong_age_ms: Some(_),
                     ..
                 }
             )
@@ -776,7 +770,7 @@ mod supervisor {
             matches!(
                 s,
                 SupervisorState::Running {
-                    last_pong_ms: Some(_),
+                    pong_age_ms: Some(_),
                     ..
                 }
             )
@@ -863,7 +857,7 @@ mod supervisor {
             matches!(
                 s,
                 SupervisorState::Running {
-                    last_pong_ms: Some(_),
+                    pong_age_ms: Some(_),
                     ..
                 }
             )
@@ -887,7 +881,7 @@ mod supervisor {
             matches!(
                 s,
                 SupervisorState::Running {
-                    last_pong_ms: Some(_),
+                    pong_age_ms: Some(_),
                     ..
                 }
             )
@@ -943,7 +937,7 @@ mod supervisor {
             let s = rx.recv_timeout(left).expect("a Running state with a pong");
             if let SupervisorState::Running {
                 app_dropped,
-                last_pong_ms: Some(_),
+                pong_age_ms: Some(_),
                 ..
             } = s
             {

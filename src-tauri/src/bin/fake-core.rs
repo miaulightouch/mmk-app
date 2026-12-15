@@ -83,9 +83,7 @@ fn hello(major: u32) -> v1::Envelope {
 
 fn fact_batch(facts: Vec<v1::Fact>) -> v1::Envelope {
     event(EventBody::Facts(v1::FactBatch {
-        sent_unix_ns: std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos() as i64),
+        sent_unix_ns: 0,
         facts,
     }))
 }

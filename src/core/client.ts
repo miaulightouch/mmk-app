@@ -9,15 +9,8 @@ import {
   type Response,
   ResponseSchema,
 } from '../proto/gen/mmk_pb'
-import { splitForwarded } from './frames'
 
 export interface EventMeta {
-  /** When the app read the event, on the system clock. */
-  receivedUnixNs: bigint
-  /** When the app forwarded it, on the app's monotonic clock. */
-  forwardedMonoNs: bigint
-  /** The system clock stepped around the event: its pipe latency is not valid. */
-  clockSuspect: boolean
   /** Encoded event size; what `ack` gives back once the event is applied. */
   bytes: number
 }
@@ -58,13 +51,13 @@ export type SupervisorState =
       kind: 'Running'
       core_version: string
       dev_build: boolean
-      last_pong_ms: number | null
-      /** Age of the last pong when this state was published; from the app's monotonic clock. */
+      /** Pongs answered this session; a new one means a new sample. */
+      pongs: number
+      /** Age of the last pong when this state was published, measured in the app on a monotonic clock. */
       pong_age_ms: number | null
       rtt_ms: number | null
       status: StatusView | null
       app_dropped: number
-      clock_steps: number
     }
   | {
       kind: 'Restarting'
@@ -94,23 +87,17 @@ export async function subscribe(
   const channel = new Channel<ArrayBuffer | number[]>()
   channel.onmessage = (raw) => {
     const buf = raw instanceof ArrayBuffer ? raw : bytesOf(raw).buffer
-    let split: ReturnType<typeof splitForwarded>
+    const event = new Uint8Array(buf)
     let decoded: Event
     try {
-      split = splitForwarded(buf as ArrayBuffer)
-      decoded = fromBinary(EventSchema, split.event)
+      decoded = fromBinary(EventSchema, event)
     } catch (e) {
       // Still owed back to the credit gate, or it would never open again.
       console.error('undecodable core event', e)
-      onUndecodable(Math.max(0, buf.byteLength - 24))
+      onUndecodable(buf.byteLength)
       return
     }
-    onEvent(decoded, {
-      receivedUnixNs: split.receivedUnixNs,
-      forwardedMonoNs: split.forwardedMonoNs,
-      clockSuspect: split.clockSuspect,
-      bytes: split.event.byteLength,
-    })
+    onEvent(decoded, { bytes: event.byteLength })
   }
   await invoke('core_subscribe', { channel })
 }
@@ -139,11 +126,6 @@ export function unsubscribe(): Promise<void> {
 /** Gives back `bytes` of forwarded payload the page has applied. */
 export function ack(bytes: number): Promise<void> {
   return invoke('core_ack', { bytes })
-}
-
-/** The app's monotonic clock in ns, as a decimal string. */
-export function appClock(): Promise<string> {
-  return invoke<string>('app_clock')
 }
 
 export function dataDir(): Promise<string> {

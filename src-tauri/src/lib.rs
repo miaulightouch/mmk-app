@@ -23,7 +23,6 @@ pub fn run() {
             commands::core_unsubscribe,
             commands::core_request,
             commands::core_data_dir,
-            commands::app_clock,
             commands::stress_config,
             commands::stress_finish,
         ])
@@ -32,7 +31,7 @@ pub fn run() {
             let subscriber = Arc::new(Subscriber::with_credit(credit.clone()));
             let sink_subscriber = subscriber.clone();
             let sink = Arc::new(move |f: sidecar::session::Forwarded| {
-                sink_subscriber.deliver(commands::channel_payload(&f));
+                sink_subscriber.deliver(f.event);
             });
             let exe_dir = std::env::current_exe()
                 .ok()
