@@ -1,8 +1,11 @@
 name: CI
 
 # A pull request runs what its changes can affect: the UI checks for the front end, the Rust checks (Windows) for
-# src-tauri. `ci-ok` is the required result. A title, label or draft change runs gate.yml instead.
+# src-tauri. `ci-ok` is the required result. A title, label or draft change runs gate.yml instead. A push to
+# `rewrite` runs everything: it checks the merged result and saves the Rust cache that pull requests start from.
 on:
+  push:
+    branches: [rewrite]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
@@ -11,8 +14,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer run of the same pull request cancels the older one; runs of `rewrite` are never cancelled.
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
