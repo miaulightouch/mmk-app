@@ -1,0 +1,15 @@
+[package]
+name = "mmk-proto"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Standalone crate: not a member of any enclosing workspace.
+[workspace]
+
+[dependencies]
+prost = "0.14.6"
+
+[build-dependencies]
+prost-build = "0.14.6"
+protox = "0.10.0"

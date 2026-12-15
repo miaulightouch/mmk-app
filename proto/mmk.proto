@@ -1,0 +1,70 @@
+syntax = "proto3";
+package mmk.v1;
+
+// Only incompatible changes bump this.
+enum ContractVersion { CONTRACT_VERSION_UNSPECIFIED = 0; CONTRACT_VERSION_CURRENT = 1; }
+
+message Envelope { oneof body { Request request = 1; Response response = 2; Event event = 3; } }
+
+message Request {
+  uint64 id = 1;
+  oneof body { Ping ping = 2; Configure configure = 3; Stop stop = 4; Shutdown shutdown = 5; ListDevices list_devices = 6; }
+}
+message Ping {}
+message Stop {}
+message Shutdown {}
+message ListDevices {}
+
+message Configure {
+  oneof source { LiveSource live = 1; RecordingSource recording = 2; SyntheticSource synthetic = 3; }
+  Client client = 4;
+  repeated SupportEntry support = 5;
+  string data_dir = 6;
+}
+message LiveSource { string device = 1; }                       // empty: detect automatically
+enum Pace { PACE_UNSPECIFIED = 0; PACE_FAST = 1; PACE_REALTIME = 2; }
+message RecordingSource { string path = 1; Pace pace = 2; }
+message SyntheticSource { uint32 facts_per_sec = 1; uint32 fact_bytes = 2; uint32 seconds = 3; }  // dev builds only
+enum Region { REGION_UNSPECIFIED = 0; REGION_TW = 1; REGION_JP = 2; }
+message Client { Region region = 1; string root = 2; }          // empty root: core locates the client
+message ProgramHashes { string game_assembly = 1; string metadata = 2; }
+message SupportEntry { ProgramHashes current = 1; ProgramHashes models = 2; }
+
+message Response {
+  uint64 id = 1;
+  oneof body { Ok ok = 2; Pong pong = 3; Error error = 4; Devices devices = 5; }
+}
+message Ok {}
+message Pong { Status status = 1; }
+enum ErrorCode { ERROR_CODE_UNSPECIFIED = 0; ERROR_CODE_INVALID = 1; ERROR_CODE_UNSUPPORTED = 2; ERROR_CODE_BUSY = 3; ERROR_CODE_INTERNAL = 4; }
+message Error { ErrorCode code = 1; string message = 2; }
+message Devices { repeated Device devices = 1; }
+message Device { string name = 1; string description = 2; bool loopback = 3; }
+
+message Event {
+  oneof body {
+    Hello hello = 1; VersionStatus version = 2; Diagnostic diagnostic = 3;
+    CoreReset core_reset = 4; CaptureEnded capture_ended = 5; FactBatch facts = 6;
+  }
+}
+message Hello { uint32 contract_major = 1; string core_version = 2; bool dev_build = 3; }
+enum VersionState { VERSION_STATE_UNSPECIFIED = 0; VERSION_STATE_VERIFIED = 1; VERSION_STATE_COMPATIBLE = 2; VERSION_STATE_PROTOCOL_DISABLED = 3; }
+enum VersionFailure { VERSION_FAILURE_NONE = 0; VERSION_FAILURE_FILE_ACCESS = 1; VERSION_FAILURE_CLIENT_CHANGED = 2; VERSION_FAILURE_METADATA = 3; }
+message VersionStatus { VersionState state = 1; VersionFailure failure = 2; repeated uint32 disabled_models = 3; }
+enum DiagnosticKind { DIAGNOSTIC_KIND_UNSPECIFIED = 0; DIAGNOSTIC_KIND_UNREADABLE = 1; DIAGNOSTIC_KIND_MODEL_DISABLED = 2; DIAGNOSTIC_KIND_CONNECTION_RESET = 3; DIAGNOSTIC_KIND_SCHEMA_INCOMPLETE = 4; }
+message Diagnostic { DiagnosticKind kind = 1; uint32 model = 2; uint64 conn = 3; }   // model: opaque number
+message CoreReset { uint32 count = 1; }
+message CaptureEnded {}
+message FactBatch { int64 sent_unix_ns = 1; repeated Fact facts = 2; }
+message Fact { int64 ts_ns = 1; oneof body { SyntheticFact synthetic = 2; } }   // ts_ns: the source packet's time
+message SyntheticFact { uint64 seq = 1; bytes pad = 2; }
+
+enum CaptureState { CAPTURE_STATE_UNSPECIFIED = 0; CAPTURE_STATE_IDLE = 1; CAPTURE_STATE_NO_NPCAP = 2; CAPTURE_STATE_DETECTING = 3; CAPTURE_STATE_RUNNING = 4; CAPTURE_STATE_ENDED = 5; CAPTURE_STATE_ERROR = 6; }
+message Latency { uint32 p50_us = 1; uint32 p99_us = 2; uint32 max_us = 3; uint32 samples = 4; }
+message Status {
+  CaptureState state = 1; string error = 2;
+  uint64 packets = 3; int64 latency_ms = 4; uint64 pcap_dropped = 5; uint64 connections = 6;
+  uint64 frames = 7; uint64 gaps = 8; uint64 resyncs = 9; uint64 messages = 10; uint64 unreadable = 11;
+  uint64 unknown_opcodes = 12; uint64 facts = 13; uint64 facts_dropped = 14; uint64 pending_dropped = 15;
+  uint64 bytes_out = 16; Latency decode_latency = 17; Latency output_latency = 18;
+}
