@@ -276,6 +276,7 @@ fn main() {
                 if let Some(s) = synth.take() {
                     s.stop();
                 }
+                eprintln!("stop");
                 send(&out, &response(id, RespBody::Ok(v1::Ok {}))).expect("send ok");
             }
             Some(ReqBody::Shutdown(_)) if mode == Mode::IgnoreShutdown => {

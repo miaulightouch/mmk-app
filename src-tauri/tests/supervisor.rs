@@ -458,10 +458,10 @@ mod supervisor {
         else {
             unreachable!()
         };
-        let next = h.wait(
-            ms(3000),
-            |s| matches!(s, SupervisorState::Running { last_pong_ms: Some(t), .. } if *t > t1),
-        );
+        let next = h.wait(ms(3000), |s| {
+            matches!(s, SupervisorState::Running { last_pong_ms: Some(t), rtt_ms: Some(_), .. }
+                    if *t > t1)
+        });
         let SupervisorState::Running { rtt_ms, status, .. } = next else {
             unreachable!()
         };
@@ -629,6 +629,7 @@ mod supervisor {
         let rx = std::mem::replace(&mut h.rx, std::sync::mpsc::channel().1);
         let started = Instant::now();
         h.sup.shutdown();
+        assert!(started.elapsed() >= ms(500), "killed before the timeout");
         assert!(
             started.elapsed() < Duration::from_secs(3),
             "{:?}",
@@ -677,5 +678,84 @@ mod supervisor {
             sup.request(ReqBody::Stop(v1::Stop {}), ms(100)),
             Err(RequestError::NotRunning)
         ));
+    }
+
+    fn stderr_index(h: &Harness, what: &str) -> Option<usize> {
+        h.sup.stderr_tail().iter().position(|l| l == what)
+    }
+
+    #[test]
+    fn stop_during_backoff_keeps_the_restart_idle() {
+        let t = Timeouts {
+            backoff: Backoff::new(ms(1500), ms(1500), Duration::from_secs(60)),
+            ..timeouts(50)
+        };
+        let mut h = Harness::new("normal", t);
+        h.running();
+        h.configure(live());
+        h.kill_core();
+        h.wait(WAIT, is_restarting);
+        let r = h
+            .sup
+            .request(ReqBody::Stop(v1::Stop {}), WAIT)
+            .expect("stop during backoff");
+        assert!(matches!(r, RespBody::Ok(_)));
+        h.wait(WAIT, |s| {
+            matches!(
+                s,
+                SupervisorState::Running {
+                    last_pong_ms: Some(_),
+                    ..
+                }
+            )
+        });
+        thread::sleep(ms(300));
+        assert!(!h.stderr_has("configure"), "{:?}", h.sup.stderr_tail());
+    }
+
+    #[test]
+    fn a_stop_on_running_is_not_overtaken_by_the_resend() {
+        let mut h = Harness::new("normal", timeouts(50));
+        h.running();
+        h.configure(live());
+        h.kill_core();
+        h.wait(WAIT, is_restarting);
+        h.running();
+        let r = h
+            .sup
+            .request(ReqBody::Stop(v1::Stop {}), WAIT)
+            .expect("stop");
+        assert!(matches!(r, RespBody::Ok(_)));
+        let deadline = Instant::now() + WAIT;
+        loop {
+            if let (Some(c), Some(s)) =
+                (stderr_index(&h, "configure live"), stderr_index(&h, "stop"))
+            {
+                assert!(c < s, "stop reached the core before the resend");
+                break;
+            }
+            assert!(Instant::now() < deadline, "{:?}", h.sup.stderr_tail());
+            thread::sleep(ms(20));
+        }
+    }
+
+    #[test]
+    fn a_missing_core_file_is_not_found_and_not_retried() {
+        let sink: Arc<dyn Fn(Forwarded) + Send + Sync> = Arc::new(|_| {});
+        let missing = fake_core().with_file_name("no-such-core.exe");
+        let sup = start(Some(missing), vec![], vec![], timeouts(50), sink);
+        let rx = sup.subscribe_state();
+        let mut seen = Vec::new();
+        let deadline = Instant::now() + WAIT;
+        while !matches!(seen.last(), Some(SupervisorState::NotFound)) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            seen.push(rx.recv_timeout(left).expect("state"));
+        }
+        thread::sleep(ms(500));
+        assert!(
+            rx.try_iter().next().is_none(),
+            "state changed after NotFound"
+        );
+        assert!(!seen.iter().any(is_restarting));
     }
 }

@@ -7,6 +7,8 @@
 //! Callers talk to the core through `Supervisor::request`, which uses a
 //! cloned `Requester` and never touches the state-machine thread.
 
+use std::collections::HashMap;
+use std::io;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -157,16 +159,31 @@ struct Data {
     pid: Option<u32>,
     /// The last accepted `Configure`, kept for a restart.
     remembered: Option<v1::Configure>,
+    /// Bumped on every change to `remembered`, so a rollback can tell
+    /// whether something else changed it since.
+    seq: u64,
+    /// Identifies the current session; a helper of an older one must not
+    /// publish.
+    epoch: u64,
+    /// True from Hello until the configure resend has settled and `Running`
+    /// is published.
+    resend_active: bool,
+    /// A `Stop` arrived while the resend was active; the helper sends it
+    /// after the resend, before `Running`.
+    pending_stop: bool,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn set_state(data: &Mutex<Data>, state: SupervisorState) {
-    let mut d = lock(data);
+fn publish(d: &mut Data, state: SupervisorState) {
     d.state = state.clone();
     d.subscribers.retain(|s| s.send(state.clone()).is_ok());
+}
+
+fn set_state(data: &Mutex<Data>, state: SupervisorState) {
+    publish(&mut lock(data), state);
 }
 
 enum Ctl {
@@ -204,6 +221,10 @@ pub fn start(
         current: None,
         pid: None,
         remembered: None,
+        seq: 0,
+        epoch: 0,
+        resend_active: false,
+        pending_stop: false,
     }));
     let (ctl, ctl_rx) = mpsc::channel();
     let ctx = Ctx {
@@ -248,33 +269,61 @@ impl Supervisor {
         current.map(|r| r.stderr_tail()).unwrap_or_default()
     }
 
-    /// Sends a request to the running core. A successful `Configure` is
-    /// remembered for a restart; a successful `Stop` forgets it. Outside
-    /// `Running` this returns `NotRunning` and changes nothing.
+    /// Sends a request to the running core.
+    ///
+    /// `Configure` and `Stop` change the remembered configure before they
+    /// are sent and are rolled back if the core does not answer `Ok`, so a
+    /// restart racing with the request still sees the user's intent.
+    /// Outside `Running`, `Configure` returns `NotRunning` and changes
+    /// nothing; `Stop` while starting or restarting forgets the remembered
+    /// configure and succeeds, so the restarted core stays idle.
     pub fn request(
         &self,
         body: request::Body,
         timeout: Duration,
     ) -> Result<response::Body, RequestError> {
-        let requester = {
-            let d = lock(&self.data);
-            if !matches!(d.state, SupervisorState::Running { .. }) {
-                return Err(RequestError::NotRunning);
+        let is_stop = matches!(body, request::Body::Stop(_));
+        let (requester, undo) = {
+            let mut d = lock(&self.data);
+            match d.state {
+                SupervisorState::Running { .. } => {}
+                SupervisorState::Starting { .. } | SupervisorState::Restarting { .. }
+                    if is_stop =>
+                {
+                    d.remembered = None;
+                    d.seq += 1;
+                    if d.resend_active {
+                        d.pending_stop = true;
+                    }
+                    return Ok(response::Body::Ok(v1::Ok {}));
+                }
+                _ => return Err(RequestError::NotRunning),
             }
-            d.current.clone().ok_or(RequestError::NotRunning)?
+            let requester = d.current.clone().ok_or(RequestError::NotRunning)?;
+            let new = match &body {
+                request::Body::Configure(c) => Some(Some(c.clone())),
+                request::Body::Stop(_) => Some(None),
+                _ => None,
+            };
+            let undo = new.map(|n| {
+                let prior = std::mem::replace(&mut d.remembered, n);
+                d.seq += 1;
+                (prior, d.seq)
+            });
+            (requester, undo)
         };
-        let remember = match &body {
-            request::Body::Configure(c) => Some(Some(c.clone())),
-            request::Body::Stop(_) => Some(None),
-            _ => None,
-        };
-        let resp = requester.request(body, timeout)?;
-        if let (response::Body::Ok(_), Some(m)) = (&resp, remember) {
-            lock(&self.data).remembered = m;
+        let result = requester.request(body, timeout);
+        if !matches!(result, Ok(response::Body::Ok(_)))
+            && let Some((prior, seq)) = undo
+        {
+            let mut d = lock(&self.data);
+            if d.seq == seq {
+                d.remembered = prior;
+                d.seq += 1;
+            }
         }
-        Ok(resp)
+        result
     }
-
     /// Asks the core to shut down, kills it if it is still alive after
     /// `timeouts.shutdown`, and ends supervision with state `Stopped`.
     pub fn shutdown(mut self) {
@@ -309,6 +358,8 @@ enum End {
     /// Shutdown or kill was requested; the core is gone.
     Stop,
     Incompatible(u32),
+    /// The core file does not exist; not retried.
+    NotFound,
     Failed {
         /// How long the core was running, if it got as far as `Running`.
         ran: Option<Duration>,
@@ -345,6 +396,11 @@ impl Ctx {
             set_state(&self.data, SupervisorState::Starting { attempt: starts });
             match self.run_once() {
                 End::Stop => break,
+                End::NotFound => {
+                    set_state(&self.data, SupervisorState::NotFound);
+                    let _ = self.ctl.recv();
+                    break;
+                }
                 End::Incompatible(core_major) => {
                     set_state(&self.data, SupervisorState::Incompatible { core_major });
                     // Never restarted: wait to be stopped.
@@ -394,6 +450,10 @@ impl Ctx {
             .collect();
         let process = match spawn(&path, &args, &envs) {
             Ok(p) => p,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                log::error!(target: "supervisor", "the core file is missing");
+                return End::NotFound;
+            }
             Err(e) => {
                 log::error!(target: "supervisor", "cannot start the core: {e}");
                 return End::Failed {
@@ -406,13 +466,19 @@ impl Ctx {
         };
         let sink = self.sink.clone();
         let session = session::start(process, Box::new(move |f| sink(f)), Limits::default());
-        {
+        let epoch = {
             let mut d = lock(&self.data);
+            d.epoch += 1;
+            d.resend_active = false;
+            d.pending_stop = false;
             d.current = Some(session.requester());
             d.pid = Some(session.process_id());
-        }
+            d.epoch
+        };
         let started = Instant::now();
-        let out = self.watch(&session, started);
+        let out = self.watch(&session, started, epoch);
+        // From here a helper of this session must not publish anything.
+        lock(&self.data).epoch += 1;
         let end = match out {
             Watched::Stop => End::Stop,
             Watched::Incompatible(m) => {
@@ -452,14 +518,14 @@ impl Ctx {
         }
     }
 
-    fn watch(&self, session: &Session, started: Instant) -> Watched {
+    fn watch(&self, session: &Session, started: Instant, epoch: u64) -> Watched {
         let t = &self.timeouts;
         let mut hello: Option<v1::Hello> = None;
         let mut running_since: Option<Instant> = None;
         let mut last_pong = started;
-        let last_sent: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
-        // Dropping this ends the pinger.
-        let mut pinger_stop: Option<Sender<()>> = None;
+        let sent: SentPings = Arc::new(Mutex::new(HashMap::new()));
+        // Dropping this when `watch` returns ends the helper's ping loop.
+        let mut _pinger_guard: Option<Sender<()>> = None;
         loop {
             match self.ctl.try_recv() {
                 Ok(Ctl::Shutdown) => {
@@ -484,23 +550,23 @@ impl Ctx {
                     let now = Instant::now();
                     running_since = Some(now);
                     last_pong = now;
-                    set_state(
-                        &self.data,
-                        SupervisorState::Running {
-                            core_version: h.core_version.clone(),
-                            dev_build: h.dev_build,
-                            last_pong_ms: None,
-                            rtt_ms: None,
-                            status: None,
-                        },
-                    );
+                    let (stop, stop_rx) = mpsc::channel::<()>();
+                    self.start_helper(session, &h, epoch, stop_rx, sent.clone());
+                    _pinger_guard = Some(stop);
                     hello = Some(h);
-                    pinger_stop = Some(self.start_helpers(session, last_sent.clone()));
                 }
-                Ok(Inbound::Pong { status, .. }) => {
+                Ok(Inbound::Pong { id, status }) => {
                     let Some(h) = &hello else { continue };
                     last_pong = Instant::now();
-                    let rtt = lock(&last_sent).map(|s| s.elapsed().as_secs_f64() * 1000.0);
+                    // `try_lock`: the pinger holds the lock while it writes, and a
+                    // write must never stall this thread. A pong that finds the
+                    // lock taken just has no round-trip time.
+                    let rtt = sent.try_lock().ok().and_then(|mut s| {
+                        let at = s.remove(&id);
+                        // Older pings will not be answered any more.
+                        s.retain(|k, _| *k > id);
+                        at.map(|t| t.elapsed().as_secs_f64() * 1000.0)
+                    });
                     set_state(
                         &self.data,
                         SupervisorState::Running {
@@ -512,7 +578,11 @@ impl Ctx {
                         },
                     );
                 }
-                Ok(Inbound::CaptureEnded) => lock(&self.data).remembered = None,
+                Ok(Inbound::CaptureEnded) => {
+                    let mut d = lock(&self.data);
+                    d.remembered = None;
+                    d.seq += 1;
+                }
                 Ok(Inbound::Failed(_)) | Err(RecvTimeoutError::Disconnected) => return failed,
                 Err(RecvTimeoutError::Timeout) => {}
             }
@@ -524,42 +594,35 @@ impl Ctx {
             if late {
                 return Watched::Failed { running_since };
             }
-            let _ = &pinger_stop;
         }
     }
 
-    /// Starts the pinger and, if a live configure is remembered, resends it.
-    /// Both run on their own threads so a blocked write to the core cannot
-    /// hold up the state machine. Returns the pinger's stop handle.
-    fn start_helpers(
+    /// Starts the helper thread for a session that said hello. It resends
+    /// the remembered live configure and waits for the answer, then sends a
+    /// `Stop` that arrived meanwhile, and only then publishes `Running` and
+    /// begins pinging. All writes to the core happen on this thread, so a
+    /// core that stops reading stdin cannot hold up the state machine, which
+    /// still enforces the pong deadline and can kill the session.
+    fn start_helper(
         &self,
         session: &Session,
-        last_sent: Arc<Mutex<Option<Instant>>>,
-    ) -> Sender<()> {
-        let resend = lock(&self.data).remembered.clone().filter(is_live);
-        if let Some(cfg) = resend {
-            let req = session.requester();
-            let wait = self.timeouts.pong;
-            thread::spawn(move || {
-                let _ = req.request(request::Body::Configure(cfg), wait);
-            });
-        }
-        let (stop, stop_rx) = mpsc::channel::<()>();
-        let req = session.requester();
-        let every = self.timeouts.ping_every;
-        thread::spawn(move || {
-            loop {
-                *lock(&last_sent) = Some(Instant::now());
-                req.send_ping();
-                match stop_rx.recv_timeout(every) {
-                    Err(RecvTimeoutError::Timeout) => {}
-                    _ => return,
-                }
-            }
-        });
-        stop
+        hello: &v1::Hello,
+        epoch: u64,
+        stop_rx: Receiver<()>,
+        sent: SentPings,
+    ) {
+        let h = Helper {
+            req: session.requester(),
+            data: self.data.clone(),
+            epoch,
+            hello: hello.clone(),
+            wait: self.timeouts.pong,
+            every: self.timeouts.ping_every,
+            stop_rx,
+            sent,
+        };
+        thread::spawn(move || h.run());
     }
-
     /// Sends `Shutdown`, waits up to `timeouts.shutdown` for the core to
     /// exit, then kills it. The request goes out from a helper thread so a
     /// core that no longer reads stdin cannot delay the kill.
@@ -584,4 +647,85 @@ enum Watched {
     Stop,
     Incompatible(u32),
     Failed { running_since: Option<Instant> },
+}
+
+type SentPings = Arc<Mutex<HashMap<u64, Instant>>>;
+
+struct Helper {
+    req: Requester,
+    data: Arc<Mutex<Data>>,
+    epoch: u64,
+    hello: v1::Hello,
+    wait: Duration,
+    every: Duration,
+    stop_rx: Receiver<()>,
+    sent: SentPings,
+}
+
+impl Helper {
+    fn run(self) {
+        let resend = {
+            let mut d = lock(&self.data);
+            d.resend_active = true;
+            d.pending_stop = false;
+            d.remembered.clone().filter(is_live)
+        };
+        if let Some(cfg) = resend {
+            self.send("resend", request::Body::Configure(cfg));
+        }
+        loop {
+            // Checking for a pending stop and publishing happen in one
+            // critical section, so a `Stop` is never lost in between.
+            let stop = {
+                let mut d = lock(&self.data);
+                if d.pending_stop {
+                    d.pending_stop = false;
+                    true
+                } else {
+                    d.resend_active = false;
+                    if d.epoch == self.epoch && matches!(d.state, SupervisorState::Starting { .. })
+                    {
+                        let state = SupervisorState::Running {
+                            core_version: self.hello.core_version.clone(),
+                            dev_build: self.hello.dev_build,
+                            last_pong_ms: None,
+                            rtt_ms: None,
+                            status: None,
+                        };
+                        publish(&mut d, state);
+                    }
+                    false
+                }
+            };
+            if !stop {
+                break;
+            }
+            self.send("stop", request::Body::Stop(v1::Stop {}));
+        }
+        loop {
+            {
+                // Held across the send so the pong handler can find the entry.
+                let mut s = lock(&self.sent);
+                let id = self.req.send_ping();
+                s.insert(id, Instant::now());
+            }
+            match self.stop_rx.recv_timeout(self.every) {
+                Err(RecvTimeoutError::Timeout) => {}
+                _ => return,
+            }
+        }
+    }
+
+    /// Sends a request and logs a refusal or timeout; nothing from the core
+    /// is logged beyond the fact.
+    fn send(&self, what: &str, body: request::Body) {
+        match self.req.request(body, self.wait) {
+            Ok(response::Body::Ok(_)) => {}
+            Ok(response::Body::Error(_)) => {
+                log::warn!(target: "supervisor", "the core refused the {what} request");
+            }
+            Ok(_) => log::warn!(target: "supervisor", "unexpected answer to the {what} request"),
+            Err(e) => log::warn!(target: "supervisor", "the {what} request failed: {e}"),
+        }
+    }
 }
