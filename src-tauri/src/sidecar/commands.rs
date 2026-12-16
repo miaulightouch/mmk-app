@@ -41,14 +41,32 @@ fn round_trip(
     request: &[u8],
     ask: impl FnOnce(v1::request::Body) -> Result<response::Body, RequestError>,
 ) -> Result<Vec<u8>, String> {
-    let req = v1::Request::decode(request).map_err(|_| "bad request".to_string())?;
+    if request.len() > mmk_proto::MAX_FRAME {
+        return Err("request too large".into());
+    }
+    let mut req = v1::Request::decode(request).map_err(|_| "bad request".to_string())?;
+    let id = req.id;
+    req.id = u64::MAX;
+    check_envelope(&req)?;
     let body = req.body.ok_or_else(|| "empty request".to_string())?;
     let answer = ask(body).map_err(|e| e.to_string())?;
-    let resp = v1::Response {
-        id: req.id,
+    let mut resp = v1::Response {
+        id: u64::MAX,
         body: Some(answer),
     };
+    check_envelope(&resp)?;
+    resp.id = id;
     Ok(resp.encode_to_vec())
+}
+
+// Reserve the widest session id and the full Envelope wrapper. Request and
+// Response each have a single-byte tag. No second copy of a large PNG.
+fn check_envelope(message: &impl Message) -> Result<(), String> {
+    let len = message.encoded_len();
+    if 1 + prost::length_delimiter_len(len) + len > mmk_proto::MAX_FRAME {
+        return Err("frame too large".into());
+    }
+    Ok(())
 }
 
 /// Facts carried by a channel payload (an encoded event); 0 for any event
@@ -276,6 +294,54 @@ pub fn spawn_state_emitter(app: AppHandle, states: std::sync::mpsc::Receiver<Sup
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn content_bridge_checks_full_envelope() {
+        use mmk_proto::MAX_FRAME;
+        use v1::{content_query, content_reply, envelope, request};
+
+        let request = |len| v1::Request {
+            id: 0,
+            body: Some(request::Body::Content(v1::ContentQuery {
+                body: Some(content_query::Body::Icon(v1::ContentKey {
+                    key: "x".repeat(len),
+                    kind: v1::NameKind::Skill as i32,
+                })),
+                ..Default::default()
+            })),
+        };
+        let response = |len| {
+            response::Body::Content(v1::ContentReply {
+                body: Some(content_reply::Body::Png(vec![1; len])),
+                status: v1::ContentStatus::Ok as i32,
+                ..Default::default()
+            })
+        };
+        // At these lengths, shrinking the payload by the framing overhead
+        // leaves each length prefix the same width.
+        let request_overhead = v1::Envelope {
+            body: Some(envelope::Body::Request(v1::Request {
+                id: u64::MAX,
+                ..request(MAX_FRAME)
+            })),
+        }
+        .encoded_len()
+            - MAX_FRAME;
+        let response_overhead = v1::Envelope {
+            body: Some(envelope::Body::Response(v1::Response {
+                id: u64::MAX,
+                body: Some(response(MAX_FRAME)),
+            })),
+        }
+        .encoded_len()
+            - MAX_FRAME;
+        let req = request(MAX_FRAME - request_overhead).encode_to_vec();
+        let len = MAX_FRAME - response_overhead;
+        assert!(round_trip(&req, |_| Ok(response(len))).is_ok());
+        assert!(round_trip(&req, |_| Ok(response(len + 1))).is_err());
+        let oversized = request(MAX_FRAME - request_overhead + 1).encode_to_vec();
+        assert!(round_trip(&oversized, |_| panic!("must not send")).is_err());
+    }
 
     #[test]
     fn round_trip_passes_the_body_and_encodes_the_response() {

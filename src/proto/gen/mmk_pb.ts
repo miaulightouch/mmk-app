@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mmk.proto.
  */
 export const file_mmk: GenFile = /*@__PURE__*/
-  fileDesc("CgltbWsucHJvdG8SBm1tay52MSJ8CghFbnZlbG9wZRIiCgdyZXF1ZXN0GAEgASgLMg8ubW1rLnYxLlJlcXVlc3RIABIkCghyZXNwb25zZRgCIAEoCzIQLm1tay52MS5SZXNwb25zZUgAEh4KBWV2ZW50GAMgASgLMg0ubW1rLnYxLkV2ZW50SABCBgoEYm9keSLUAQoHUmVxdWVzdBIKCgJpZBgBIAEoBBIcCgRwaW5nGAIgASgLMgwubW1rLnYxLlBpbmdIABImCgljb25maWd1cmUYAyABKAsyES5tbWsudjEuQ29uZmlndXJlSAASHAoEc3RvcBgEIAEoCzIMLm1tay52MS5TdG9wSAASJAoIc2h1dGRvd24YBSABKAsyEC5tbWsudjEuU2h1dGRvd25IABIrCgxsaXN0X2RldmljZXMYBiABKAsyEy5tbWsudjEuTGlzdERldmljZXNIAEIGCgRib2R5IgYKBFBpbmciBgoEU3RvcCIKCghTaHV0ZG93biINCgtMaXN0RGV2aWNlcyLuAQoJQ29uZmlndXJlEiIKBGxpdmUYASABKAsyEi5tbWsudjEuTGl2ZVNvdXJjZUgAEiwKCXJlY29yZGluZxgCIAEoCzIXLm1tay52MS5SZWNvcmRpbmdTb3VyY2VIABIsCglzeW50aGV0aWMYAyABKAsyFy5tbWsudjEuU3ludGhldGljU291cmNlSAASHgoGY2xpZW50GAQgASgLMg4ubW1rLnYxLkNsaWVudBIlCgdzdXBwb3J0GAUgAygLMhQubW1rLnYxLlN1cHBvcnRFbnRyeRIQCghkYXRhX2RpchgGIAEoCUIICgZzb3VyY2UiHAoKTGl2ZVNvdXJjZRIOCgZkZXZpY2UYASABKAkiOwoPUmVjb3JkaW5nU291cmNlEgwKBHBhdGgYASABKAkSGgoEcGFjZRgCIAEoDjIMLm1tay52MS5QYWNlIk0KD1N5bnRoZXRpY1NvdXJjZRIVCg1mYWN0c19wZXJfc2VjGAEgASgNEhIKCmZhY3RfYnl0ZXMYAiABKA0SDwoHc2Vjb25kcxgDIAEoDSI2CgZDbGllbnQSHgoGcmVnaW9uGAEgASgOMg4ubW1rLnYxLlJlZ2lvbhIMCgRyb290GAIgASgJIjgKDVByb2dyYW1IYXNoZXMSFQoNZ2FtZV9hc3NlbWJseRgBIAEoCRIQCghtZXRhZGF0YRgCIAEoCSJdCgxTdXBwb3J0RW50cnkSJgoHY3VycmVudBgBIAEoCzIVLm1tay52MS5Qcm9ncmFtSGFzaGVzEiUKBm1vZGVscxgCIAEoCzIVLm1tay52MS5Qcm9ncmFtSGFzaGVzIpoBCghSZXNwb25zZRIKCgJpZBgBIAEoBBIYCgJvaxgCIAEoCzIKLm1tay52MS5Pa0gAEhwKBHBvbmcYAyABKAsyDC5tbWsudjEuUG9uZ0gAEh4KBWVycm9yGAQgASgLMg0ubW1rLnYxLkVycm9ySAASIgoHZGV2aWNlcxgFIAEoCzIPLm1tay52MS5EZXZpY2VzSABCBgoEYm9keSIECgJPayImCgRQb25nEh4KBnN0YXR1cxgBIAEoCzIOLm1tay52MS5TdGF0dXMiOQoFRXJyb3ISHwoEY29kZRgBIAEoDjIRLm1tay52MS5FcnJvckNvZGUSDwoHbWVzc2FnZRgCIAEoCSIqCgdEZXZpY2VzEh8KB2RldmljZXMYASADKAsyDi5tbWsudjEuRGV2aWNlIj0KBkRldmljZRIMCgRuYW1lGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEhAKCGxvb3BiYWNrGAMgASgIIrACCgVFdmVudBIeCgVoZWxsbxgBIAEoCzINLm1tay52MS5IZWxsb0gAEigKB3ZlcnNpb24YAiABKAsyFS5tbWsudjEuVmVyc2lvblN0YXR1c0gAEigKCmRpYWdub3N0aWMYAyABKAsyEi5tbWsudjEuRGlhZ25vc3RpY0gAEicKCmNvcmVfcmVzZXQYBCABKAsyES5tbWsudjEuQ29yZVJlc2V0SAASLQoNY2FwdHVyZV9lbmRlZBgFIAEoCzIULm1tay52MS5DYXB0dXJlRW5kZWRIABIiCgVmYWN0cxgGIAEoCzIRLm1tay52MS5GYWN0QmF0Y2hIABIvCg5zb3VyY2Vfc3RhcnRlZBgHIAEoCzIVLm1tay52MS5Tb3VyY2VTdGFydGVkSABCBgoEYm9keSJICgVIZWxsbxIWCg5jb250cmFjdF9tYWpvchgBIAEoDRIUCgxjb3JlX3ZlcnNpb24YAiABKAkSEQoJZGV2X2J1aWxkGAMgASgIInYKDVZlcnNpb25TdGF0dXMSIwoFc3RhdGUYASABKA4yFC5tbWsudjEuVmVyc2lvblN0YXRlEicKB2ZhaWx1cmUYAiABKA4yFi5tbWsudjEuVmVyc2lvbkZhaWx1cmUSFwoPZGlzYWJsZWRfbW9kZWxzGAMgAygNIk8KCkRpYWdub3N0aWMSJAoEa2luZBgBIAEoDjIWLm1tay52MS5EaWFnbm9zdGljS2luZBINCgVtb2RlbBgCIAEoDRIMCgRjb25uGAMgASgEIhoKCUNvcmVSZXNldBINCgVjb3VudBgBIAEoDSIqCg1Tb3VyY2VTdGFydGVkEhkKEXNvdXJjZV9nZW5lcmF0aW9uGAEgASgEIikKDENhcHR1cmVFbmRlZBIZChFzb3VyY2VfZ2VuZXJhdGlvbhgBIAEoBCI8CglGYWN0QmF0Y2gSGwoFZmFjdHMYAiADKAsyDC5tbWsudjEuRmFjdEoECAEQAlIMc2VudF91bml4X25zIvwDCgRGYWN0Eg0KBXRzX25zGAEgASgDEh4KBnJlZ2lvbhgDIAEoDjIOLm1tay52MS5SZWdpb24SFwoKYWNjb3VudF9pZBgEIAEoCUgBiAEBEhkKEXNvdXJjZV9nZW5lcmF0aW9uGAUgASgEEioKCXN5bnRoZXRpYxgCIAEoCzIVLm1tay52MS5TeW50aGV0aWNGYWN0SAASIAoGZW50aXR5GAYgASgLMg4ubW1rLnYxLkVudGl0eUgAEhwKBHpvbmUYByABKAsyDC5tbWsudjEuWm9uZUgAEjcKEmhlYWx0aF9vYnNlcnZhdGlvbhgIIAEoCzIZLm1tay52MS5IZWFsdGhPYnNlcnZhdGlvbkgAEhoKA2hpdBgJIAEoCzILLm1tay52MS5IaXRIABInCgpza2lsbF9jYXN0GAogASgLMhEubW1rLnYxLlNraWxsQ2FzdEgAEiAKBmVmZmVjdBgLIAEoCzIOLm1tay52MS5FZmZlY3RIABI1ChFza2lsbF9lbmhhbmNlbWVudBgMIAEoCzIYLm1tay52MS5Ta2lsbEVuaGFuY2VtZW50SAASNwoSY2hhcmFjdGVyX3Bvc2l0aW9uGA0gASgLMhkubW1rLnYxLkNoYXJhY3RlclBvc2l0aW9uSABCBgoEYm9keUINCgtfYWNjb3VudF9pZCIpCg1TeW50aGV0aWNGYWN0EgsKA3NlcRgBIAEoBBILCgNwYWQYAiABKAwi6wEKBkVudGl0eRITCgtpbnN0YW5jZV9pZBgBIAEoBBIkCgZhY3Rpb24YAiABKA4yFC5tbWsudjEuRW50aXR5QWN0aW9uEiAKBGtpbmQYAyABKA4yEi5tbWsudjEuRW50aXR5S2luZBIeChFvd25lcl9pbnN0YW5jZV9pZBgEIAEoBEgAiAEBEhkKDGNoYXJhY3Rlcl9pZBgFIAEoCUgBiAEBEhUKCGlzX2xvY2FsGAYgASgISAKIAQFCFAoSX293bmVyX2luc3RhbmNlX2lkQg8KDV9jaGFyYWN0ZXJfaWRCCwoJX2lzX2xvY2FsIkEKBFpvbmUSFwoPem9uZV9nZW5lcmF0aW9uGAEgASgEEhQKB3pvbmVfaWQYAiABKARIAIgBAUIKCghfem9uZV9pZCJYChFIZWFsdGhPYnNlcnZhdGlvbhIaChJ0YXJnZXRfaW5zdGFuY2VfaWQYASABKAQSEwoLcHJldmlvdXNfaHAYAiABKAQSEgoKY3VycmVudF9ocBgDIAEoBCKFAwoDSGl0Eg4KBmhpdF9pZBgBIAEoBBIQCghyZXZpc2lvbhgCIAEoDRIfChJ0YXJnZXRfaW5zdGFuY2VfaWQYAyABKARIAIgBARIhChRhdHRhY2tlcl9pbnN0YW5jZV9pZBgEIAEoBEgBiAEBEhMKBmRhbWFnZRgFIAEoBEgCiAEBEhwKD3NoaWVsZF9hYnNvcmJlZBgGIAEoBEgDiAEBEhEKCWVzdGltYXRlZBgHIAEoCBIRCgljb3VudGFibGUYCCABKAgSKgoLc291cmNlX2tpbmQYCSABKA4yFS5tbWsudjEuSGl0U291cmNlS2luZBIWCglzb3VyY2VfaWQYCiABKARIBIgBARIeCgVmbGFncxgLIAMoDjIPLm1tay52MS5IaXRGbGFnQhUKE190YXJnZXRfaW5zdGFuY2VfaWRCFwoVX2F0dGFja2VyX2luc3RhbmNlX2lkQgkKB19kYW1hZ2VCEgoQX3NoaWVsZF9hYnNvcmJlZEIMCgpfc291cmNlX2lkInEKCVNraWxsQ2FzdBIaChJjYXN0ZXJfaW5zdGFuY2VfaWQYASABKAQSEAoIc2tpbGxfaWQYAiABKAQSHwoSdGFyZ2V0X2luc3RhbmNlX2lkGAMgASgESACIAQFCFQoTX3RhcmdldF9pbnN0YW5jZV9pZCLdAQoGRWZmZWN0EhMKC2luc3RhbmNlX2lkGAEgASgEEhoKEnRhcmdldF9pbnN0YW5jZV9pZBgCIAEoBBIfChJjYXN0ZXJfaW5zdGFuY2VfaWQYAyABKARIAIgBARIWCgllZmZlY3RfaWQYBCABKARIAYgBARIkCgZhY3Rpb24YBSABKA4yFC5tbWsudjEuRWZmZWN0QWN0aW9uEhMKBnN0YWNrcxgGIAEoDUgCiAEBQhUKE19jYXN0ZXJfaW5zdGFuY2VfaWRCDAoKX2VmZmVjdF9pZEIJCgdfc3RhY2tzIlIKEFNraWxsRW5oYW5jZW1lbnQSHQoVY2hhcmFjdGVyX2luc3RhbmNlX2lkGAEgASgEEhAKCHNraWxsX2lkGAIgASgEEg0KBWxldmVsGAMgASgNInAKEUNoYXJhY3RlclBvc2l0aW9uEhMKC2luc3RhbmNlX2lkGAEgASgEEhwKD3pvbmVfZ2VuZXJhdGlvbhgCIAEoBEgAiAEBEgkKAXgYAyABKAISCQoBeRgEIAEoAkISChBfem9uZV9nZW5lcmF0aW9uIkoKB0xhdGVuY3kSDgoGcDUwX3VzGAEgASgNEg4KBnA5OV91cxgCIAEoDRIOCgZtYXhfdXMYAyABKA0SDwoHc2FtcGxlcxgEIAEoDSKeAwoGU3RhdHVzEiMKBXN0YXRlGAEgASgOMhQubW1rLnYxLkNhcHR1cmVTdGF0ZRINCgVlcnJvchgCIAEoCRIPCgdwYWNrZXRzGAMgASgEEhIKCmxhdGVuY3lfbXMYBCABKAMSFAoMcGNhcF9kcm9wcGVkGAUgASgEEhMKC2Nvbm5lY3Rpb25zGAYgASgEEg4KBmZyYW1lcxgHIAEoBBIMCgRnYXBzGAggASgEEg8KB3Jlc3luY3MYCSABKAQSEAoIbWVzc2FnZXMYCiABKAQSEgoKdW5yZWFkYWJsZRgLIAEoBBIXCg91bmtub3duX29wY29kZXMYDCABKAQSDQoFZmFjdHMYDSABKAQSFQoNZmFjdHNfZHJvcHBlZBgOIAEoBBIXCg9wZW5kaW5nX2Ryb3BwZWQYDyABKAQSEQoJYnl0ZXNfb3V0GBAgASgEEicKDmRlY29kZV9sYXRlbmN5GBEgASgLMg8ubW1rLnYxLkxhdGVuY3kSJwoOb3V0cHV0X2xhdGVuY3kYEiABKAsyDy5tbWsudjEuTGF0ZW5jeSpRCg9Db250cmFjdFZlcnNpb24SIAocQ09OVFJBQ1RfVkVSU0lPTl9VTlNQRUNJRklFRBAAEhwKGENPTlRSQUNUX1ZFUlNJT05fQ1VSUkVOVBABKj4KBFBhY2USFAoQUEFDRV9VTlNQRUNJRklFRBAAEg0KCVBBQ0VfRkFTVBABEhEKDVBBQ0VfUkVBTFRJTUUQAio+CgZSZWdpb24SFgoSUkVHSU9OX1VOU1BFQ0lGSUVEEAASDQoJUkVHSU9OX1RXEAESDQoJUkVHSU9OX0pQEAIqjQEKCUVycm9yQ29kZRIaChZFUlJPUl9DT0RFX1VOU1BFQ0lGSUVEEAASFgoSRVJST1JfQ09ERV9JTlZBTElEEAESGgoWRVJST1JfQ09ERV9VTlNVUFBPUlRFRBACIgQIAxADIgQIBBAEKg9FUlJPUl9DT0RFX0JVU1kqE0VSUk9SX0NPREVfSU5URVJOQUwqjAEKDFZlcnNpb25TdGF0ZRIdChlWRVJTSU9OX1NUQVRFX1VOU1BFQ0lGSUVEEAASGgoWVkVSU0lPTl9TVEFURV9WRVJJRklFRBABEhwKGFZFUlNJT05fU1RBVEVfQ09NUEFUSUJMRRACEiMKH1ZFUlNJT05fU1RBVEVfUFJPVE9DT0xfRElTQUJMRUQQAyqNAQoOVmVyc2lvbkZhaWx1cmUSGAoUVkVSU0lPTl9GQUlMVVJFX05PTkUQABIfChtWRVJTSU9OX0ZBSUxVUkVfRklMRV9BQ0NFU1MQARIiCh5WRVJTSU9OX0ZBSUxVUkVfQ0xJRU5UX0NIQU5HRUQQAhIcChhWRVJTSU9OX0ZBSUxVUkVfTUVUQURBVEEQAyrCAQoORGlhZ25vc3RpY0tpbmQSHwobRElBR05PU1RJQ19LSU5EX1VOU1BFQ0lGSUVEEAASHgoaRElBR05PU1RJQ19LSU5EX1VOUkVBREFCTEUQARIiCh5ESUFHTk9TVElDX0tJTkRfTU9ERUxfRElTQUJMRUQQAhIkCiBESUFHTk9TVElDX0tJTkRfQ09OTkVDVElPTl9SRVNFVBADEiUKIURJQUdOT1NUSUNfS0lORF9TQ0hFTUFfSU5DT01QTEVURRAEKmEKDEVudGl0eUFjdGlvbhIdChlFTlRJVFlfQUNUSU9OX1VOU1BFQ0lGSUVEEAASGAoURU5USVRZX0FDVElPTl9VUFNFUlQQARIYChRFTlRJVFlfQUNUSU9OX1JFTU9WRRACKp8BCgpFbnRpdHlLaW5kEhsKF0VOVElUWV9LSU5EX1VOU1BFQ0lGSUVEEAASFgoSRU5USVRZX0tJTkRfUExBWUVSEAESFwoTRU5USVRZX0tJTkRfTU9OU1RFUhACEhkKFUVOVElUWV9LSU5EX0NPTVBBTklPThADEhMKD0VOVElUWV9LSU5EX1BFVBAEEhMKD0VOVElUWV9LSU5EX05QQxAFKoIBCg1IaXRTb3VyY2VLaW5kEh8KG0hJVF9TT1VSQ0VfS0lORF9VTlNQRUNJRklFRBAAEhkKFUhJVF9TT1VSQ0VfS0lORF9TS0lMTBABEhoKFkhJVF9TT1VSQ0VfS0lORF9FRkZFQ1QQAhIZChVISVRfU09VUkNFX0tJTkRfRVhUUkEQAyppCgdIaXRGbGFnEhgKFEhJVF9GTEFHX1VOU1BFQ0lGSUVEEAASFQoRSElUX0ZMQUdfQ1JJVElDQUwQARIaChZISVRfRkxBR19ERUZFTlNFX0JSRUFLEAISEQoNSElUX0ZMQUdfS0lMTBADKncKDEVmZmVjdEFjdGlvbhIdChlFRkZFQ1RfQUNUSU9OX1VOU1BFQ0lGSUVEEAASFwoTRUZGRUNUX0FDVElPTl9BUFBMWRABEhgKFEVGRkVDVF9BQ1RJT05fVVBEQVRFEAISFQoRRUZGRUNUX0FDVElPTl9FTkQQAyrLAQoMQ2FwdHVyZVN0YXRlEh0KGUNBUFRVUkVfU1RBVEVfVU5TUEVDSUZJRUQQABIWChJDQVBUVVJFX1NUQVRFX0lETEUQARIaChZDQVBUVVJFX1NUQVRFX05PX05QQ0FQEAISGwoXQ0FQVFVSRV9TVEFURV9ERVRFQ1RJTkcQAxIZChVDQVBUVVJFX1NUQVRFX1JVTk5JTkcQBBIXChNDQVBUVVJFX1NUQVRFX0VOREVEEAUSFwoTQ0FQVFVSRV9TVEFURV9FUlJPUhAGYgZwcm90bzM");
+  fileDesc("CgltbWsucHJvdG8SBm1tay52MSJ8CghFbnZlbG9wZRIiCgdyZXF1ZXN0GAEgASgLMg8ubW1rLnYxLlJlcXVlc3RIABIkCghyZXNwb25zZRgCIAEoCzIQLm1tay52MS5SZXNwb25zZUgAEh4KBWV2ZW50GAMgASgLMg0ubW1rLnYxLkV2ZW50SABCBgoEYm9keSL9AQoHUmVxdWVzdBIKCgJpZBgBIAEoBBIcCgRwaW5nGAIgASgLMgwubW1rLnYxLlBpbmdIABImCgljb25maWd1cmUYAyABKAsyES5tbWsudjEuQ29uZmlndXJlSAASHAoEc3RvcBgEIAEoCzIMLm1tay52MS5TdG9wSAASJAoIc2h1dGRvd24YBSABKAsyEC5tbWsudjEuU2h1dGRvd25IABIrCgxsaXN0X2RldmljZXMYBiABKAsyEy5tbWsudjEuTGlzdERldmljZXNIABInCgdjb250ZW50GAcgASgLMhQubW1rLnYxLkNvbnRlbnRRdWVyeUgAQgYKBGJvZHkiBgoEUGluZyIGCgRTdG9wIgoKCFNodXRkb3duIg0KC0xpc3REZXZpY2VzIu4BCglDb25maWd1cmUSIgoEbGl2ZRgBIAEoCzISLm1tay52MS5MaXZlU291cmNlSAASLAoJcmVjb3JkaW5nGAIgASgLMhcubW1rLnYxLlJlY29yZGluZ1NvdXJjZUgAEiwKCXN5bnRoZXRpYxgDIAEoCzIXLm1tay52MS5TeW50aGV0aWNTb3VyY2VIABIeCgZjbGllbnQYBCABKAsyDi5tbWsudjEuQ2xpZW50EiUKB3N1cHBvcnQYBSADKAsyFC5tbWsudjEuU3VwcG9ydEVudHJ5EhAKCGRhdGFfZGlyGAYgASgJQggKBnNvdXJjZSIcCgpMaXZlU291cmNlEg4KBmRldmljZRgBIAEoCSI7Cg9SZWNvcmRpbmdTb3VyY2USDAoEcGF0aBgBIAEoCRIaCgRwYWNlGAIgASgOMgwubW1rLnYxLlBhY2UiTQoPU3ludGhldGljU291cmNlEhUKDWZhY3RzX3Blcl9zZWMYASABKA0SEgoKZmFjdF9ieXRlcxgCIAEoDRIPCgdzZWNvbmRzGAMgASgNIjYKBkNsaWVudBIeCgZyZWdpb24YASABKA4yDi5tbWsudjEuUmVnaW9uEgwKBHJvb3QYAiABKAkiOAoNUHJvZ3JhbUhhc2hlcxIVCg1nYW1lX2Fzc2VtYmx5GAEgASgJEhAKCG1ldGFkYXRhGAIgASgJIl0KDFN1cHBvcnRFbnRyeRImCgdjdXJyZW50GAEgASgLMhUubW1rLnYxLlByb2dyYW1IYXNoZXMSJQoGbW9kZWxzGAIgASgLMhUubW1rLnYxLlByb2dyYW1IYXNoZXMiwwEKCFJlc3BvbnNlEgoKAmlkGAEgASgEEhgKAm9rGAIgASgLMgoubW1rLnYxLk9rSAASHAoEcG9uZxgDIAEoCzIMLm1tay52MS5Qb25nSAASHgoFZXJyb3IYBCABKAsyDS5tbWsudjEuRXJyb3JIABIiCgdkZXZpY2VzGAUgASgLMg8ubW1rLnYxLkRldmljZXNIABInCgdjb250ZW50GAYgASgLMhQubW1rLnYxLkNvbnRlbnRSZXBseUgAQgYKBGJvZHkiBAoCT2siJgoEUG9uZxIeCgZzdGF0dXMYASABKAsyDi5tbWsudjEuU3RhdHVzIjkKBUVycm9yEh8KBGNvZGUYASABKA4yES5tbWsudjEuRXJyb3JDb2RlEg8KB21lc3NhZ2UYAiABKAkiKgoHRGV2aWNlcxIfCgdkZXZpY2VzGAEgAygLMg4ubW1rLnYxLkRldmljZSI9CgZEZXZpY2USDAoEbmFtZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIQCghsb29wYmFjaxgDIAEoCCKwAgoFRXZlbnQSHgoFaGVsbG8YASABKAsyDS5tbWsudjEuSGVsbG9IABIoCgd2ZXJzaW9uGAIgASgLMhUubW1rLnYxLlZlcnNpb25TdGF0dXNIABIoCgpkaWFnbm9zdGljGAMgASgLMhIubW1rLnYxLkRpYWdub3N0aWNIABInCgpjb3JlX3Jlc2V0GAQgASgLMhEubW1rLnYxLkNvcmVSZXNldEgAEi0KDWNhcHR1cmVfZW5kZWQYBSABKAsyFC5tbWsudjEuQ2FwdHVyZUVuZGVkSAASIgoFZmFjdHMYBiABKAsyES5tbWsudjEuRmFjdEJhdGNoSAASLwoOc291cmNlX3N0YXJ0ZWQYByABKAsyFS5tbWsudjEuU291cmNlU3RhcnRlZEgAQgYKBGJvZHkiSAoFSGVsbG8SFgoOY29udHJhY3RfbWFqb3IYASABKA0SFAoMY29yZV92ZXJzaW9uGAIgASgJEhEKCWRldl9idWlsZBgDIAEoCCJ2Cg1WZXJzaW9uU3RhdHVzEiMKBXN0YXRlGAEgASgOMhQubW1rLnYxLlZlcnNpb25TdGF0ZRInCgdmYWlsdXJlGAIgASgOMhYubW1rLnYxLlZlcnNpb25GYWlsdXJlEhcKD2Rpc2FibGVkX21vZGVscxgDIAMoDSJPCgpEaWFnbm9zdGljEiQKBGtpbmQYASABKA4yFi5tbWsudjEuRGlhZ25vc3RpY0tpbmQSDQoFbW9kZWwYAiABKA0SDAoEY29ubhgDIAEoBCIaCglDb3JlUmVzZXQSDQoFY291bnQYASABKA0iKgoNU291cmNlU3RhcnRlZBIZChFzb3VyY2VfZ2VuZXJhdGlvbhgBIAEoBCIpCgxDYXB0dXJlRW5kZWQSGQoRc291cmNlX2dlbmVyYXRpb24YASABKAQiPAoJRmFjdEJhdGNoEhsKBWZhY3RzGAIgAygLMgwubW1rLnYxLkZhY3RKBAgBEAJSDHNlbnRfdW5peF9ucyL8AwoERmFjdBINCgV0c19ucxgBIAEoAxIeCgZyZWdpb24YAyABKA4yDi5tbWsudjEuUmVnaW9uEhcKCmFjY291bnRfaWQYBCABKAlIAYgBARIZChFzb3VyY2VfZ2VuZXJhdGlvbhgFIAEoBBIqCglzeW50aGV0aWMYAiABKAsyFS5tbWsudjEuU3ludGhldGljRmFjdEgAEiAKBmVudGl0eRgGIAEoCzIOLm1tay52MS5FbnRpdHlIABIcCgR6b25lGAcgASgLMgwubW1rLnYxLlpvbmVIABI3ChJoZWFsdGhfb2JzZXJ2YXRpb24YCCABKAsyGS5tbWsudjEuSGVhbHRoT2JzZXJ2YXRpb25IABIaCgNoaXQYCSABKAsyCy5tbWsudjEuSGl0SAASJwoKc2tpbGxfY2FzdBgKIAEoCzIRLm1tay52MS5Ta2lsbENhc3RIABIgCgZlZmZlY3QYCyABKAsyDi5tbWsudjEuRWZmZWN0SAASNQoRc2tpbGxfZW5oYW5jZW1lbnQYDCABKAsyGC5tbWsudjEuU2tpbGxFbmhhbmNlbWVudEgAEjcKEmNoYXJhY3Rlcl9wb3NpdGlvbhgNIAEoCzIZLm1tay52MS5DaGFyYWN0ZXJQb3NpdGlvbkgAQgYKBGJvZHlCDQoLX2FjY291bnRfaWQiKQoNU3ludGhldGljRmFjdBILCgNzZXEYASABKAQSCwoDcGFkGAIgASgMIusBCgZFbnRpdHkSEwoLaW5zdGFuY2VfaWQYASABKAQSJAoGYWN0aW9uGAIgASgOMhQubW1rLnYxLkVudGl0eUFjdGlvbhIgCgRraW5kGAMgASgOMhIubW1rLnYxLkVudGl0eUtpbmQSHgoRb3duZXJfaW5zdGFuY2VfaWQYBCABKARIAIgBARIZCgxjaGFyYWN0ZXJfaWQYBSABKAlIAYgBARIVCghpc19sb2NhbBgGIAEoCEgCiAEBQhQKEl9vd25lcl9pbnN0YW5jZV9pZEIPCg1fY2hhcmFjdGVyX2lkQgsKCV9pc19sb2NhbCJBCgRab25lEhcKD3pvbmVfZ2VuZXJhdGlvbhgBIAEoBBIUCgd6b25lX2lkGAIgASgESACIAQFCCgoIX3pvbmVfaWQiWAoRSGVhbHRoT2JzZXJ2YXRpb24SGgoSdGFyZ2V0X2luc3RhbmNlX2lkGAEgASgEEhMKC3ByZXZpb3VzX2hwGAIgASgEEhIKCmN1cnJlbnRfaHAYAyABKAQihQMKA0hpdBIOCgZoaXRfaWQYASABKAQSEAoIcmV2aXNpb24YAiABKA0SHwoSdGFyZ2V0X2luc3RhbmNlX2lkGAMgASgESACIAQESIQoUYXR0YWNrZXJfaW5zdGFuY2VfaWQYBCABKARIAYgBARITCgZkYW1hZ2UYBSABKARIAogBARIcCg9zaGllbGRfYWJzb3JiZWQYBiABKARIA4gBARIRCgllc3RpbWF0ZWQYByABKAgSEQoJY291bnRhYmxlGAggASgIEioKC3NvdXJjZV9raW5kGAkgASgOMhUubW1rLnYxLkhpdFNvdXJjZUtpbmQSFgoJc291cmNlX2lkGAogASgESASIAQESHgoFZmxhZ3MYCyADKA4yDy5tbWsudjEuSGl0RmxhZ0IVChNfdGFyZ2V0X2luc3RhbmNlX2lkQhcKFV9hdHRhY2tlcl9pbnN0YW5jZV9pZEIJCgdfZGFtYWdlQhIKEF9zaGllbGRfYWJzb3JiZWRCDAoKX3NvdXJjZV9pZCJxCglTa2lsbENhc3QSGgoSY2FzdGVyX2luc3RhbmNlX2lkGAEgASgEEhAKCHNraWxsX2lkGAIgASgEEh8KEnRhcmdldF9pbnN0YW5jZV9pZBgDIAEoBEgAiAEBQhUKE190YXJnZXRfaW5zdGFuY2VfaWQi3QEKBkVmZmVjdBITCgtpbnN0YW5jZV9pZBgBIAEoBBIaChJ0YXJnZXRfaW5zdGFuY2VfaWQYAiABKAQSHwoSY2FzdGVyX2luc3RhbmNlX2lkGAMgASgESACIAQESFgoJZWZmZWN0X2lkGAQgASgESAGIAQESJAoGYWN0aW9uGAUgASgOMhQubW1rLnYxLkVmZmVjdEFjdGlvbhITCgZzdGFja3MYBiABKA1IAogBAUIVChNfY2FzdGVyX2luc3RhbmNlX2lkQgwKCl9lZmZlY3RfaWRCCQoHX3N0YWNrcyJSChBTa2lsbEVuaGFuY2VtZW50Eh0KFWNoYXJhY3Rlcl9pbnN0YW5jZV9pZBgBIAEoBBIQCghza2lsbF9pZBgCIAEoBBINCgVsZXZlbBgDIAEoDSJwChFDaGFyYWN0ZXJQb3NpdGlvbhITCgtpbnN0YW5jZV9pZBgBIAEoBBIcCg96b25lX2dlbmVyYXRpb24YAiABKARIAIgBARIJCgF4GAMgASgCEgkKAXkYBCABKAJCEgoQX3pvbmVfZ2VuZXJhdGlvbiJKCgdMYXRlbmN5Eg4KBnA1MF91cxgBIAEoDRIOCgZwOTlfdXMYAiABKA0SDgoGbWF4X3VzGAMgASgNEg8KB3NhbXBsZXMYBCABKA0ingMKBlN0YXR1cxIjCgVzdGF0ZRgBIAEoDjIULm1tay52MS5DYXB0dXJlU3RhdGUSDQoFZXJyb3IYAiABKAkSDwoHcGFja2V0cxgDIAEoBBISCgpsYXRlbmN5X21zGAQgASgDEhQKDHBjYXBfZHJvcHBlZBgFIAEoBBITCgtjb25uZWN0aW9ucxgGIAEoBBIOCgZmcmFtZXMYByABKAQSDAoEZ2FwcxgIIAEoBBIPCgdyZXN5bmNzGAkgASgEEhAKCG1lc3NhZ2VzGAogASgEEhIKCnVucmVhZGFibGUYCyABKAQSFwoPdW5rbm93bl9vcGNvZGVzGAwgASgEEg0KBWZhY3RzGA0gASgEEhUKDWZhY3RzX2Ryb3BwZWQYDiABKAQSFwoPcGVuZGluZ19kcm9wcGVkGA8gASgEEhEKCWJ5dGVzX291dBgQIAEoBBInCg5kZWNvZGVfbGF0ZW5jeRgRIAEoCzIPLm1tay52MS5MYXRlbmN5EicKDm91dHB1dF9sYXRlbmN5GBIgASgLMg8ubW1rLnYxLkxhdGVuY3ki6QEKDENvbnRlbnRRdWVyeRIeCgZyZWdpb24YASABKA4yDi5tbWsudjEuUmVnaW9uEhkKEXNvdXJjZV9nZW5lcmF0aW9uGAIgASgEEiIKBW5hbWVzGAMgASgLMhEubW1rLnYxLk5hbWVCYXRjaEgAEiEKBHBhZ2UYBCABKAsyES5tbWsudjEuUGFnZVF1ZXJ5SAASKwoJcGFyYW1ldGVyGAUgASgLMhYubW1rLnYxLlBhcmFtZXRlclF1ZXJ5SAASIgoEaWNvbhgGIAEoCzISLm1tay52MS5Db250ZW50S2V5SABCBgoEYm9keSKSAgoMQ29udGVudFJlcGx5Eh4KBnJlZ2lvbhgBIAEoDjIOLm1tay52MS5SZWdpb24SGQoRc291cmNlX2dlbmVyYXRpb24YAiABKAQSEAoIcmV2aXNpb24YAyABKAQSJQoGc3RhdHVzGAQgASgOMhUubW1rLnYxLkNvbnRlbnRTdGF0dXMSJAoFbmFtZXMYBSABKAsyEy5tbWsudjEuTmFtZVJlc3VsdHNIABIjCgRwYWdlGAYgASgLMhMubW1rLnYxLkNvbnRlbnRQYWdlSAASLAoJcGFyYW1ldGVyGAcgASgLMhcubW1rLnYxLlBhcmFtZXRlclJlc3VsdEgAEg0KA3BuZxgIIAEoDEgAQgYKBGJvZHkiOQoKQ29udGVudEtleRIeCgRraW5kGAEgASgOMhAubW1rLnYxLk5hbWVLaW5kEgsKA2tleRgCIAEoCSItCglOYW1lQmF0Y2gSIAoEa2V5cxgBIAMoCzISLm1tay52MS5Db250ZW50S2V5IjAKC05hbWVSZXN1bHRzEiEKBWl0ZW1zGAEgAygLMhIubW1rLnYxLk5hbWVSZXN1bHQihQEKCk5hbWVSZXN1bHQSJQoGc3RhdHVzGAEgASgOMhUubW1rLnYxLkNvbnRlbnRTdGF0dXMSEQoEdGV4dBgCIAEoCUgAiAEBEh4KEW9yaWdpbmFsX2xhbmd1YWdlGAMgASgJSAGIAQFCBwoFX3RleHRCFAoSX29yaWdpbmFsX2xhbmd1YWdlIkoKCVBhZ2VRdWVyeRIeCgRraW5kGAEgASgOMhAubW1rLnYxLlBhZ2VLaW5kEg0KBWxpbWl0GAIgASgNEg4KBmN1cnNvchgDIAEoCSJHCgtDb250ZW50UGFnZRIjCgVpdGVtcxgBIAMoCzIULm1tay52MS5Db250ZW50RW50cnkSEwoLbmV4dF9jdXJzb3IYAiABKAkizQMKDENvbnRlbnRFbnRyeRItCg1kYWlseV9taXNzaW9uGAEgASgLMhQubW1rLnYxLkRhaWx5TWlzc2lvbkgAEiwKDXBhcnRfdGltZV9qb2IYAiABKAsyEy5tbWsudjEuUGFydFRpbWVKb2JIABIvCg5hYnlzc19zY2hlZHVsZRgDIAEoCzIVLm1tay52MS5BYnlzc1NjaGVkdWxlSAASLQoNcmFpZF9zY2hlZHVsZRgEIAEoCzIULm1tay52MS5SYWlkU2NoZWR1bGVIABIrCgxzaG9wX3Byb2R1Y3QYBSABKAsyEy5tbWsudjEuU2hvcFByb2R1Y3RIABIxCg9jcmFmdGluZ19yZWNpcGUYBiABKAsyFi5tbWsudjEuQ3JhZnRpbmdSZWNpcGVIABI1ChFwcm9jZXNzaW5nX3JlY2lwZRgHIAEoCzIYLm1tay52MS5Qcm9jZXNzaW5nUmVjaXBlSAASMAoPbWFwX29iamVjdF9raW5kGAggASgLMhUubW1rLnYxLk1hcE9iamVjdEtpbmRIABIvCg5maXhlZF9sb2NhdGlvbhgJIAEoCzIVLm1tay52MS5GaXhlZExvY2F0aW9uSABCBgoEYm9keSIOCgxEYWlseU1pc3Npb24iDQoLUGFydFRpbWVKb2IiDwoNQWJ5c3NTY2hlZHVsZSIOCgxSYWlkU2NoZWR1bGUiDQoLU2hvcFByb2R1Y3QiEAoOQ3JhZnRpbmdSZWNpcGUiEgoQUHJvY2Vzc2luZ1JlY2lwZSIPCg1NYXBPYmplY3RLaW5kIg8KDUZpeGVkTG9jYXRpb24ieAoOUGFyYW1ldGVyUXVlcnkSIwoEa2luZBgBIAEoDjIVLm1tay52MS5QYXJhbWV0ZXJLaW5kEiMKB3N1YmplY3QYAiABKAsyEi5tbWsudjEuQ29udGVudEtleRISCgVsZXZlbBgDIAEoDUgAiAEBQggKBl9sZXZlbCKeAQoPUGFyYW1ldGVyUmVzdWx0EicKBm9yaWdpbhgBIAEoDjIXLm1tay52MS5QYXJhbWV0ZXJPcmlnaW4SEgoFdmFsdWUYAiABKAFIAIgBARITCgZzb3VyY2UYAyABKAlIAYgBARIWCglmaXRfZXJyb3IYBCABKAFIAogBAUIICgZfdmFsdWVCCQoHX3NvdXJjZUIMCgpfZml0X2Vycm9yKlEKD0NvbnRyYWN0VmVyc2lvbhIgChxDT05UUkFDVF9WRVJTSU9OX1VOU1BFQ0lGSUVEEAASHAoYQ09OVFJBQ1RfVkVSU0lPTl9DVVJSRU5UEAEqPgoEUGFjZRIUChBQQUNFX1VOU1BFQ0lGSUVEEAASDQoJUEFDRV9GQVNUEAESEQoNUEFDRV9SRUFMVElNRRACKj4KBlJlZ2lvbhIWChJSRUdJT05fVU5TUEVDSUZJRUQQABINCglSRUdJT05fVFcQARINCglSRUdJT05fSlAQAiqNAQoJRXJyb3JDb2RlEhoKFkVSUk9SX0NPREVfVU5TUEVDSUZJRUQQABIWChJFUlJPUl9DT0RFX0lOVkFMSUQQARIaChZFUlJPUl9DT0RFX1VOU1VQUE9SVEVEEAIiBAgDEAMiBAgEEAQqD0VSUk9SX0NPREVfQlVTWSoTRVJST1JfQ09ERV9JTlRFUk5BTCqMAQoMVmVyc2lvblN0YXRlEh0KGVZFUlNJT05fU1RBVEVfVU5TUEVDSUZJRUQQABIaChZWRVJTSU9OX1NUQVRFX1ZFUklGSUVEEAESHAoYVkVSU0lPTl9TVEFURV9DT01QQVRJQkxFEAISIwofVkVSU0lPTl9TVEFURV9QUk9UT0NPTF9ESVNBQkxFRBADKo0BCg5WZXJzaW9uRmFpbHVyZRIYChRWRVJTSU9OX0ZBSUxVUkVfTk9ORRAAEh8KG1ZFUlNJT05fRkFJTFVSRV9GSUxFX0FDQ0VTUxABEiIKHlZFUlNJT05fRkFJTFVSRV9DTElFTlRfQ0hBTkdFRBACEhwKGFZFUlNJT05fRkFJTFVSRV9NRVRBREFUQRADKsIBCg5EaWFnbm9zdGljS2luZBIfChtESUFHTk9TVElDX0tJTkRfVU5TUEVDSUZJRUQQABIeChpESUFHTk9TVElDX0tJTkRfVU5SRUFEQUJMRRABEiIKHkRJQUdOT1NUSUNfS0lORF9NT0RFTF9ESVNBQkxFRBACEiQKIERJQUdOT1NUSUNfS0lORF9DT05ORUNUSU9OX1JFU0VUEAMSJQohRElBR05PU1RJQ19LSU5EX1NDSEVNQV9JTkNPTVBMRVRFEAQqYQoMRW50aXR5QWN0aW9uEh0KGUVOVElUWV9BQ1RJT05fVU5TUEVDSUZJRUQQABIYChRFTlRJVFlfQUNUSU9OX1VQU0VSVBABEhgKFEVOVElUWV9BQ1RJT05fUkVNT1ZFEAIqnwEKCkVudGl0eUtpbmQSGwoXRU5USVRZX0tJTkRfVU5TUEVDSUZJRUQQABIWChJFTlRJVFlfS0lORF9QTEFZRVIQARIXChNFTlRJVFlfS0lORF9NT05TVEVSEAISGQoVRU5USVRZX0tJTkRfQ09NUEFOSU9OEAMSEwoPRU5USVRZX0tJTkRfUEVUEAQSEwoPRU5USVRZX0tJTkRfTlBDEAUqggEKDUhpdFNvdXJjZUtpbmQSHwobSElUX1NPVVJDRV9LSU5EX1VOU1BFQ0lGSUVEEAASGQoVSElUX1NPVVJDRV9LSU5EX1NLSUxMEAESGgoWSElUX1NPVVJDRV9LSU5EX0VGRkVDVBACEhkKFUhJVF9TT1VSQ0VfS0lORF9FWFRSQRADKmkKB0hpdEZsYWcSGAoUSElUX0ZMQUdfVU5TUEVDSUZJRUQQABIVChFISVRfRkxBR19DUklUSUNBTBABEhoKFkhJVF9GTEFHX0RFRkVOU0VfQlJFQUsQAhIRCg1ISVRfRkxBR19LSUxMEAMqdwoMRWZmZWN0QWN0aW9uEh0KGUVGRkVDVF9BQ1RJT05fVU5TUEVDSUZJRUQQABIXChNFRkZFQ1RfQUNUSU9OX0FQUExZEAESGAoURUZGRUNUX0FDVElPTl9VUERBVEUQAhIVChFFRkZFQ1RfQUNUSU9OX0VORBADKssBCgxDYXB0dXJlU3RhdGUSHQoZQ0FQVFVSRV9TVEFURV9VTlNQRUNJRklFRBAAEhYKEkNBUFRVUkVfU1RBVEVfSURMRRABEhoKFkNBUFRVUkVfU1RBVEVfTk9fTlBDQVAQAhIbChdDQVBUVVJFX1NUQVRFX0RFVEVDVElORxADEhkKFUNBUFRVUkVfU1RBVEVfUlVOTklORxAEEhcKE0NBUFRVUkVfU1RBVEVfRU5ERUQQBRIXChNDQVBUVVJFX1NUQVRFX0VSUk9SEAYqkQIKDUNvbnRlbnRTdGF0dXMSHgoaQ09OVEVOVF9TVEFUVVNfVU5TUEVDSUZJRUQQABIVChFDT05URU5UX1NUQVRVU19PSxABEhoKFkNPTlRFTlRfU1RBVFVTX01JU1NJTkcQAhIfChtDT05URU5UX1NUQVRVU19VTlRSQU5TTEFURUQQAxIdChlDT05URU5UX1NUQVRVU19VTlJFQURBQkxFEAQSHAoYQ09OVEVOVF9TVEFUVVNfTk9UX1JFQURZEAUSGAoUQ09OVEVOVF9TVEFUVVNfU1RBTEUQBhIcChhDT05URU5UX1NUQVRVU19UT09fTEFSR0UQBxIXChNDT05URU5UX1NUQVRVU19CVVNZEAgqswIKCE5hbWVLaW5kEhkKFU5BTUVfS0lORF9VTlNQRUNJRklFRBAAEhMKD05BTUVfS0lORF9TS0lMTBABEhUKEU5BTUVfS0lORF9NT05TVEVSEAISGAoUTkFNRV9LSU5EX0NPTUJBVF9KT0IQAxIXChNOQU1FX0tJTkRfQ09NUEFOSU9OEAQSEQoNTkFNRV9LSU5EX1BFVBAFEhIKDk5BTUVfS0lORF9aT05FEAYSFAoQTkFNRV9LSU5EX0VGRkVDVBAHEhIKDk5BTUVfS0lORF9JVEVNEAgSFwoTTkFNRV9LSU5EX0VRVUlQTUVOVBAJEhsKF05BTUVfS0lORF9KRVdFTF9PUl9SVU5FEAoSEwoPTkFNRV9LSU5EX1RJVExFEAsSEQoNTkFNRV9LSU5EX05QQxAMKrMCCghQYWdlS2luZBIZChVQQUdFX0tJTkRfVU5TUEVDSUZJRUQQABIbChdQQUdFX0tJTkRfREFJTFlfTUlTU0lPThABEhsKF1BBR0VfS0lORF9QQVJUX1RJTUVfSk9CEAISHAoYUEFHRV9LSU5EX0FCWVNTX1NDSEVEVUxFEAMSGwoXUEFHRV9LSU5EX1JBSURfU0NIRURVTEUQBBIaChZQQUdFX0tJTkRfU0hPUF9QUk9EVUNUEAUSHQoZUEFHRV9LSU5EX0NSQUZUSU5HX1JFQ0lQRRAGEh8KG1BBR0VfS0lORF9QUk9DRVNTSU5HX1JFQ0lQRRAHEh0KGVBBR0VfS0lORF9NQVBfT0JKRUNUX0tJTkQQCBIcChhQQUdFX0tJTkRfRklYRURfTE9DQVRJT04QCSrJAQoNUGFyYW1ldGVyS2luZBIeChpQQVJBTUVURVJfS0lORF9VTlNQRUNJRklFRBAAEiQKIFBBUkFNRVRFUl9LSU5EX1NLSUxMX0NPRUZGSUNJRU5UEAESKQolUEFSQU1FVEVSX0tJTkRfRU5IQU5DRU1FTlRfTVVMVElQTElFUhACEiMKH1BBUkFNRVRFUl9LSU5EX0VGRkVDVF9QQVJBTUVURVIQAxIiCh5QQVJBTUVURVJfS0lORF9NT05TVEVSX0RFRkVOU0UQBCpsCg9QYXJhbWV0ZXJPcmlnaW4SIAocUEFSQU1FVEVSX09SSUdJTl9VTlNQRUNJRklFRBAAEhoKFlBBUkFNRVRFUl9PUklHSU5fVEFCTEUQARIbChdQQVJBTUVURVJfT1JJR0lOX0ZJVFRFRBACYgZwcm90bzM");
 
 /**
  * @generated from message mmk.v1.Envelope
@@ -89,6 +89,12 @@ export type Request = Message<"mmk.v1.Request"> & {
      */
     value: ListDevices;
     case: "listDevices";
+  } | {
+    /**
+     * @generated from field: mmk.v1.ContentQuery content = 7;
+     */
+    value: ContentQuery;
+    case: "content";
   } | { case: undefined; value?: undefined };
 };
 
@@ -369,6 +375,12 @@ export type Response = Message<"mmk.v1.Response"> & {
      */
     value: Devices;
     case: "devices";
+  } | {
+    /**
+     * @generated from field: mmk.v1.ContentReply content = 6;
+     */
+    value: ContentReply;
+    case: "content";
   } | { case: undefined; value?: undefined };
 };
 
@@ -1234,6 +1246,506 @@ export const StatusSchema: GenMessage<Status> = /*@__PURE__*/
   messageDesc(file_mmk, 38);
 
 /**
+ * Keys and cursors are opaque and scoped to the selected region and source.
+ *
+ * @generated from message mmk.v1.ContentQuery
+ */
+export type ContentQuery = Message<"mmk.v1.ContentQuery"> & {
+  /**
+   * @generated from field: mmk.v1.Region region = 1;
+   */
+  region: Region;
+
+  /**
+   * @generated from field: uint64 source_generation = 2;
+   */
+  sourceGeneration: bigint;
+
+  /**
+   * @generated from oneof mmk.v1.ContentQuery.body
+   */
+  body: {
+    /**
+     * @generated from field: mmk.v1.NameBatch names = 3;
+     */
+    value: NameBatch;
+    case: "names";
+  } | {
+    /**
+     * @generated from field: mmk.v1.PageQuery page = 4;
+     */
+    value: PageQuery;
+    case: "page";
+  } | {
+    /**
+     * @generated from field: mmk.v1.ParameterQuery parameter = 5;
+     */
+    value: ParameterQuery;
+    case: "parameter";
+  } | {
+    /**
+     * @generated from field: mmk.v1.ContentKey icon = 6;
+     */
+    value: ContentKey;
+    case: "icon";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message mmk.v1.ContentQuery.
+ * Use `create(ContentQuerySchema)` to create a new message.
+ */
+export const ContentQuerySchema: GenMessage<ContentQuery> = /*@__PURE__*/
+  messageDesc(file_mmk, 39);
+
+/**
+ * @generated from message mmk.v1.ContentReply
+ */
+export type ContentReply = Message<"mmk.v1.ContentReply"> & {
+  /**
+   * @generated from field: mmk.v1.Region region = 1;
+   */
+  region: Region;
+
+  /**
+   * @generated from field: uint64 source_generation = 2;
+   */
+  sourceGeneration: bigint;
+
+  /**
+   * @generated from field: uint64 revision = 3;
+   */
+  revision: bigint;
+
+  /**
+   * @generated from field: mmk.v1.ContentStatus status = 4;
+   */
+  status: ContentStatus;
+
+  /**
+   * @generated from oneof mmk.v1.ContentReply.body
+   */
+  body: {
+    /**
+     * @generated from field: mmk.v1.NameResults names = 5;
+     */
+    value: NameResults;
+    case: "names";
+  } | {
+    /**
+     * @generated from field: mmk.v1.ContentPage page = 6;
+     */
+    value: ContentPage;
+    case: "page";
+  } | {
+    /**
+     * @generated from field: mmk.v1.ParameterResult parameter = 7;
+     */
+    value: ParameterResult;
+    case: "parameter";
+  } | {
+    /**
+     * @generated from field: bytes png = 8;
+     */
+    value: Uint8Array;
+    case: "png";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message mmk.v1.ContentReply.
+ * Use `create(ContentReplySchema)` to create a new message.
+ */
+export const ContentReplySchema: GenMessage<ContentReply> = /*@__PURE__*/
+  messageDesc(file_mmk, 40);
+
+/**
+ * @generated from message mmk.v1.ContentKey
+ */
+export type ContentKey = Message<"mmk.v1.ContentKey"> & {
+  /**
+   * @generated from field: mmk.v1.NameKind kind = 1;
+   */
+  kind: NameKind;
+
+  /**
+   * @generated from field: string key = 2;
+   */
+  key: string;
+};
+
+/**
+ * Describes the message mmk.v1.ContentKey.
+ * Use `create(ContentKeySchema)` to create a new message.
+ */
+export const ContentKeySchema: GenMessage<ContentKey> = /*@__PURE__*/
+  messageDesc(file_mmk, 41);
+
+/**
+ * @generated from message mmk.v1.NameBatch
+ */
+export type NameBatch = Message<"mmk.v1.NameBatch"> & {
+  /**
+   * @generated from field: repeated mmk.v1.ContentKey keys = 1;
+   */
+  keys: ContentKey[];
+};
+
+/**
+ * Describes the message mmk.v1.NameBatch.
+ * Use `create(NameBatchSchema)` to create a new message.
+ */
+export const NameBatchSchema: GenMessage<NameBatch> = /*@__PURE__*/
+  messageDesc(file_mmk, 42);
+
+/**
+ * One result per requested key, in order, including duplicates.
+ *
+ * @generated from message mmk.v1.NameResults
+ */
+export type NameResults = Message<"mmk.v1.NameResults"> & {
+  /**
+   * @generated from field: repeated mmk.v1.NameResult items = 1;
+   */
+  items: NameResult[];
+};
+
+/**
+ * Describes the message mmk.v1.NameResults.
+ * Use `create(NameResultsSchema)` to create a new message.
+ */
+export const NameResultsSchema: GenMessage<NameResults> = /*@__PURE__*/
+  messageDesc(file_mmk, 43);
+
+/**
+ * @generated from message mmk.v1.NameResult
+ */
+export type NameResult = Message<"mmk.v1.NameResult"> & {
+  /**
+   * @generated from field: mmk.v1.ContentStatus status = 1;
+   */
+  status: ContentStatus;
+
+  /**
+   * @generated from field: optional string text = 2;
+   */
+  text?: string | undefined;
+
+  /**
+   * @generated from field: optional string original_language = 3;
+   */
+  originalLanguage?: string | undefined;
+};
+
+/**
+ * Describes the message mmk.v1.NameResult.
+ * Use `create(NameResultSchema)` to create a new message.
+ */
+export const NameResultSchema: GenMessage<NameResult> = /*@__PURE__*/
+  messageDesc(file_mmk, 44);
+
+/**
+ * @generated from message mmk.v1.PageQuery
+ */
+export type PageQuery = Message<"mmk.v1.PageQuery"> & {
+  /**
+   * @generated from field: mmk.v1.PageKind kind = 1;
+   */
+  kind: PageKind;
+
+  /**
+   * @generated from field: uint32 limit = 2;
+   */
+  limit: number;
+
+  /**
+   * @generated from field: string cursor = 3;
+   */
+  cursor: string;
+};
+
+/**
+ * Describes the message mmk.v1.PageQuery.
+ * Use `create(PageQuerySchema)` to create a new message.
+ */
+export const PageQuerySchema: GenMessage<PageQuery> = /*@__PURE__*/
+  messageDesc(file_mmk, 45);
+
+/**
+ * @generated from message mmk.v1.ContentPage
+ */
+export type ContentPage = Message<"mmk.v1.ContentPage"> & {
+  /**
+   * @generated from field: repeated mmk.v1.ContentEntry items = 1;
+   */
+  items: ContentEntry[];
+
+  /**
+   * @generated from field: string next_cursor = 2;
+   */
+  nextCursor: string;
+};
+
+/**
+ * Describes the message mmk.v1.ContentPage.
+ * Use `create(ContentPageSchema)` to create a new message.
+ */
+export const ContentPageSchema: GenMessage<ContentPage> = /*@__PURE__*/
+  messageDesc(file_mmk, 46);
+
+/**
+ * These categories have no displayable fields yet. Return an error or
+ * non-OK status for unavailable content, never a placeholder item.
+ *
+ * @generated from message mmk.v1.ContentEntry
+ */
+export type ContentEntry = Message<"mmk.v1.ContentEntry"> & {
+  /**
+   * @generated from oneof mmk.v1.ContentEntry.body
+   */
+  body: {
+    /**
+     * @generated from field: mmk.v1.DailyMission daily_mission = 1;
+     */
+    value: DailyMission;
+    case: "dailyMission";
+  } | {
+    /**
+     * @generated from field: mmk.v1.PartTimeJob part_time_job = 2;
+     */
+    value: PartTimeJob;
+    case: "partTimeJob";
+  } | {
+    /**
+     * @generated from field: mmk.v1.AbyssSchedule abyss_schedule = 3;
+     */
+    value: AbyssSchedule;
+    case: "abyssSchedule";
+  } | {
+    /**
+     * @generated from field: mmk.v1.RaidSchedule raid_schedule = 4;
+     */
+    value: RaidSchedule;
+    case: "raidSchedule";
+  } | {
+    /**
+     * @generated from field: mmk.v1.ShopProduct shop_product = 5;
+     */
+    value: ShopProduct;
+    case: "shopProduct";
+  } | {
+    /**
+     * @generated from field: mmk.v1.CraftingRecipe crafting_recipe = 6;
+     */
+    value: CraftingRecipe;
+    case: "craftingRecipe";
+  } | {
+    /**
+     * @generated from field: mmk.v1.ProcessingRecipe processing_recipe = 7;
+     */
+    value: ProcessingRecipe;
+    case: "processingRecipe";
+  } | {
+    /**
+     * @generated from field: mmk.v1.MapObjectKind map_object_kind = 8;
+     */
+    value: MapObjectKind;
+    case: "mapObjectKind";
+  } | {
+    /**
+     * @generated from field: mmk.v1.FixedLocation fixed_location = 9;
+     */
+    value: FixedLocation;
+    case: "fixedLocation";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message mmk.v1.ContentEntry.
+ * Use `create(ContentEntrySchema)` to create a new message.
+ */
+export const ContentEntrySchema: GenMessage<ContentEntry> = /*@__PURE__*/
+  messageDesc(file_mmk, 47);
+
+/**
+ * @generated from message mmk.v1.DailyMission
+ */
+export type DailyMission = Message<"mmk.v1.DailyMission"> & {
+};
+
+/**
+ * Describes the message mmk.v1.DailyMission.
+ * Use `create(DailyMissionSchema)` to create a new message.
+ */
+export const DailyMissionSchema: GenMessage<DailyMission> = /*@__PURE__*/
+  messageDesc(file_mmk, 48);
+
+/**
+ * @generated from message mmk.v1.PartTimeJob
+ */
+export type PartTimeJob = Message<"mmk.v1.PartTimeJob"> & {
+};
+
+/**
+ * Describes the message mmk.v1.PartTimeJob.
+ * Use `create(PartTimeJobSchema)` to create a new message.
+ */
+export const PartTimeJobSchema: GenMessage<PartTimeJob> = /*@__PURE__*/
+  messageDesc(file_mmk, 49);
+
+/**
+ * @generated from message mmk.v1.AbyssSchedule
+ */
+export type AbyssSchedule = Message<"mmk.v1.AbyssSchedule"> & {
+};
+
+/**
+ * Describes the message mmk.v1.AbyssSchedule.
+ * Use `create(AbyssScheduleSchema)` to create a new message.
+ */
+export const AbyssScheduleSchema: GenMessage<AbyssSchedule> = /*@__PURE__*/
+  messageDesc(file_mmk, 50);
+
+/**
+ * @generated from message mmk.v1.RaidSchedule
+ */
+export type RaidSchedule = Message<"mmk.v1.RaidSchedule"> & {
+};
+
+/**
+ * Describes the message mmk.v1.RaidSchedule.
+ * Use `create(RaidScheduleSchema)` to create a new message.
+ */
+export const RaidScheduleSchema: GenMessage<RaidSchedule> = /*@__PURE__*/
+  messageDesc(file_mmk, 51);
+
+/**
+ * @generated from message mmk.v1.ShopProduct
+ */
+export type ShopProduct = Message<"mmk.v1.ShopProduct"> & {
+};
+
+/**
+ * Describes the message mmk.v1.ShopProduct.
+ * Use `create(ShopProductSchema)` to create a new message.
+ */
+export const ShopProductSchema: GenMessage<ShopProduct> = /*@__PURE__*/
+  messageDesc(file_mmk, 52);
+
+/**
+ * @generated from message mmk.v1.CraftingRecipe
+ */
+export type CraftingRecipe = Message<"mmk.v1.CraftingRecipe"> & {
+};
+
+/**
+ * Describes the message mmk.v1.CraftingRecipe.
+ * Use `create(CraftingRecipeSchema)` to create a new message.
+ */
+export const CraftingRecipeSchema: GenMessage<CraftingRecipe> = /*@__PURE__*/
+  messageDesc(file_mmk, 53);
+
+/**
+ * @generated from message mmk.v1.ProcessingRecipe
+ */
+export type ProcessingRecipe = Message<"mmk.v1.ProcessingRecipe"> & {
+};
+
+/**
+ * Describes the message mmk.v1.ProcessingRecipe.
+ * Use `create(ProcessingRecipeSchema)` to create a new message.
+ */
+export const ProcessingRecipeSchema: GenMessage<ProcessingRecipe> = /*@__PURE__*/
+  messageDesc(file_mmk, 54);
+
+/**
+ * @generated from message mmk.v1.MapObjectKind
+ */
+export type MapObjectKind = Message<"mmk.v1.MapObjectKind"> & {
+};
+
+/**
+ * Describes the message mmk.v1.MapObjectKind.
+ * Use `create(MapObjectKindSchema)` to create a new message.
+ */
+export const MapObjectKindSchema: GenMessage<MapObjectKind> = /*@__PURE__*/
+  messageDesc(file_mmk, 55);
+
+/**
+ * @generated from message mmk.v1.FixedLocation
+ */
+export type FixedLocation = Message<"mmk.v1.FixedLocation"> & {
+};
+
+/**
+ * Describes the message mmk.v1.FixedLocation.
+ * Use `create(FixedLocationSchema)` to create a new message.
+ */
+export const FixedLocationSchema: GenMessage<FixedLocation> = /*@__PURE__*/
+  messageDesc(file_mmk, 56);
+
+/**
+ * @generated from message mmk.v1.ParameterQuery
+ */
+export type ParameterQuery = Message<"mmk.v1.ParameterQuery"> & {
+  /**
+   * @generated from field: mmk.v1.ParameterKind kind = 1;
+   */
+  kind: ParameterKind;
+
+  /**
+   * @generated from field: mmk.v1.ContentKey subject = 2;
+   */
+  subject?: ContentKey | undefined;
+
+  /**
+   * @generated from field: optional uint32 level = 3;
+   */
+  level?: number | undefined;
+};
+
+/**
+ * Describes the message mmk.v1.ParameterQuery.
+ * Use `create(ParameterQuerySchema)` to create a new message.
+ */
+export const ParameterQuerySchema: GenMessage<ParameterQuery> = /*@__PURE__*/
+  messageDesc(file_mmk, 57);
+
+/**
+ * @generated from message mmk.v1.ParameterResult
+ */
+export type ParameterResult = Message<"mmk.v1.ParameterResult"> & {
+  /**
+   * @generated from field: mmk.v1.ParameterOrigin origin = 1;
+   */
+  origin: ParameterOrigin;
+
+  /**
+   * @generated from field: optional double value = 2;
+   */
+  value?: number | undefined;
+
+  /**
+   * public reference code
+   *
+   * @generated from field: optional string source = 3;
+   */
+  source?: string | undefined;
+
+  /**
+   * @generated from field: optional double fit_error = 4;
+   */
+  fitError?: number | undefined;
+};
+
+/**
+ * Describes the message mmk.v1.ParameterResult.
+ * Use `create(ParameterResultSchema)` to create a new message.
+ */
+export const ParameterResultSchema: GenMessage<ParameterResult> = /*@__PURE__*/
+  messageDesc(file_mmk, 58);
+
+/**
  * Only incompatible changes bump this.
  *
  * @generated from enum mmk.v1.ContractVersion
@@ -1637,4 +2149,262 @@ export enum CaptureState {
  */
 export const CaptureStateSchema: GenEnum<CaptureState> = /*@__PURE__*/
   enumDesc(file_mmk, 12);
+
+/**
+ * @generated from enum mmk.v1.ContentStatus
+ */
+export enum ContentStatus {
+  /**
+   * @generated from enum value: CONTENT_STATUS_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: CONTENT_STATUS_OK = 1;
+   */
+  OK = 1,
+
+  /**
+   * @generated from enum value: CONTENT_STATUS_MISSING = 2;
+   */
+  MISSING = 2,
+
+  /**
+   * @generated from enum value: CONTENT_STATUS_UNTRANSLATED = 3;
+   */
+  UNTRANSLATED = 3,
+
+  /**
+   * @generated from enum value: CONTENT_STATUS_UNREADABLE = 4;
+   */
+  UNREADABLE = 4,
+
+  /**
+   * @generated from enum value: CONTENT_STATUS_NOT_READY = 5;
+   */
+  NOT_READY = 5,
+
+  /**
+   * @generated from enum value: CONTENT_STATUS_STALE = 6;
+   */
+  STALE = 6,
+
+  /**
+   * @generated from enum value: CONTENT_STATUS_TOO_LARGE = 7;
+   */
+  TOO_LARGE = 7,
+
+  /**
+   * @generated from enum value: CONTENT_STATUS_BUSY = 8;
+   */
+  BUSY = 8,
+}
+
+/**
+ * Describes the enum mmk.v1.ContentStatus.
+ */
+export const ContentStatusSchema: GenEnum<ContentStatus> = /*@__PURE__*/
+  enumDesc(file_mmk, 13);
+
+/**
+ * @generated from enum mmk.v1.NameKind
+ */
+export enum NameKind {
+  /**
+   * @generated from enum value: NAME_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: NAME_KIND_SKILL = 1;
+   */
+  SKILL = 1,
+
+  /**
+   * @generated from enum value: NAME_KIND_MONSTER = 2;
+   */
+  MONSTER = 2,
+
+  /**
+   * @generated from enum value: NAME_KIND_COMBAT_JOB = 3;
+   */
+  COMBAT_JOB = 3,
+
+  /**
+   * @generated from enum value: NAME_KIND_COMPANION = 4;
+   */
+  COMPANION = 4,
+
+  /**
+   * @generated from enum value: NAME_KIND_PET = 5;
+   */
+  PET = 5,
+
+  /**
+   * @generated from enum value: NAME_KIND_ZONE = 6;
+   */
+  ZONE = 6,
+
+  /**
+   * @generated from enum value: NAME_KIND_EFFECT = 7;
+   */
+  EFFECT = 7,
+
+  /**
+   * @generated from enum value: NAME_KIND_ITEM = 8;
+   */
+  ITEM = 8,
+
+  /**
+   * @generated from enum value: NAME_KIND_EQUIPMENT = 9;
+   */
+  EQUIPMENT = 9,
+
+  /**
+   * Key: "jewel:<id>" or "rune:<id>". Each subtype has its own unsigned
+   * 32-bit ID space. Use decimal digits without leading zeros except "0".
+   *
+   * @generated from enum value: NAME_KIND_JEWEL_OR_RUNE = 10;
+   */
+  JEWEL_OR_RUNE = 10,
+
+  /**
+   * @generated from enum value: NAME_KIND_TITLE = 11;
+   */
+  TITLE = 11,
+
+  /**
+   * @generated from enum value: NAME_KIND_NPC = 12;
+   */
+  NPC = 12,
+}
+
+/**
+ * Describes the enum mmk.v1.NameKind.
+ */
+export const NameKindSchema: GenEnum<NameKind> = /*@__PURE__*/
+  enumDesc(file_mmk, 14);
+
+/**
+ * @generated from enum mmk.v1.PageKind
+ */
+export enum PageKind {
+  /**
+   * @generated from enum value: PAGE_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: PAGE_KIND_DAILY_MISSION = 1;
+   */
+  DAILY_MISSION = 1,
+
+  /**
+   * @generated from enum value: PAGE_KIND_PART_TIME_JOB = 2;
+   */
+  PART_TIME_JOB = 2,
+
+  /**
+   * @generated from enum value: PAGE_KIND_ABYSS_SCHEDULE = 3;
+   */
+  ABYSS_SCHEDULE = 3,
+
+  /**
+   * @generated from enum value: PAGE_KIND_RAID_SCHEDULE = 4;
+   */
+  RAID_SCHEDULE = 4,
+
+  /**
+   * @generated from enum value: PAGE_KIND_SHOP_PRODUCT = 5;
+   */
+  SHOP_PRODUCT = 5,
+
+  /**
+   * @generated from enum value: PAGE_KIND_CRAFTING_RECIPE = 6;
+   */
+  CRAFTING_RECIPE = 6,
+
+  /**
+   * @generated from enum value: PAGE_KIND_PROCESSING_RECIPE = 7;
+   */
+  PROCESSING_RECIPE = 7,
+
+  /**
+   * @generated from enum value: PAGE_KIND_MAP_OBJECT_KIND = 8;
+   */
+  MAP_OBJECT_KIND = 8,
+
+  /**
+   * @generated from enum value: PAGE_KIND_FIXED_LOCATION = 9;
+   */
+  FIXED_LOCATION = 9,
+}
+
+/**
+ * Describes the enum mmk.v1.PageKind.
+ */
+export const PageKindSchema: GenEnum<PageKind> = /*@__PURE__*/
+  enumDesc(file_mmk, 15);
+
+/**
+ * @generated from enum mmk.v1.ParameterKind
+ */
+export enum ParameterKind {
+  /**
+   * @generated from enum value: PARAMETER_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: PARAMETER_KIND_SKILL_COEFFICIENT = 1;
+   */
+  SKILL_COEFFICIENT = 1,
+
+  /**
+   * @generated from enum value: PARAMETER_KIND_ENHANCEMENT_MULTIPLIER = 2;
+   */
+  ENHANCEMENT_MULTIPLIER = 2,
+
+  /**
+   * @generated from enum value: PARAMETER_KIND_EFFECT_PARAMETER = 3;
+   */
+  EFFECT_PARAMETER = 3,
+
+  /**
+   * @generated from enum value: PARAMETER_KIND_MONSTER_DEFENSE = 4;
+   */
+  MONSTER_DEFENSE = 4,
+}
+
+/**
+ * Describes the enum mmk.v1.ParameterKind.
+ */
+export const ParameterKindSchema: GenEnum<ParameterKind> = /*@__PURE__*/
+  enumDesc(file_mmk, 16);
+
+/**
+ * @generated from enum mmk.v1.ParameterOrigin
+ */
+export enum ParameterOrigin {
+  /**
+   * @generated from enum value: PARAMETER_ORIGIN_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: PARAMETER_ORIGIN_TABLE = 1;
+   */
+  TABLE = 1,
+
+  /**
+   * @generated from enum value: PARAMETER_ORIGIN_FITTED = 2;
+   */
+  FITTED = 2,
+}
+
+/**
+ * Describes the enum mmk.v1.ParameterOrigin.
+ */
+export const ParameterOriginSchema: GenEnum<ParameterOrigin> = /*@__PURE__*/
+  enumDesc(file_mmk, 17);
 

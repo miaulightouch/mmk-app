@@ -8,7 +8,7 @@ message Envelope { oneof body { Request request = 1; Response response = 2; Even
 
 message Request {
   uint64 id = 1;
-  oneof body { Ping ping = 2; Configure configure = 3; Stop stop = 4; Shutdown shutdown = 5; ListDevices list_devices = 6; }
+  oneof body { Ping ping = 2; Configure configure = 3; Stop stop = 4; Shutdown shutdown = 5; ListDevices list_devices = 6; ContentQuery content = 7; }
 }
 message Ping {}
 message Stop {}
@@ -32,7 +32,7 @@ message SupportEntry { ProgramHashes current = 1; ProgramHashes models = 2; }
 
 message Response {
   uint64 id = 1;
-  oneof body { Ok ok = 2; Pong pong = 3; Error error = 4; Devices devices = 5; }
+  oneof body { Ok ok = 2; Pong pong = 3; Error error = 4; Devices devices = 5; ContentReply content = 6; }
 }
 message Ok {}
 message Pong { Status status = 1; }
@@ -175,4 +175,128 @@ message Status {
   uint64 frames = 7; uint64 gaps = 8; uint64 resyncs = 9; uint64 messages = 10; uint64 unreadable = 11;
   uint64 unknown_opcodes = 12; uint64 facts = 13; uint64 facts_dropped = 14; uint64 pending_dropped = 15;
   uint64 bytes_out = 16; Latency decode_latency = 17; Latency output_latency = 18;
+}
+
+// Keys and cursors are opaque and scoped to the selected region and source.
+message ContentQuery {
+  Region region = 1;
+  uint64 source_generation = 2;
+  oneof body {
+    NameBatch names = 3;
+    PageQuery page = 4;
+    ParameterQuery parameter = 5;
+    ContentKey icon = 6;
+  }
+}
+message ContentReply {
+  Region region = 1;
+  uint64 source_generation = 2;
+  uint64 revision = 3;
+  ContentStatus status = 4;
+  oneof body {
+    NameResults names = 5;
+    ContentPage page = 6;
+    ParameterResult parameter = 7;
+    bytes png = 8;
+  }
+}
+enum ContentStatus {
+  CONTENT_STATUS_UNSPECIFIED = 0;
+  CONTENT_STATUS_OK = 1;
+  CONTENT_STATUS_MISSING = 2;
+  CONTENT_STATUS_UNTRANSLATED = 3;
+  CONTENT_STATUS_UNREADABLE = 4;
+  CONTENT_STATUS_NOT_READY = 5;
+  CONTENT_STATUS_STALE = 6;
+  CONTENT_STATUS_TOO_LARGE = 7;
+  CONTENT_STATUS_BUSY = 8;
+}
+enum NameKind {
+  NAME_KIND_UNSPECIFIED = 0;
+  NAME_KIND_SKILL = 1;
+  NAME_KIND_MONSTER = 2;
+  NAME_KIND_COMBAT_JOB = 3;
+  NAME_KIND_COMPANION = 4;
+  NAME_KIND_PET = 5;
+  NAME_KIND_ZONE = 6;
+  NAME_KIND_EFFECT = 7;
+  NAME_KIND_ITEM = 8;
+  NAME_KIND_EQUIPMENT = 9;
+  // Key: "jewel:<id>" or "rune:<id>". Each subtype has its own unsigned
+  // 32-bit ID space. Use decimal digits without leading zeros except "0".
+  NAME_KIND_JEWEL_OR_RUNE = 10;
+  NAME_KIND_TITLE = 11;
+  NAME_KIND_NPC = 12;
+}
+message ContentKey { NameKind kind = 1; string key = 2; }
+message NameBatch { repeated ContentKey keys = 1; }
+// One result per requested key, in order, including duplicates.
+message NameResults { repeated NameResult items = 1; }
+message NameResult {
+  ContentStatus status = 1;
+  optional string text = 2;
+  optional string original_language = 3;
+}
+
+enum PageKind {
+  PAGE_KIND_UNSPECIFIED = 0;
+  PAGE_KIND_DAILY_MISSION = 1;
+  PAGE_KIND_PART_TIME_JOB = 2;
+  PAGE_KIND_ABYSS_SCHEDULE = 3;
+  PAGE_KIND_RAID_SCHEDULE = 4;
+  PAGE_KIND_SHOP_PRODUCT = 5;
+  PAGE_KIND_CRAFTING_RECIPE = 6;
+  PAGE_KIND_PROCESSING_RECIPE = 7;
+  PAGE_KIND_MAP_OBJECT_KIND = 8;
+  PAGE_KIND_FIXED_LOCATION = 9;
+}
+message PageQuery { PageKind kind = 1; uint32 limit = 2; string cursor = 3; }
+message ContentPage { repeated ContentEntry items = 1; string next_cursor = 2; }
+// These categories have no displayable fields yet. Return an error or
+// non-OK status for unavailable content, never a placeholder item.
+message ContentEntry {
+  oneof body {
+    DailyMission daily_mission = 1;
+    PartTimeJob part_time_job = 2;
+    AbyssSchedule abyss_schedule = 3;
+    RaidSchedule raid_schedule = 4;
+    ShopProduct shop_product = 5;
+    CraftingRecipe crafting_recipe = 6;
+    ProcessingRecipe processing_recipe = 7;
+    MapObjectKind map_object_kind = 8;
+    FixedLocation fixed_location = 9;
+  }
+}
+message DailyMission {}
+message PartTimeJob {}
+message AbyssSchedule {}
+message RaidSchedule {}
+message ShopProduct {}
+message CraftingRecipe {}
+message ProcessingRecipe {}
+message MapObjectKind {}
+message FixedLocation {}
+
+enum ParameterKind {
+  PARAMETER_KIND_UNSPECIFIED = 0;
+  PARAMETER_KIND_SKILL_COEFFICIENT = 1;
+  PARAMETER_KIND_ENHANCEMENT_MULTIPLIER = 2;
+  PARAMETER_KIND_EFFECT_PARAMETER = 3;
+  PARAMETER_KIND_MONSTER_DEFENSE = 4;
+}
+message ParameterQuery {
+  ParameterKind kind = 1;
+  ContentKey subject = 2;
+  optional uint32 level = 3;
+}
+enum ParameterOrigin {
+  PARAMETER_ORIGIN_UNSPECIFIED = 0;
+  PARAMETER_ORIGIN_TABLE = 1;
+  PARAMETER_ORIGIN_FITTED = 2;
+}
+message ParameterResult {
+  ParameterOrigin origin = 1;
+  optional double value = 2;
+  optional string source = 3;  // public reference code
+  optional double fit_error = 4;
 }

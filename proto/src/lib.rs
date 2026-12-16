@@ -112,6 +112,80 @@ mod tests {
     use super::*;
     use prost::Message;
 
+    #[test]
+    fn content_round_trip() {
+        use v1::{content_query::Body as Query, content_reply::Body as Reply};
+        let key = v1::ContentKey {
+            kind: v1::NameKind::Skill as i32,
+            key: "42".into(),
+        };
+        let cases = [
+            (
+                Query::Names(v1::NameBatch {
+                    keys: vec![key.clone()],
+                }),
+                Reply::Names(v1::NameResults {
+                    items: vec![v1::NameResult {
+                        status: v1::ContentStatus::Untranslated as i32,
+                        text: Some(String::new()),
+                        original_language: Some("ja".into()),
+                    }],
+                }),
+            ),
+            (
+                Query::Page(v1::PageQuery {
+                    kind: v1::PageKind::DailyMission as i32,
+                    limit: 1,
+                    cursor: "a".into(),
+                }),
+                Reply::Page(v1::ContentPage {
+                    items: vec![],
+                    next_cursor: "b".into(),
+                }),
+            ),
+            (
+                Query::Parameter(v1::ParameterQuery {
+                    kind: v1::ParameterKind::SkillCoefficient as i32,
+                    subject: Some(key.clone()),
+                    level: Some(0),
+                }),
+                Reply::Parameter(v1::ParameterResult {
+                    origin: v1::ParameterOrigin::Table as i32,
+                    value: Some(0.0),
+                    source: Some("ref".into()),
+                    fit_error: None,
+                }),
+            ),
+            (Query::Icon(key), Reply::Png(vec![0, 255])),
+        ];
+        let source_generation = 9_007_199_254_740_993;
+        for (query, reply) in cases {
+            let request = EnvBody::Request(v1::Request {
+                id: u64::MAX,
+                body: Some(ReqBody::Content(v1::ContentQuery {
+                    region: v1::Region::Tw as i32,
+                    source_generation,
+                    body: Some(query),
+                })),
+            });
+            let response = EnvBody::Response(v1::Response {
+                id: u64::MAX,
+                body: Some(v1::response::Body::Content(v1::ContentReply {
+                    region: v1::Region::Tw as i32,
+                    source_generation,
+                    revision: u64::MAX,
+                    status: v1::ContentStatus::Ok as i32,
+                    body: Some(reply),
+                })),
+            });
+            for body in [request, response] {
+                let env = v1::Envelope { body: Some(body) };
+                let bytes = encode_frame(&env).unwrap();
+                assert_eq!(read_frame(&mut &bytes[..]).unwrap(), Some(env));
+            }
+        }
+    }
+
     fn golden() -> v1::Envelope {
         v1::Envelope {
             body: Some(EnvBody::Event(v1::Event {

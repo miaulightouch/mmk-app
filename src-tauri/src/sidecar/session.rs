@@ -6,7 +6,7 @@
 //! and calls the sink. The stderr thread logs every line and keeps the last
 //! few in a ring.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -93,6 +93,8 @@ pub enum SessionFailure {
 #[derive(Debug)]
 pub enum RequestError {
     Timeout,
+    /// The content reply belongs to a session that has ended.
+    Stale,
     /// The session ended before a response arrived.
     Closed,
     /// The supervisor has no running core to ask.
@@ -105,6 +107,7 @@ impl fmt::Display for RequestError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Timeout => write!(f, "request timed out"),
+            Self::Stale => write!(f, "stale content reply"),
             Self::Closed => write!(f, "session closed"),
             Self::NotRunning => write!(f, "core not running"),
             Self::Io => write!(f, "request write failed"),
@@ -143,8 +146,20 @@ impl LineRing {
     }
 }
 
+// Per session, including the diagnostic waiting for front-end credit.
+const DIAGNOSTIC_LIMIT: usize = 256;
+
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+struct DiagnosticKey {
+    source: u64,
+    kind: i32,
+    model: u32,
+    conn: u64,
+}
+
 #[derive(Default)]
 struct Queue {
+    diagnostics: HashSet<DiagnosticKey>,
     items: VecDeque<Queued>,
     /// Bytes of `items`; an item leaves the count when the forwarder takes it.
     bytes: usize,
@@ -152,6 +167,7 @@ struct Queue {
 }
 
 struct Queued {
+    diagnostic: Option<DiagnosticKey>,
     forwarded: Forwarded,
     legacy_capture: bool,
 }
@@ -255,7 +271,8 @@ impl Shared {
     }
 
     /// Queues an event for the sink. Whole `FactBatch` events are dropped
-    /// when the queue is over its limit; every other event is always kept.
+    /// when full. Coalesce pending diagnostics within their source and cap
+    /// distinct keys. Control events always get through.
     fn forward(&self, ev: &v1::Event) {
         let len = ev.encoded_len();
         let legacy_capture_ended =
@@ -278,13 +295,29 @@ impl Shared {
                         && matches!(fact.body, Some(v1::fact::Body::Synthetic(_)))
                 });
         }
+        let source_watermark = self.source_watermark.load(Ordering::SeqCst);
+        let diagnostic = match &ev.body {
+            Some(event::Body::Diagnostic(d)) => Some(DiagnosticKey {
+                source: source_watermark,
+                kind: d.kind,
+                model: d.model,
+                conn: d.conn,
+            }),
+            _ => None,
+        };
         let bytes = ev.encode_to_vec();
         let mut q = lock(&self.queue);
+        if let Some(key) = diagnostic
+            && (q.diagnostics.len() >= DIAGNOSTIC_LIMIT || !q.diagnostics.insert(key))
+        {
+            return;
+        }
         q.bytes += bytes.len();
         q.items.push_back(Queued {
+            diagnostic,
             forwarded: Forwarded {
                 process_generation: self.process_generation,
-                source_watermark: self.source_watermark.load(Ordering::SeqCst),
+                source_watermark,
                 legacy_capture_ended,
                 event: bytes,
             },
@@ -370,6 +403,7 @@ fn read_loop(shared: &Shared, mut stdout: BufReader<ChildStdout>) {
 fn forward_loop(shared: &Shared, sink: Box<dyn Fn(Forwarded) + Send>) {
     loop {
         let Queued {
+            diagnostic,
             forwarded: mut item,
             legacy_capture,
         } = {
@@ -395,6 +429,9 @@ fn forward_loop(shared: &Shared, sink: Box<dyn Fn(Forwarded) + Send>) {
         // unaffected and the queue above fills and drops facts.
         let bytes = item.event.len();
         shared.credit.acquire(bytes, &shared.discard);
+        if let Some(key) = diagnostic {
+            lock(&shared.queue).diagnostics.remove(&key);
+        }
         if shared.discard.load(Ordering::SeqCst) {
             shared.credit.ack(bytes);
             return;

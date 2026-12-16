@@ -337,6 +337,23 @@ fn end_source(d: &mut Data, process: u64, generation: u64) -> bool {
     true
 }
 
+fn finish_content(
+    d: &Data,
+    epoch: u64,
+    answer: response::Body,
+) -> Result<response::Body, RequestError> {
+    let SupervisorState::Running {
+        process_generation, ..
+    } = &d.state
+    else {
+        return Err(RequestError::Stale);
+    };
+    if d.epoch != epoch || d.shutting_down || process_generation.parse::<u64>() != Ok(epoch) {
+        return Err(RequestError::Stale);
+    }
+    Ok(answer)
+}
+
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -554,7 +571,13 @@ impl Supervisor {
             (requester, undo, d.epoch)
         };
         let Some((new, seq)) = undo else {
-            return requester.request(body, timeout);
+            let content = matches!(body, request::Body::Content(_));
+            let answer = requester.request(body, timeout)?;
+            return if content {
+                finish_content(&lock(&self.data), epoch, answer)
+            } else {
+                Ok(answer)
+            };
         };
         let result = requester.request_with_ack(
             body,
@@ -776,7 +799,7 @@ impl Ctx {
         lock(&self.data).current = Some(session.requester());
         let started = Instant::now();
         let out = self.watch(&session, started, epoch);
-        let end = match out {
+        match out {
             Watched::Stop => End::Stop,
             Watched::Incompatible(m) => {
                 session.kill();
@@ -798,9 +821,7 @@ impl Ctx {
                     reason,
                 }
             }
-        };
-        lock(&self.data).current = None;
-        end
+        }
     }
 
     /// Drops a remembered configure that cannot be resent (a recording or a
@@ -830,7 +851,13 @@ impl Ctx {
         let mut hello_at = started;
         // Once this session is over, its helper must not publish or write
         // shared state; bumping the epoch under the lock ensures that.
-        let end_epoch = || lock(&self.data).epoch += 1;
+        // Detach the requester at the same time. Running can still be visible
+        // until the process is reaped and the next state is published.
+        let end_epoch = || {
+            let mut d = lock(&self.data);
+            d.current = None;
+            d.epoch += 1;
+        };
         loop {
             match self.ctl.try_recv() {
                 Ok(Ctl::Shutdown) => {
@@ -1168,6 +1195,46 @@ mod tests {
         Data::new(SupervisorState::Stopped {
             process_generation: "0".into(),
         })
+    }
+
+    fn running() -> Data {
+        let mut d = Data::new(SupervisorState::Running {
+            process_generation: "1".into(),
+            contract_major: CONTRACT_MAJOR,
+            core_version: String::new(),
+            dev_build: false,
+            pongs: 0,
+            pong_age_ms: None,
+            rtt_ms: None,
+            status: None,
+            app_dropped: 0,
+            interrupted: false,
+            resend_error: None,
+        });
+        d.epoch = 1;
+        d
+    }
+
+    #[test]
+    fn content_refused_during_session_teardown() {
+        // The watch loop timed out, but teardown has not published Restarting.
+        let mut d = running();
+        d.epoch += 1;
+        let answer = response::Body::Content(v1::ContentReply::default());
+        assert!(matches!(
+            finish_content(&d, d.epoch, answer),
+            Err(RequestError::Stale)
+        ));
+    }
+
+    #[test]
+    fn stale_process_drops_reply() {
+        let mut d = running();
+        let reply = || response::Body::Content(v1::ContentReply::default());
+        assert_eq!(finish_content(&d, 1, reply()).unwrap(), reply());
+        assert!(finish_content(&d, 0, reply()).is_err());
+        d.shutting_down = true;
+        assert!(finish_content(&d, 1, reply()).is_err());
     }
 
     #[test]
