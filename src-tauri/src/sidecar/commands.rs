@@ -66,9 +66,10 @@ type SendFn = Box<dyn Fn(Forwarded) -> bool + Send>;
 
 fn channel_payload(forwarded: Forwarded) -> Vec<u8> {
     // These local tags are outside the encoded event and its byte credit.
-    let mut payload = Vec::with_capacity(16 + forwarded.event.len());
+    let mut payload = Vec::with_capacity(17 + forwarded.event.len());
     payload.extend_from_slice(&forwarded.process_generation.to_le_bytes());
     payload.extend_from_slice(&forwarded.source_watermark.to_le_bytes());
+    payload.push(u8::from(forwarded.legacy_capture_ended));
     payload.extend_from_slice(&forwarded.event);
     payload
 }
@@ -412,6 +413,7 @@ mod tests {
         Forwarded {
             process_generation: 1,
             source_watermark: 2,
+            legacy_capture_ended: false,
             event: ev.encode_to_vec(),
         }
     }
@@ -428,12 +430,14 @@ mod tests {
 
     #[test]
     fn the_channel_keeps_the_event_bytes_after_the_generation_tags() {
-        let frame = facts_payload(2);
+        let mut frame = facts_payload(2);
+        frame.legacy_capture_ended = true;
         let event = frame.event.clone();
         let payload = channel_payload(frame);
         assert_eq!(&payload[..8], &1u64.to_le_bytes());
         assert_eq!(&payload[8..16], &2u64.to_le_bytes());
-        assert_eq!(&payload[16..], &event);
+        assert_eq!(payload[16], 1);
+        assert_eq!(&payload[17..], &event);
     }
 
     #[test]

@@ -230,7 +230,7 @@ struct Data {
     confirmed: Option<v1::Configure>,
     /// A tagged source for this configure must be newer than this boundary.
     confirmed_source_after: u64,
-    pending_intent: Option<(u64, u64)>,
+    pending_intent: Option<u64>,
     /// Bumped on every change to `remembered`, so a rollback can tell
     /// whether something else changed it since.
     seq: u64,
@@ -322,13 +322,7 @@ fn end_source(d: &mut Data, process: u64, generation: u64) -> bool {
             matches!(config.source, Some(Source::Synthetic(_)))
                 && d.confirmed_source_after == d.source_generation
         });
-        let pending_synthetic = d.pending_intent.is_some_and(|(_, source_before)| {
-            source_before == d.source_generation
-                && d.remembered
-                    .as_ref()
-                    .is_some_and(|config| matches!(config.source, Some(Source::Synthetic(_))))
-        });
-        if d.source_generation != 0 && !confirmed_synthetic && !pending_synthetic {
+        if d.source_generation != 0 && !confirmed_synthetic {
             return false;
         }
         capture_ended(d);
@@ -345,6 +339,27 @@ fn end_source(d: &mut Data, process: u64, generation: u64) -> bool {
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn acknowledge_source(
+    data: Arc<Mutex<Data>>,
+    epoch: u64,
+    seq: Option<u64>,
+    configure: Option<v1::Configure>,
+) -> impl FnOnce() + Send {
+    move || {
+        let mut d = lock(&data);
+        if d.epoch != epoch {
+            return;
+        }
+        if d.pending_intent == seq {
+            d.pending_intent = None;
+        }
+        // The previous run drains before OK. The matching reply separates
+        // its final source generation from the new source's first event.
+        d.confirmed_source_after = d.source_generation;
+        d.confirmed = configure;
+    }
 }
 
 /// The state as it is now: a snapshot stores the moment of an event, so the
@@ -533,27 +548,28 @@ impl Supervisor {
             let undo = new.map(|n| {
                 d.remembered = n.clone();
                 d.seq += 1;
-                d.pending_intent = Some((d.seq, d.source_generation));
-                (n, d.seq, d.source_generation)
+                d.pending_intent = Some(d.seq);
+                (n, d.seq)
             });
             (requester, undo, d.epoch)
         };
-        let result = requester.request(body, timeout);
-        if let Some((new, seq, source_before)) = undo {
+        let Some((new, seq)) = undo else {
+            return requester.request(body, timeout);
+        };
+        let result = requester.request_with_ack(
+            body,
+            timeout,
+            acknowledge_source(self.data.clone(), epoch, Some(seq), new),
+        );
+        if !matches!(result, Ok(response::Body::Ok(_))) {
             let mut d = lock(&self.data);
             if d.epoch != epoch {
                 return result;
             }
-            if d.pending_intent == Some((seq, source_before)) {
+            if d.pending_intent == Some(seq) {
                 d.pending_intent = None;
             }
-            if matches!(result, Ok(response::Body::Ok(_))) {
-                d.confirmed = new;
-                d.confirmed_source_after = source_before;
-                if d.source_ended && d.source_generation > source_before {
-                    capture_ended(&mut d);
-                }
-            } else if d.seq == seq {
+            if d.seq == seq {
                 // Back to what the core last acknowledged, only if nothing
                 // newer has changed `remembered` since.
                 d.remembered = d.confirmed.clone();
@@ -1026,16 +1042,15 @@ impl Helper {
             d.remembered.clone()
         };
         if let Some(cfg) = resend {
-            let sent = self.send("resend", request::Body::Configure(cfg.clone()));
+            let sent = self.send(
+                "resend",
+                request::Body::Configure(cfg.clone()),
+                Some(cfg.clone()),
+            );
             let mut d = lock(&self.data);
             if d.epoch == self.epoch {
                 match sent {
-                    Ok(()) => {
-                        d.confirmed = Some(cfg);
-                        if d.source_ended {
-                            capture_ended(&mut d);
-                        }
-                    }
+                    Ok(()) => {}
                     Err(NotAccepted::Refused(code)) => {
                         // The core looked at it and said no: forget it, so it
                         // is not resent on every restart, and tell the user.
@@ -1089,12 +1104,7 @@ impl Helper {
             if !stop {
                 break;
             }
-            if self.send("stop", request::Body::Stop(v1::Stop {})).is_ok() {
-                let mut d = lock(&self.data);
-                if d.epoch == self.epoch {
-                    d.confirmed = None;
-                }
-            }
+            let _ = self.send("stop", request::Body::Stop(v1::Stop {}), None);
         }
         let _ = self.ready.send(());
         loop {
@@ -1114,8 +1124,14 @@ impl Helper {
 
     /// Sends a request. A refusal, a wrong answer or no answer is logged and
     /// returned; nothing from the core's own text is kept.
-    fn send(&self, what: &str, body: request::Body) -> Result<(), NotAccepted> {
-        let code = match self.req.request(body, self.wait) {
+    fn send(
+        &self,
+        what: &str,
+        body: request::Body,
+        configure: Option<v1::Configure>,
+    ) -> Result<(), NotAccepted> {
+        let on_ok = acknowledge_source(self.data.clone(), self.epoch, None, configure);
+        let code = match self.req.request_with_ack(body, self.wait, on_ok) {
             Ok(response::Body::Ok(_)) => return Ok(()),
             Ok(response::Body::Error(e)) => match v1::ErrorCode::try_from(e.code) {
                 Ok(c) => c

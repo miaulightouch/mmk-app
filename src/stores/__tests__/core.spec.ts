@@ -35,7 +35,7 @@ const client = vi.hoisted(() => ({
 }))
 vi.mock('../../core/client', () => client)
 
-const meta = { bytes: 10, processGeneration: 1n, sourceWatermark: 0n }
+const meta = { bytes: 10, processGeneration: 1n, sourceWatermark: 0n, legacyCaptureEnded: false }
 
 function diagnostic(model: number) {
   return {
@@ -215,12 +215,28 @@ describe('core store', () => {
     legacy.meta.sourceWatermark = 1n
     const legacyEnd = ended(1n, 0n)
     legacyEnd.meta.sourceWatermark = 1n
+    legacyEnd.meta.legacyCaptureEnded = true
     await deliver(legacy, legacyEnd)
     expect(observe).toHaveBeenLastCalledWith(expect.objectContaining({ seqs: [4n] }))
     expect(store.captureEnded).toBe(true)
     await deliver(started(1n, 2n), legacyEnd, facts(1n, hit(2n, 1)))
     expect(store.captureEnded).toBe(false)
     expect([...store.combatFacts.hits.values()]).toEqual([hit(2n, 1)])
+    store.dispose()
+  })
+
+  it('accepts a native-validated synthetic end without receiving any synthetic facts', async () => {
+    const store = await listening()
+    await deliver(started(1n, 1n), facts(1n, hit(1n, 1)))
+    const legacyEnd = ended(1n, 0n)
+    legacyEnd.meta.sourceWatermark = 1n
+    await deliver(legacyEnd)
+    expect(store.captureEnded).toBe(false)
+    await deliver({ ...legacyEnd, meta: { ...legacyEnd.meta, legacyCaptureEnded: true } })
+    expect(store.captureEnded).toBe(true)
+    expect(store.combatFacts.hits.size).toBe(0)
+    await deliver(started(1n, 2n), legacyEnd, facts(1n, hit(2n, 1)))
+    expect(store.captureEnded).toBe(false)
     store.dispose()
   })
 

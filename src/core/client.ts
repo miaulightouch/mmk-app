@@ -15,6 +15,8 @@ export interface EventMeta {
   bytes: number
   processGeneration: bigint
   sourceWatermark: bigint
+  /** The sidecar bridge confirmed that a generation-zero end belongs to a legacy capture. */
+  legacyCaptureEnded: boolean
 }
 
 export interface LatencyView {
@@ -100,7 +102,7 @@ export type SupervisorState =
   | { kind: 'Stopped'; process_generation: string }
 
 const STATE_EVENT = 'core://state'
-const EVENT_TAG_BYTES = 16
+const EVENT_TAG_BYTES = 17
 
 function bytesOf(raw: ArrayBuffer | ArrayLike<number>): Uint8Array {
   return raw instanceof ArrayBuffer ? new Uint8Array(raw) : Uint8Array.from(raw)
@@ -126,6 +128,7 @@ export async function subscribe(
         bytes: event.byteLength,
         processGeneration: tags.getBigUint64(0, true),
         sourceWatermark: tags.getBigUint64(8, true),
+        legacyCaptureEnded: tags.getUint8(16) === 1,
       }
       decoded = fromBinary(EventSchema, event)
     } catch (e) {

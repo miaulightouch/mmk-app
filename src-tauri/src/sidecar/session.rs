@@ -35,6 +35,8 @@ pub struct Forwarded {
     pub process_generation: u64,
     /// Latest accepted source start when this event left the queue.
     pub source_watermark: u64,
+    /// The reader accepted this generation-zero CaptureEnded.
+    pub legacy_capture_ended: bool,
     /// An encoded `Event` (not an `Envelope`).
     pub event: Vec<u8>,
 }
@@ -154,13 +156,18 @@ struct Queued {
     legacy_capture: bool,
 }
 
+struct PendingRequest {
+    reply: Sender<response::Body>,
+    on_ok: Option<Box<dyn FnOnce() + Send>>,
+}
+
 struct Shared {
     process_generation: u64,
     source_watermark: AtomicU64,
     source_lifecycle: Box<dyn Fn(SourceLifecycle) -> bool + Send + Sync>,
     writer: Mutex<BufWriter<ChildStdin>>,
     next_id: AtomicU64,
-    pending: Mutex<HashMap<u64, Sender<response::Body>>>,
+    pending: Mutex<HashMap<u64, PendingRequest>>,
     inbound: Sender<Inbound>,
     dropped_facts: AtomicU64,
     stderr: Mutex<LineRing>,
@@ -206,10 +213,11 @@ impl Shared {
         body: request::Body,
         timeout: Duration,
         bypass_reject: bool,
+        on_ok: Option<Box<dyn FnOnce() + Send>>,
     ) -> Result<response::Body, RequestError> {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = mpsc::channel();
-        lock(&self.pending).insert(id, tx);
+        lock(&self.pending).insert(id, PendingRequest { reply: tx, on_ok });
         // The reader clears `pending` after setting `closed`, so a request
         // registered after the reader ended is caught here. The same goes for
         // a request that races with `reject_requests`.
@@ -250,8 +258,9 @@ impl Shared {
     /// when the queue is over its limit; every other event is always kept.
     fn forward(&self, ev: &v1::Event) {
         let len = ev.encoded_len();
-        let mut legacy_capture =
+        let legacy_capture_ended =
             matches!(&ev.body, Some(event::Body::CaptureEnded(end)) if end.source_generation == 0);
+        let mut legacy_capture = legacy_capture_ended;
         if let Some(event::Body::Facts(batch)) = &ev.body {
             // The reader is the only producer, so the queue can only shrink
             // between this check and the push below. An empty queue always
@@ -276,6 +285,7 @@ impl Shared {
             forwarded: Forwarded {
                 process_generation: self.process_generation,
                 source_watermark: self.source_watermark.load(Ordering::SeqCst),
+                legacy_capture_ended,
                 event: bytes,
             },
             legacy_capture,
@@ -297,10 +307,12 @@ impl Shared {
                         }
                         self.source_watermark.store(generation, Ordering::SeqCst);
                     }
-                    Some(event::Body::CaptureEnded(end)) => {
-                        if !(self.source_lifecycle)(SourceLifecycle::Ended(end.source_generation)) {
-                            return;
-                        }
+                    Some(event::Body::CaptureEnded(end))
+                        if !(self.source_lifecycle)(SourceLifecycle::Ended(
+                            end.source_generation,
+                        )) =>
+                    {
+                        return;
                     }
                     _ => {}
                 }
@@ -308,8 +320,16 @@ impl Shared {
             }
             Some(envelope::Body::Response(resp)) => {
                 let Some(body) = resp.body else { return };
-                if let Some(tx) = lock(&self.pending).remove(&resp.id) {
-                    let _ = tx.send(body);
+                let pending = lock(&self.pending).remove(&resp.id);
+                if let Some(pending) = pending {
+                    // Apply the acknowledgement before reading another frame.
+                    // In particular, the next source's events may follow it.
+                    if matches!(body, response::Body::Ok(_))
+                        && let Some(on_ok) = pending.on_ok
+                    {
+                        on_ok();
+                    }
+                    let _ = pending.reply.send(body);
                 } else if let response::Body::Pong(p) = body {
                     let _ = self.inbound.send(Inbound::Pong {
                         id: resp.id,
@@ -424,7 +444,17 @@ impl Requester {
         body: request::Body,
         timeout: Duration,
     ) -> Result<response::Body, RequestError> {
-        self.shared.request(body, timeout, false)
+        self.shared.request(body, timeout, false, None)
+    }
+
+    pub(super) fn request_with_ack(
+        &self,
+        body: request::Body,
+        timeout: Duration,
+        on_ok: impl FnOnce() + Send + 'static,
+    ) -> Result<response::Body, RequestError> {
+        self.shared
+            .request(body, timeout, false, Some(Box::new(on_ok)))
     }
 
     /// Like `request`, but still works after `reject_requests`. For the
@@ -434,7 +464,7 @@ impl Requester {
         body: request::Body,
         timeout: Duration,
     ) -> Result<response::Body, RequestError> {
-        self.shared.request(body, timeout, true)
+        self.shared.request(body, timeout, true, None)
     }
 
     /// Fails every request in flight with `Closed` and makes later ones fail

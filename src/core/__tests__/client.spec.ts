@@ -27,18 +27,19 @@ import { request, subscribe } from '../client'
 beforeEach(() => tauri.invoke.mockReset())
 
 function payload(event: Uint8Array) {
-  const payload = new Uint8Array(16 + event.byteLength)
+  const payload = new Uint8Array(17 + event.byteLength)
   const tags = new DataView(payload.buffer)
   tags.setBigUint64(0, 2n ** 60n + 1n, true)
   tags.setBigUint64(8, 21n, true)
-  payload.set(event, 16)
+  tags.setUint8(16, 1)
+  payload.set(event, 17)
   return payload.buffer
 }
 
 describe('client', () => {
   it('reports the encoded event size', async () => {
     tauri.invoke.mockResolvedValue(undefined)
-    const seen: { bytes: number; processGeneration: bigint; sourceWatermark: bigint; core: string }[] = []
+    const seen: { bytes: number; processGeneration: bigint; sourceWatermark: bigint; legacyCaptureEnded: boolean; core: string }[] = []
     await subscribe(
       (e, meta) => {
         seen.push({
@@ -63,6 +64,7 @@ describe('client', () => {
       bytes: event.length,
       processGeneration: 2n ** 60n + 1n,
       sourceWatermark: 21n,
+      legacyCaptureEnded: true,
       core: 'v',
     }])
   })

@@ -141,9 +141,10 @@ export const useCoreStore = defineStore('core', () => {
           const { sourceGeneration } = body.value
           const current = combatFacts.sourceGeneration
           const ended = sourceGeneration === 0n
-            ? meta.sourceWatermark === current && (current === 0n || legacySyntheticActive)
+            ? meta.sourceWatermark === current && meta.legacyCaptureEnded
             : combatFacts.endSource(meta.processGeneration, sourceGeneration)
           if (ended) {
+            if (sourceGeneration === 0n) combatFacts.beginLegacySource()
             captureEnded.value = true
             legacySyntheticActive = false
           }

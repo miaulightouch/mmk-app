@@ -3,7 +3,7 @@
 //! Speaks the framed contract on stdin/stdout. Modes: `normal` (also the
 //! default and `serve`), `wrong-major`, `no-hello`, `no-pong`, `exit-now`,
 //! `bad-length`, `half-frame`, `ignore-shutdown`, `refuse-configure`,
-//! `exit-on-first-configure`.
+//! `exit-on-first-configure`, `tagged-configure`.
 //! Options: `--log <file>` appends a line for each start (`pid <id>`), each
 //! configure (`configure <source>`) and each stop (`stop`), so a test can read
 //! what the core did after it is gone; `--configure-delay-ms <n>` makes it
@@ -44,6 +44,7 @@ enum Mode {
     IgnoreShutdown,
     RefuseConfigure,
     ExitOnFirstConfigure,
+    TaggedConfigure,
 }
 
 fn parse_mode(arg: Option<&str>) -> (Mode, &str) {
@@ -58,6 +59,7 @@ fn parse_mode(arg: Option<&str>) -> (Mode, &str) {
         Some("ignore-shutdown") => (Mode::IgnoreShutdown, "ignore-shutdown"),
         Some("refuse-configure") => (Mode::RefuseConfigure, "refuse-configure"),
         Some("exit-on-first-configure") => (Mode::ExitOnFirstConfigure, "exit-on-first-configure"),
+        Some("tagged-configure") => (Mode::TaggedConfigure, "tagged-configure"),
         Some(other) => {
             eprintln!("fake-core: unknown mode {other}");
             std::process::exit(2);
@@ -280,6 +282,8 @@ fn main() {
 
     let sent = Arc::new(AtomicU64::new(0));
     let mut synth: Option<Synth> = None;
+    let mut generation = 0;
+    let mut announce_after_configure = None;
 
     // Reads until stdin EOF, which ends the process. Malformed input exits 4.
     loop {
@@ -339,6 +343,31 @@ fn main() {
                     send(&out, &response(id, RespBody::Error(err))).expect("send error");
                     continue;
                 }
+                if mode == Mode::TaggedConfigure
+                    && let Some(Source::Live(live)) = &cfg.source
+                {
+                    note(&opts.log, &format!("tagged {}", live.device));
+                    if generation != 0 {
+                        // The previous source can reset and finish while the
+                        // new Configure waits for its output to drain.
+                        generation += 1;
+                        source_started(&out, generation);
+                        source_ended(&out, generation);
+                    }
+                    send(&out, &response(id, RespBody::Ok(v1::Ok {}))).expect("send ok");
+                    generation += 1;
+                    if live.device == "continues" && generation > 1 {
+                        // Wait for an explicit barrier request rather than
+                        // depending on how fast the caller wakes after OK.
+                        announce_after_configure = Some(generation);
+                    } else {
+                        source_started(&out, generation);
+                        if live.device == "finishes" {
+                            source_ended(&out, generation);
+                        }
+                    }
+                    continue;
+                }
                 send(&out, &response(id, RespBody::Ok(v1::Ok {}))).expect("send ok");
                 if let Some(Source::Synthetic(src)) = cfg.source {
                     synth = Some(Synth::start(out.clone(), src, sent.clone()));
@@ -363,6 +392,9 @@ fn main() {
             }
             // ListDevices and requests with no body: the fake supports neither.
             Some(ReqBody::ListDevices(_)) | None => {
+                if let Some(generation) = announce_after_configure.take() {
+                    source_started(&out, generation);
+                }
                 let err = v1::Error {
                     code: v1::ErrorCode::Unsupported as i32,
                     message: "unsupported".into(),
@@ -374,6 +406,26 @@ fn main() {
     if let Some(s) = synth.take() {
         s.stop();
     }
+}
+
+fn source_started(out: &Out, source_generation: u64) {
+    send(
+        out,
+        &event(EventBody::SourceStarted(v1::SourceStarted {
+            source_generation,
+        })),
+    )
+    .expect("send source start");
+}
+
+fn source_ended(out: &Out, source_generation: u64) {
+    send(
+        out,
+        &event(EventBody::CaptureEnded(v1::CaptureEnded {
+            source_generation,
+        })),
+    )
+    .expect("send source end");
 }
 
 /// Reports malformed input from the app and exits non-zero.

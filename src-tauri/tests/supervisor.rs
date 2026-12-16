@@ -538,6 +538,54 @@ mod supervisor {
         Source::Live(v1::LiveSource::default())
     }
 
+    fn tagged_live(device: &str) -> Source {
+        Source::Live(v1::LiveSource {
+            device: device.into(),
+        })
+    }
+
+    fn after_core_events(h: &Harness) {
+        let reply = h
+            .sup
+            .request(ReqBody::ListDevices(v1::ListDevices {}), WAIT)
+            .expect("barrier");
+        assert!(matches!(reply, RespBody::Error(_)));
+    }
+
+    #[test]
+    fn an_old_source_reset_and_end_before_ok_keep_the_new_configure() {
+        let mut h = Harness::new("tagged-configure", timeouts(50));
+        h.running();
+        h.configure(tagged_live("initial"));
+        after_core_events(&h);
+        h.configure(tagged_live("continues"));
+        after_core_events(&h);
+        h.kill_core();
+        h.wait(WAIT, is_restarting);
+        h.running();
+        assert!(
+            h.core_did("tagged continues"),
+            "the new Configure must be resent"
+        );
+    }
+
+    #[test]
+    fn the_new_source_end_after_ok_clears_its_configure() {
+        let mut h = Harness::new("tagged-configure", timeouts(50));
+        h.running();
+        h.configure(tagged_live("initial"));
+        after_core_events(&h);
+        h.configure(tagged_live("finishes"));
+        after_core_events(&h);
+        h.kill_core();
+        h.wait(WAIT, is_restarting);
+        h.running();
+        assert!(
+            !h.core_did("tagged finishes"),
+            "the completed Configure must not be resent"
+        );
+    }
+
     fn recording() -> Source {
         Source::Recording(v1::RecordingSource::default())
     }
