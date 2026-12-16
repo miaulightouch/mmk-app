@@ -1,11 +1,11 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { create, fromBinary, toBinary } from '@bufbuild/protobuf'
+import { create, fromBinary, type MessageInitShape, toBinary } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
 import {
-  ContentStatus, ContractVersion, EntityAction, EntityKind, EnvelopeSchema, FactBatchSchema,
-  NameKind, PageKind, ParameterKind, ParameterOrigin, Region, RequestSchema, ResponseSchema,
+  ContentStatus, ContractVersion, EntityAction, EntityKind, EnvelopeSchema, FactBatchSchema, FactSchema,
+  NameKind, PageKind, ParameterKind, ParameterOrigin, PartyRosterSchema, Region, RequestSchema, ResponseSchema,
 } from '../gen/mmk_pb'
 
 const golden = readFileSync(join(import.meta.dirname, '../../../proto/testdata/envelope.bin'))
@@ -50,9 +50,25 @@ describe('core contract', () => {
     expect(ContractVersion.CURRENT).toBe(1)
   })
 
+  it('keeps teammate status unknown on legacy positions', () => {
+    const bytes = Uint8Array.of(0x6a, 9, 8, 42, 16, 0, 29, 0, 0, 160, 63)
+    const fact = fromBinary(FactSchema, bytes)
+    expect(fact.body).toMatchObject({
+      case: 'characterPosition',
+      value: { instanceId: 42n, zoneGeneration: 0n, x: 1.25, y: 0 },
+    })
+    expect(fact.body.value).not.toHaveProperty('isTeammate')
+    expect(toBinary(FactSchema, fact)).toEqual(bytes)
+  })
+
   it('character_facts_round_trip', () => {
     const instanceId = 18_446_744_073_709_551_615n
     const source = { tsNs: 31n, region: Region.TW, sourceGeneration: 3n }
+    const zoneGeneration = 18_446_744_073_709_551_615n
+    const roster = (change: MessageInitShape<typeof PartyRosterSchema>['change']) => ({
+      ...source,
+      body: { case: 'partyRoster' as const, value: { zoneGeneration, localCharacterId: 'self', change } },
+    })
     const original = create(FactBatchSchema, {
       facts: [
         {
@@ -68,6 +84,15 @@ describe('core contract', () => {
           ...source,
           body: { case: 'characterPosition', value: { instanceId: 42n, zoneGeneration: 0n, x: 1.25, y: 0 } },
         },
+        roster({ case: 'snapshot', value: { characterIds: ['self', 'peer'] } }),
+        {
+          ...source,
+          body: { case: 'characterPosition', value: { instanceId, zoneGeneration, x: -1, y: 2, isTeammate: true } },
+        },
+        roster({ case: 'added', value: 'third' }),
+        roster({ case: 'removed', value: 'peer' }),
+        roster({ case: 'snapshot', value: { characterIds: [] } }),
+        roster({ case: 'invalidated', value: {} }),
       ],
     })
     const decoded = fromBinary(FactBatchSchema, toBinary(FactBatchSchema, original))
@@ -78,6 +103,12 @@ describe('core contract', () => {
     })
     expect(decoded.facts[1]!.body.value).not.toHaveProperty('zoneGeneration')
     expect(decoded.facts[3]!.body.value).toMatchObject({ zoneGeneration: 0n })
+    expect(decoded.facts[5]!.body.value).toMatchObject({ isTeammate: true })
+    expect(decoded.facts[8]!.body).toMatchObject({
+      case: 'partyRoster',
+      value: { change: { case: 'snapshot', value: { characterIds: [] } } },
+    })
+    expect(decoded.facts[9]!.body.value).toMatchObject({ change: { case: 'invalidated' } })
   })
 
   it('decodes the golden envelope', () => {

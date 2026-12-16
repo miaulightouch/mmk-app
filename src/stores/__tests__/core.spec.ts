@@ -267,6 +267,18 @@ describe('core store', () => {
         body: { case: 'characterPosition', value: { instanceId: BigInt(i + 1), x: i, y: 0 } },
       })
       expect(combatFacts.applyCombatFact(1n, position)).toBe(false)
+      const roster = create(FactSchema, {
+        sourceGeneration: 1n,
+        body: {
+          case: 'partyRoster',
+          value: {
+            zoneGeneration: 1n,
+            localCharacterId: 'self',
+            change: { case: 'snapshot', value: { characterIds: [] } },
+          },
+        },
+      })
+      expect(combatFacts.applyCombatFact(1n, roster)).toBe(false)
     }
     expect(combatFacts.events).toHaveLength(1)
     expect(combatFacts.events).toEqual([firstCombatEvent])

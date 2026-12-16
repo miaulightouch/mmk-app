@@ -76,6 +76,7 @@ message Fact {
     Effect effect = 11;
     SkillEnhancement skill_enhancement = 12;
     CharacterPosition character_position = 13;
+    PartyRoster party_roster = 14;
   }
 }
 message SyntheticFact { uint64 seq = 1; bytes pad = 2; }
@@ -159,13 +160,30 @@ message SkillEnhancement {
   uint64 skill_id = 2;
   uint32 level = 3;
 }
-// One position observed at character appearance. Both axes are finite, with no unit conversion.
+// One position observed at character appearance or during movement. Both axes are finite, with no unit conversion.
 message CharacterPosition {
   uint64 instance_id = 1;
   optional uint64 zone_generation = 2;  // absent when the zone is unknown
   float x = 3;
   float y = 4;
+  optional bool is_teammate = 5;  // true for a confirmed teammate other than self, otherwise absent
 }
+
+// Personal roster scoped to the source generation, region, zone generation and local character.
+// Character keys use Entity.character_id. Apply deltas only to a known roster in this scope.
+message PartyRoster {
+  uint64 zone_generation = 1;  // nonzero
+  string local_character_id = 2;  // nonempty
+  oneof change {
+    PartySnapshot snapshot = 3;
+    string added = 4;
+    string removed = 5;
+    PartyInvalidated invalidated = 6;  // discard the roster, membership is now unknown
+  }
+}
+// An empty snapshot is a known empty roster. A nonempty snapshot includes the local character.
+message PartySnapshot { repeated string character_ids = 1; }
+message PartyInvalidated {}
 
 enum CaptureState { CAPTURE_STATE_UNSPECIFIED = 0; CAPTURE_STATE_IDLE = 1; CAPTURE_STATE_NO_NPCAP = 2; CAPTURE_STATE_DETECTING = 3; CAPTURE_STATE_RUNNING = 4; CAPTURE_STATE_ENDED = 5; CAPTURE_STATE_ERROR = 6; }
 message Latency { uint32 p50_us = 1; uint32 p99_us = 2; uint32 max_us = 3; uint32 samples = 4; }

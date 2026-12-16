@@ -255,13 +255,39 @@ mod tests {
     }
 
     #[test]
+    fn legacy_position_has_unknown_teammate_status() {
+        let bytes = [0x6a, 9, 8, 42, 16, 0, 29, 0, 0, 160, 63];
+        let fact = v1::Fact::decode(&bytes[..]).unwrap();
+        assert_eq!(
+            fact.body,
+            Some(FactBody::CharacterPosition(v1::CharacterPosition {
+                instance_id: 42,
+                zone_generation: Some(0),
+                x: 1.25,
+                y: 0.0,
+                is_teammate: None,
+            }))
+        );
+        assert_eq!(fact.encode_to_vec(), bytes);
+    }
+
+    #[test]
     fn character_facts_round_trip() {
+        use v1::party_roster::Change;
+
         let fact = |body| v1::Fact {
             ts_ns: 31,
             region: v1::Region::Tw as i32,
             account_id: None,
             source_generation: 3,
             body: Some(body),
+        };
+        let roster = |change| {
+            fact(FactBody::PartyRoster(v1::PartyRoster {
+                zone_generation: u64::MAX,
+                local_character_id: "self".into(),
+                change: Some(change),
+            }))
         };
         let original = v1::FactBatch {
             facts: vec![
@@ -276,6 +302,7 @@ mod tests {
                     zone_generation: None,
                     x: 0.0,
                     y: -2.5,
+                    is_teammate: None,
                 })),
                 fact(FactBody::Hit(v1::Hit {
                     hit_id: 7,
@@ -289,7 +316,22 @@ mod tests {
                     zone_generation: Some(0),
                     x: 1.25,
                     y: 0.0,
+                    is_teammate: None,
                 })),
+                roster(Change::Snapshot(v1::PartySnapshot {
+                    character_ids: vec!["self".into(), "peer".into()],
+                })),
+                fact(FactBody::CharacterPosition(v1::CharacterPosition {
+                    instance_id: u64::MAX,
+                    zone_generation: Some(u64::MAX),
+                    x: -1.0,
+                    y: 2.0,
+                    is_teammate: Some(true),
+                })),
+                roster(Change::Added("third".into())),
+                roster(Change::Removed("peer".into())),
+                roster(Change::Snapshot(v1::PartySnapshot::default())),
+                roster(Change::Invalidated(v1::PartyInvalidated {})),
             ],
         };
         let decoded = v1::FactBatch::decode(original.encode_to_vec().as_slice()).unwrap();
