@@ -1,4 +1,4 @@
-import { shallowReactive } from 'vue'
+import { computed, shallowReactive, shallowRef, triggerRef } from 'vue'
 import type { Fact } from '../proto/gen/mmk_pb'
 
 export const MAX_RECENT_HITS = 4096
@@ -7,7 +7,17 @@ export const MAX_RECENT_COMBAT_EVENTS = 1024
 /** Recent facts for the current source, with revisions keyed by the source's hit ID. */
 export class CombatFacts {
   readonly hits = shallowReactive(new Map<bigint, Fact>())
-  readonly events = shallowReactive<Fact[]>([])
+  // Overwrite in place on the ingest path. Only order the ring when a consumer reads it.
+  private readonly eventRing = shallowRef<Fact[]>([])
+  private nextEvent = 0
+  private readonly orderedEvents = computed(() => {
+    const events = this.eventRing.value
+    return events.slice(this.nextEvent).concat(events.slice(0, this.nextEvent))
+  })
+
+  get events(): Fact[] {
+    return this.orderedEvents.value
+  }
 
   processGeneration = 0n
   sourceGeneration = 0n
@@ -73,8 +83,9 @@ export class CombatFacts {
         if (oldest !== undefined) this.hits.delete(oldest)
       }
     } else {
-      this.events.push(fact)
-      if (this.events.length > MAX_RECENT_COMBAT_EVENTS) this.events.shift()
+      this.eventRing.value[this.nextEvent] = fact
+      this.nextEvent = (this.nextEvent + 1) % MAX_RECENT_COMBAT_EVENTS
+      triggerRef(this.eventRing)
     }
     return true
   }
@@ -91,6 +102,7 @@ export class CombatFacts {
   private clearSource() {
     this.sourceEnded = false
     this.hits.clear()
-    this.events.length = 0
+    this.nextEvent = 0
+    this.eventRing.value = []
   }
 }

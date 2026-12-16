@@ -253,6 +253,22 @@ describe('core store', () => {
     store.dispose()
   })
 
+  it('keeps recent events in arrival order across overflow and clears them on source change', () => {
+    const model = new CombatFacts()
+    model.acceptSourceStarted(1n, 1n)
+    const events = Array.from({ length: MAX_RECENT_COMBAT_EVENTS * 2 + 3 }, (_, i) =>
+      create(FactSchema, {
+        sourceGeneration: 1n,
+        body: { case: 'zone', value: { zoneGeneration: BigInt(i) } },
+      }),
+    )
+    expect(model.events).toEqual([])
+    for (const event of events) model.applyCombatFact(1n, event)
+    expect(model.events).toEqual(events.slice(-MAX_RECENT_COMBAT_EVENTS))
+    model.acceptSourceStarted(1n, 2n)
+    expect(model.events).toEqual([])
+  })
+
   it('bounds recent facts and can re-establish an evicted hit from its complete revision', () => {
     const model = new CombatFacts()
     expect(model.acceptSourceStarted(1n, 1n)).toBe(true)
