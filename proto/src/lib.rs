@@ -181,6 +181,48 @@ mod tests {
     }
 
     #[test]
+    fn character_facts_round_trip() {
+        let fact = |body| v1::Fact {
+            ts_ns: 31,
+            region: v1::Region::Tw as i32,
+            account_id: None,
+            source_generation: 3,
+            body: Some(body),
+        };
+        let original = v1::FactBatch {
+            facts: vec![
+                fact(FactBody::Entity(v1::Entity {
+                    instance_id: u64::MAX,
+                    action: v1::EntityAction::Upsert as i32,
+                    kind: v1::EntityKind::Player as i32,
+                    ..Default::default()
+                })),
+                fact(FactBody::CharacterPosition(v1::CharacterPosition {
+                    instance_id: u64::MAX,
+                    zone_generation: None,
+                    x: 0.0,
+                    y: -2.5,
+                })),
+                fact(FactBody::Hit(v1::Hit {
+                    hit_id: 7,
+                    revision: 1,
+                    target_instance_id: Some(u64::MAX),
+                    damage: Some(0),
+                    ..Default::default()
+                })),
+                fact(FactBody::CharacterPosition(v1::CharacterPosition {
+                    instance_id: 42,
+                    zone_generation: Some(0),
+                    x: 1.25,
+                    y: 0.0,
+                })),
+            ],
+        };
+        let decoded = v1::FactBatch::decode(original.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(decoded, original);
+    }
+
+    #[test]
     fn legacy_events_decode_with_generation_zero() {
         let encoded = include_bytes!("../testdata/envelope.bin");
         let Some(EnvBody::Event(v1::Event {

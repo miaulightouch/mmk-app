@@ -253,6 +253,25 @@ describe('core store', () => {
     store.dispose()
   })
 
+  it('character facts do not evict combat events', () => {
+    const combatFacts = new CombatFacts()
+    combatFacts.acceptSourceStarted(1n, 1n)
+    const firstCombatEvent = create(FactSchema, {
+      sourceGeneration: 1n,
+      body: { case: 'zone', value: { zoneGeneration: 1n } },
+    })
+    expect(combatFacts.applyCombatFact(1n, firstCombatEvent)).toBe(true)
+    for (let i = 0; i <= MAX_RECENT_COMBAT_EVENTS; i += 1) {
+      const position = create(FactSchema, {
+        sourceGeneration: 1n,
+        body: { case: 'characterPosition', value: { instanceId: BigInt(i + 1), x: i, y: 0 } },
+      })
+      expect(combatFacts.applyCombatFact(1n, position)).toBe(false)
+    }
+    expect(combatFacts.events).toHaveLength(1)
+    expect(combatFacts.events).toEqual([firstCombatEvent])
+  })
+
   it('keeps recent events in arrival order across overflow and clears them on source change', () => {
     const model = new CombatFacts()
     model.acceptSourceStarted(1n, 1n)
