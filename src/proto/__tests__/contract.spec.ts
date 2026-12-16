@@ -3,13 +3,43 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
-import { ContractVersion, EnvelopeSchema } from '../gen/mmk_pb'
+import { ContractVersion, EntityAction, EntityKind, EnvelopeSchema, FactBatchSchema, Region } from '../gen/mmk_pb'
 
 const golden = readFileSync(join(import.meta.dirname, '../../../proto/testdata/envelope.bin'))
 
 describe('core contract', () => {
   it('is contract version 1', () => {
     expect(ContractVersion.CURRENT).toBe(1)
+  })
+
+  it('character_facts_round_trip', () => {
+    const instanceId = 18_446_744_073_709_551_615n
+    const source = { tsNs: 31n, region: Region.TW, sourceGeneration: 3n }
+    const original = create(FactBatchSchema, {
+      facts: [
+        {
+          ...source,
+          body: { case: 'entity', value: { instanceId, action: EntityAction.UPSERT, kind: EntityKind.PLAYER } },
+        },
+        { ...source, body: { case: 'characterPosition', value: { instanceId, x: 0, y: -2.5 } } },
+        {
+          ...source,
+          body: { case: 'hit', value: { hitId: 7n, revision: 1, targetInstanceId: instanceId, damage: 0n } },
+        },
+        {
+          ...source,
+          body: { case: 'characterPosition', value: { instanceId: 42n, zoneGeneration: 0n, x: 1.25, y: 0 } },
+        },
+      ],
+    })
+    const decoded = fromBinary(FactBatchSchema, toBinary(FactBatchSchema, original))
+    expect(decoded).toEqual(original)
+    expect(decoded.facts[1]!.body).toMatchObject({
+      case: 'characterPosition',
+      value: { instanceId, x: 0, y: -2.5 },
+    })
+    expect(decoded.facts[1]!.body.value).not.toHaveProperty('zoneGeneration')
+    expect(decoded.facts[3]!.body.value).toMatchObject({ zoneGeneration: 0n })
   })
 
   it('decodes the golden envelope', () => {
