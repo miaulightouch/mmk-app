@@ -3,7 +3,7 @@
 //! Speaks the framed contract on stdin/stdout. Modes: `normal` (also the
 //! default and `serve`), `wrong-major`, `no-hello`, `no-pong`, `exit-now`,
 //! `bad-length`, `half-frame`, `ignore-shutdown`, `refuse-configure`,
-//! `exit-on-first-configure`, `tagged-configure`.
+//! `exit-on-first-configure`, `tagged-configure`, `diagnostics`.
 //! Options: `--log <file>` appends a line for each start (`pid <id>`), each
 //! configure (`configure <source>`) and each stop (`stop`), so a test can read
 //! what the core did after it is gone; `--configure-delay-ms <n>` makes it
@@ -45,6 +45,7 @@ enum Mode {
     RefuseConfigure,
     ExitOnFirstConfigure,
     TaggedConfigure,
+    Diagnostics,
 }
 
 fn parse_mode(arg: Option<&str>) -> (Mode, &str) {
@@ -60,6 +61,7 @@ fn parse_mode(arg: Option<&str>) -> (Mode, &str) {
         Some("refuse-configure") => (Mode::RefuseConfigure, "refuse-configure"),
         Some("exit-on-first-configure") => (Mode::ExitOnFirstConfigure, "exit-on-first-configure"),
         Some("tagged-configure") => (Mode::TaggedConfigure, "tagged-configure"),
+        Some("diagnostics") => (Mode::Diagnostics, "diagnostics"),
         Some(other) => {
             eprintln!("fake-core: unknown mode {other}");
             std::process::exit(2);
@@ -264,6 +266,32 @@ fn main() {
     }
 
     match mode {
+        Mode::Diagnostics => {
+            let diagnostic = |model| {
+                let event = event(EventBody::Diagnostic(v1::Diagnostic {
+                    kind: v1::DiagnosticKind::Unreadable as i32,
+                    model,
+                    conn: 1,
+                }));
+                send(&out, &event).expect("send diagnostic");
+            };
+            for generation in 1..=2 {
+                source_started(&out, generation);
+                for _ in 0..512 {
+                    diagnostic(0);
+                }
+            }
+            for model in 1..=512 {
+                diagnostic(model);
+            }
+            send(
+                &out,
+                &event(EventBody::CaptureEnded(v1::CaptureEnded {
+                    source_generation: 2,
+                })),
+            )
+            .expect("send end");
+        }
         Mode::ExitNow => std::process::exit(3),
         Mode::BadLength => {
             let mut w = out.lock().expect("stdout lock");
@@ -390,8 +418,7 @@ fn main() {
                 send(&out, &response(id, RespBody::Ok(v1::Ok {}))).expect("send ok");
                 std::process::exit(0);
             }
-            // ListDevices and requests with no body: the fake supports neither.
-            Some(ReqBody::ListDevices(_)) | None => {
+            Some(ReqBody::ListDevices(_) | ReqBody::Content(_)) | None => {
                 if let Some(generation) = announce_after_configure.take() {
                     source_started(&out, generation);
                 }

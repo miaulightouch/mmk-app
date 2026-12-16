@@ -125,6 +125,46 @@ mod session {
     }
 
     #[test]
+    fn parked_diagnostics_are_bounded() {
+        let (sink, events) = collecting_sink();
+        let credit = Arc::new(Credit::new(0));
+        let s = session_with("diagnostics", Limits::new(credit.clone()), sink);
+        let hello = events.recv_timeout(WAIT).unwrap();
+        assert!(matches!(decode(&hello), EventBody::Hello(_)));
+        // Hello exhausts the gate. The reader must keep handling requests
+        // through the entire burst before we release any credit.
+        let pong = s
+            .requester()
+            .request(ReqBody::Ping(v1::Ping {}), WAIT)
+            .unwrap();
+        assert!(matches!(pong, RespBody::Pong(_)));
+        credit.set_listening(false);
+        let mut pending_diagnostics = 0;
+        let mut repeated = 0;
+        let mut starts = vec![];
+        loop {
+            match decode(&events.recv_timeout(WAIT).unwrap()) {
+                EventBody::Diagnostic(d) => {
+                    pending_diagnostics += 1;
+                    if d.model == 0 {
+                        repeated += 1;
+                    }
+                }
+                EventBody::SourceStarted(start) => starts.push(start.source_generation),
+                EventBody::CaptureEnded(end) => {
+                    assert_eq!(end.source_generation, 2);
+                    break;
+                }
+                _ => panic!("unexpected event"),
+            }
+        }
+        assert_eq!(starts, [1, 2]);
+        assert_eq!(repeated, 2, "coalesce only within a source");
+        let diagnostic_limit = 256;
+        assert!(pending_diagnostics <= diagnostic_limit);
+    }
+
+    #[test]
     fn request_gets_its_own_response() {
         let (sink, _rx) = collecting_sink();
         let s = session_with("normal", limits(), sink);

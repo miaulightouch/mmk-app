@@ -337,6 +337,17 @@ fn end_source(d: &mut Data, process: u64, generation: u64) -> bool {
     true
 }
 
+fn finish_content(
+    d: &Data,
+    epoch: u64,
+    answer: response::Body,
+) -> Result<response::Body, RequestError> {
+    if d.epoch != epoch || d.shutting_down {
+        return Err(RequestError::Stale);
+    }
+    Ok(answer)
+}
+
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -554,7 +565,13 @@ impl Supervisor {
             (requester, undo, d.epoch)
         };
         let Some((new, seq)) = undo else {
-            return requester.request(body, timeout);
+            let content = matches!(body, request::Body::Content(_));
+            let answer = requester.request(body, timeout)?;
+            return if content {
+                finish_content(&lock(&self.data), epoch, answer)
+            } else {
+                Ok(answer)
+            };
         };
         let result = requester.request_with_ack(
             body,
@@ -1168,6 +1185,17 @@ mod tests {
         Data::new(SupervisorState::Stopped {
             process_generation: "0".into(),
         })
+    }
+
+    #[test]
+    fn stale_process_drops_reply() {
+        let mut d = data();
+        let reply = || response::Body::Content(v1::ContentReply::default());
+        assert_eq!(finish_content(&d, 0, reply()).unwrap(), reply());
+        d.epoch += 1;
+        assert!(finish_content(&d, 0, reply()).is_err());
+        d.shutting_down = true;
+        assert!(finish_content(&d, 1, reply()).is_err());
     }
 
     #[test]
