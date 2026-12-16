@@ -210,6 +210,7 @@ impl Synth {
                             seq: seq + i,
                             pad: vec![0; src.fact_bytes as usize],
                         })),
+                        ..Default::default()
                     })
                     .collect();
                 for chunk in split_facts(facts, MAX_FRAME) {
@@ -226,7 +227,10 @@ impl Synth {
                 sent.fetch_add(n, Ordering::SeqCst);
             }
             if !flag.load(Ordering::SeqCst) {
-                let _ = send(&out, &event(EventBody::CaptureEnded(v1::CaptureEnded {})));
+                let _ = send(
+                    &out,
+                    &event(EventBody::CaptureEnded(v1::CaptureEnded::default())),
+                );
             }
         });
         Self { stop, handle }
@@ -390,6 +394,7 @@ mod tests {
                     seq,
                     pad: vec![0; pad],
                 })),
+                ..Default::default()
             })
             .collect()
     }

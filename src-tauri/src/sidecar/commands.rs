@@ -398,10 +398,7 @@ mod tests {
     }
 
     fn facts_payload(n: usize) -> Vec<u8> {
-        let fact = v1::Fact {
-            ts_ns: 0,
-            body: None,
-        };
+        let fact = v1::Fact::default();
         let ev = v1::Event {
             body: Some(v1::event::Body::Facts(v1::FactBatch {
                 facts: vec![fact; n],
@@ -418,7 +415,7 @@ mod tests {
         s.deliver(facts_payload(4));
         // An event that carries no facts adds nothing.
         let ended = v1::Event {
-            body: Some(v1::event::Body::CaptureEnded(v1::CaptureEnded {})),
+            body: Some(v1::event::Body::CaptureEnded(v1::CaptureEnded::default())),
         };
         s.deliver(ended.encode_to_vec());
         assert_eq!(credit.discarded_facts(), 7);

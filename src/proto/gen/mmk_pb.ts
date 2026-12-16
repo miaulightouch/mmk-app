@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mmk.proto.
  */
 export const file_mmk: GenFile = /*@__PURE__*/
-  fileDesc("CgltbWsucHJvdG8SBm1tay52MSJ8CghFbnZlbG9wZRIiCgdyZXF1ZXN0GAEgASgLMg8ubW1rLnYxLlJlcXVlc3RIABIkCghyZXNwb25zZRgCIAEoCzIQLm1tay52MS5SZXNwb25zZUgAEh4KBWV2ZW50GAMgASgLMg0ubW1rLnYxLkV2ZW50SABCBgoEYm9keSLUAQoHUmVxdWVzdBIKCgJpZBgBIAEoBBIcCgRwaW5nGAIgASgLMgwubW1rLnYxLlBpbmdIABImCgljb25maWd1cmUYAyABKAsyES5tbWsudjEuQ29uZmlndXJlSAASHAoEc3RvcBgEIAEoCzIMLm1tay52MS5TdG9wSAASJAoIc2h1dGRvd24YBSABKAsyEC5tbWsudjEuU2h1dGRvd25IABIrCgxsaXN0X2RldmljZXMYBiABKAsyEy5tbWsudjEuTGlzdERldmljZXNIAEIGCgRib2R5IgYKBFBpbmciBgoEU3RvcCIKCghTaHV0ZG93biINCgtMaXN0RGV2aWNlcyLuAQoJQ29uZmlndXJlEiIKBGxpdmUYASABKAsyEi5tbWsudjEuTGl2ZVNvdXJjZUgAEiwKCXJlY29yZGluZxgCIAEoCzIXLm1tay52MS5SZWNvcmRpbmdTb3VyY2VIABIsCglzeW50aGV0aWMYAyABKAsyFy5tbWsudjEuU3ludGhldGljU291cmNlSAASHgoGY2xpZW50GAQgASgLMg4ubW1rLnYxLkNsaWVudBIlCgdzdXBwb3J0GAUgAygLMhQubW1rLnYxLlN1cHBvcnRFbnRyeRIQCghkYXRhX2RpchgGIAEoCUIICgZzb3VyY2UiHAoKTGl2ZVNvdXJjZRIOCgZkZXZpY2UYASABKAkiOwoPUmVjb3JkaW5nU291cmNlEgwKBHBhdGgYASABKAkSGgoEcGFjZRgCIAEoDjIMLm1tay52MS5QYWNlIk0KD1N5bnRoZXRpY1NvdXJjZRIVCg1mYWN0c19wZXJfc2VjGAEgASgNEhIKCmZhY3RfYnl0ZXMYAiABKA0SDwoHc2Vjb25kcxgDIAEoDSI2CgZDbGllbnQSHgoGcmVnaW9uGAEgASgOMg4ubW1rLnYxLlJlZ2lvbhIMCgRyb290GAIgASgJIjgKDVByb2dyYW1IYXNoZXMSFQoNZ2FtZV9hc3NlbWJseRgBIAEoCRIQCghtZXRhZGF0YRgCIAEoCSJdCgxTdXBwb3J0RW50cnkSJgoHY3VycmVudBgBIAEoCzIVLm1tay52MS5Qcm9ncmFtSGFzaGVzEiUKBm1vZGVscxgCIAEoCzIVLm1tay52MS5Qcm9ncmFtSGFzaGVzIpoBCghSZXNwb25zZRIKCgJpZBgBIAEoBBIYCgJvaxgCIAEoCzIKLm1tay52MS5Pa0gAEhwKBHBvbmcYAyABKAsyDC5tbWsudjEuUG9uZ0gAEh4KBWVycm9yGAQgASgLMg0ubW1rLnYxLkVycm9ySAASIgoHZGV2aWNlcxgFIAEoCzIPLm1tay52MS5EZXZpY2VzSABCBgoEYm9keSIECgJPayImCgRQb25nEh4KBnN0YXR1cxgBIAEoCzIOLm1tay52MS5TdGF0dXMiOQoFRXJyb3ISHwoEY29kZRgBIAEoDjIRLm1tay52MS5FcnJvckNvZGUSDwoHbWVzc2FnZRgCIAEoCSIqCgdEZXZpY2VzEh8KB2RldmljZXMYASADKAsyDi5tbWsudjEuRGV2aWNlIj0KBkRldmljZRIMCgRuYW1lGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEhAKCGxvb3BiYWNrGAMgASgIIv8BCgVFdmVudBIeCgVoZWxsbxgBIAEoCzINLm1tay52MS5IZWxsb0gAEigKB3ZlcnNpb24YAiABKAsyFS5tbWsudjEuVmVyc2lvblN0YXR1c0gAEigKCmRpYWdub3N0aWMYAyABKAsyEi5tbWsudjEuRGlhZ25vc3RpY0gAEicKCmNvcmVfcmVzZXQYBCABKAsyES5tbWsudjEuQ29yZVJlc2V0SAASLQoNY2FwdHVyZV9lbmRlZBgFIAEoCzIULm1tay52MS5DYXB0dXJlRW5kZWRIABIiCgVmYWN0cxgGIAEoCzIRLm1tay52MS5GYWN0QmF0Y2hIAEIGCgRib2R5IkgKBUhlbGxvEhYKDmNvbnRyYWN0X21ham9yGAEgASgNEhQKDGNvcmVfdmVyc2lvbhgCIAEoCRIRCglkZXZfYnVpbGQYAyABKAgidgoNVmVyc2lvblN0YXR1cxIjCgVzdGF0ZRgBIAEoDjIULm1tay52MS5WZXJzaW9uU3RhdGUSJwoHZmFpbHVyZRgCIAEoDjIWLm1tay52MS5WZXJzaW9uRmFpbHVyZRIXCg9kaXNhYmxlZF9tb2RlbHMYAyADKA0iTwoKRGlhZ25vc3RpYxIkCgRraW5kGAEgASgOMhYubW1rLnYxLkRpYWdub3N0aWNLaW5kEg0KBW1vZGVsGAIgASgNEgwKBGNvbm4YAyABKAQiGgoJQ29yZVJlc2V0Eg0KBWNvdW50GAEgASgNIg4KDENhcHR1cmVFbmRlZCI8CglGYWN0QmF0Y2gSGwoFZmFjdHMYAiADKAsyDC5tbWsudjEuRmFjdEoECAEQAlIMc2VudF91bml4X25zIkkKBEZhY3QSDQoFdHNfbnMYASABKAMSKgoJc3ludGhldGljGAIgASgLMhUubW1rLnYxLlN5bnRoZXRpY0ZhY3RIAEIGCgRib2R5IikKDVN5bnRoZXRpY0ZhY3QSCwoDc2VxGAEgASgEEgsKA3BhZBgCIAEoDCJKCgdMYXRlbmN5Eg4KBnA1MF91cxgBIAEoDRIOCgZwOTlfdXMYAiABKA0SDgoGbWF4X3VzGAMgASgNEg8KB3NhbXBsZXMYBCABKA0ingMKBlN0YXR1cxIjCgVzdGF0ZRgBIAEoDjIULm1tay52MS5DYXB0dXJlU3RhdGUSDQoFZXJyb3IYAiABKAkSDwoHcGFja2V0cxgDIAEoBBISCgpsYXRlbmN5X21zGAQgASgDEhQKDHBjYXBfZHJvcHBlZBgFIAEoBBITCgtjb25uZWN0aW9ucxgGIAEoBBIOCgZmcmFtZXMYByABKAQSDAoEZ2FwcxgIIAEoBBIPCgdyZXN5bmNzGAkgASgEEhAKCG1lc3NhZ2VzGAogASgEEhIKCnVucmVhZGFibGUYCyABKAQSFwoPdW5rbm93bl9vcGNvZGVzGAwgASgEEg0KBWZhY3RzGA0gASgEEhUKDWZhY3RzX2Ryb3BwZWQYDiABKAQSFwoPcGVuZGluZ19kcm9wcGVkGA8gASgEEhEKCWJ5dGVzX291dBgQIAEoBBInCg5kZWNvZGVfbGF0ZW5jeRgRIAEoCzIPLm1tay52MS5MYXRlbmN5EicKDm91dHB1dF9sYXRlbmN5GBIgASgLMg8ubW1rLnYxLkxhdGVuY3kqUQoPQ29udHJhY3RWZXJzaW9uEiAKHENPTlRSQUNUX1ZFUlNJT05fVU5TUEVDSUZJRUQQABIcChhDT05UUkFDVF9WRVJTSU9OX0NVUlJFTlQQASo+CgRQYWNlEhQKEFBBQ0VfVU5TUEVDSUZJRUQQABINCglQQUNFX0ZBU1QQARIRCg1QQUNFX1JFQUxUSU1FEAIqPgoGUmVnaW9uEhYKElJFR0lPTl9VTlNQRUNJRklFRBAAEg0KCVJFR0lPTl9UVxABEg0KCVJFR0lPTl9KUBACKo0BCglFcnJvckNvZGUSGgoWRVJST1JfQ09ERV9VTlNQRUNJRklFRBAAEhYKEkVSUk9SX0NPREVfSU5WQUxJRBABEhoKFkVSUk9SX0NPREVfVU5TVVBQT1JURUQQAiIECAMQAyIECAQQBCoPRVJST1JfQ09ERV9CVVNZKhNFUlJPUl9DT0RFX0lOVEVSTkFMKowBCgxWZXJzaW9uU3RhdGUSHQoZVkVSU0lPTl9TVEFURV9VTlNQRUNJRklFRBAAEhoKFlZFUlNJT05fU1RBVEVfVkVSSUZJRUQQARIcChhWRVJTSU9OX1NUQVRFX0NPTVBBVElCTEUQAhIjCh9WRVJTSU9OX1NUQVRFX1BST1RPQ09MX0RJU0FCTEVEEAMqjQEKDlZlcnNpb25GYWlsdXJlEhgKFFZFUlNJT05fRkFJTFVSRV9OT05FEAASHwobVkVSU0lPTl9GQUlMVVJFX0ZJTEVfQUNDRVNTEAESIgoeVkVSU0lPTl9GQUlMVVJFX0NMSUVOVF9DSEFOR0VEEAISHAoYVkVSU0lPTl9GQUlMVVJFX01FVEFEQVRBEAMqwgEKDkRpYWdub3N0aWNLaW5kEh8KG0RJQUdOT1NUSUNfS0lORF9VTlNQRUNJRklFRBAAEh4KGkRJQUdOT1NUSUNfS0lORF9VTlJFQURBQkxFEAESIgoeRElBR05PU1RJQ19LSU5EX01PREVMX0RJU0FCTEVEEAISJAogRElBR05PU1RJQ19LSU5EX0NPTk5FQ1RJT05fUkVTRVQQAxIlCiFESUFHTk9TVElDX0tJTkRfU0NIRU1BX0lOQ09NUExFVEUQBCrLAQoMQ2FwdHVyZVN0YXRlEh0KGUNBUFRVUkVfU1RBVEVfVU5TUEVDSUZJRUQQABIWChJDQVBUVVJFX1NUQVRFX0lETEUQARIaChZDQVBUVVJFX1NUQVRFX05PX05QQ0FQEAISGwoXQ0FQVFVSRV9TVEFURV9ERVRFQ1RJTkcQAxIZChVDQVBUVVJFX1NUQVRFX1JVTk5JTkcQBBIXChNDQVBUVVJFX1NUQVRFX0VOREVEEAUSFwoTQ0FQVFVSRV9TVEFURV9FUlJPUhAGYgZwcm90bzM");
+  fileDesc("CgltbWsucHJvdG8SBm1tay52MSJ8CghFbnZlbG9wZRIiCgdyZXF1ZXN0GAEgASgLMg8ubW1rLnYxLlJlcXVlc3RIABIkCghyZXNwb25zZRgCIAEoCzIQLm1tay52MS5SZXNwb25zZUgAEh4KBWV2ZW50GAMgASgLMg0ubW1rLnYxLkV2ZW50SABCBgoEYm9keSLUAQoHUmVxdWVzdBIKCgJpZBgBIAEoBBIcCgRwaW5nGAIgASgLMgwubW1rLnYxLlBpbmdIABImCgljb25maWd1cmUYAyABKAsyES5tbWsudjEuQ29uZmlndXJlSAASHAoEc3RvcBgEIAEoCzIMLm1tay52MS5TdG9wSAASJAoIc2h1dGRvd24YBSABKAsyEC5tbWsudjEuU2h1dGRvd25IABIrCgxsaXN0X2RldmljZXMYBiABKAsyEy5tbWsudjEuTGlzdERldmljZXNIAEIGCgRib2R5IgYKBFBpbmciBgoEU3RvcCIKCghTaHV0ZG93biINCgtMaXN0RGV2aWNlcyLuAQoJQ29uZmlndXJlEiIKBGxpdmUYASABKAsyEi5tbWsudjEuTGl2ZVNvdXJjZUgAEiwKCXJlY29yZGluZxgCIAEoCzIXLm1tay52MS5SZWNvcmRpbmdTb3VyY2VIABIsCglzeW50aGV0aWMYAyABKAsyFy5tbWsudjEuU3ludGhldGljU291cmNlSAASHgoGY2xpZW50GAQgASgLMg4ubW1rLnYxLkNsaWVudBIlCgdzdXBwb3J0GAUgAygLMhQubW1rLnYxLlN1cHBvcnRFbnRyeRIQCghkYXRhX2RpchgGIAEoCUIICgZzb3VyY2UiHAoKTGl2ZVNvdXJjZRIOCgZkZXZpY2UYASABKAkiOwoPUmVjb3JkaW5nU291cmNlEgwKBHBhdGgYASABKAkSGgoEcGFjZRgCIAEoDjIMLm1tay52MS5QYWNlIk0KD1N5bnRoZXRpY1NvdXJjZRIVCg1mYWN0c19wZXJfc2VjGAEgASgNEhIKCmZhY3RfYnl0ZXMYAiABKA0SDwoHc2Vjb25kcxgDIAEoDSI2CgZDbGllbnQSHgoGcmVnaW9uGAEgASgOMg4ubW1rLnYxLlJlZ2lvbhIMCgRyb290GAIgASgJIjgKDVByb2dyYW1IYXNoZXMSFQoNZ2FtZV9hc3NlbWJseRgBIAEoCRIQCghtZXRhZGF0YRgCIAEoCSJdCgxTdXBwb3J0RW50cnkSJgoHY3VycmVudBgBIAEoCzIVLm1tay52MS5Qcm9ncmFtSGFzaGVzEiUKBm1vZGVscxgCIAEoCzIVLm1tay52MS5Qcm9ncmFtSGFzaGVzIpoBCghSZXNwb25zZRIKCgJpZBgBIAEoBBIYCgJvaxgCIAEoCzIKLm1tay52MS5Pa0gAEhwKBHBvbmcYAyABKAsyDC5tbWsudjEuUG9uZ0gAEh4KBWVycm9yGAQgASgLMg0ubW1rLnYxLkVycm9ySAASIgoHZGV2aWNlcxgFIAEoCzIPLm1tay52MS5EZXZpY2VzSABCBgoEYm9keSIECgJPayImCgRQb25nEh4KBnN0YXR1cxgBIAEoCzIOLm1tay52MS5TdGF0dXMiOQoFRXJyb3ISHwoEY29kZRgBIAEoDjIRLm1tay52MS5FcnJvckNvZGUSDwoHbWVzc2FnZRgCIAEoCSIqCgdEZXZpY2VzEh8KB2RldmljZXMYASADKAsyDi5tbWsudjEuRGV2aWNlIj0KBkRldmljZRIMCgRuYW1lGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEhAKCGxvb3BiYWNrGAMgASgIIrACCgVFdmVudBIeCgVoZWxsbxgBIAEoCzINLm1tay52MS5IZWxsb0gAEigKB3ZlcnNpb24YAiABKAsyFS5tbWsudjEuVmVyc2lvblN0YXR1c0gAEigKCmRpYWdub3N0aWMYAyABKAsyEi5tbWsudjEuRGlhZ25vc3RpY0gAEicKCmNvcmVfcmVzZXQYBCABKAsyES5tbWsudjEuQ29yZVJlc2V0SAASLQoNY2FwdHVyZV9lbmRlZBgFIAEoCzIULm1tay52MS5DYXB0dXJlRW5kZWRIABIiCgVmYWN0cxgGIAEoCzIRLm1tay52MS5GYWN0QmF0Y2hIABIvCg5zb3VyY2Vfc3RhcnRlZBgHIAEoCzIVLm1tay52MS5Tb3VyY2VTdGFydGVkSABCBgoEYm9keSJICgVIZWxsbxIWCg5jb250cmFjdF9tYWpvchgBIAEoDRIUCgxjb3JlX3ZlcnNpb24YAiABKAkSEQoJZGV2X2J1aWxkGAMgASgIInYKDVZlcnNpb25TdGF0dXMSIwoFc3RhdGUYASABKA4yFC5tbWsudjEuVmVyc2lvblN0YXRlEicKB2ZhaWx1cmUYAiABKA4yFi5tbWsudjEuVmVyc2lvbkZhaWx1cmUSFwoPZGlzYWJsZWRfbW9kZWxzGAMgAygNIk8KCkRpYWdub3N0aWMSJAoEa2luZBgBIAEoDjIWLm1tay52MS5EaWFnbm9zdGljS2luZBINCgVtb2RlbBgCIAEoDRIMCgRjb25uGAMgASgEIhoKCUNvcmVSZXNldBINCgVjb3VudBgBIAEoDSIqCg1Tb3VyY2VTdGFydGVkEhkKEXNvdXJjZV9nZW5lcmF0aW9uGAEgASgEIikKDENhcHR1cmVFbmRlZBIZChFzb3VyY2VfZ2VuZXJhdGlvbhgBIAEoBCI8CglGYWN0QmF0Y2gSGwoFZmFjdHMYAiADKAsyDC5tbWsudjEuRmFjdEoECAEQAlIMc2VudF91bml4X25zIsMDCgRGYWN0Eg0KBXRzX25zGAEgASgDEh4KBnJlZ2lvbhgDIAEoDjIOLm1tay52MS5SZWdpb24SFwoKYWNjb3VudF9pZBgEIAEoCUgBiAEBEhkKEXNvdXJjZV9nZW5lcmF0aW9uGAUgASgEEioKCXN5bnRoZXRpYxgCIAEoCzIVLm1tay52MS5TeW50aGV0aWNGYWN0SAASIAoGZW50aXR5GAYgASgLMg4ubW1rLnYxLkVudGl0eUgAEhwKBHpvbmUYByABKAsyDC5tbWsudjEuWm9uZUgAEjcKEmhlYWx0aF9vYnNlcnZhdGlvbhgIIAEoCzIZLm1tay52MS5IZWFsdGhPYnNlcnZhdGlvbkgAEhoKA2hpdBgJIAEoCzILLm1tay52MS5IaXRIABInCgpza2lsbF9jYXN0GAogASgLMhEubW1rLnYxLlNraWxsQ2FzdEgAEiAKBmVmZmVjdBgLIAEoCzIOLm1tay52MS5FZmZlY3RIABI1ChFza2lsbF9lbmhhbmNlbWVudBgMIAEoCzIYLm1tay52MS5Ta2lsbEVuaGFuY2VtZW50SABCBgoEYm9keUINCgtfYWNjb3VudF9pZCIpCg1TeW50aGV0aWNGYWN0EgsKA3NlcRgBIAEoBBILCgNwYWQYAiABKAwi6wEKBkVudGl0eRITCgtpbnN0YW5jZV9pZBgBIAEoBBIkCgZhY3Rpb24YAiABKA4yFC5tbWsudjEuRW50aXR5QWN0aW9uEiAKBGtpbmQYAyABKA4yEi5tbWsudjEuRW50aXR5S2luZBIeChFvd25lcl9pbnN0YW5jZV9pZBgEIAEoBEgAiAEBEhkKDGNoYXJhY3Rlcl9pZBgFIAEoCUgBiAEBEhUKCGlzX2xvY2FsGAYgASgISAKIAQFCFAoSX293bmVyX2luc3RhbmNlX2lkQg8KDV9jaGFyYWN0ZXJfaWRCCwoJX2lzX2xvY2FsIkEKBFpvbmUSFwoPem9uZV9nZW5lcmF0aW9uGAEgASgEEhQKB3pvbmVfaWQYAiABKARIAIgBAUIKCghfem9uZV9pZCJYChFIZWFsdGhPYnNlcnZhdGlvbhIaChJ0YXJnZXRfaW5zdGFuY2VfaWQYASABKAQSEwoLcHJldmlvdXNfaHAYAiABKAQSEgoKY3VycmVudF9ocBgDIAEoBCKFAwoDSGl0Eg4KBmhpdF9pZBgBIAEoBBIQCghyZXZpc2lvbhgCIAEoDRIfChJ0YXJnZXRfaW5zdGFuY2VfaWQYAyABKARIAIgBARIhChRhdHRhY2tlcl9pbnN0YW5jZV9pZBgEIAEoBEgBiAEBEhMKBmRhbWFnZRgFIAEoBEgCiAEBEhwKD3NoaWVsZF9hYnNvcmJlZBgGIAEoBEgDiAEBEhEKCWVzdGltYXRlZBgHIAEoCBIRCgljb3VudGFibGUYCCABKAgSKgoLc291cmNlX2tpbmQYCSABKA4yFS5tbWsudjEuSGl0U291cmNlS2luZBIWCglzb3VyY2VfaWQYCiABKARIBIgBARIeCgVmbGFncxgLIAMoDjIPLm1tay52MS5IaXRGbGFnQhUKE190YXJnZXRfaW5zdGFuY2VfaWRCFwoVX2F0dGFja2VyX2luc3RhbmNlX2lkQgkKB19kYW1hZ2VCEgoQX3NoaWVsZF9hYnNvcmJlZEIMCgpfc291cmNlX2lkInEKCVNraWxsQ2FzdBIaChJjYXN0ZXJfaW5zdGFuY2VfaWQYASABKAQSEAoIc2tpbGxfaWQYAiABKAQSHwoSdGFyZ2V0X2luc3RhbmNlX2lkGAMgASgESACIAQFCFQoTX3RhcmdldF9pbnN0YW5jZV9pZCLdAQoGRWZmZWN0EhMKC2luc3RhbmNlX2lkGAEgASgEEhoKEnRhcmdldF9pbnN0YW5jZV9pZBgCIAEoBBIfChJjYXN0ZXJfaW5zdGFuY2VfaWQYAyABKARIAIgBARIWCgllZmZlY3RfaWQYBCABKARIAYgBARIkCgZhY3Rpb24YBSABKA4yFC5tbWsudjEuRWZmZWN0QWN0aW9uEhMKBnN0YWNrcxgGIAEoDUgCiAEBQhUKE19jYXN0ZXJfaW5zdGFuY2VfaWRCDAoKX2VmZmVjdF9pZEIJCgdfc3RhY2tzIlIKEFNraWxsRW5oYW5jZW1lbnQSHQoVY2hhcmFjdGVyX2luc3RhbmNlX2lkGAEgASgEEhAKCHNraWxsX2lkGAIgASgEEg0KBWxldmVsGAMgASgNIkoKB0xhdGVuY3kSDgoGcDUwX3VzGAEgASgNEg4KBnA5OV91cxgCIAEoDRIOCgZtYXhfdXMYAyABKA0SDwoHc2FtcGxlcxgEIAEoDSKeAwoGU3RhdHVzEiMKBXN0YXRlGAEgASgOMhQubW1rLnYxLkNhcHR1cmVTdGF0ZRINCgVlcnJvchgCIAEoCRIPCgdwYWNrZXRzGAMgASgEEhIKCmxhdGVuY3lfbXMYBCABKAMSFAoMcGNhcF9kcm9wcGVkGAUgASgEEhMKC2Nvbm5lY3Rpb25zGAYgASgEEg4KBmZyYW1lcxgHIAEoBBIMCgRnYXBzGAggASgEEg8KB3Jlc3luY3MYCSABKAQSEAoIbWVzc2FnZXMYCiABKAQSEgoKdW5yZWFkYWJsZRgLIAEoBBIXCg91bmtub3duX29wY29kZXMYDCABKAQSDQoFZmFjdHMYDSABKAQSFQoNZmFjdHNfZHJvcHBlZBgOIAEoBBIXCg9wZW5kaW5nX2Ryb3BwZWQYDyABKAQSEQoJYnl0ZXNfb3V0GBAgASgEEicKDmRlY29kZV9sYXRlbmN5GBEgASgLMg8ubW1rLnYxLkxhdGVuY3kSJwoOb3V0cHV0X2xhdGVuY3kYEiABKAsyDy5tbWsudjEuTGF0ZW5jeSpRCg9Db250cmFjdFZlcnNpb24SIAocQ09OVFJBQ1RfVkVSU0lPTl9VTlNQRUNJRklFRBAAEhwKGENPTlRSQUNUX1ZFUlNJT05fQ1VSUkVOVBABKj4KBFBhY2USFAoQUEFDRV9VTlNQRUNJRklFRBAAEg0KCVBBQ0VfRkFTVBABEhEKDVBBQ0VfUkVBTFRJTUUQAio+CgZSZWdpb24SFgoSUkVHSU9OX1VOU1BFQ0lGSUVEEAASDQoJUkVHSU9OX1RXEAESDQoJUkVHSU9OX0pQEAIqjQEKCUVycm9yQ29kZRIaChZFUlJPUl9DT0RFX1VOU1BFQ0lGSUVEEAASFgoSRVJST1JfQ09ERV9JTlZBTElEEAESGgoWRVJST1JfQ09ERV9VTlNVUFBPUlRFRBACIgQIAxADIgQIBBAEKg9FUlJPUl9DT0RFX0JVU1kqE0VSUk9SX0NPREVfSU5URVJOQUwqjAEKDFZlcnNpb25TdGF0ZRIdChlWRVJTSU9OX1NUQVRFX1VOU1BFQ0lGSUVEEAASGgoWVkVSU0lPTl9TVEFURV9WRVJJRklFRBABEhwKGFZFUlNJT05fU1RBVEVfQ09NUEFUSUJMRRACEiMKH1ZFUlNJT05fU1RBVEVfUFJPVE9DT0xfRElTQUJMRUQQAyqNAQoOVmVyc2lvbkZhaWx1cmUSGAoUVkVSU0lPTl9GQUlMVVJFX05PTkUQABIfChtWRVJTSU9OX0ZBSUxVUkVfRklMRV9BQ0NFU1MQARIiCh5WRVJTSU9OX0ZBSUxVUkVfQ0xJRU5UX0NIQU5HRUQQAhIcChhWRVJTSU9OX0ZBSUxVUkVfTUVUQURBVEEQAyrCAQoORGlhZ25vc3RpY0tpbmQSHwobRElBR05PU1RJQ19LSU5EX1VOU1BFQ0lGSUVEEAASHgoaRElBR05PU1RJQ19LSU5EX1VOUkVBREFCTEUQARIiCh5ESUFHTk9TVElDX0tJTkRfTU9ERUxfRElTQUJMRUQQAhIkCiBESUFHTk9TVElDX0tJTkRfQ09OTkVDVElPTl9SRVNFVBADEiUKIURJQUdOT1NUSUNfS0lORF9TQ0hFTUFfSU5DT01QTEVURRAEKmEKDEVudGl0eUFjdGlvbhIdChlFTlRJVFlfQUNUSU9OX1VOU1BFQ0lGSUVEEAASGAoURU5USVRZX0FDVElPTl9VUFNFUlQQARIYChRFTlRJVFlfQUNUSU9OX1JFTU9WRRACKp8BCgpFbnRpdHlLaW5kEhsKF0VOVElUWV9LSU5EX1VOU1BFQ0lGSUVEEAASFgoSRU5USVRZX0tJTkRfUExBWUVSEAESFwoTRU5USVRZX0tJTkRfTU9OU1RFUhACEhkKFUVOVElUWV9LSU5EX0NPTVBBTklPThADEhMKD0VOVElUWV9LSU5EX1BFVBAEEhMKD0VOVElUWV9LSU5EX05QQxAFKoIBCg1IaXRTb3VyY2VLaW5kEh8KG0hJVF9TT1VSQ0VfS0lORF9VTlNQRUNJRklFRBAAEhkKFUhJVF9TT1VSQ0VfS0lORF9TS0lMTBABEhoKFkhJVF9TT1VSQ0VfS0lORF9FRkZFQ1QQAhIZChVISVRfU09VUkNFX0tJTkRfRVhUUkEQAyppCgdIaXRGbGFnEhgKFEhJVF9GTEFHX1VOU1BFQ0lGSUVEEAASFQoRSElUX0ZMQUdfQ1JJVElDQUwQARIaChZISVRfRkxBR19ERUZFTlNFX0JSRUFLEAISEQoNSElUX0ZMQUdfS0lMTBADKncKDEVmZmVjdEFjdGlvbhIdChlFRkZFQ1RfQUNUSU9OX1VOU1BFQ0lGSUVEEAASFwoTRUZGRUNUX0FDVElPTl9BUFBMWRABEhgKFEVGRkVDVF9BQ1RJT05fVVBEQVRFEAISFQoRRUZGRUNUX0FDVElPTl9FTkQQAyrLAQoMQ2FwdHVyZVN0YXRlEh0KGUNBUFRVUkVfU1RBVEVfVU5TUEVDSUZJRUQQABIWChJDQVBUVVJFX1NUQVRFX0lETEUQARIaChZDQVBUVVJFX1NUQVRFX05PX05QQ0FQEAISGwoXQ0FQVFVSRV9TVEFURV9ERVRFQ1RJTkcQAxIZChVDQVBUVVJFX1NUQVRFX1JVTk5JTkcQBBIXChNDQVBUVVJFX1NUQVRFX0VOREVEEAUSFwoTQ0FQVFVSRV9TVEFURV9FUlJPUhAGYgZwcm90bzM");
 
 /**
  * @generated from message mmk.v1.Envelope
@@ -518,6 +518,12 @@ export type Event = Message<"mmk.v1.Event"> & {
      */
     value: FactBatch;
     case: "facts";
+  } | {
+    /**
+     * @generated from field: mmk.v1.SourceStarted source_started = 7;
+     */
+    value: SourceStarted;
+    case: "sourceStarted";
   } | { case: undefined; value?: undefined };
 };
 
@@ -630,9 +636,32 @@ export const CoreResetSchema: GenMessage<CoreReset> = /*@__PURE__*/
   messageDesc(file_mmk, 23);
 
 /**
+ * Source generations increase within a core process. Zero denotes legacy events.
+ *
+ * @generated from message mmk.v1.SourceStarted
+ */
+export type SourceStarted = Message<"mmk.v1.SourceStarted"> & {
+  /**
+   * @generated from field: uint64 source_generation = 1;
+   */
+  sourceGeneration: bigint;
+};
+
+/**
+ * Describes the message mmk.v1.SourceStarted.
+ * Use `create(SourceStartedSchema)` to create a new message.
+ */
+export const SourceStartedSchema: GenMessage<SourceStarted> = /*@__PURE__*/
+  messageDesc(file_mmk, 24);
+
+/**
  * @generated from message mmk.v1.CaptureEnded
  */
 export type CaptureEnded = Message<"mmk.v1.CaptureEnded"> & {
+  /**
+   * @generated from field: uint64 source_generation = 1;
+   */
+  sourceGeneration: bigint;
 };
 
 /**
@@ -640,7 +669,7 @@ export type CaptureEnded = Message<"mmk.v1.CaptureEnded"> & {
  * Use `create(CaptureEndedSchema)` to create a new message.
  */
 export const CaptureEndedSchema: GenMessage<CaptureEnded> = /*@__PURE__*/
-  messageDesc(file_mmk, 24);
+  messageDesc(file_mmk, 25);
 
 /**
  * @generated from message mmk.v1.FactBatch
@@ -657,16 +686,35 @@ export type FactBatch = Message<"mmk.v1.FactBatch"> & {
  * Use `create(FactBatchSchema)` to create a new message.
  */
 export const FactBatchSchema: GenMessage<FactBatch> = /*@__PURE__*/
-  messageDesc(file_mmk, 25);
+  messageDesc(file_mmk, 26);
 
 /**
  * @generated from message mmk.v1.Fact
  */
 export type Fact = Message<"mmk.v1.Fact"> & {
   /**
+   * the source packet's time
+   *
    * @generated from field: int64 ts_ns = 1;
    */
   tsNs: bigint;
+
+  /**
+   * @generated from field: mmk.v1.Region region = 3;
+   */
+  region: Region;
+
+  /**
+   * @generated from field: optional string account_id = 4;
+   */
+  accountId?: string | undefined;
+
+  /**
+   * zero denotes legacy facts
+   *
+   * @generated from field: uint64 source_generation = 5;
+   */
+  sourceGeneration: bigint;
 
   /**
    * @generated from oneof mmk.v1.Fact.body
@@ -677,6 +725,48 @@ export type Fact = Message<"mmk.v1.Fact"> & {
      */
     value: SyntheticFact;
     case: "synthetic";
+  } | {
+    /**
+     * @generated from field: mmk.v1.Entity entity = 6;
+     */
+    value: Entity;
+    case: "entity";
+  } | {
+    /**
+     * @generated from field: mmk.v1.Zone zone = 7;
+     */
+    value: Zone;
+    case: "zone";
+  } | {
+    /**
+     * @generated from field: mmk.v1.HealthObservation health_observation = 8;
+     */
+    value: HealthObservation;
+    case: "healthObservation";
+  } | {
+    /**
+     * @generated from field: mmk.v1.Hit hit = 9;
+     */
+    value: Hit;
+    case: "hit";
+  } | {
+    /**
+     * @generated from field: mmk.v1.SkillCast skill_cast = 10;
+     */
+    value: SkillCast;
+    case: "skillCast";
+  } | {
+    /**
+     * @generated from field: mmk.v1.Effect effect = 11;
+     */
+    value: Effect;
+    case: "effect";
+  } | {
+    /**
+     * @generated from field: mmk.v1.SkillEnhancement skill_enhancement = 12;
+     */
+    value: SkillEnhancement;
+    case: "skillEnhancement";
   } | { case: undefined; value?: undefined };
 };
 
@@ -685,7 +775,7 @@ export type Fact = Message<"mmk.v1.Fact"> & {
  * Use `create(FactSchema)` to create a new message.
  */
 export const FactSchema: GenMessage<Fact> = /*@__PURE__*/
-  messageDesc(file_mmk, 26);
+  messageDesc(file_mmk, 27);
 
 /**
  * @generated from message mmk.v1.SyntheticFact
@@ -707,7 +797,265 @@ export type SyntheticFact = Message<"mmk.v1.SyntheticFact"> & {
  * Use `create(SyntheticFactSchema)` to create a new message.
  */
 export const SyntheticFactSchema: GenMessage<SyntheticFact> = /*@__PURE__*/
-  messageDesc(file_mmk, 27);
+  messageDesc(file_mmk, 28);
+
+/**
+ * @generated from message mmk.v1.Entity
+ */
+export type Entity = Message<"mmk.v1.Entity"> & {
+  /**
+   * @generated from field: uint64 instance_id = 1;
+   */
+  instanceId: bigint;
+
+  /**
+   * @generated from field: mmk.v1.EntityAction action = 2;
+   */
+  action: EntityAction;
+
+  /**
+   * @generated from field: mmk.v1.EntityKind kind = 3;
+   */
+  kind: EntityKind;
+
+  /**
+   * @generated from field: optional uint64 owner_instance_id = 4;
+   */
+  ownerInstanceId?: bigint | undefined;
+
+  /**
+   * @generated from field: optional string character_id = 5;
+   */
+  characterId?: string | undefined;
+
+  /**
+   * @generated from field: optional bool is_local = 6;
+   */
+  isLocal?: boolean | undefined;
+};
+
+/**
+ * Describes the message mmk.v1.Entity.
+ * Use `create(EntitySchema)` to create a new message.
+ */
+export const EntitySchema: GenMessage<Entity> = /*@__PURE__*/
+  messageDesc(file_mmk, 29);
+
+/**
+ * @generated from message mmk.v1.Zone
+ */
+export type Zone = Message<"mmk.v1.Zone"> & {
+  /**
+   * @generated from field: uint64 zone_generation = 1;
+   */
+  zoneGeneration: bigint;
+
+  /**
+   * @generated from field: optional uint64 zone_id = 2;
+   */
+  zoneId?: bigint | undefined;
+};
+
+/**
+ * Describes the message mmk.v1.Zone.
+ * Use `create(ZoneSchema)` to create a new message.
+ */
+export const ZoneSchema: GenMessage<Zone> = /*@__PURE__*/
+  messageDesc(file_mmk, 30);
+
+/**
+ * @generated from message mmk.v1.HealthObservation
+ */
+export type HealthObservation = Message<"mmk.v1.HealthObservation"> & {
+  /**
+   * @generated from field: uint64 target_instance_id = 1;
+   */
+  targetInstanceId: bigint;
+
+  /**
+   * @generated from field: uint64 previous_hp = 2;
+   */
+  previousHp: bigint;
+
+  /**
+   * @generated from field: uint64 current_hp = 3;
+   */
+  currentHp: bigint;
+};
+
+/**
+ * Describes the message mmk.v1.HealthObservation.
+ * Use `create(HealthObservationSchema)` to create a new message.
+ */
+export const HealthObservationSchema: GenMessage<HealthObservation> = /*@__PURE__*/
+  messageDesc(file_mmk, 31);
+
+/**
+ * @generated from message mmk.v1.Hit
+ */
+export type Hit = Message<"mmk.v1.Hit"> & {
+  /**
+   * unique within a source generation
+   *
+   * @generated from field: uint64 hit_id = 1;
+   */
+  hitId: bigint;
+
+  /**
+   * starts at 1; later revisions replace the full hit
+   *
+   * @generated from field: uint32 revision = 2;
+   */
+  revision: number;
+
+  /**
+   * @generated from field: optional uint64 target_instance_id = 3;
+   */
+  targetInstanceId?: bigint | undefined;
+
+  /**
+   * @generated from field: optional uint64 attacker_instance_id = 4;
+   */
+  attackerInstanceId?: bigint | undefined;
+
+  /**
+   * @generated from field: optional uint64 damage = 5;
+   */
+  damage?: bigint | undefined;
+
+  /**
+   * @generated from field: optional uint64 shield_absorbed = 6;
+   */
+  shieldAbsorbed?: bigint | undefined;
+
+  /**
+   * @generated from field: bool estimated = 7;
+   */
+  estimated: boolean;
+
+  /**
+   * @generated from field: bool countable = 8;
+   */
+  countable: boolean;
+
+  /**
+   * @generated from field: mmk.v1.HitSourceKind source_kind = 9;
+   */
+  sourceKind: HitSourceKind;
+
+  /**
+   * @generated from field: optional uint64 source_id = 10;
+   */
+  sourceId?: bigint | undefined;
+
+  /**
+   * @generated from field: repeated mmk.v1.HitFlag flags = 11;
+   */
+  flags: HitFlag[];
+};
+
+/**
+ * Describes the message mmk.v1.Hit.
+ * Use `create(HitSchema)` to create a new message.
+ */
+export const HitSchema: GenMessage<Hit> = /*@__PURE__*/
+  messageDesc(file_mmk, 32);
+
+/**
+ * @generated from message mmk.v1.SkillCast
+ */
+export type SkillCast = Message<"mmk.v1.SkillCast"> & {
+  /**
+   * @generated from field: uint64 caster_instance_id = 1;
+   */
+  casterInstanceId: bigint;
+
+  /**
+   * @generated from field: uint64 skill_id = 2;
+   */
+  skillId: bigint;
+
+  /**
+   * @generated from field: optional uint64 target_instance_id = 3;
+   */
+  targetInstanceId?: bigint | undefined;
+};
+
+/**
+ * Describes the message mmk.v1.SkillCast.
+ * Use `create(SkillCastSchema)` to create a new message.
+ */
+export const SkillCastSchema: GenMessage<SkillCast> = /*@__PURE__*/
+  messageDesc(file_mmk, 33);
+
+/**
+ * @generated from message mmk.v1.Effect
+ */
+export type Effect = Message<"mmk.v1.Effect"> & {
+  /**
+   * @generated from field: uint64 instance_id = 1;
+   */
+  instanceId: bigint;
+
+  /**
+   * @generated from field: uint64 target_instance_id = 2;
+   */
+  targetInstanceId: bigint;
+
+  /**
+   * @generated from field: optional uint64 caster_instance_id = 3;
+   */
+  casterInstanceId?: bigint | undefined;
+
+  /**
+   * @generated from field: optional uint64 effect_id = 4;
+   */
+  effectId?: bigint | undefined;
+
+  /**
+   * @generated from field: mmk.v1.EffectAction action = 5;
+   */
+  action: EffectAction;
+
+  /**
+   * @generated from field: optional uint32 stacks = 6;
+   */
+  stacks?: number | undefined;
+};
+
+/**
+ * Describes the message mmk.v1.Effect.
+ * Use `create(EffectSchema)` to create a new message.
+ */
+export const EffectSchema: GenMessage<Effect> = /*@__PURE__*/
+  messageDesc(file_mmk, 34);
+
+/**
+ * @generated from message mmk.v1.SkillEnhancement
+ */
+export type SkillEnhancement = Message<"mmk.v1.SkillEnhancement"> & {
+  /**
+   * @generated from field: uint64 character_instance_id = 1;
+   */
+  characterInstanceId: bigint;
+
+  /**
+   * @generated from field: uint64 skill_id = 2;
+   */
+  skillId: bigint;
+
+  /**
+   * @generated from field: uint32 level = 3;
+   */
+  level: number;
+};
+
+/**
+ * Describes the message mmk.v1.SkillEnhancement.
+ * Use `create(SkillEnhancementSchema)` to create a new message.
+ */
+export const SkillEnhancementSchema: GenMessage<SkillEnhancement> = /*@__PURE__*/
+  messageDesc(file_mmk, 35);
 
 /**
  * @generated from message mmk.v1.Latency
@@ -739,7 +1087,7 @@ export type Latency = Message<"mmk.v1.Latency"> & {
  * Use `create(LatencySchema)` to create a new message.
  */
 export const LatencySchema: GenMessage<Latency> = /*@__PURE__*/
-  messageDesc(file_mmk, 28);
+  messageDesc(file_mmk, 36);
 
 /**
  * @generated from message mmk.v1.Status
@@ -841,7 +1189,7 @@ export type Status = Message<"mmk.v1.Status"> & {
  * Use `create(StatusSchema)` to create a new message.
  */
 export const StatusSchema: GenMessage<Status> = /*@__PURE__*/
-  messageDesc(file_mmk, 29);
+  messageDesc(file_mmk, 37);
 
 /**
  * Only incompatible changes bump this.
@@ -1043,6 +1391,166 @@ export const DiagnosticKindSchema: GenEnum<DiagnosticKind> = /*@__PURE__*/
   enumDesc(file_mmk, 6);
 
 /**
+ * @generated from enum mmk.v1.EntityAction
+ */
+export enum EntityAction {
+  /**
+   * @generated from enum value: ENTITY_ACTION_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: ENTITY_ACTION_UPSERT = 1;
+   */
+  UPSERT = 1,
+
+  /**
+   * @generated from enum value: ENTITY_ACTION_REMOVE = 2;
+   */
+  REMOVE = 2,
+}
+
+/**
+ * Describes the enum mmk.v1.EntityAction.
+ */
+export const EntityActionSchema: GenEnum<EntityAction> = /*@__PURE__*/
+  enumDesc(file_mmk, 7);
+
+/**
+ * @generated from enum mmk.v1.EntityKind
+ */
+export enum EntityKind {
+  /**
+   * @generated from enum value: ENTITY_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: ENTITY_KIND_PLAYER = 1;
+   */
+  PLAYER = 1,
+
+  /**
+   * @generated from enum value: ENTITY_KIND_MONSTER = 2;
+   */
+  MONSTER = 2,
+
+  /**
+   * @generated from enum value: ENTITY_KIND_COMPANION = 3;
+   */
+  COMPANION = 3,
+
+  /**
+   * @generated from enum value: ENTITY_KIND_PET = 4;
+   */
+  PET = 4,
+
+  /**
+   * @generated from enum value: ENTITY_KIND_NPC = 5;
+   */
+  NPC = 5,
+}
+
+/**
+ * Describes the enum mmk.v1.EntityKind.
+ */
+export const EntityKindSchema: GenEnum<EntityKind> = /*@__PURE__*/
+  enumDesc(file_mmk, 8);
+
+/**
+ * @generated from enum mmk.v1.HitSourceKind
+ */
+export enum HitSourceKind {
+  /**
+   * @generated from enum value: HIT_SOURCE_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: HIT_SOURCE_KIND_SKILL = 1;
+   */
+  SKILL = 1,
+
+  /**
+   * @generated from enum value: HIT_SOURCE_KIND_EFFECT = 2;
+   */
+  EFFECT = 2,
+
+  /**
+   * @generated from enum value: HIT_SOURCE_KIND_EXTRA = 3;
+   */
+  EXTRA = 3,
+}
+
+/**
+ * Describes the enum mmk.v1.HitSourceKind.
+ */
+export const HitSourceKindSchema: GenEnum<HitSourceKind> = /*@__PURE__*/
+  enumDesc(file_mmk, 9);
+
+/**
+ * @generated from enum mmk.v1.HitFlag
+ */
+export enum HitFlag {
+  /**
+   * @generated from enum value: HIT_FLAG_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: HIT_FLAG_CRITICAL = 1;
+   */
+  CRITICAL = 1,
+
+  /**
+   * @generated from enum value: HIT_FLAG_DEFENSE_BREAK = 2;
+   */
+  DEFENSE_BREAK = 2,
+
+  /**
+   * @generated from enum value: HIT_FLAG_KILL = 3;
+   */
+  KILL = 3,
+}
+
+/**
+ * Describes the enum mmk.v1.HitFlag.
+ */
+export const HitFlagSchema: GenEnum<HitFlag> = /*@__PURE__*/
+  enumDesc(file_mmk, 10);
+
+/**
+ * @generated from enum mmk.v1.EffectAction
+ */
+export enum EffectAction {
+  /**
+   * @generated from enum value: EFFECT_ACTION_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: EFFECT_ACTION_APPLY = 1;
+   */
+  APPLY = 1,
+
+  /**
+   * @generated from enum value: EFFECT_ACTION_UPDATE = 2;
+   */
+  UPDATE = 2,
+
+  /**
+   * @generated from enum value: EFFECT_ACTION_END = 3;
+   */
+  END = 3,
+}
+
+/**
+ * Describes the enum mmk.v1.EffectAction.
+ */
+export const EffectActionSchema: GenEnum<EffectAction> = /*@__PURE__*/
+  enumDesc(file_mmk, 11);
+
+/**
  * @generated from enum mmk.v1.CaptureState
  */
 export enum CaptureState {
@@ -1086,5 +1594,5 @@ export enum CaptureState {
  * Describes the enum mmk.v1.CaptureState.
  */
 export const CaptureStateSchema: GenEnum<CaptureState> = /*@__PURE__*/
-  enumDesc(file_mmk, 7);
+  enumDesc(file_mmk, 12);
 
