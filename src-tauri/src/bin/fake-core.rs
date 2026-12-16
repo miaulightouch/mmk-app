@@ -288,6 +288,7 @@ fn main() {
                 &out,
                 &event(EventBody::CaptureEnded(v1::CaptureEnded {
                     source_generation: 2,
+                    recording_eof_ns: None,
                 })),
             )
             .expect("send end");
@@ -450,6 +451,7 @@ fn source_ended(out: &Out, source_generation: u64) {
         out,
         &event(EventBody::CaptureEnded(v1::CaptureEnded {
             source_generation,
+            recording_eof_ns: None,
         })),
     )
     .expect("send source end");

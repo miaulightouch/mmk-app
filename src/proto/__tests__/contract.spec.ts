@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { create, fromBinary, type MessageInitShape, toBinary } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
 import {
-  ContentStatus, ContractVersion, EntityAction, EntityKind, EnvelopeSchema, FactBatchSchema, FactSchema,
+  CaptureEndedSchema, ContentStatus, ContractVersion, EntityAction, EntityKind, EnvelopeSchema, FactBatchSchema, FactSchema,
   NameKind, PageKind, ParameterKind, ParameterOrigin, PartyRosterSchema, Region, RequestSchema, ResponseSchema,
 } from '../gen/mmk_pb'
 
@@ -48,6 +48,19 @@ describe('core contract', () => {
 
   it('is contract version 1', () => {
     expect(ContractVersion.CURRENT).toBe(1)
+  })
+
+  it.each([
+    { eof: undefined, bytes: [8, 7] },
+    { eof: 0n, bytes: [8, 7, 16, 0] },
+    { eof: 42n, bytes: [8, 7, 16, 42] },
+    { eof: -1n, bytes: [8, 7, 16, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1] },
+  ])('preserves CaptureEnded generation and recording EOF $eof', ({ eof, bytes }) => {
+    const wire = Uint8Array.from(bytes)
+    const end = fromBinary(CaptureEndedSchema, wire)
+    expect(end.sourceGeneration).toBe(7n)
+    expect(end.recordingEofNs).toBe(eof)
+    expect(toBinary(CaptureEndedSchema, end)).toEqual(wire)
   })
 
   it('keeps teammate status unknown on legacy positions', () => {
