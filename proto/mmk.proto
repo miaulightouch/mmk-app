@@ -59,7 +59,13 @@ message Diagnostic { DiagnosticKind kind = 1; uint32 model = 2; uint64 conn = 3;
 message CoreReset { uint32 count = 1; }
 // Source generations increase within a core process. Zero denotes legacy events.
 message SourceStarted { uint64 source_generation = 1; }
-message CaptureEnded { uint64 source_generation = 1; }
+message CaptureEnded {
+  uint64 source_generation = 1;
+  // Final packet's source time in nanoseconds, on the same clock as Fact.ts_ns.
+  // Set only at normal EOF of a complete recording with a reliable final timestamp.
+  // Zero is valid. Omit for live capture, cancellation, reset, errors or unknown time.
+  optional int64 recording_eof_ns = 2;
+}
 message FactBatch { reserved 1; reserved "sent_unix_ns"; repeated Fact facts = 2; }
 message Fact {
   int64 ts_ns = 1;  // the source packet's time

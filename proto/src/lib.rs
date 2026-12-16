@@ -356,11 +356,43 @@ mod tests {
             Some(v1::Envelope {
                 body: Some(EnvBody::Event(v1::Event {
                     body: Some(EventBody::CaptureEnded(v1::CaptureEnded {
-                        source_generation: 0
+                        source_generation: 0,
+                        recording_eof_ns: None,
                     })),
                 })),
             }),
         );
+    }
+
+    #[test]
+    fn capture_ended_is_compatible_with_generation_only_messages() {
+        #[derive(Clone, PartialEq, Message)]
+        struct LegacyCaptureEnded {
+            #[prost(uint64, tag = "1")]
+            source_generation: u64,
+        }
+
+        let legacy = LegacyCaptureEnded {
+            source_generation: u64::MAX,
+        };
+        let old_bytes = legacy.encode_to_vec();
+        let old = v1::CaptureEnded::decode(old_bytes.as_slice()).unwrap();
+        assert_eq!(old.source_generation, u64::MAX);
+        assert_eq!(old.recording_eof_ns, None);
+        assert_eq!(old.encode_to_vec(), old_bytes);
+
+        for eof in [0, -1, i64::MAX] {
+            let end = v1::CaptureEnded {
+                source_generation: u64::MAX,
+                recording_eof_ns: Some(eof),
+            };
+            let encoded = end.encode_to_vec();
+            assert_eq!(v1::CaptureEnded::decode(encoded.as_slice()).unwrap(), end);
+            assert_eq!(
+                LegacyCaptureEnded::decode(encoded.as_slice()).unwrap(),
+                legacy
+            );
+        }
     }
 
     #[test]
