@@ -222,7 +222,9 @@ enum NameKind {
   NAME_KIND_EFFECT = 7;
   NAME_KIND_ITEM = 8;
   NAME_KIND_EQUIPMENT = 9;
-  NAME_KIND_RUNE = 10;
+  // Key: "jewel:<id>" or "rune:<id>". Each subtype has its own unsigned
+  // 32-bit ID space. Use decimal digits without leading zeros except "0".
+  NAME_KIND_JEWEL_OR_RUNE = 10;
   NAME_KIND_TITLE = 11;
   NAME_KIND_NPC = 12;
 }

@@ -74,18 +74,45 @@ it('rejects unknown page kinds without interpreting them as a supported category
   await expect(queryContent(query, current)).rejects.toMatchObject({ code: ErrorCode.INVALID })
 })
 
-it('rejects unknown and placeholder page entries instead of showing empty content', async () => {
-  const query = create(ContentQuerySchema, {
-    region: Region.TW, sourceGeneration,
-    body: { case: 'page', value: { kind: PageKind.DAILY_MISSION, limit: 1 } },
-  })
-  for (const entry of [{}, { body: { case: 'dailyMission' as const, value: {} } }]) {
-    const value = {
-      region: Region.TW, sourceGeneration, status: ContentStatus.OK, revision: 5n,
-      body: { case: 'page' as const, value: { items: [entry] } },
+it.each([ContentStatus.OK, ContentStatus.BUSY, ContentStatus.STALE, ContentStatus.UNSPECIFIED, 999 as ContentStatus])(
+  'rejects unknown and placeholder page entries even with status %s', async (status) => {
+    const query = create(ContentQuerySchema, {
+      region: Region.TW, sourceGeneration,
+      body: { case: 'page', value: { kind: PageKind.DAILY_MISSION, limit: 1 } },
+    })
+    for (const entry of [{}, { body: { case: 'dailyMission' as const, value: {} } }]) {
+      const value = {
+        region: Region.TW, sourceGeneration, status, revision: 5n,
+        body: { case: 'page' as const, value: { items: [entry] } },
+      }
+      const response = create(ResponseSchema, { body: { case: 'content', value } })
+      vi.mocked(invoke).mockResolvedValueOnce([...toBinary(ResponseSchema, response)])
+      await expect(queryContent(query, current)).rejects.toMatchObject({ code: ErrorCode.UNSUPPORTED })
     }
-    const response = create(ResponseSchema, { body: { case: 'content', value } })
-    vi.mocked(invoke).mockResolvedValueOnce([...toBinary(ResponseSchema, response)])
-    await expect(queryContent(query, current)).rejects.toMatchObject({ code: ErrorCode.UNSUPPORTED })
-  }
+  },
+)
+
+it('keeps equal jewel and rune IDs distinct in one batch', async () => {
+  const keys = ['jewel:42', 'rune:42'].map(key => ({ kind: NameKind.JEWEL_OR_RUNE, key }))
+  const query = create(ContentQuerySchema, {
+    region: Region.TW, sourceGeneration, body: { case: 'names', value: { keys } },
+  })
+  vi.mocked(invoke).mockResolvedValueOnce(reply(0n, Region.TW, sourceGeneration, ContentStatus.NOT_READY))
+  await queryContent(query, current)
+  const args = vi.mocked(invoke).mock.lastCall![1] as { request: number[] }
+  expect(fromBinary(RequestSchema, Uint8Array.from(args.request)).body).toMatchObject({
+    case: 'content', value: { body: { case: 'names', value: { keys: [
+      { kind: 10, key: 'jewel:42' }, { kind: 10, key: 'rune:42' },
+    ] } } },
+  })
 })
+
+it.each(['42', 'rune:0042', 'jewel:4294967296', 'unknown:42'])(
+  'refuses ambiguous or malformed jewel and rune key %s', async (key) => {
+    const query = create(ContentQuerySchema, {
+      region: Region.TW, sourceGeneration,
+      body: { case: 'icon', value: { kind: NameKind.JEWEL_OR_RUNE, key } },
+    })
+    await expect(queryContent(query, current)).rejects.toMatchObject({ code: ErrorCode.INVALID })
+  },
+)

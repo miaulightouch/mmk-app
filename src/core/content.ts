@@ -11,7 +11,10 @@ export class ContentQueryError extends Error {
 }
 
 function knownKey(key: ContentKey | undefined) {
-  return key && key.kind !== NameKind.UNSPECIFIED && NameKind[key.kind] !== undefined
+  if (!key || key.kind === NameKind.UNSPECIFIED || NameKind[key.kind] === undefined) return false
+  if (key.kind !== NameKind.JEWEL_OR_RUNE) return true
+  const match = /^(?:jewel|rune):(0|[1-9][0-9]{0,9})$/.exec(key.key)
+  return match !== null && Number(match[1]) <= 0xffff_ffff
 }
 
 function knownQuery(body: ContentQuery['body']) {
@@ -54,16 +57,17 @@ export async function queryContent(
   if (response.case !== 'content') throw new Error('unexpected content response')
   const reply = response.value
   if (reply.region !== region || reply.sourceGeneration !== source) throw new Error('stale content reply')
-  if (reply.status === ContentStatus.UNSPECIFIED || ContentStatus[reply.status] === undefined) {
-    throw new Error('unknown content status')
-  }
-  if (reply.status !== ContentStatus.OK) return reply
-  if (reply.body.case !== expected) throw new Error('unexpected content payload')
+
   // This version knows the page categories but no displayable entry fields.
   // Even a newer server's fields would decode as an empty entry here.
   if (reply.body.case === 'page' && reply.body.value.items.length > 0) {
     throw new ContentQueryError(ErrorCode.UNSUPPORTED)
   }
+  if (reply.status === ContentStatus.UNSPECIFIED || ContentStatus[reply.status] === undefined) {
+    throw new Error('unknown content status')
+  }
+  if (reply.status !== ContentStatus.OK) return reply
+  if (reply.body.case !== expected) throw new Error('unexpected content payload')
   if (activeProcess !== process || activeSource !== source) {
     activeProcess = process
     activeSource = source
