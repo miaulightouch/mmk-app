@@ -15,7 +15,7 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use super::credit::Credit;
-use super::session::RequestError;
+use super::session::{Forwarded, RequestError};
 use super::supervisor::{Supervisor, SupervisorState};
 
 /// How long `core_request` waits for the core's answer.
@@ -62,7 +62,16 @@ fn facts_in(payload: &[u8]) -> u64 {
     }
 }
 
-type SendFn = Box<dyn Fn(Vec<u8>) -> bool + Send>;
+type SendFn = Box<dyn Fn(Forwarded) -> bool + Send>;
+
+fn channel_payload(forwarded: Forwarded) -> Vec<u8> {
+    // These local tags are outside the encoded event and its byte credit.
+    let mut payload = Vec::with_capacity(16 + forwarded.event.len());
+    payload.extend_from_slice(&forwarded.process_generation.to_le_bytes());
+    payload.extend_from_slice(&forwarded.source_watermark.to_le_bytes());
+    payload.extend_from_slice(&forwarded.event);
+    payload
+}
 
 /// The front end's event channel. A new subscription replaces the old one,
 /// so a reload never delivers each event twice. A channel whose send returns
@@ -96,16 +105,16 @@ impl Subscriber {
 
     /// Delivers a payload to the current channel. With no channel the facts
     /// in it are counted as discarded.
-    pub fn deliver(&self, payload: Vec<u8>) {
+    pub fn deliver(&self, forwarded: Forwarded) {
         let mut slot = self.send.lock().unwrap_or_else(|e| e.into_inner());
         match slot.as_ref() {
             Some(send) => {
-                if !send(payload) {
+                if !send(forwarded) {
                     *slot = None;
                     self.credit.set_listening(false);
                 }
             }
-            None => self.credit.add_discarded_facts(facts_in(&payload)),
+            None => self.credit.add_discarded_facts(facts_in(&forwarded.event)),
         }
     }
 }
@@ -123,8 +132,10 @@ pub fn core_subscribe(
     subscriber: State<'_, Arc<Subscriber>>,
 ) {
     // The credit restarts inside `set`: the new page owes no acknowledgements.
-    subscriber.set(Box::new(move |payload| {
-        channel.send(InvokeResponseBody::Raw(payload)).is_ok()
+    subscriber.set(Box::new(move |forwarded| {
+        channel
+            .send(InvokeResponseBody::Raw(channel_payload(forwarded)))
+            .is_ok()
     }));
 }
 
@@ -314,13 +325,13 @@ mod tests {
             a2.fetch_add(1, Ordering::SeqCst);
             true
         }));
-        s.deliver(vec![1]);
+        s.deliver(facts_payload(1));
         let b2 = b.clone();
         s.set(Box::new(move |_| {
             b2.fetch_add(1, Ordering::SeqCst);
             true
         }));
-        s.deliver(vec![2]);
+        s.deliver(facts_payload(2));
         assert_eq!((a.load(Ordering::SeqCst), b.load(Ordering::SeqCst)), (1, 1));
     }
 
@@ -333,15 +344,15 @@ mod tests {
             c.fetch_add(1, Ordering::SeqCst);
             false
         }));
-        s.deliver(vec![1]);
-        s.deliver(vec![2]); // dropped after the first failure
+        s.deliver(facts_payload(1));
+        s.deliver(facts_payload(2)); // dropped after the first failure
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         let c = calls.clone();
         s.set(Box::new(move |_| {
             c.fetch_add(10, Ordering::SeqCst);
             true
         }));
-        s.deliver(vec![3]);
+        s.deliver(facts_payload(3));
         assert_eq!(calls.load(Ordering::SeqCst), 11);
     }
 
@@ -397,14 +408,32 @@ mod tests {
         assert!(!dir.path().join("result.json.tmp").exists());
     }
 
-    fn facts_payload(n: usize) -> Vec<u8> {
+    fn forwarded(ev: v1::Event) -> Forwarded {
+        Forwarded {
+            process_generation: 1,
+            source_watermark: 2,
+            event: ev.encode_to_vec(),
+        }
+    }
+
+    fn facts_payload(n: usize) -> Forwarded {
         let fact = v1::Fact::default();
         let ev = v1::Event {
             body: Some(v1::event::Body::Facts(v1::FactBatch {
                 facts: vec![fact; n],
             })),
         };
-        ev.encode_to_vec()
+        forwarded(ev)
+    }
+
+    #[test]
+    fn the_channel_keeps_the_event_bytes_after_the_generation_tags() {
+        let frame = facts_payload(2);
+        let event = frame.event.clone();
+        let payload = channel_payload(frame);
+        assert_eq!(&payload[..8], &1u64.to_le_bytes());
+        assert_eq!(&payload[8..16], &2u64.to_le_bytes());
+        assert_eq!(&payload[16..], &event);
     }
 
     #[test]
@@ -417,7 +446,7 @@ mod tests {
         let ended = v1::Event {
             body: Some(v1::event::Body::CaptureEnded(v1::CaptureEnded::default())),
         };
-        s.deliver(ended.encode_to_vec());
+        s.deliver(forwarded(ended));
         assert_eq!(credit.discarded_facts(), 7);
         s.set(Box::new(|_| true));
         s.deliver(facts_payload(5));

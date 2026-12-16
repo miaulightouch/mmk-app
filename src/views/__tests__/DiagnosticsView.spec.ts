@@ -27,6 +27,7 @@ vi.mock('../../core/client', () => client)
 function running(over: Partial<Extract<SupervisorState, { kind: 'Running' }>> = {}): SupervisorState {
   return {
     kind: 'Running',
+    process_generation: '1',
     contract_major: 1,
     core_version: '9.8.7',
     dev_build: false,
@@ -79,6 +80,7 @@ describe('DiagnosticsView', () => {
   it('shows why the core restarted and how many internal resets it had', async () => {
     const { wrapper } = await view({
       kind: 'Restarting',
+      process_generation: '1',
       attempt: 2,
       next_in_ms: 500,
       reason: 'pong_timeout',

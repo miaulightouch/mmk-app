@@ -30,7 +30,7 @@ pub fn run() {
             let subscriber = Arc::new(Subscriber::new(credit.clone()));
             let sink_subscriber = subscriber.clone();
             let sink = Arc::new(move |f: sidecar::session::Forwarded| {
-                sink_subscriber.deliver(f.event);
+                sink_subscriber.deliver(f);
             });
             let exe_dir = std::env::current_exe()
                 .ok()

@@ -24,6 +24,7 @@ use super::credit::Credit;
 use super::process::spawn;
 use super::session::{
     self, Forwarded, Inbound, Limits, RequestError, Requester, Session, SessionFailure,
+    SourceLifecycle,
 };
 
 /// How often the state machine looks at its inputs and deadlines.
@@ -167,6 +168,7 @@ pub enum SupervisorState {
         attempt: u32,
     },
     Running {
+        process_generation: String,
         /// From the core's `Hello`.
         contract_major: u32,
         core_version: String,
@@ -195,6 +197,8 @@ pub enum SupervisorState {
         resend_error: Option<String>,
     },
     Restarting {
+        /// Last process that ended, if one has started.
+        process_generation: String,
         attempt: u32,
         /// Milliseconds until the restart, worked out when the state is read
         /// or sent.
@@ -206,9 +210,12 @@ pub enum SupervisorState {
         interrupted: bool,
     },
     Incompatible {
+        process_generation: String,
         core_major: u32,
     },
-    Stopped,
+    Stopped {
+        process_generation: String,
+    },
 }
 
 struct Data {
@@ -221,12 +228,17 @@ struct Data {
     /// The configure the core last acknowledged; a failed request rolls
     /// `remembered` back to this, never to another request's guess.
     confirmed: Option<v1::Configure>,
+    /// A tagged source for this configure must be newer than this boundary.
+    confirmed_source_after: u64,
+    pending_intent: Option<(u64, u64)>,
     /// Bumped on every change to `remembered`, so a rollback can tell
     /// whether something else changed it since.
     seq: u64,
     /// Identifies the current session; a helper of an older one must not
     /// publish.
     epoch: u64,
+    source_generation: u64,
+    source_ended: bool,
     /// The credit gate's discarded-facts count when the current session
     /// started; `app_dropped` counts only what was discarded since.
     discard_base: u64,
@@ -261,8 +273,12 @@ impl Data {
             current: None,
             remembered: None,
             confirmed: None,
+            confirmed_source_after: 0,
+            pending_intent: None,
             seq: 0,
             epoch: 0,
+            source_generation: 0,
+            source_ended: false,
             discard_base: 0,
             resend_active: false,
             pending_stop: false,
@@ -279,11 +295,52 @@ impl Data {
 /// if no request is in flight (it still equals the acknowledged one); an
 /// in-flight `Configure` is the user's newer intent and must survive.
 fn capture_ended(d: &mut Data) {
-    if d.remembered == d.confirmed {
+    if d.pending_intent.is_none() && d.remembered == d.confirmed {
         d.remembered = None;
         d.seq += 1;
     }
     d.confirmed = None;
+}
+
+fn start_source(d: &mut Data, process: u64, generation: u64) -> bool {
+    if process != d.epoch || generation <= d.source_generation {
+        return false;
+    }
+    d.source_generation = generation;
+    d.source_ended = false;
+    true
+}
+
+fn end_source(d: &mut Data, process: u64, generation: u64) -> bool {
+    if process != d.epoch {
+        return false;
+    }
+    if generation == 0 {
+        // An older core has no source tags. The synthetic source also uses
+        // generation zero, including after a tagged Configure.
+        let confirmed_synthetic = d.confirmed.as_ref().is_some_and(|config| {
+            matches!(config.source, Some(Source::Synthetic(_)))
+                && d.confirmed_source_after == d.source_generation
+        });
+        let pending_synthetic = d.pending_intent.is_some_and(|(_, source_before)| {
+            source_before == d.source_generation
+                && d.remembered
+                    .as_ref()
+                    .is_some_and(|config| matches!(config.source, Some(Source::Synthetic(_))))
+        });
+        if d.source_generation != 0 && !confirmed_synthetic && !pending_synthetic {
+            return false;
+        }
+        capture_ended(d);
+        return true;
+    }
+    if generation != d.source_generation || d.source_ended || generation <= d.confirmed_source_after
+    {
+        return false;
+    }
+    d.source_ended = true;
+    capture_ended(d);
+    true
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -319,6 +376,12 @@ fn publish(d: &mut Data, state: SupervisorState) {
 
 fn set_state(data: &Mutex<Data>, state: SupervisorState) {
     publish(&mut lock(data), state);
+}
+
+fn set_stopped(data: &Mutex<Data>) {
+    let mut d = lock(data);
+    let process_generation = d.epoch.saturating_sub(1).to_string();
+    publish(&mut d, SupervisorState::Stopped { process_generation });
 }
 
 /// The user sent a new `Configure`: the earlier run's notices end, in the
@@ -428,7 +491,7 @@ impl Supervisor {
         timeout: Duration,
     ) -> Result<response::Body, RequestError> {
         let is_stop = matches!(body, request::Body::Stop(_));
-        let (requester, undo) = {
+        let (requester, undo, epoch) = {
             let mut d = lock(&self.data);
             if d.shutting_down {
                 return Err(RequestError::Closed);
@@ -470,15 +533,26 @@ impl Supervisor {
             let undo = new.map(|n| {
                 d.remembered = n.clone();
                 d.seq += 1;
-                (n, d.seq)
+                d.pending_intent = Some((d.seq, d.source_generation));
+                (n, d.seq, d.source_generation)
             });
-            (requester, undo)
+            (requester, undo, d.epoch)
         };
         let result = requester.request(body, timeout);
-        if let Some((new, seq)) = undo {
+        if let Some((new, seq, source_before)) = undo {
             let mut d = lock(&self.data);
+            if d.epoch != epoch {
+                return result;
+            }
+            if d.pending_intent == Some((seq, source_before)) {
+                d.pending_intent = None;
+            }
             if matches!(result, Ok(response::Body::Ok(_))) {
                 d.confirmed = new;
+                d.confirmed_source_after = source_before;
+                if d.source_ended && d.source_generation > source_before {
+                    capture_ended(&mut d);
+                }
             } else if d.seq == seq {
                 // Back to what the core last acknowledged, only if nothing
                 // newer has changed `remembered` since.
@@ -563,7 +637,7 @@ impl Ctx {
         if self.path.is_none() {
             // Nothing to start and nothing to retry: wait to be stopped.
             let _ = self.ctl.recv();
-            set_state(&self.data, SupervisorState::Stopped);
+            set_stopped(&self.data);
             return;
         }
         loop {
@@ -577,7 +651,16 @@ impl Ctx {
                     break;
                 }
                 End::Incompatible(core_major) => {
-                    set_state(&self.data, SupervisorState::Incompatible { core_major });
+                    let mut d = lock(&self.data);
+                    let process_generation = d.epoch.saturating_sub(1).to_string();
+                    publish(
+                        &mut d,
+                        SupervisorState::Incompatible {
+                            process_generation,
+                            core_major,
+                        },
+                    );
+                    drop(d);
                     // Never restarted: wait to be stopped.
                     let _ = self.ctl.recv();
                     break;
@@ -601,9 +684,11 @@ impl Ctx {
                         let mut d = lock(&self.data);
                         d.restart_at = Instant::now() + delay;
                         let interrupted = d.interrupted;
+                        let process_generation = d.epoch.saturating_sub(1).to_string();
                         publish(
                             &mut d,
                             SupervisorState::Restarting {
+                                process_generation,
                                 attempt: starts + 1,
                                 next_in_ms: delay.as_millis() as u64,
                                 reason,
@@ -620,7 +705,7 @@ impl Ctx {
                 }
             }
         }
-        set_state(&self.data, SupervisorState::Stopped);
+        set_stopped(&self.data);
     }
 
     fn run_once(&mut self) -> End {
@@ -643,12 +728,6 @@ impl Ctx {
                 };
             }
         };
-        let sink = self.sink.clone();
-        let session = session::start(
-            process,
-            Box::new(move |f| sink(f)),
-            Limits::new(self.credit.clone()),
-        );
         let epoch = {
             let mut d = lock(&self.data);
             d.epoch += 1;
@@ -657,9 +736,28 @@ impl Ctx {
             d.pending_stop = false;
             // The new core starts idle; the resend confirms the configure.
             d.confirmed = None;
-            d.current = Some(session.requester());
+            d.confirmed_source_after = 0;
+            d.pending_intent = None;
+            d.source_generation = 0;
+            d.source_ended = false;
             d.epoch
         };
+        let data = self.data.clone();
+        let sink = self.sink.clone();
+        let session = session::start(
+            process,
+            epoch,
+            Box::new(move |event| {
+                let mut d = lock(&data);
+                match event {
+                    SourceLifecycle::Started(generation) => start_source(&mut d, epoch, generation),
+                    SourceLifecycle::Ended(generation) => end_source(&mut d, epoch, generation),
+                }
+            }),
+            Box::new(move |f| sink(f)),
+            Limits::new(self.credit.clone()),
+        );
+        lock(&self.data).current = Some(session.requester());
         let started = Instant::now();
         let out = self.watch(&session, started, epoch);
         let end = match out {
@@ -777,6 +875,7 @@ impl Ctx {
                     publish(
                         &mut d,
                         SupervisorState::Running {
+                            process_generation: epoch.to_string(),
                             contract_major: h.contract_major,
                             core_version: h.core_version.clone(),
                             dev_build: h.dev_build,
@@ -791,7 +890,6 @@ impl Ctx {
                         },
                     );
                 }
-                Ok(Inbound::CaptureEnded) => capture_ended(&mut lock(&self.data)),
                 Ok(Inbound::Failed(f)) => {
                     if let SessionFailure::TooLong(n) = f {
                         log::warn!(target: "supervisor", "a frame announced {n} bytes");
@@ -932,7 +1030,12 @@ impl Helper {
             let mut d = lock(&self.data);
             if d.epoch == self.epoch {
                 match sent {
-                    Ok(()) => d.confirmed = Some(cfg),
+                    Ok(()) => {
+                        d.confirmed = Some(cfg);
+                        if d.source_ended {
+                            capture_ended(&mut d);
+                        }
+                    }
                     Err(NotAccepted::Refused(code)) => {
                         // The core looked at it and said no: forget it, so it
                         // is not resent on every restart, and tell the user.
@@ -965,6 +1068,7 @@ impl Helper {
                     d.resend_active = false;
                     if matches!(d.state, SupervisorState::Starting { .. }) {
                         let state = SupervisorState::Running {
+                            process_generation: self.epoch.to_string(),
                             contract_major: self.hello.contract_major,
                             core_version: self.hello.core_version.clone(),
                             dev_build: self.hello.dev_build,
@@ -1045,7 +1149,33 @@ mod tests {
     }
 
     fn data() -> Data {
-        Data::new(SupervisorState::Stopped)
+        Data::new(SupervisorState::Stopped {
+            process_generation: "0".into(),
+        })
+    }
+
+    #[test]
+    fn ignores_old_session_facts_and_capture_ended() {
+        let mut d = data();
+        start_source(&mut d, 0, 1);
+        d.remembered = Some(configure("new"));
+        d.confirmed = d.remembered.clone();
+        start_source(&mut d, 0, 2);
+        assert!(!end_source(&mut d, 0, 1));
+        assert_eq!(d.confirmed, Some(configure("new")));
+        // Configure was acknowledged before its SourceStarted reached us.
+        d.confirmed_source_after = 2;
+        assert!(!end_source(&mut d, 0, 2));
+        assert_eq!(d.confirmed, Some(configure("new")));
+        start_source(&mut d, 0, 3);
+        assert!(!end_source(&mut d, 0, 2));
+        d.epoch = 1;
+        d.source_generation = 0;
+        start_source(&mut d, 1, 3);
+        assert!(!end_source(&mut d, 0, 3));
+        assert_eq!(d.confirmed, Some(configure("new")));
+        assert!(end_source(&mut d, 1, 3));
+        assert!(d.confirmed.is_none());
     }
 
     #[test]

@@ -32,8 +32,16 @@ const MAX_STDERR_LINE: usize = 8 * 1024;
 
 /// One event on its way to the sink.
 pub struct Forwarded {
+    pub process_generation: u64,
+    /// Latest accepted source start when this event left the queue.
+    pub source_watermark: u64,
     /// An encoded `Event` (not an `Envelope`).
     pub event: Vec<u8>,
+}
+
+pub enum SourceLifecycle {
+    Started(u64),
+    Ended(u64),
 }
 
 pub struct Limits {
@@ -61,12 +69,7 @@ impl Limits {
 #[derive(Debug)]
 pub enum Inbound {
     Hello(v1::Hello),
-    Pong {
-        id: u64,
-        status: v1::Status,
-    },
-    /// The capture ended on its own.
-    CaptureEnded,
+    Pong { id: u64, status: v1::Status },
     Failed(SessionFailure),
 }
 
@@ -140,13 +143,21 @@ impl LineRing {
 
 #[derive(Default)]
 struct Queue {
-    items: VecDeque<Vec<u8>>,
+    items: VecDeque<Queued>,
     /// Bytes of `items`; an item leaves the count when the forwarder takes it.
     bytes: usize,
     closed: bool,
 }
 
+struct Queued {
+    forwarded: Forwarded,
+    legacy_capture: bool,
+}
+
 struct Shared {
+    process_generation: u64,
+    source_watermark: AtomicU64,
+    source_lifecycle: Box<dyn Fn(SourceLifecycle) -> bool + Send + Sync>,
     writer: Mutex<BufWriter<ChildStdin>>,
     next_id: AtomicU64,
     pending: Mutex<HashMap<u64, Sender<response::Body>>>,
@@ -239,6 +250,8 @@ impl Shared {
     /// when the queue is over its limit; every other event is always kept.
     fn forward(&self, ev: &v1::Event) {
         let len = ev.encoded_len();
+        let mut legacy_capture =
+            matches!(&ev.body, Some(event::Body::CaptureEnded(end)) if end.source_generation == 0);
         if let Some(event::Body::Facts(batch)) = &ev.body {
             // The reader is the only producer, so the queue can only shrink
             // between this check and the push below. An empty queue always
@@ -250,22 +263,46 @@ impl Shared {
                     .fetch_add(batch.facts.len() as u64, Ordering::SeqCst);
                 return;
             }
+            legacy_capture = !batch.facts.is_empty()
+                && batch.facts.iter().all(|fact| {
+                    fact.source_generation == 0
+                        && matches!(fact.body, Some(v1::fact::Body::Synthetic(_)))
+                });
         }
         let bytes = ev.encode_to_vec();
         let mut q = lock(&self.queue);
         q.bytes += bytes.len();
-        q.items.push_back(bytes);
+        q.items.push_back(Queued {
+            forwarded: Forwarded {
+                process_generation: self.process_generation,
+                source_watermark: self.source_watermark.load(Ordering::SeqCst),
+                event: bytes,
+            },
+            legacy_capture,
+        });
         self.queue_cv.notify_one();
     }
 
     fn dispatch(&self, env: v1::Envelope) {
         match env.body {
             Some(envelope::Body::Event(ev)) => {
-                if let Some(event::Body::Hello(h)) = &ev.body {
-                    let _ = self.inbound.send(Inbound::Hello(h.clone()));
-                }
-                if let Some(event::Body::CaptureEnded(_)) = &ev.body {
-                    let _ = self.inbound.send(Inbound::CaptureEnded);
+                match &ev.body {
+                    Some(event::Body::Hello(h)) => {
+                        let _ = self.inbound.send(Inbound::Hello(h.clone()));
+                    }
+                    Some(event::Body::SourceStarted(start)) => {
+                        let generation = start.source_generation;
+                        if !(self.source_lifecycle)(SourceLifecycle::Started(generation)) {
+                            return;
+                        }
+                        self.source_watermark.store(generation, Ordering::SeqCst);
+                    }
+                    Some(event::Body::CaptureEnded(end)) => {
+                        if !(self.source_lifecycle)(SourceLifecycle::Ended(end.source_generation)) {
+                            return;
+                        }
+                    }
+                    _ => {}
                 }
                 self.forward(&ev);
             }
@@ -312,7 +349,10 @@ fn read_loop(shared: &Shared, mut stdout: BufReader<ChildStdout>) {
 
 fn forward_loop(shared: &Shared, sink: Box<dyn Fn(Forwarded) + Send>) {
     loop {
-        let item = {
+        let Queued {
+            forwarded: mut item,
+            legacy_capture,
+        } = {
             let mut q = lock(&shared.queue);
             loop {
                 // After a kill or drop nothing more is delivered, so a
@@ -321,7 +361,7 @@ fn forward_loop(shared: &Shared, sink: Box<dyn Fn(Forwarded) + Send>) {
                     return;
                 }
                 if let Some(item) = q.items.pop_front() {
-                    q.bytes -= item.len();
+                    q.bytes -= item.forwarded.event.len();
                     break item;
                 }
                 // Plain end of input: the queue was drained above first.
@@ -333,12 +373,20 @@ fn forward_loop(shared: &Shared, sink: Box<dyn Fn(Forwarded) + Send>) {
         };
         // Waits on this thread only; the reader keeps reading, so pongs are
         // unaffected and the queue above fills and drops facts.
-        shared.credit.acquire(item.len(), &shared.discard);
+        let bytes = item.event.len();
+        shared.credit.acquire(bytes, &shared.discard);
         if shared.discard.load(Ordering::SeqCst) {
+            shared.credit.ack(bytes);
             return;
         }
-        let fwd = Forwarded { event: item };
-        if catch_unwind(AssertUnwindSafe(|| sink(fwd))).is_err() {
+        let watermark = shared.source_watermark.load(Ordering::SeqCst);
+        if legacy_capture && item.source_watermark != watermark {
+            shared.credit.ack(bytes);
+            continue;
+        }
+        item.source_watermark = watermark;
+        if catch_unwind(AssertUnwindSafe(|| sink(item))).is_err() {
+            shared.credit.ack(bytes);
             log::error!(target: "core", "the event sink panicked; continuing");
         }
     }
@@ -418,12 +466,17 @@ pub struct Session {
 /// `sink` receives every event, in order, on the forwarder thread.
 pub fn start(
     mut process: CoreProcess,
+    process_generation: u64,
+    source_lifecycle: Box<dyn Fn(SourceLifecycle) -> bool + Send + Sync>,
     sink: Box<dyn Fn(Forwarded) + Send>,
     limits: Limits,
 ) -> Session {
     let (stdin, stdout, stderr) = process.take_io();
     let (tx, rx) = mpsc::channel();
     let shared = Arc::new(Shared {
+        process_generation,
+        source_watermark: AtomicU64::new(0),
+        source_lifecycle,
         writer: Mutex::new(BufWriter::new(stdin)),
         next_id: AtomicU64::new(1),
         pending: Mutex::new(HashMap::new()),

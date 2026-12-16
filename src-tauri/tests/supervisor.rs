@@ -83,7 +83,7 @@ mod session {
 
     fn session_with(mode: &str, limits: Limits, sink: Box<dyn Fn(Forwarded) + Send>) -> Session {
         let core = spawn(fake_core(), &[mode]).expect("spawn");
-        start(core, sink, limits)
+        start(core, 1, Box::new(|_| true), sink, limits)
     }
 
     fn collecting_sink() -> (Box<dyn Fn(Forwarded) + Send>, Receiver<Forwarded>) {
@@ -675,12 +675,15 @@ mod supervisor {
     fn wrong_major_is_incompatible_and_not_restarted() {
         let mut h = Harness::new("wrong-major", timeouts(50));
         let s = h.wait(WAIT, |s| matches!(s, SupervisorState::Incompatible { .. }));
-        assert!(matches!(s, SupervisorState::Incompatible { core_major: 2 }));
+        assert!(matches!(
+            s,
+            SupervisorState::Incompatible { core_major: 2, .. }
+        ));
         thread::sleep(ms(2000));
         assert_eq!(h.starts(), 1);
         assert!(matches!(
             h.sup.state(),
-            SupervisorState::Incompatible { core_major: 2 }
+            SupervisorState::Incompatible { core_major: 2, .. }
         ));
     }
 
@@ -1035,7 +1038,7 @@ mod supervisor {
         );
         assert!(gone_within(pid, ms(1000)));
         let last = rx.try_iter().last().expect("states");
-        assert!(matches!(last, SupervisorState::Stopped), "{last:?}");
+        assert!(matches!(last, SupervisorState::Stopped { .. }), "{last:?}");
     }
 
     #[test]
@@ -1054,7 +1057,7 @@ mod supervisor {
         );
         assert!(gone_within(pid, ms(1000)));
         let last = rx.try_iter().last().expect("states");
-        assert!(matches!(last, SupervisorState::Stopped), "{last:?}");
+        assert!(matches!(last, SupervisorState::Stopped { .. }), "{last:?}");
     }
 
     #[test]
@@ -1071,7 +1074,7 @@ mod supervisor {
         assert!(started.elapsed() < Duration::from_secs(3));
         assert!(matches!(
             rx.try_iter().last(),
-            Some(SupervisorState::Stopped)
+            Some(SupervisorState::Stopped { .. })
         ));
     }
 

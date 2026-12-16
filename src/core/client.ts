@@ -13,6 +13,8 @@ import {
 export interface EventMeta {
   /** Encoded event size; what `ack` gives back once the event is applied. */
   bytes: number
+  processGeneration: bigint
+  sourceWatermark: bigint
 }
 
 export interface LatencyView {
@@ -61,6 +63,7 @@ export type SupervisorState =
   | { kind: 'Starting'; attempt: number }
   | {
       kind: 'Running'
+      process_generation: string
       /** From the core's hello. */
       contract_major: number
       core_version: string
@@ -84,6 +87,7 @@ export type SupervisorState =
     }
   | {
       kind: 'Restarting'
+      process_generation: string
       attempt: number
       /** Time left until the restart when the app read or sent this state. */
       next_in_ms: number
@@ -92,10 +96,11 @@ export type SupervisorState =
       last_stderr: string[]
       interrupted: boolean
     }
-  | { kind: 'Incompatible'; core_major: number }
-  | { kind: 'Stopped' }
+  | { kind: 'Incompatible'; process_generation: string; core_major: number }
+  | { kind: 'Stopped'; process_generation: string }
 
 const STATE_EVENT = 'core://state'
+const EVENT_TAG_BYTES = 16
 
 function bytesOf(raw: ArrayBuffer | ArrayLike<number>): Uint8Array {
   return raw instanceof ArrayBuffer ? new Uint8Array(raw) : Uint8Array.from(raw)
@@ -111,9 +116,17 @@ export async function subscribe(
 ): Promise<void> {
   const channel = new Channel<ArrayBuffer | number[]>()
   channel.onmessage = (raw) => {
-    const event = bytesOf(raw)
+    const payload = bytesOf(raw)
+    const event = payload.subarray(EVENT_TAG_BYTES)
     let decoded: Event
+    let meta: EventMeta
     try {
+      const tags = new DataView(payload.buffer, payload.byteOffset, payload.byteLength)
+      meta = {
+        bytes: event.byteLength,
+        processGeneration: tags.getBigUint64(0, true),
+        sourceWatermark: tags.getBigUint64(8, true),
+      }
       decoded = fromBinary(EventSchema, event)
     } catch (e) {
       // Still owed back to the credit gate, or it would never open again.
@@ -121,7 +134,7 @@ export async function subscribe(
       onUndecodable(event.byteLength)
       return
     }
-    onEvent(decoded, { bytes: event.byteLength })
+    onEvent(decoded, meta)
   }
   await invoke('core_subscribe', { channel })
 }

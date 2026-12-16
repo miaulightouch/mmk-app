@@ -1,4 +1,4 @@
-import { create } from '@bufbuild/protobuf'
+import { create, type MessageInitShape } from '@bufbuild/protobuf'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -11,11 +11,15 @@ import {
   ErrorCode,
   ErrorSchema,
   EventSchema,
+  FactSchema,
   ListDevicesSchema,
   Pace,
   Region,
+  type Fact,
 } from '../../proto/gen/mmk_pb'
 import type { EventMeta, SupervisorState } from '../../core/client'
+import { CombatFacts, MAX_RECENT_COMBAT_EVENTS, MAX_RECENT_HITS } from '../../core/combatFacts'
+import type { FactObservation } from '../../core/stress'
 import type { Event as CoreEvent } from '../../proto/gen/mmk_pb'
 import { useCoreStore } from '../core'
 
@@ -31,7 +35,7 @@ const client = vi.hoisted(() => ({
 }))
 vi.mock('../../core/client', () => client)
 
-const meta = { bytes: 10 }
+const meta = { bytes: 10, processGeneration: 1n, sourceWatermark: 0n }
 
 function diagnostic(model: number) {
   return {
@@ -48,6 +52,7 @@ function diagnostic(model: number) {
 function restarting(interrupted = false): SupervisorState {
   return {
     kind: 'Restarting',
+    process_generation: '1',
     attempt: 2,
     next_in_ms: 500,
     reason: 'exited',
@@ -60,6 +65,7 @@ function restarting(interrupted = false): SupervisorState {
 function running(interrupted = false): SupervisorState {
   return {
     kind: 'Running',
+    process_generation: '2',
     contract_major: 1,
     core_version: '1.2.3',
     dev_build: false,
@@ -102,7 +108,7 @@ beforeEach(() => {
     emitState = cb
     return Promise.resolve(() => {})
   })
-  client.state.mockResolvedValue({ kind: 'Stopped' })
+  client.state.mockResolvedValue({ kind: 'Stopped', process_generation: '0' })
   client.request.mockResolvedValue({ case: 'ok', value: {} })
 })
 
@@ -123,7 +129,135 @@ async function deliver(...items: { event: CoreEvent; meta: EventMeta }[]) {
   await Promise.resolve()
 }
 
+function sourceEvent(processGeneration: bigint, body: MessageInitShape<typeof EventSchema>) {
+  return { event: create(EventSchema, body), meta: { ...meta, processGeneration } }
+}
+
+function started(processGeneration: bigint, sourceGeneration: bigint) {
+  return sourceEvent(processGeneration, { body: { case: 'sourceStarted', value: { sourceGeneration } } })
+}
+
+function ended(processGeneration: bigint, sourceGeneration: bigint) {
+  return sourceEvent(processGeneration, { body: { case: 'captureEnded', value: { sourceGeneration } } })
+}
+
+function facts(processGeneration: bigint, ...facts: Fact[]) {
+  return sourceEvent(processGeneration, { body: { case: 'facts', value: { facts } } })
+}
+
+function hit(sourceGeneration: bigint, revision: number, countable = true) {
+  return create(FactSchema, {
+    sourceGeneration,
+    tsNs: 123n,
+    body: { case: 'hit', value: { hitId: 1n, revision, countable, damage: countable ? 15n : undefined } },
+  })
+}
+
 describe('core store', () => {
+  it('ignores_old_session_facts_and_capture_ended', async () => {
+    const store = await listening()
+    await deliver(started(1n, 1n), facts(1n, hit(1n, 1)))
+    await deliver(started(1n, 2n), ended(1n, 1n), facts(1n, hit(1n, 2)), facts(1n, hit(2n, 1)))
+    expect(store.captureEnded).toBe(false)
+    expect([...store.combatFacts.hits.values()]).toEqual([hit(2n, 1)])
+    await deliver(started(1n, 3n), ended(1n, 2n), facts(1n, hit(2n, 2)), facts(1n, hit(3n, 1)))
+    expect(store.captureEnded).toBe(false)
+    expect([...store.combatFacts.hits.values()]).toEqual([hit(3n, 1)])
+    emitState(restarting())
+    await deliver(started(1n, 4n), facts(1n, hit(4n, 1)))
+    expect(store.combatFacts.hits.size).toBe(0)
+    await deliver(started(2n, 3n), ended(1n, 3n), facts(1n, hit(3n, 3)), facts(2n, hit(3n, 1)))
+    expect(store.captureEnded).toBe(false)
+    expect([...store.combatFacts.hits.values()]).toEqual([hit(3n, 1)])
+    await deliver(ended(2n, 3n), started(2n, 3n), facts(2n, hit(3n, 2)))
+    expect(store.captureEnded).toBe(true)
+    expect([...store.combatFacts.hits.values()]).toEqual([hit(3n, 1)])
+    expect(client.ack.mock.calls.map(([bytes]) => bytes)).toEqual([20, 40, 40, 20, 40, 30])
+    store.dispose()
+  })
+
+  it('applies_only_newest_hit_revision', async () => {
+    const store = await listening()
+    await deliver(started(1n, 1n), facts(1n, hit(1n, 2), hit(1n, 1), hit(1n, 2, false)))
+    expect([...store.combatFacts.hits.values()]).toEqual([hit(1n, 2)])
+    await deliver(facts(1n, hit(1n, 3, false)))
+    expect([...store.combatFacts.hits.values()]).toEqual([hit(1n, 3, false)])
+    store.dispose()
+  })
+
+  it('resumes from the authoritative source marker when it subscribed after the start', async () => {
+    const store = await listening()
+    const zone = create(FactSchema, {
+      sourceGeneration: 9n,
+      body: { case: 'zone', value: { zoneGeneration: 1n } },
+    })
+    const cast = create(FactSchema, {
+      sourceGeneration: 9n,
+      body: { case: 'skillCast', value: { casterInstanceId: 3n, skillId: 5n } },
+    })
+    const batch = facts(1n, hit(8n, 3), hit(9n, 2), zone, cast)
+    batch.meta.sourceWatermark = 9n
+    await deliver(batch)
+    expect([...store.combatFacts.hits.values()]).toEqual([hit(9n, 2)])
+    expect(store.combatFacts.events).toEqual([zone, cast])
+    expect(client.ack).toHaveBeenCalledWith(batch.meta.bytes)
+    store.dispose()
+  })
+
+  it('ignores a zero-generation end during a tagged capture and still handles legacy synthetic', async () => {
+    const store = await listening()
+    const synthetic = create(FactSchema, { body: { case: 'synthetic', value: { seq: 4n } } })
+    const observe = vi.fn<(observation: FactObservation) => void>()
+    store.onFacts(observe)
+    await deliver(started(1n, 1n), ended(1n, 0n), facts(1n, hit(1n, 1)))
+    expect(store.captureEnded).toBe(false)
+    const legacy = facts(1n, synthetic)
+    legacy.meta.sourceWatermark = 1n
+    const legacyEnd = ended(1n, 0n)
+    legacyEnd.meta.sourceWatermark = 1n
+    await deliver(legacy, legacyEnd)
+    expect(observe).toHaveBeenLastCalledWith(expect.objectContaining({ seqs: [4n] }))
+    expect(store.captureEnded).toBe(true)
+    await deliver(started(1n, 2n), legacyEnd, facts(1n, hit(2n, 1)))
+    expect(store.captureEnded).toBe(false)
+    expect([...store.combatFacts.hits.values()]).toEqual([hit(2n, 1)])
+    store.dispose()
+  })
+
+  it('ignores a terminal state snapshot for an older process', async () => {
+    let reply: (s: unknown) => void = () => {}
+    client.state.mockReturnValue(new Promise((resolve) => (reply = resolve)))
+    const store = useCoreStore()
+    const init = store.init()
+    await vi.waitFor(() => expect(client.state).toHaveBeenCalled())
+    await deliver(started(2n, 1n), facts(2n, hit(1n, 1)))
+    reply({ kind: 'Stopped', process_generation: '1' })
+    await init
+    expect([...store.combatFacts.hits.values()]).toEqual([hit(1n, 1)])
+    store.dispose()
+  })
+
+  it('bounds recent facts and can re-establish an evicted hit from its complete revision', () => {
+    const model = new CombatFacts()
+    expect(model.acceptSourceStarted(1n, 1n)).toBe(true)
+    for (let id = 1; id <= MAX_RECENT_HITS + 1; id += 1) {
+      const fact = hit(1n, 1)
+      if (fact.body.case === 'hit') fact.body.value.hitId = BigInt(id)
+      model.applyCombatFact(1n, fact)
+    }
+    const zone = create(FactSchema, {
+      sourceGeneration: 1n,
+      body: { case: 'zone', value: { zoneGeneration: 1n } },
+    })
+    for (let i = 0; i <= MAX_RECENT_COMBAT_EVENTS; i += 1) model.applyCombatFact(1n, zone)
+    expect(model.events).toHaveLength(MAX_RECENT_COMBAT_EVENTS)
+    expect(model.hits.has(1n)).toBe(false)
+    expect(model.applyCombatFact(1n, hit(1n, 2, false))).toBe(true)
+    expect(model.applyCombatFact(1n, hit(1n, 1))).toBe(false)
+    expect(model.hits.size).toBe(MAX_RECENT_HITS)
+    expect(model.hits.get(1n)).toEqual(hit(1n, 2, false))
+  })
+
   it('keeps the newest 100 diagnostics, newest first', async () => {
     const store = await listening()
     await deliver(...Array.from({ length: 101 }, (_, i) => diagnostic(i)))
@@ -266,7 +400,7 @@ describe('core store', () => {
     expect(client.subscribe.mock.invocationCallOrder[0]!).toBeLessThan(
       client.state.mock.invocationCallOrder[0]!,
     )
-    expect(store.state).toEqual({ kind: 'Stopped' })
+    expect(store.state).toEqual({ kind: 'Stopped', process_generation: '0' })
     store.dispose()
   })
 
