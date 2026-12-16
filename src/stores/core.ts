@@ -1,8 +1,9 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf'
 import { defineStore } from 'pinia'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowReactive, shallowRef, watch } from 'vue'
 import * as client from '../core/client'
 import type { EventMeta, SupervisorState } from '../core/client'
+import { CombatFacts } from '../core/combatFacts'
 import { FrameQueue, onEachFrame } from '../core/frames'
 import type { FactObservation, Level } from '../core/stress'
 import {
@@ -48,6 +49,7 @@ export const useCoreStore = defineStore('core', () => {
   const version = shallowRef<VersionStatus | null>(null)
   const diagnostics = shallowRef<Diagnostic[]>([])
   const factsReceived = ref(0)
+  const combatFacts = shallowReactive(new CombatFacts())
   const captureEnded = ref(false)
   // Internal resets of the core process, as the core last counted them.
   const coreResets = ref(0)
@@ -73,6 +75,7 @@ export const useCoreStore = defineStore('core', () => {
   )
 
   const factTaps = new Set<(o: FactObservation) => void>()
+  let legacySyntheticActive = false
   let windowEvents = 0
   let windowBytes = 0
 
@@ -81,12 +84,20 @@ export const useCoreStore = defineStore('core', () => {
     diagnostics.value = []
     factsReceived.value = 0
     captureEnded.value = false
+    legacySyntheticActive = false
     coreResets.value = 0
   }
 
   function setState(next: SupervisorState) {
-    // A restarted core's earlier events may be lost, so its views start over.
-    if (next.kind === 'Restarting' && state.value?.kind !== 'Restarting') resetSession()
+    if (next.kind === 'Running') {
+      const generation = BigInt(next.process_generation)
+      if (combatFacts.acceptProcess(generation)) resetSession()
+      if (!combatFacts.acceptsProcess(generation)) return
+    } else if (next.kind === 'Restarting' || next.kind === 'Stopped' || next.kind === 'Incompatible') {
+      const generation = BigInt(next.process_generation)
+      if (generation < combatFacts.processGeneration) return
+      if (combatFacts.endProcess(generation)) resetSession()
+    }
     state.value = next
     stateAt.value = perfMs()
   }
@@ -100,9 +111,21 @@ export const useCoreStore = defineStore('core', () => {
   function applyEvents(items: Applied[]) {
     const fresh: Diagnostic[] = []
     const appliedPerfMs = factTaps.size > 0 ? perfMs() : 0
+    // A frame may already contain events queued ahead of a newer lifecycle
+    // marker. Move to the newest scope before applying any facts in it.
+    for (const { event, meta } of items) {
+      if (combatFacts.acceptProcess(meta.processGeneration)) resetSession()
+      const source = event.body.case === 'sourceStarted' ? event.body.value.sourceGeneration : 0n
+      const generation = source > meta.sourceWatermark ? source : meta.sourceWatermark
+      if (combatFacts.acceptSourceStarted(meta.processGeneration, generation)) {
+        captureEnded.value = false
+        legacySyntheticActive = false
+      }
+    }
     for (const { event, meta, arrivedPerfMs } of items) {
       windowEvents += 1
       windowBytes += meta.bytes
+      if (!combatFacts.acceptsProcess(meta.processGeneration)) continue
       const body = event.body
       switch (body.case) {
         case 'version':
@@ -114,16 +137,36 @@ export const useCoreStore = defineStore('core', () => {
         case 'coreReset':
           coreResets.value = body.value.count
           break
-        case 'captureEnded':
-          captureEnded.value = true
+        case 'captureEnded': {
+          const { sourceGeneration } = body.value
+          const current = combatFacts.sourceGeneration
+          const ended = sourceGeneration === 0n
+            ? meta.sourceWatermark === current && meta.legacyCaptureEnded
+            : combatFacts.endSource(meta.processGeneration, sourceGeneration)
+          if (ended) {
+            if (sourceGeneration === 0n) combatFacts.beginLegacySource()
+            captureEnded.value = true
+            legacySyntheticActive = false
+          }
           break
-        case 'facts':
+        }
+        case 'facts': {
+          const seqs: bigint[] = []
           factsReceived.value += body.value.facts.length
-          if (factTaps.size > 0) {
-            const seqs: bigint[] = []
-            for (const f of body.value.facts) {
-              if (f.body.case === 'synthetic') seqs.push(f.body.value.seq)
+          for (const fact of body.value.facts) {
+            if (fact.sourceGeneration === 0n && fact.body.case === 'synthetic') {
+              if (meta.sourceWatermark !== combatFacts.sourceGeneration) continue
+              if (!legacySyntheticActive) {
+                legacySyntheticActive = true
+                captureEnded.value = false
+                combatFacts.beginLegacySource()
+              }
+              seqs.push(fact.body.value.seq)
+            } else {
+              combatFacts.applyCombatFact(meta.processGeneration, fact)
             }
+          }
+          if (factTaps.size > 0) {
             const o: FactObservation = {
               seqs,
               bytes: meta.bytes,
@@ -133,6 +176,7 @@ export const useCoreStore = defineStore('core', () => {
             for (const cb of factTaps) cb(o)
           }
           break
+        }
       }
     }
     if (fresh.length > 0) {
@@ -142,9 +186,12 @@ export const useCoreStore = defineStore('core', () => {
 
   /** Applies one frame's batch, then gives its bytes back to the core side. */
   function applyAndAck(items: Applied[]) {
-    applyEvents(items)
     const bytes = items.reduce((sum, i) => sum + i.meta.bytes, 0)
-    client.ack(bytes).catch((e) => console.error('core_ack failed', e))
+    try {
+      applyEvents(items)
+    } finally {
+      client.ack(bytes).catch((e) => console.error('core_ack failed', e))
+    }
   }
 
   /** One request; `error` is empty unless it was refused or failed. */
@@ -293,6 +340,7 @@ export const useCoreStore = defineStore('core', () => {
     version,
     diagnostics,
     factsReceived,
+    combatFacts,
     captureEnded,
     coreResets,
     eventsPerSec,

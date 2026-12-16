@@ -83,7 +83,7 @@ mod session {
 
     fn session_with(mode: &str, limits: Limits, sink: Box<dyn Fn(Forwarded) + Send>) -> Session {
         let core = spawn(fake_core(), &[mode]).expect("spawn");
-        start(core, sink, limits)
+        start(core, 1, Box::new(|_| true), sink, limits)
     }
 
     fn collecting_sink() -> (Box<dyn Fn(Forwarded) + Send>, Receiver<Forwarded>) {
@@ -538,6 +538,54 @@ mod supervisor {
         Source::Live(v1::LiveSource::default())
     }
 
+    fn tagged_live(device: &str) -> Source {
+        Source::Live(v1::LiveSource {
+            device: device.into(),
+        })
+    }
+
+    fn after_core_events(h: &Harness) {
+        let reply = h
+            .sup
+            .request(ReqBody::ListDevices(v1::ListDevices {}), WAIT)
+            .expect("barrier");
+        assert!(matches!(reply, RespBody::Error(_)));
+    }
+
+    #[test]
+    fn an_old_source_reset_and_end_before_ok_keep_the_new_configure() {
+        let mut h = Harness::new("tagged-configure", timeouts(50));
+        h.running();
+        h.configure(tagged_live("initial"));
+        after_core_events(&h);
+        h.configure(tagged_live("continues"));
+        after_core_events(&h);
+        h.kill_core();
+        h.wait(WAIT, is_restarting);
+        h.running();
+        assert!(
+            h.core_did("tagged continues"),
+            "the new Configure must be resent"
+        );
+    }
+
+    #[test]
+    fn the_new_source_end_after_ok_clears_its_configure() {
+        let mut h = Harness::new("tagged-configure", timeouts(50));
+        h.running();
+        h.configure(tagged_live("initial"));
+        after_core_events(&h);
+        h.configure(tagged_live("finishes"));
+        after_core_events(&h);
+        h.kill_core();
+        h.wait(WAIT, is_restarting);
+        h.running();
+        assert!(
+            !h.core_did("tagged finishes"),
+            "the completed Configure must not be resent"
+        );
+    }
+
     fn recording() -> Source {
         Source::Recording(v1::RecordingSource::default())
     }
@@ -675,12 +723,15 @@ mod supervisor {
     fn wrong_major_is_incompatible_and_not_restarted() {
         let mut h = Harness::new("wrong-major", timeouts(50));
         let s = h.wait(WAIT, |s| matches!(s, SupervisorState::Incompatible { .. }));
-        assert!(matches!(s, SupervisorState::Incompatible { core_major: 2 }));
+        assert!(matches!(
+            s,
+            SupervisorState::Incompatible { core_major: 2, .. }
+        ));
         thread::sleep(ms(2000));
         assert_eq!(h.starts(), 1);
         assert!(matches!(
             h.sup.state(),
-            SupervisorState::Incompatible { core_major: 2 }
+            SupervisorState::Incompatible { core_major: 2, .. }
         ));
     }
 
@@ -1035,7 +1086,7 @@ mod supervisor {
         );
         assert!(gone_within(pid, ms(1000)));
         let last = rx.try_iter().last().expect("states");
-        assert!(matches!(last, SupervisorState::Stopped), "{last:?}");
+        assert!(matches!(last, SupervisorState::Stopped { .. }), "{last:?}");
     }
 
     #[test]
@@ -1054,7 +1105,7 @@ mod supervisor {
         );
         assert!(gone_within(pid, ms(1000)));
         let last = rx.try_iter().last().expect("states");
-        assert!(matches!(last, SupervisorState::Stopped), "{last:?}");
+        assert!(matches!(last, SupervisorState::Stopped { .. }), "{last:?}");
     }
 
     #[test]
@@ -1071,7 +1122,7 @@ mod supervisor {
         assert!(started.elapsed() < Duration::from_secs(3));
         assert!(matches!(
             rx.try_iter().last(),
-            Some(SupervisorState::Stopped)
+            Some(SupervisorState::Stopped { .. })
         ));
     }
 

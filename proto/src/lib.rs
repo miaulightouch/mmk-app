@@ -13,7 +13,7 @@ pub mod v1 {
 /// The contract major version this crate speaks.
 pub const CONTRACT_MAJOR: u32 = v1::ContractVersion::Current as u32;
 
-/// Largest accepted frame body; a longer length means the stream is misaligned.
+/// Largest accepted encoded envelope, excluding the four-byte frame prefix.
 pub const MAX_FRAME: usize = 16 * 1024 * 1024;
 
 #[derive(Debug)]
@@ -48,17 +48,24 @@ impl std::error::Error for FrameError {
 }
 
 /// Encodes one frame: length prefix followed by the envelope.
-pub fn encode_frame(env: &v1::Envelope) -> Vec<u8> {
+/// Returns `InvalidInput` if the encoded envelope exceeds `MAX_FRAME`.
+pub fn encode_frame(env: &v1::Envelope) -> io::Result<Vec<u8>> {
     let len = env.encoded_len();
+    if len > MAX_FRAME {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("frame length {len} exceeds the {MAX_FRAME} byte limit"),
+        ));
+    }
     let mut buf = Vec::with_capacity(4 + len);
     buf.extend_from_slice(&(len as u32).to_le_bytes());
     env.encode(&mut buf).expect("Vec grows as needed");
-    buf
+    Ok(buf)
 }
 
 /// Writes one frame. Does not flush; the caller decides when.
 pub fn write_frame(w: &mut impl Write, env: &v1::Envelope) -> io::Result<()> {
-    w.write_all(&encode_frame(env))
+    w.write_all(&encode_frame(env)?)
 }
 
 /// Reads fully, returning how many bytes arrived before EOF.
@@ -115,6 +122,7 @@ mod tests {
                             seq: 42,
                             pad: vec![0xAB; 3],
                         })),
+                        ..Default::default()
                     }],
                 })),
             })),
@@ -131,10 +139,70 @@ mod tests {
                             seq: 0,
                             pad: vec![0; n],
                         })),
+                        ..Default::default()
                     }],
                 })),
             })),
         }
+    }
+
+    fn batch_with_encoded_len(len: usize) -> v1::Envelope {
+        let overhead = batch_with_pad(MAX_FRAME).encoded_len() - MAX_FRAME;
+        let env = batch_with_pad(len - overhead);
+        assert_eq!(env.encoded_len(), len);
+        env
+    }
+
+    #[test]
+    fn combat_hit_round_trips_without_attacker_or_account() {
+        let env = v1::Envelope {
+            body: Some(EnvBody::Event(v1::Event {
+                body: Some(EventBody::Facts(v1::FactBatch {
+                    facts: vec![v1::Fact {
+                        ts_ns: 31,
+                        region: v1::Region::Tw as i32,
+                        account_id: None,
+                        source_generation: 3,
+                        body: Some(FactBody::Hit(v1::Hit {
+                            hit_id: 23,
+                            revision: 2,
+                            target_instance_id: Some(u64::MAX),
+                            damage: Some(0),
+                            countable: true,
+                            ..Default::default()
+                        })),
+                    }],
+                })),
+            })),
+        };
+        let mut bytes = Vec::new();
+        write_frame(&mut bytes, &env).unwrap();
+        assert_eq!(read_frame(&mut bytes.as_slice()).unwrap(), Some(env));
+    }
+
+    #[test]
+    fn legacy_events_decode_with_generation_zero() {
+        let encoded = include_bytes!("../testdata/envelope.bin");
+        let Some(EnvBody::Event(v1::Event {
+            body: Some(EventBody::Facts(batch)),
+        })) = v1::Envelope::decode(&encoded[..]).unwrap().body
+        else {
+            panic!("expected a fact batch");
+        };
+        assert_eq!(batch.facts[0].source_generation, 0);
+        assert_eq!(batch.facts[0].account_id, None);
+
+        let legacy_capture_ended = [4, 0, 0, 0, 0x1a, 2, 0x2a, 0];
+        assert_eq!(
+            read_frame(&mut legacy_capture_ended.as_slice()).unwrap(),
+            Some(v1::Envelope {
+                body: Some(EnvBody::Event(v1::Event {
+                    body: Some(EventBody::CaptureEnded(v1::CaptureEnded {
+                        source_generation: 0
+                    })),
+                })),
+            }),
+        );
     }
 
     #[test]
@@ -150,7 +218,7 @@ mod tests {
                 body: Some(ReqBody::Ping(v1::Ping {})),
             })),
         };
-        let bytes = encode_frame(&env);
+        let bytes = encode_frame(&env).unwrap();
         let len = (bytes.len() - 4) as u32;
         assert_eq!(bytes[..4], len.to_le_bytes());
         assert_eq!(read_frame(&mut &bytes[..]).unwrap(), Some(env.clone()));
@@ -188,16 +256,26 @@ mod tests {
 
     #[test]
     fn length_at_max_is_accepted() {
-        // Find the pad size that makes the encoded body exactly MAX_FRAME bytes.
-        let base = batch_with_pad(0).encoded_len();
-        let (env, _) = (0..64)
-            .map(|extra| MAX_FRAME - base - extra)
-            .map(|n| (batch_with_pad(n), n))
-            .find(|(e, _)| e.encoded_len() == MAX_FRAME)
-            .expect("a pad size that hits MAX_FRAME exactly");
-        let bytes = encode_frame(&env);
+        let env = batch_with_encoded_len(MAX_FRAME);
+        let bytes = encode_frame(&env).unwrap();
         assert_eq!(bytes.len(), 4 + MAX_FRAME);
-        assert!(matches!(read_frame(&mut &bytes[..]), Ok(Some(_))));
+        assert_eq!(read_frame(&mut bytes.as_slice()).unwrap(), Some(env));
+    }
+
+    #[test]
+    fn encode_frame_rejects_oversized_envelope_without_writing() {
+        let env = batch_with_encoded_len(MAX_FRAME + 1);
+        assert_eq!(
+            encode_frame(&env).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+
+        let mut out = Vec::new();
+        assert_eq!(
+            write_frame(&mut out, &env).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        assert!(out.is_empty());
     }
 
     #[test]

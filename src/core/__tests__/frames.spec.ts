@@ -1,4 +1,6 @@
+import { create, fromBinary, toBinary } from '@bufbuild/protobuf'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { EnvelopeSchema, Region } from '../../proto/gen/mmk_pb'
 import { FrameQueue, onEachFrame } from '../frames'
 
 describe('FrameQueue', () => {
@@ -73,5 +75,57 @@ describe('onEachFrame', () => {
     q.push(1)
     frames.frame()
     expect(apply).not.toHaveBeenCalled()
+  })
+})
+
+describe('combat fact envelopes', () => {
+  it('round-trips a hit revision with absent attacker and account', () => {
+    const env = create(EnvelopeSchema, {
+      body: {
+        case: 'event',
+        value: {
+          body: {
+            case: 'facts',
+            value: {
+              facts: [
+                {
+                  tsNs: 31n,
+                  region: Region.TW,
+                  sourceGeneration: 3n,
+                  body: {
+                    case: 'hit',
+                    value: {
+                      hitId: 23n,
+                      revision: 2,
+                      targetInstanceId: (1n << 64n) - 1n,
+                      damage: 0n,
+                      countable: true,
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
+    })
+
+    const decoded = fromBinary(EnvelopeSchema, toBinary(EnvelopeSchema, env))
+    expect(decoded).toEqual(env)
+    if (decoded.body.case !== 'event') throw new Error('expected event')
+    const event = decoded.body.value
+    if (event.body.case !== 'facts') throw new Error('expected facts')
+    const fact = event.body.value.facts[0]!
+    expect(fact.accountId).toBeUndefined()
+    if (fact.body.case !== 'hit') throw new Error('expected hit')
+    expect(fact.body.value.attackerInstanceId).toBeUndefined()
+  })
+
+  it('decodes a legacy CaptureEnded with source generation zero', () => {
+    const decoded = fromBinary(EnvelopeSchema, Uint8Array.of(0x1a, 2, 0x2a, 0))
+    expect(decoded.body).toMatchObject({
+      case: 'event',
+      value: { body: { case: 'captureEnded', value: { sourceGeneration: 0n } } },
+    })
   })
 })

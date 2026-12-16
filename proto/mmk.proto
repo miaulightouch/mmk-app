@@ -45,6 +45,7 @@ message Event {
   oneof body {
     Hello hello = 1; VersionStatus version = 2; Diagnostic diagnostic = 3;
     CoreReset core_reset = 4; CaptureEnded capture_ended = 5; FactBatch facts = 6;
+    SourceStarted source_started = 7;
   }
 }
 message Hello { uint32 contract_major = 1; string core_version = 2; bool dev_build = 3; }
@@ -56,10 +57,107 @@ message Diagnostic { DiagnosticKind kind = 1; uint32 model = 2; uint64 conn = 3;
 // `count` is the number of internal resets since the core process started;
 // it accumulates across Configure and is not per session.
 message CoreReset { uint32 count = 1; }
-message CaptureEnded {}
+// Source generations increase within a core process. Zero denotes legacy events.
+message SourceStarted { uint64 source_generation = 1; }
+message CaptureEnded { uint64 source_generation = 1; }
 message FactBatch { reserved 1; reserved "sent_unix_ns"; repeated Fact facts = 2; }
-message Fact { int64 ts_ns = 1; oneof body { SyntheticFact synthetic = 2; } }   // ts_ns: the source packet's time
+message Fact {
+  int64 ts_ns = 1;  // the source packet's time
+  Region region = 3;
+  optional string account_id = 4;
+  uint64 source_generation = 5;  // zero denotes legacy facts
+  oneof body {
+    SyntheticFact synthetic = 2;
+    Entity entity = 6;
+    Zone zone = 7;
+    HealthObservation health_observation = 8;
+    Hit hit = 9;
+    SkillCast skill_cast = 10;
+    Effect effect = 11;
+    SkillEnhancement skill_enhancement = 12;
+  }
+}
 message SyntheticFact { uint64 seq = 1; bytes pad = 2; }
+
+enum EntityAction {
+  ENTITY_ACTION_UNSPECIFIED = 0;
+  ENTITY_ACTION_UPSERT = 1;
+  ENTITY_ACTION_REMOVE = 2;
+}
+enum EntityKind {
+  ENTITY_KIND_UNSPECIFIED = 0;
+  ENTITY_KIND_PLAYER = 1;
+  ENTITY_KIND_MONSTER = 2;
+  ENTITY_KIND_COMPANION = 3;
+  ENTITY_KIND_PET = 4;
+  ENTITY_KIND_NPC = 5;
+}
+message Entity {
+  uint64 instance_id = 1;
+  EntityAction action = 2;
+  EntityKind kind = 3;
+  optional uint64 owner_instance_id = 4;
+  optional string character_id = 5;
+  optional bool is_local = 6;
+}
+message Zone {
+  uint64 zone_generation = 1;
+  optional uint64 zone_id = 2;
+}
+message HealthObservation {
+  uint64 target_instance_id = 1;
+  uint64 previous_hp = 2;
+  uint64 current_hp = 3;
+}
+enum HitSourceKind {
+  HIT_SOURCE_KIND_UNSPECIFIED = 0;
+  HIT_SOURCE_KIND_SKILL = 1;
+  HIT_SOURCE_KIND_EFFECT = 2;
+  HIT_SOURCE_KIND_EXTRA = 3;
+}
+enum HitFlag {
+  HIT_FLAG_UNSPECIFIED = 0;
+  HIT_FLAG_CRITICAL = 1;
+  HIT_FLAG_DEFENSE_BREAK = 2;
+  HIT_FLAG_KILL = 3;
+}
+message Hit {
+  uint64 hit_id = 1;  // unique within a source generation
+  uint32 revision = 2;  // starts at 1; later revisions replace the full hit
+  optional uint64 target_instance_id = 3;
+  optional uint64 attacker_instance_id = 4;
+  optional uint64 damage = 5;
+  optional uint64 shield_absorbed = 6;
+  bool estimated = 7;
+  bool countable = 8;
+  HitSourceKind source_kind = 9;
+  optional uint64 source_id = 10;
+  repeated HitFlag flags = 11;
+}
+message SkillCast {
+  uint64 caster_instance_id = 1;
+  uint64 skill_id = 2;
+  optional uint64 target_instance_id = 3;
+}
+enum EffectAction {
+  EFFECT_ACTION_UNSPECIFIED = 0;
+  EFFECT_ACTION_APPLY = 1;
+  EFFECT_ACTION_UPDATE = 2;
+  EFFECT_ACTION_END = 3;
+}
+message Effect {
+  uint64 instance_id = 1;
+  uint64 target_instance_id = 2;
+  optional uint64 caster_instance_id = 3;
+  optional uint64 effect_id = 4;
+  EffectAction action = 5;
+  optional uint32 stacks = 6;
+}
+message SkillEnhancement {
+  uint64 character_instance_id = 1;
+  uint64 skill_id = 2;
+  uint32 level = 3;
+}
 
 enum CaptureState { CAPTURE_STATE_UNSPECIFIED = 0; CAPTURE_STATE_IDLE = 1; CAPTURE_STATE_NO_NPCAP = 2; CAPTURE_STATE_DETECTING = 3; CAPTURE_STATE_RUNNING = 4; CAPTURE_STATE_ENDED = 5; CAPTURE_STATE_ERROR = 6; }
 message Latency { uint32 p50_us = 1; uint32 p99_us = 2; uint32 max_us = 3; uint32 samples = 4; }

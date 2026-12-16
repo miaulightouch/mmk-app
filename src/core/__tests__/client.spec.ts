@@ -26,14 +26,24 @@ import { request, subscribe } from '../client'
 
 beforeEach(() => tauri.invoke.mockReset())
 
+function payload(event: Uint8Array) {
+  const payload = new Uint8Array(17 + event.byteLength)
+  const tags = new DataView(payload.buffer)
+  tags.setBigUint64(0, 2n ** 60n + 1n, true)
+  tags.setBigUint64(8, 21n, true)
+  tags.setUint8(16, 1)
+  payload.set(event, 17)
+  return payload.buffer
+}
+
 describe('client', () => {
   it('reports the encoded event size', async () => {
     tauri.invoke.mockResolvedValue(undefined)
-    const seen: { bytes: number; core: string }[] = []
+    const seen: { bytes: number; processGeneration: bigint; sourceWatermark: bigint; legacyCaptureEnded: boolean; core: string }[] = []
     await subscribe(
       (e, meta) => {
         seen.push({
-          bytes: meta.bytes,
+          ...meta,
           core: e.body.case === 'hello' ? e.body.value.coreVersion : '',
         })
       },
@@ -49,8 +59,14 @@ describe('client', () => {
         body: { case: 'hello', value: create(HelloSchema, { coreVersion: 'v' }) },
       }),
     )
-    channel.onmessage(event.slice().buffer)
-    expect(seen).toEqual([{ bytes: event.length, core: 'v' }])
+    channel.onmessage(payload(event))
+    expect(seen).toEqual([{
+      bytes: event.length,
+      processGeneration: 2n ** 60n + 1n,
+      sourceWatermark: 21n,
+      legacyCaptureEnded: true,
+      core: 'v',
+    }])
   })
 
   it('round-trips a request', async () => {
@@ -78,7 +94,7 @@ describe('client', () => {
     >
     expect(() => channel.onmessage(new ArrayBuffer(5))).not.toThrow()
     expect(good).not.toHaveBeenCalled()
-    expect(bad).toHaveBeenCalledWith(5)
+    expect(bad).toHaveBeenCalledWith(0)
     expect(log).toHaveBeenCalled()
     log.mockRestore()
   })
@@ -92,7 +108,7 @@ describe('client', () => {
     const channel = tauri.invoke.mock.calls[0]![1]!.channel as InstanceType<
       typeof tauri.FakeChannel<ArrayBuffer>
     >
-    channel.onmessage(new Uint8Array([0xff, 0xff, 0xff]).buffer)
+    channel.onmessage(payload(new Uint8Array([0xff, 0xff, 0xff])))
     expect(good).not.toHaveBeenCalled()
     expect(bad).toHaveBeenCalledWith(3)
     log.mockRestore()
