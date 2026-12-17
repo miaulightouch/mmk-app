@@ -1,0 +1,216 @@
+import { targetKey, type Page } from './client'
+
+export type Locale = 'zh-TW' | 'ja' | 'en'
+
+const zh = {
+  recordChanged: '紀錄已變更，請重新選取。',
+  countsUnknown: '最終計數未知', thisSession: '本次紀錄', saved: '已保存', verified: '已確認帳號', sessionOnly: '僅限本次',
+  saveOrder: '依保存時間排序', replay: '重播', review: '分析', more: '更多操作', emptyHistory: '尚無已保存的紀錄',
+  exportCsv: '匯出數字 CSV', remove: '刪除紀錄', confirmRemove: '確認刪除這筆紀錄', cancel: '取消',
+  exported: '已匯出數字 CSV', notExported: '未匯出', historyError: '紀錄操作失敗',
+  critHit: '暴擊', armorBreak: '破防', kill: '擊殺',
+  battle: '戰鬥時間',
+  dpsTab: 'DPS 分析',
+  hitTab: '逐擊分析',
+  lineCount: 'DPS 顯示人數',
+  interval: 'DPS 統計間隔',
+  people: '人',
+  party: '隊伍',
+  rank: '傷害排行',
+  filter: '點選人物篩選技能',
+  restore: '重設',
+  castTrack: '技能施放時間軸',
+  skill: '技能',
+  share: '占比',
+  count: '次數',
+  job: '職業',
+  single: '逐擊傷害',
+  hitChart: '逐擊圖表',
+  hitDetail: '逐擊明細',
+  prevHit: '上一擊',
+  nextHit: '下一擊',
+  breakdown: '單擊傷害拆解',
+  base: '基礎傷害',
+  shield: '護盾吸收',
+  estimated: '估算',
+  revisions: '修訂',
+  withdrawn: '撤回',
+  origins: '疊層來源',
+  destinations: '疊層去向',
+  origin: '來源',
+  destination: '去向',
+  noRanking: '無可驗證的人物傷害',
+  noCasts: '無可驗證的技能施放',
+  time: '時間', actor: '角色', event: '事件', target: '對象', amount: '傷害', newer: '較新', older: '較舊',
+  skillCast: '施放', effect: '效果', healthObservation: '血量觀察', hit: '命中', skillEnhancement: '技能強化',
+  zone: '區域', entity: '實體', unknown: '未知',
+  sidebar: '切換側欄', live: '即時戰鬥', analysis: '戰鬥分析', history: '戰鬥歷史',
+  seconds: '秒', diagnostics: '核心診斷', everyone: '全體', personal: '個人',
+  allDps: '全體 DPS', myDps: '個人 DPS', damage: '總傷害', critical: '暴擊率',
+  strong: '強擊率', includedEstimate: '其中估計',
+  combo: '連擊率', pursuit: '追擊率', duration: '觀察時間',
+  casts: '技能施放次數', events: '事件次數', status: '來源狀態', all: '全段', recent: '近 30 秒',
+  reset: '清除框選', latest: '最新', chart: '時間趨勢。拖曳框選，滾輪或雙指縮放，Shift 拖曳或雙指平移。方向鍵移動，End 回到最新。',
+  ranking: '傷害排名', skills: '技能傷害排名', noDamage: '無可驗證的傷害資料',
+  noSkills: '無可驗證的技能傷害', noSelf: '無法確認本人', noEvents: '目前沒有可用的事件',
+  noSource: '等待資料', noAttribution: '可查看技能施放與效果。血量下降無法直接歸屬給玩家。',
+  recordingEof: '只統計到錄檔結尾',
+  unverified: '命中紀錄尚未完成驗證', synthetic: '合成資料', incomplete: '資料不完整',
+  disabled: '部分模型已停用', protocol: '解碼已停用', process: '核心行程報告（來源未確認）',
+  loading: '讀取中', queryFailed: '讀取失敗', commandFailed: '來源操作失敗',
+  play: '播放', pause: '暫停', back: '回退 10 秒', seek: '播放位置', speed: '播放速度',
+  capturing: '擷取中', stopped: '已停止', latency: '解碼延遲', source: '來源',
+}
+
+export const strings: Record<Locale, typeof zh> = {
+  'zh-TW': zh,
+  ja: {
+    recordChanged: '記録が更新されました。もう一度選択してください。',
+    countsUnknown: '最終件数不明', thisSession: '今回の記録', saved: '保存済み', verified: 'アカウント確認済み', sessionOnly: '今回のみ',
+    saveOrder: '保存日時順', replay: '再生', review: '分析', more: '他の操作', emptyHistory: '保存された記録はありません',
+    exportCsv: '数値を CSV に出力', remove: '記録を削除', confirmRemove: 'この記録を削除する', cancel: 'キャンセル',
+    exported: 'CSV に出力しました', notExported: '出力されませんでした', historyError: '記録の操作に失敗しました',
+    critHit: 'クリティカル', armorBreak: '防御破壊', kill: '撃破',
+    battle: '戦闘時間',
+    dpsTab: 'DPS 分析',
+    hitTab: 'ヒット分析',
+    lineCount: 'DPS 表示人数',
+    interval: 'DPS 集計間隔',
+    people: '人',
+    party: 'パーティー',
+    rank: 'ダメージ順位',
+    filter: 'キャラを選んで絞り込み',
+    restore: 'リセット',
+    castTrack: 'スキル使用タイムライン',
+    skill: 'スキル',
+    share: '割合',
+    count: '回数',
+    job: '職業',
+    single: 'ヒットダメージ',
+    hitChart: 'ヒットグラフ',
+    hitDetail: 'ヒット詳細',
+    prevHit: '前のヒット',
+    nextHit: '次のヒット',
+    breakdown: 'ダメージ内訳',
+    base: '基礎ダメージ',
+    shield: 'シールド吸収',
+    estimated: '推定',
+    revisions: '変更履歴',
+    withdrawn: '撤回',
+    origins: 'スタックの獲得元',
+    destinations: 'スタックの消費先',
+    origin: '獲得元',
+    destination: '消費先',
+    noRanking: 'キャラのダメージを確認できません',
+    noCasts: 'スキル使用を確認できません',
+    time: '時間', actor: 'キャラ', event: 'イベント', target: '対象', amount: 'ダメージ', newer: '新しい', older: '古い',
+    skillCast: 'スキル使用', effect: '効果', healthObservation: 'HP 観測', hit: 'ヒット', skillEnhancement: 'スキル強化',
+    zone: 'エリア', entity: 'エンティティ', unknown: '不明',
+    sidebar: 'サイドバーを切り替え', live: 'リアルタイム戦闘', analysis: '戦闘分析', history: '戦闘履歴',
+    seconds: '秒', diagnostics: 'コア診断', everyone: '全体', personal: '個人',
+    allDps: '全体 DPS', myDps: '個人 DPS', damage: '総ダメージ', critical: 'クリ率',
+    strong: '強撃率', includedEstimate: 'うち推定',
+    combo: '連撃率', pursuit: '追撃率', duration: '観測時間',
+    casts: 'スキル使用数', events: 'イベント数', status: 'ソース状態', all: '全体', recent: '直近30秒',
+    reset: '選択解除', latest: '最新', chart: '推移。ドラッグで選択、ホイールかピンチでズーム、Shift ドラッグか二本指で移動。矢印で移動、End で最新。',
+    ranking: 'ダメージランキング', skills: 'スキルダメージランキング', noDamage: '検証済みのダメージデータがありません',
+    noSkills: '検証済みのスキルダメージがありません', noSelf: '本人を確認できません', noEvents: '利用可能なイベントがありません',
+    noSource: 'データ待機中', noAttribution: 'HP の減少だけでは攻撃者を特定できません。',
+    recordingEof: '記録の末尾までの集計です',
+    unverified: 'ヒット記録は未検証です', synthetic: '合成データ', incomplete: 'データに欠落があります',
+    disabled: '一部のモデルが無効です', protocol: 'デコードが無効です', process: 'コアの報告（ソース未確認）',
+    loading: '読み込み中', queryFailed: '読み込み失敗', commandFailed: 'ソース操作失敗',
+    play: '再生', pause: '一時停止', back: '10 秒戻す', seek: '再生位置', speed: '再生速度',
+    capturing: '取得中', stopped: '停止中', latency: 'デコード遅延', source: 'ソース',
+  },
+  en: {
+    recordChanged: 'Record changed. Select it again.',
+    countsUnknown: 'Final counts unknown', thisSession: 'This session', saved: 'Saved', verified: 'Verified account', sessionOnly: 'Session only',
+    saveOrder: 'Newest first', replay: 'Replay', review: 'Analyze', more: 'More actions', emptyHistory: 'No saved encounters',
+    exportCsv: 'Export numbers as CSV', remove: 'Delete record', confirmRemove: 'Confirm deletion', cancel: 'Cancel',
+    exported: 'CSV exported', notExported: 'Not exported', historyError: 'History action failed',
+    critHit: 'Critical', armorBreak: 'Defense break', kill: 'Kill',
+    battle: 'Fight time',
+    dpsTab: 'DPS analysis',
+    hitTab: 'Hit analysis',
+    lineCount: 'DPS players',
+    interval: 'DPS interval',
+    people: 'players',
+    party: 'Party',
+    rank: 'Damage ranking',
+    filter: 'Select a player to filter skills',
+    restore: 'Reset',
+    castTrack: 'Skill timeline',
+    skill: 'Skill',
+    share: 'Share',
+    count: 'Count',
+    job: 'Class',
+    single: 'Hit damage',
+    hitChart: 'Hit chart',
+    hitDetail: 'Hit details',
+    prevHit: 'Previous hit',
+    nextHit: 'Next hit',
+    breakdown: 'Damage breakdown',
+    base: 'Base damage',
+    shield: 'Shield absorbed',
+    estimated: 'Estimated',
+    revisions: 'Revisions',
+    withdrawn: 'Withdrawn',
+    origins: 'Stack origins',
+    destinations: 'Stack uses',
+    origin: 'Origin',
+    destination: 'Use',
+    noRanking: 'No verified player damage',
+    noCasts: 'No verified skill casts',
+    time: 'Time', actor: 'Actor', event: 'Event', target: 'Target', amount: 'Damage', newer: 'Newer', older: 'Older',
+    skillCast: 'Cast', effect: 'Effect', healthObservation: 'HP observation', hit: 'Hit', skillEnhancement: 'Skill upgrade',
+    zone: 'Zone', entity: 'Entity', unknown: 'Unknown',
+    sidebar: 'Toggle sidebar', live: 'Live combat', analysis: 'Combat analysis', history: 'Combat history',
+    seconds: 's', diagnostics: 'Core diagnostics', everyone: 'All', personal: 'Me',
+    allDps: 'All DPS', myDps: 'My DPS', damage: 'Damage', critical: 'Crit',
+    strong: 'Strong hit rate', includedEstimate: 'Of which estimated',
+    combo: 'Combo', pursuit: 'Pursuit', duration: 'Time',
+    casts: 'Skill casts', events: 'Events', status: 'Source status', all: 'All', recent: 'Last 30 s',
+    reset: 'Clear', latest: 'Latest', chart: 'Trend. Drag to select, wheel or pinch to zoom, Shift-drag or pan with two fingers. Arrow keys to move, End for latest.',
+    ranking: 'Damage ranking', skills: 'Skill damage ranking', noDamage: 'No verifiable damage data',
+    noSkills: 'No verifiable skill damage', noSelf: 'Local character unknown', noEvents: 'No events available',
+    noSource: 'Waiting for data', noAttribution: 'HP loss alone cannot identify the attacker.',
+    recordingEof: 'Stats stop at the end of the recording',
+    unverified: 'Hits have not been verified', synthetic: 'Synthetic data', incomplete: 'Incomplete data',
+    disabled: 'Some models are disabled', protocol: 'Decoding disabled', process: 'Core report (source unconfirmed)',
+    loading: 'Loading', queryFailed: 'Read failed', commandFailed: 'Source command failed',
+    play: 'Play', pause: 'Pause', back: 'Back 10 seconds', seek: 'Playback position', speed: 'Playback speed',
+    capturing: 'Capturing', stopped: 'Stopped', latency: 'Decode latency', source: 'Source',
+  },
+}
+
+/** Only a full encounter uses the recording boundary for its duration. */
+export function recordingNotice(page: Page, locale: Locale) {
+  const key = page.encounter
+  if (!key || page.range || page.version !== key.version ||
+      targetKey(page.target) !== targetKey(key.target)) return null
+  const selected = page.encounters?.find(span =>
+    span.firstTsNs === key.firstTsNs && span.firstIngestOrder === key.firstIngestOrder)
+  return selected?.end?.reason === 'recordingEof' ? strings[locale].recordingEof : null
+}
+
+/** Presentation only. Retain the original value for comparisons and details. */
+export function formatSummary(value: number | null, narrow = false) {
+  if (value === null || !Number.isFinite(value)) return '—'
+  const unit = value >= 1e8 ? 1e8 : value >= 1e4 ? 1e4 : 1
+  const scaled = value / unit
+  const digits = narrow && scaled >= 100 ? (scaled >= 1000 ? 0 : 1) : 2
+  const suffix = unit === 1e8 ? '億' : unit === 1e4 ? '萬' : ''
+  return scaled.toLocaleString('en-US', { maximumFractionDigits: digits }) + suffix
+}
+
+export function formatMemory(bytes: number | null) {
+  if (bytes === null) return '—'
+  const gb = bytes >= 1_000_000_000
+  return Number((bytes / (gb ? 1_000_000_000 : 1_000_000)).toFixed(2)) + (gb ? ' GB' : ' MB')
+}
+
+export function clock(ns: bigint) {
+  const s = ns / 1_000_000_000n
+  return String(s / 60n).padStart(2, '0') + ':' + String(s % 60n).padStart(2, '0')
+}
