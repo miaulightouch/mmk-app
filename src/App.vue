@@ -4,6 +4,7 @@ import { RouterView, useRouter } from 'vue-router'
 import { runAuto } from './core/stress'
 import { useCoreStore } from './stores/core'
 import { useSettingsStore } from './stores/settings'
+import { sharingText } from './views/sharingText'
 import { desktopText } from './settings/desktop'
 
 // The core subscription lives as long as the app, not as long as a page.
@@ -68,7 +69,7 @@ onUnmounted(() => {
 
 <template>
   <aside v-if="!remote && workNotice" role="status" class="work-notice">{{ desktopText[settings.locale].workNotice }}</aside>
-  <RouterView v-if="!remote || connected" /><p v-else style="color:#ffc441;background:#181613;padding:2em">MMK · 正在連線，若已停止分享請重新取得連結</p>
+  <RouterView v-if="!remote || connected" /><p v-else style="color:#ffc441;background:#181613;padding:2em">MMK · {{ sharingText[settings.locale].connecting }}</p>
 </template>
 
 <style scoped>

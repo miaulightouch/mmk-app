@@ -93,9 +93,13 @@ describe('HomeView', () => {
     useCombatStore().locale = 'en'
     await flushPromises()
     expect(view.text()).toContain('Damage ranking')
+    expect(view.get('.sourcebar select').attributes('aria-label')).toBe('Server')
+    await view.findAll('.sourcebar button')[2]!.trigger('click')
+    expect(view.find('[aria-label="Recording path"]').exists()).toBe(true)
     useCombatStore().locale = 'ja'
     await flushPromises()
     expect(view.text()).toContain('ダメージランキング')
+    expect(view.find('[aria-label="記録ファイルのパス"]').exists()).toBe(true)
   })
 })
 

@@ -1,13 +1,6 @@
-export function characterLocale(language = navigator.language) {
-  switch (language.split('-')[0]) {
-    case 'ja': return 'ja'
-    case 'en': return 'en'
-    default: return 'zh-TW'
-  }
-}
-
 export const characterText = {
   'zh-TW': {
+    guild: (n: number) => '本次公會聊天 · 最近 ' + n + ' 則',
     home: '回首頁', title: '角色概況', current: '本次觀察',
     tw: '台版', jp: '日版', active: '觀察中', ended: '已結束', idle: '等待來源',
     confirmed: '已確認本人', waiting: '等待確認本人', unconfirmed: '未確認本人',
@@ -19,6 +12,7 @@ export const characterText = {
     temporary: '帳號未知，資料僅供本次檢視。',
   },
   ja: {
+    guild: (n: number) => '今回のギルドチャット · 最新 ' + n + ' 件',
     home: 'ホームに戻る', title: 'キャラクター情報', current: '今回の記録',
     tw: '台湾版', jp: '日本版', active: '記録中', ended: '終了', idle: 'データ待ち',
     confirmed: '自分のキャラクターを確認済み', waiting: '自分のキャラクターを確認中', unconfirmed: '自分のキャラクターは未確認',
@@ -30,6 +24,7 @@ export const characterText = {
     temporary: 'アカウントが不明のため、今回のみ閲覧できます。',
   },
   en: {
+    guild: (n: number) => 'Guild chat this session · Latest messages: ' + n,
     home: 'Back to home', title: 'Character overview', current: 'This session',
     tw: 'Taiwan', jp: 'Japan', active: 'Observing', ended: 'Ended', idle: 'Waiting for a source',
     confirmed: 'Your character is confirmed', waiting: 'Waiting to identify your character', unconfirmed: 'Character unconfirmed',

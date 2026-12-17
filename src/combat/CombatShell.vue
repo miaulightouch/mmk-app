@@ -3,6 +3,8 @@ import {remote,admin,awake} from '../remote'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useCombatStore } from '../stores/combat'
+import { sharingText } from '../views/sharingText'
+import { characterText } from '../views/characterText'
 import { strings } from './i18n'
 import HistoryMenu from './HistoryMenu.vue'
 import Playback from './Playback.vue'
@@ -33,8 +35,11 @@ const links = [
         <path class="fill-yellow-400" d="M0 27 10 4h6l3 11-4 8-3-10-6 14Z"/>
         <path class="fill-yellow-200" d="M16 27 26 4h5l5 23h-6l-3-13-5 13Z"/>
       </svg>
-      <RouterLink to="/character" class="text-yellow-300">角色概況</RouterLink>
-      <button v-if="remote" @click="awake">常亮</button><RouterLink to="/content" class="text-yellow-300">資料查詢</RouterLink>
+      <RouterLink to="/character" class="text-yellow-300" :aria-label="characterText[combat.locale].title">
+        {{ text.character }}
+      </RouterLink>
+      <button v-if="remote" class="awake" @click="awake(sharingText[combat.locale].wakeFailed)">{{ sharingText[combat.locale].awake }}</button>
+      <RouterLink to="/content" class="text-yellow-300">{{ text.lookup }}</RouterLink>
       <HistoryMenu v-if="!settings" @open="open = false" />
       <slot name="header" />
     </header>
@@ -68,6 +73,11 @@ const links = [
 .shell :deep(button:enabled:hover), nav a:hover { filter: brightness(1.25); background-color: var(--colors-stone-700) }
 header, nav { border: 0 solid var(--colors-stone-700) }
 header { position: relative; z-index: 4; grid-column: 1 / -1; display: flex; align-items: center; padding-right: var(--side); gap: var(--gap); border-bottom-width: 1px }
+header > .awake { width: auto; margin-right: 0 }
+@media(max-width:480px) {
+  header > a, header > .awake { font-size: var(--small); white-space: nowrap }
+  header > svg { display: none }
+}
 header > button { width: var(--top); height: 100%; display: grid; place-items: center; margin-right: calc(0px - var(--gap)) }
 nav { border-right-width: 1px; z-index: 3; padding-top: 5px }
 nav > * { display: flex; align-items: center; width: 100%; height: 44px; gap: 12px; border-left: 2px solid transparent; padding-left: 12px; color: var(--colors-stone-400) }

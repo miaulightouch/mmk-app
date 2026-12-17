@@ -120,8 +120,8 @@ function exact(value: string | null) {
             <small class="share" :title="r.damage ?? undefined">{{ r.share }}</small>
             <i :style="{width:r.width}"/>
           </div>
-          <span v-if="analysis" class="amount" :title="r.damage ?? undefined">{{ formatSummary(r.damage != null ? Number(r.damage) : null,true) }}</span>
-          <span :title="r.dps?.toString()">{{ formatSummary(r.dps,true) }}</span>
+          <span v-if="analysis" class="amount" :title="r.damage ?? undefined">{{ formatSummary(r.damage != null ? Number(r.damage) : null, true, store.locale) }}</span>
+          <span :title="r.dps?.toString()">{{ formatSummary(r.dps, true, store.locale) }}</span>
           <span>{{ percent(r.critical) }}</span><span>{{ percent(r.combo) }}</span><span>{{ percent(r.followUp) }}</span>
         </div>
         <template v-if="expandedOwner === r.key">
@@ -129,7 +129,7 @@ function exact(value: string | null) {
             <span>↳ {{ t.companion }} #{{ pet.instanceId }}</span>
             <span>{{ t.amount }} {{ exact(pet.damage) }}</span>
             <span>{{ t.hit }} {{ pet.hits }}</span>
-            <span>DPS {{ formatSummary(pet.dps, true) }}</span>
+            <span>DPS {{ formatSummary(pet.dps, true, store.locale) }}</span>
           </div>
         </template>
         <div v-if="r.skill && store.expandedSkill === r.key" role="row">
@@ -147,7 +147,7 @@ function exact(value: string | null) {
         <span>{{ t.companion }} #{{ pet.instanceId }} · {{ t.unknownOwner }}</span>
         <span>{{ t.amount }} {{ exact(pet.damage) }}</span>
         <span>{{ t.hit }} {{ pet.hits }}</span>
-        <span>DPS {{ formatSummary(pet.dps, true) }}</span>
+        <span>DPS {{ formatSummary(pet.dps, true, store.locale) }}</span>
       </div>
       <div v-if="!rows.length && !unknown.length" class="empty">{{ skill ? t.noSkills : t.noRanking }}</div>
     </div>

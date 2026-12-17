@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useCoreStore, type RegionName } from '../stores/core'
-import type { FailReason } from '../core/client'
+import { strings } from '../combat/i18n'
+import { useSettingsStore } from '../stores/settings'
 import { levelSerial, stressMode } from '../core/stress'
 import { CaptureState, DiagnosticKind, VersionFailure, VersionState } from '../proto/gen/mmk_pb'
 
@@ -43,16 +44,18 @@ onUnmounted(() => {
   offFacts?.()
 })
 
-const REASONS: Record<FailReason, string> = {
-  exited: '核心結束',
-  pong_timeout: 'Pong 逾時',
-  hello_timeout: 'Hello 逾時',
-  resend_timeout: '重送設定逾時',
-  frame_too_long: '訊框長度超過上限',
-  truncated: '訊框被截斷',
-  bad_frame: '訊框無法解碼',
-  io: '管線讀寫失敗',
-  spawn_failed: '無法啟動核心',
+const settings = useSettingsStore()
+const t = computed(() => strings[settings.locale])
+function diagnosticError(error: string | null) {
+  if (error?.startsWith('core refused: ')) {
+    return t.value.refused + t.value.separator + error.slice('core refused: '.length)
+  }
+  switch (error) {
+    case 'notStarted': return t.value.notStarted
+    case 'Error: unknownMode': return t.value.unknownMode
+    case 'unexpected answer': return t.value.unexpected
+    default: return error
+  }
 }
 
 function restartIn(nextInMs: number) {
@@ -73,47 +76,47 @@ function pongAge(ageMs: number | null) {
 <template>
   <main class="p-4 font-mono text-sm space-y-4">
     <header class="flex items-center gap-4">
-      <h1 class="text-xl font-bold">核心診斷</h1>
-      <RouterLink to="/">首頁</RouterLink>
+      <h1 class="text-xl font-bold">{{ t.diagnostics }}</h1>
+      <RouterLink to="/">{{ t.home }}</RouterLink>
     </header>
 
     <section>
-      <h2 class="font-bold">Supervisor</h2>
-      <p v-if="!core.state">讀取中...</p>
+      <h2 class="font-bold">{{ t.supervisor }}</h2>
+      <p v-if="!core.state">{{ t.loading }}…</p>
       <template v-else>
-        <p>狀態：{{ core.state.kind }}</p>
+        <p>{{ t.state }}{{ t.separator }}{{ t.states[core.state.kind] }}</p>
         <template v-if="core.state.kind === 'Starting'">
-          <p>第 {{ core.state.attempt }} 次啟動</p>
+          <p>{{ t.attempt }}{{ t.separator }}{{ core.state.attempt }}</p>
         </template>
         <template v-else-if="core.state.kind === 'Restarting'">
-          <p>第 {{ core.state.attempt }} 次啟動，{{ restartIn(core.state.next_in_ms) }} s 後重試</p>
-          <p>原因：{{ REASONS[core.state.reason] }}，上次結束碼：{{ core.state.last_exit ?? '-' }}</p>
+          <p>{{ t.attempt }}{{ t.separator }}{{ core.state.attempt }} · {{ t.retryAfter }} {{ restartIn(core.state.next_in_ms) }} s</p>
+          <p>{{ t.reason }}{{ t.separator }}{{ t.reasons[core.state.reason] }} · {{ t.exitCode }}{{ t.separator }}{{ core.state.last_exit ?? '-' }}</p>
           <pre class="max-h-48 overflow-auto bg-gray-100 p-2">{{ core.state.last_stderr.join('\n') }}</pre>
         </template>
         <p v-else-if="core.state.kind === 'Incompatible'">
-          核心的合約版本（{{ core.state.core_major }}）與本程式不相容；請更新核心或程式，不會自動重啟。
+          {{ t.incompatible }} ({{ t.contract }} {{ core.state.core_major }})
         </p>
-        <p v-else-if="core.state.kind === 'NotFound'">找不到核心執行檔。</p>
+        <p v-else-if="core.state.kind === 'NotFound'">{{ t.notFound }}</p>
         <template v-else-if="core.state.kind === 'Running'">
           <p>
-            核心版本：{{ core.state.core_version }}{{ core.state.dev_build ? '（dev）' : '' }}，合約
+            {{ t.coreVersion }}{{ t.separator }}{{ core.state.core_version }}{{ core.state.dev_build ? ' (dev)' : '' }} · {{ t.contract }}
             {{ core.state.contract_major }}
           </p>
           <p>
-            最後 Pong：{{ pongAge(core.state.pong_age_ms) }} 前，來回
+            {{ t.pong }}{{ t.separator }}{{ pongAge(core.state.pong_age_ms) }} · {{ t.roundTrip }}
             {{ core.state.rtt_ms === null ? '-' : core.state.rtt_ms.toFixed(1) + ' ms' }}
           </p>
         </template>
-        <p v-if="core.interrupted">上次執行被中斷（不會自動重送），下次設定後清除</p>
+        <p v-if="core.interrupted">{{ t.interrupted }}</p>
         <p v-if="core.resendError" class="text-red-600">
-          重啟後的核心沒有接受先前的設定（{{ core.resendError }}），設定已捨棄，下次設定後清除
+          {{ t.resendFailed }} ({{ core.resendError }})
         </p>
       </template>
     </section>
 
     <section>
-      <h2 class="font-bold">Status</h2>
-      <p v-if="!core.status">（尚無）</p>
+      <h2 class="font-bold">{{ t.sourceStatus }}</h2>
+      <p v-if="!core.status">{{ t.none }}</p>
       <dl v-else class="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-x-4">
         <template v-for="(value, key) in core.status" :key="key">
           <div v-if="key !== 'decode_latency' && key !== 'output_latency'" class="flex justify-between">
@@ -135,8 +138,8 @@ function pongAge(ageMs: number | null) {
     </section>
 
     <section>
-      <h2 class="font-bold">版本狀態</h2>
-      <p v-if="!core.version">（尚未收到）</p>
+      <h2 class="font-bold">{{ t.versionStatus }}</h2>
+      <p v-if="!core.version">{{ t.notReceived }}</p>
       <template v-else>
         <p>
           {{ VersionState[core.version.state] }}
@@ -144,12 +147,12 @@ function pongAge(ageMs: number | null) {
             / {{ VersionFailure[core.version.failure] }}
           </template>
         </p>
-        <p>停用的 model：{{ core.version.disabledModels.join(', ') || '無' }}</p>
+        <p>{{ t.disabledModels }}{{ t.separator }}{{ core.version.disabledModels.join(', ') || t.none }}</p>
       </template>
     </section>
 
     <section>
-      <h2 class="font-bold">診斷（最新 {{ core.diagnostics.length }} 筆，新的在前）</h2>
+      <h2 class="font-bold">{{ t.latestDiagnostics }} · {{ core.diagnostics.length }}</h2>
       <ul class="max-h-48 overflow-auto">
         <li v-for="(d, i) in core.diagnostics" :key="i">
           {{ DiagnosticKind[d.kind] }} model {{ d.model }} conn {{ d.conn }}
@@ -158,41 +161,41 @@ function pongAge(ageMs: number | null) {
     </section>
 
     <section>
-      <h2 class="font-bold">流量</h2>
-      <p>每秒事件數：{{ core.eventsPerSec }}，每秒位元組：{{ core.bytesPerSec }}</p>
-      <p>收到的事實：{{ core.factsReceived }}，app_dropped：{{ core.appDropped }}</p>
-      <p>核心內部重置次數：{{ core.coreResets }}</p>
-      <p v-if="core.captureEnded">擷取已結束</p>
+      <h2 class="font-bold">{{ t.traffic }}</h2>
+      <p>{{ t.eventRate }}{{ t.separator }}{{ core.eventsPerSec }} · {{ t.byteRate }}{{ t.separator }}{{ core.bytesPerSec }}</p>
+      <p>{{ t.factsReceived }}{{ t.separator }}{{ core.factsReceived }} · app_dropped{{ t.separator }}{{ core.appDropped }}</p>
+      <p>{{ t.resets }}{{ t.separator }}{{ core.coreResets }}</p>
+      <p v-if="core.captureEnded">{{ t.captureEnded }}</p>
     </section>
 
     <section class="space-y-2">
-      <h2 class="font-bold">擷取診斷</h2>
-      <p v-if="core.captureError" class="text-red-600">{{ core.captureError }}</p>
+      <h2 class="font-bold">{{ t.captureDiagnostics }}</h2>
+      <p v-if="core.captureError" class="text-red-600">{{ diagnosticError(core.captureError) }}</p>
       <div class="flex items-center gap-2">
         <label v-if="core.liveMode">
-          區服（下次啟動或重試時套用）
+          {{ t.region }}
           <select v-model="core.region">
             <option v-for="r in (['TW', 'JP'] as RegionName[])" :key="r" :value="r">{{ r }}</option>
           </select>
         </label>
-        <button v-if="core.canRetry" type="button" @click="core.retry()">重試</button>
+        <button v-if="core.canRetry" type="button" @click="core.retry()">{{ t.retry }}</button>
       </div>
       <div class="space-y-1">
-        <button type="button" @click="core.listDevices()">列出裝置</button>
-        <p v-if="core.devicesError" class="text-red-600">{{ core.devicesError }}</p>
+        <button type="button" @click="core.listDevices()">{{ t.listDevices }}</button>
+        <p v-if="core.devicesError" class="text-red-600">{{ diagnosticError(core.devicesError) }}</p>
         <ul v-else-if="core.devices">
           <li v-for="(d, i) in core.devices" :key="i">
-            <button type="button" @click="core.startLive(false, d.name)">使用此網卡</button>
-            {{ d.name }}：{{ d.description }}{{ d.loopback ? '（loopback）' : '' }}
+            <button type="button" @click="core.startLive(false, d.name)">{{ t.useDevice }}</button>
+            {{ d.name }}{{ t.separator }}{{ d.description }}{{ d.loopback ? ' (loopback)' : '' }}
           </li>
-          <li v-if="core.devices.length === 0">（沒有裝置）</li>
+          <li v-if="core.devices.length === 0">{{ t.noDevices }}</li>
         </ul>
       </div>
     </section>
 
     <section v-if="stressMode" class="space-y-2">
-      <h2 class="font-bold">壓力測試</h2>
-      <p>畫面上的事實：{{ factCount }}（最近 {{ SHOWN_FACTS }} 筆）</p>
+      <h2 class="font-bold">{{ t.stress }}</h2>
+      <p>{{ t.displayed }}{{ t.separator }}{{ factCount }} ({{ t.latest }} {{ SHOWN_FACTS }})</p>
       <ul class="max-h-48 overflow-auto">
         <li v-for="f in recent" :key="`${f.run}-${f.seq}`">#{{ f.seq }}</li>
       </ul>

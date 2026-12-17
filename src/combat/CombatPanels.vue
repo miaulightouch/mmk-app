@@ -58,11 +58,11 @@ const breakdown = computed(() => {
     parts.push(t1.noPlayer + ' ' + stats.value.unattributed.hits)
   if (pets.length) {
     const damage = pets.reduce((n,p) => n + BigInt((party.value ? p.party?.damage : p.damage) ?? 0), 0n)
-    parts.push(t1.petShare + ' ' + damage.toLocaleString())
+    parts.push(t1.petShare + ' ' + damage.toLocaleString(store.locale))
   }
   for (const [key, label] of [['shieldAbsorbed', t1.shield], ['estimatedDamage', t1.includedEstimate]] as const) {
     if (rows.some(r => r[key] != null))
-      parts.push(label + ' ' + rows.reduce((n,r) => n + BigInt(r[key] ?? 0), 0n).toLocaleString())
+      parts.push(label + ' ' + rows.reduce((n,r) => n + BigInt(r[key] ?? 0), 0n).toLocaleString(store.locale))
   }
   return parts.join(' · ')
 })
@@ -101,8 +101,8 @@ const cards = computed(() => {
   const text = t.value
   const ns = props.data.durationNs
   return [
-    [props.personal ? text.myDps : text.allDps, formatSummary(m?.dps ?? null, true), m?.dps],
-    [text.damage, formatSummary(m?.damage != null ? Number(m.damage) : null, true), m?.damage],
+    [props.personal ? text.myDps : text.allDps, formatSummary(m?.dps ?? null, true, store.locale), m?.dps],
+    [text.damage, formatSummary(m?.damage != null ? Number(m.damage) : null, true, store.locale), m?.damage],
     [text.critical, percent(m?.critical ?? null)], [text.combo, percent(m?.combo ?? null)],
     [text.pursuit, percent(m?.followUp ?? null)], [text.battle, ns ? clock(BigInt(ns)) : '—'],
   ] as const
@@ -113,8 +113,8 @@ const cards = computed(() => {
 const columns = computed(() => {
   const widths = [0, 0, 0, 0]
   function measure(row: PlayerStats) {
-    const values = [formatSummary(row.dps, true), percent(row.critical), percent(row.combo), percent(row.followUp)]
-    values.forEach((s, i) => { widths[i] = Math.max(widths[i]!, s.length + (/[萬億]/.test(s) ? 1 : 0)) })
+    const values = [formatSummary(row.dps, true, store.locale), percent(row.critical), percent(row.combo), percent(row.followUp)]
+    values.forEach((s, i) => { widths[i] = Math.max(widths[i]!, s.length + (/[萬万億]/.test(s) ? 1 : 0)) })
   }
   ranking.value.forEach(measure)
   skills.value.forEach(measure)

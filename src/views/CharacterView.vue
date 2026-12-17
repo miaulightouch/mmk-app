@@ -5,22 +5,24 @@ import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { Region } from '../proto/gen/mmk_pb'
 import { useCoreStore } from '../stores/core'
-import { characterLocale, characterText } from './characterText'
+import { useSettingsStore } from '../stores/settings'
+import { characterText } from './characterText'
 
 const core = useCoreStore()
 const { character } = core
-const locale = characterLocale()
-const text = characterText[locale]
-const region = computed(() => character.region === Region.TW ? text.tw
-  : character.region === Region.JP ? text.jp : text.unknown)
-const source = computed(() => character.ended ? text.ended
-  : core.combatFacts.sourceActive ? text.active : text.idle)
-const party = computed(() => character.partySize === undefined ? text.unknown
-  : character.partySize === 0 ? text.solo : text.members(character.partySize))
-const clock = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'medium' })
+const settings = useSettingsStore()
+const locale = computed(() => settings.locale)
+const text = computed(() => characterText[locale.value])
+const region = computed(() => character.region === Region.TW ? text.value.tw
+  : character.region === Region.JP ? text.value.jp : text.value.unknown)
+const source = computed(() => character.ended ? text.value.ended
+  : core.combatFacts.sourceActive ? text.value.active : text.value.idle)
+const party = computed(() => character.partySize === undefined ? text.value.unknown
+  : character.partySize === 0 ? text.value.solo : text.value.members(character.partySize))
+const clock = computed(() => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'medium' }))
 const updated = computed(() => character.position
   ? new Date(Number(character.position.tsNs / 1_000_000n)) : undefined)
-const coordinate = new Intl.NumberFormat(locale, { useGrouping: false, maximumSignificantDigits: 9 })
+const coordinate = computed(() => new Intl.NumberFormat(locale.value, { useGrouping: false, maximumSignificantDigits: 9 }))
 const attributes = computed(() => {
   const p = character.power
   if (!p) return []
@@ -28,9 +30,9 @@ const attributes = computed(() => {
     'zh-TW': ['等級','戰力','生活力','攻擊','防禦','力量','敏捷','智力','意志','幸運','暴擊'],
     ja: ['レベル','戦闘力','生活力','攻撃','防御','力','敏捷','知力','意志','幸運','クリティカル'],
     en: ['Level','Combat score','Life score','Attack','Defence','Strength','Dexterity','Intelligence','Will','Luck','Critical'],
-  }[locale]
+  }[locale.value]
   return [p.level,p.combatScore,p.livingScore,p.attack,p.defence,p.strength,p.dexterity,p.intelligence,p.will,p.luck,p.critical]
-    .map((v,i) => ({ label: labels[i], value: v == null || (typeof v === 'number' && !Number.isFinite(v)) ? text.unknown : v.toLocaleString(locale) }))
+    .map((v,i) => ({ label: labels[i], value: v == null || (typeof v === 'number' && !Number.isFinite(v)) ? text.value.unknown : v.toLocaleString(locale.value) }))
 })
 const inventory = computed(() => {
   const i = character.inventory
@@ -39,9 +41,9 @@ const inventory = computed(() => {
     'zh-TW': ['裝備欄紀錄','背包裝備','倉庫裝備','背包消耗品堆疊','角色倉庫堆疊','帳號倉庫堆疊','金幣'],
     ja: ['装備枠','所持装備','倉庫装備','消耗品スタック','キャラ倉庫','共有倉庫','ゴールド'],
     en: ['Slot entries','Equipment','Stored gear','Consumable stacks','Personal storage stacks','Shared storage stacks','Gold'],
-  }[locale]
+  }[locale.value]
   return [i.equipped,i.equipment,i.stored,i.stacks,i.personalStacks,i.sharedStacks,i.gold]
-    .map((v,n) => ({ label: labels[n], value: v.toLocaleString(locale) }))
+    .map((v,n) => ({ label: labels[n], value: v.toLocaleString(locale.value) }))
 })
 </script>
 
@@ -83,7 +85,7 @@ const inventory = computed(() => {
             </dl>
           </template>
           <p v-else>{{ text.missing }}</p>
-          <details v-if="character.guildLines.length"><summary>本次公會聊天 · 最近 {{character.guildLines.length}} 則</summary>
+          <details v-if="character.guildLines.length"><summary>{{ text.guild(character.guildLines.length) }}</summary>
           <p v-for="(line,i) in character.guildLines" :key="i" style="overflow-wrap:anywhere">{{clock.format(Number(line.ms))}}　{{line.text}}</p></details>
           <ProgressView :source-ms="character.sourceMs" :live="character.inventory?.liveCapture && core.combatFacts.sourceActive && !character.ended" v-if="character.inventory?.progress" :progress="character.inventory.progress" /> <template v-if="character.inventory">
             <b>{{ locale === 'ja' ? '所持品の記録' : locale === 'en' ? 'Inventory snapshot' : '物品快照' }}</b>

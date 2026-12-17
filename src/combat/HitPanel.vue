@@ -81,7 +81,7 @@ function time(ts: string) {
   return clock(ns) + (part ? '.' + part : '')
 }
 function skill(hit: Strike) {
-  return hit.skillId ? "候選" + t.value.skill + ' #' + hit.skillId : t.value.unknown
+  return hit.skillId ? t.value.candidate + ' #' + hit.skillId : t.value.unknown
 }
 function color(hit: Strike) {
   return hit.playerInstanceId ? store.aliases(hit.playerInstanceId).color : 'var(--colors-stone-400)'
@@ -130,7 +130,7 @@ function scale(event: WheelEvent) {
           </defs>
           <g v-for="n in 5" :key="n">
             <line x1="0" x2="100%" :y1="(n-1)*25+'%'" :y2="(n-1)*25+'%'" stroke="currentColor" stroke-dasharray="3 4" opacity=".3"/>
-            <text x="-5" :y="(n-1)*25+'%'" dy="4" text-anchor="end">{{ formatSummary(peak*(5-n)/4,true) }}</text>
+            <text x="-5" :y="(n-1)*25+'%'" dy="4" text-anchor="end">{{ formatSummary(peak*(5-n)/4, true, store.locale) }}</text>
           </g>
           <text x="0" y="100%" dy="18">{{ time(String(extent[0])) }}</text>
           <text x="100%" y="100%" dy="18" text-anchor="end">{{ time(String(extent[1])) }}</text>
@@ -162,28 +162,28 @@ function scale(event: WheelEvent) {
         <div class="hero">
           <strong :style="{color:color(chosen)}">{{ skill(chosen) }}</strong>
           {{ chosen.playerInstanceId ? store.aliases(chosen.playerInstanceId).name : t.unknown }}
-          <small v-if="chosen.playerInstanceId && detail?.current.attackerInstanceId && chosen.playerInstanceId !== detail.current.attackerInstanceId">傷害歸入主人</small>
+          <small v-if="chosen.playerInstanceId && detail?.current.attackerInstanceId && chosen.playerInstanceId !== detail.current.attackerInstanceId">{{ t.ownerCredit }}</small>
           <span v-if="flags" class="text-yellow-400">{{ flags }}</span>
-          <small>{{ t.hit }} #{{ chosen.hitId }}  · 攻方 #{{ detail?.current.attackerInstanceId ?? "?" }} → 守方 {{ detail?.current.targetInstanceId ? '#' + detail.current.targetInstanceId : t.unknown }}</small>
+          <small>{{ t.hit }} #{{ chosen.hitId }}  · {{ t.attacker }} #{{ detail?.current.attackerInstanceId ?? "?" }} → {{ t.defender }} {{ detail?.current.targetInstanceId ? '#' + detail.current.targetInstanceId : t.unknown }}</small>
         </div>
         <div class="grid-detail">
           <div class="breakdown">
             <h3>{{ t.breakdown }}</h3>
             <template v-if="detail?.observation">
-              <div class="line">出現時攻擊力<b>{{ detail.observation.attack ?? "—" }}</b></div>
-              <div class="line">傷害攻擊力<b>{{ detail.observation.damageAttack ?? "—" }}</b></div>
-              <div class="line">目標出現時防禦<b>{{ detail.observation.defence ?? "—" }}</b></div>
-              <div class="line">飄字 ÷ 出現時攻擊力<b>{{ detail.observation.ratio?.toFixed(4) ?? "—" }}</b></div>
-              <small>觀察比值含其他加成影響，未分離技能倍率與減傷。</small>
-              <h3>命中前狀態 · {{ detail.observation.active.length }}</h3>
-              <small v-if="!detail.observation.active.length">未觀察到命中前狀態</small>
+              <div class="line">{{ t.spawnAttack }}<b>{{ detail.observation.attack ?? "—" }}</b></div>
+              <div class="line">{{ t.damageAttack }}<b>{{ detail.observation.damageAttack ?? "—" }}</b></div>
+              <div class="line">{{ t.targetDefence }}<b>{{ detail.observation.defence ?? "—" }}</b></div>
+              <div class="line">{{ t.floating }} ÷ {{ t.spawnAttack }}<b>{{ detail.observation.ratio?.toFixed(4) ?? "—" }}</b></div>
+              <small>{{ t.ratioHint }}</small>
+              <h3>{{ t.beforeHit }} · {{ detail.observation.active.length }}</h3>
+              <small v-if="!detail.observation.active.length">{{ t.noEffects }}</small>
               <div v-for="(layer,i) in detail.observation.active" :key="i">
-                <div class="line">{{ layer.side === "attack" ? "攻方" : "守方" }} #{{ layer.effect ?? "?" }}
-                  <b>{{ layer.previous != null ? layer.previous + " → " : "" }}{{ layer.count ?? "?" }} 層</b>
+                <div class="line">{{ layer.side === "attack" ? t.attacker : t.defender }} #{{ layer.effect ?? "?" }}
+                  <b>{{ layer.previous != null ? layer.previous + " → " : "" }}{{ layer.count ?? "?" }} {{ t.stacks }}</b>
                 </div>
-                <small>施放者 #{{ layer.caster ?? "?" }} · 更新於 {{ layer.elapsedMs }} ms 前</small>
+                <small>{{ t.caster }} #{{ layer.caster ?? "?" }} · {{ t.updatedAgo(layer.elapsedMs) }}</small>
               </div>
-              <small v-if="detail.observation.active.length">僅列已觀察變化，缺同擊證據時不推定耗層。</small>
+              <small v-if="detail.observation.active.length">{{ t.effectsHint }}</small>
             </template>
             <div v-if="detail?.baseDamage" class="line">{{ t.base }}<b>{{ detail.baseDamage }}</b></div>
             <div v-for="(mod,i) in detail?.modifiers" :key="i" class="line">{{ mod.name }}<b>{{ mod.damage }}</b></div>

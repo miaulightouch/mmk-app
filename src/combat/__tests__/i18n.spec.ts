@@ -49,3 +49,8 @@ it('reduces precision in narrow cards without changing the source value', () => 
   expect(formatSummary(1234567, true)).toBe('123.5萬')
   expect(formatSummary(123456, true)).toBe('12.35萬')
 })
+
+it('uses local summary units', () => {
+  expect(formatSummary(14000000, true, 'ja')).toBe('1,400万')
+  expect(formatSummary(14000000, true, 'en')).toBe('14M')
+})

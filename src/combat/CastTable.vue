@@ -63,7 +63,7 @@ const count = computed(() => rows.value.reduce((sum,r) => sum + r.casts.length,0
         <span class="skill">{{ r.slot ?? '—' }} <img v-if="r.icon" :src="r.icon" alt=""><span v-else>?</span> {{ r.name ?? t.skill + ' #' + r.skillId }}</span>
         <span class="track"><i v-for="c in r.casts" :key="c.order" :style="{left:'min(calc(100% - 2px),' + c.position * 100 + '%)'}"/></span>
         <span>{{ r.casts.length }}</span>
-        <span :title="r.damage ?? undefined">{{ formatSummary(r.damage != null ? Number(r.damage) : null,true) }}</span>
+        <span :title="r.damage ?? undefined">{{ formatSummary(r.damage != null ? Number(r.damage) : null, true, store.locale) }}</span>
         <span>{{ percent(ratio(r.damage,total)) }}</span>
       </button>
       <div v-if="!rows.length" class="empty">{{ t.noCasts }}</div>

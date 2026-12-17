@@ -7,12 +7,12 @@ import {
   ContentQuerySchema, ContentStatus, InventoryDetails_Location as Location, NameKind,
   type InventoryDetails, type InventoryDetails_Row as Row,
 } from '../proto/gen/mmk_pb'
-import { characterLocale } from './characterText'
+import { useSettingsStore } from '../stores/settings'
 
 const props = defineProps<{ details: InventoryDetails }>()
 const core = useCoreStore()
-const locale = characterLocale()
-const labels = {
+const settings = useSettingsStore()
+const messages = {
   'zh-TW': {
     places: ['穿戴中', '背包', '角色倉庫', '帳號倉庫'],
     slots: ['主手','頭部','腿部','身體','腰部','手部','腳部','左戒指','右戒指','其他','徽章'],
@@ -34,7 +34,8 @@ const labels = {
     rune: 'Rune effect', sockets: 'Sockets', dye: 'Dyes', search: 'Search by name or code', empty: 'No matching items',
     more: 'Show more', loading: 'Loading names…', missing: 'Codes shown for unknown names', retry: 'Retry',
   },
-}[locale]
+}
+const labels = computed(() => messages[settings.locale])
 const locations = [Location.WORN, Location.BAG, Location.PERSONAL, Location.SHARED]
 const kinds = [NameKind.EQUIPMENT, NameKind.ITEM, NameKind.SOCKETABLE]
 const selected = ref(Location.WORN)
@@ -106,18 +107,18 @@ watch([() => props.details, () => current()[0], () => current()[1], () => core.c
 
 const weights = computed(() => {
   const { weight, maxWeight, personalWeight, sharedWeight } = props.details
-  const fmt = (n?: number) => n?.toLocaleString(locale, { maximumFractionDigits: 2 }) ?? '—'
+  const fmt = (n?: number) => n?.toLocaleString(settings.locale, { maximumFractionDigits: 2 }) ?? '—'
   return ['', fmt(weight) + ' / ' + fmt(maxWeight), fmt(personalWeight), fmt(sharedWeight)]
 })
 function matches(row: Row, text: string) {
   const test = (kind: NameKind, id: number) =>
-    String(id).includes(text) || display(kind, id).toLocaleLowerCase(locale).includes(text)
+    String(id).includes(text) || display(kind, id).toLocaleLowerCase(settings.locale).includes(text)
   return !text || test(row.kind, row.sheet) ||
     (row.rune != null && test(NameKind.JEWEL_OR_RUNE, row.rune)) ||
     row.sockets.some(gem => test(NameKind.SOCKETABLE, gem.sheet))
 }
 const groups = computed(() => {
-  const query = search.value.trim().toLocaleLowerCase(locale)
+  const query = search.value.trim().toLocaleLowerCase(settings.locale)
   const rows = props.details.rows.filter(row => matches(row, query))
   return locations.map(location => rows.filter(row => row.location === location))
 })
@@ -158,7 +159,7 @@ watch([search, selected, () => props.details], () => { limit.value = 40 })
             </span>
           </div>
         </div>
-        <strong v-if="row.kind !== NameKind.EQUIPMENT">× {{ row.quantity.toLocaleString(locale) }}</strong>
+        <strong v-if="row.kind !== NameKind.EQUIPMENT">× {{ row.quantity.toLocaleString(settings.locale) }}</strong>
       </li>
     </ul>
     <button v-if="rows.length > limit" @click="limit += 40">{{ labels.more }}</button>

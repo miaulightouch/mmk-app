@@ -158,7 +158,7 @@ export const useCoreStore = defineStore('core', () => {
   function maybeStart() {
     if (state.value?.kind !== 'Running') return
     if (mode.value === 'retry' && !starting.value && canStartAutomatically()) {
-      lastError.value = '擷取未啟動'
+      lastError.value = 'notStarted'
     }
     // Consume startup before awaiting anything. Pongs and process restarts
     // must leave source recovery to the supervisor.
@@ -490,7 +490,7 @@ export const useCoreStore = defineStore('core', () => {
       const launch = await client.launchMode()
       if (stale()) return
       if (!['live', 'stress', 'recording', 'resume', 'retry'].includes(launch)) {
-        throw new Error('無法確認啟動模式')
+        throw new Error('unknownMode')
       }
       mode.value = launch
       maybeStart()

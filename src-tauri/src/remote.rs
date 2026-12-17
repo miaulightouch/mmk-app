@@ -276,7 +276,7 @@ async fn configure(app: AppHandle, options: Option<Options>, ticket: u64) -> Res
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || b".-".contains(&c))
     {
-        return Err("請指定 IPv4 位址及有效埠號".into());
+        return Err("invalidAddress".into());
     }
     let tls = if options.cert.is_empty() && options.key.is_empty() {
         None
@@ -285,11 +285,11 @@ async fn configure(app: AppHandle, options: Option<Options>, ticket: u64) -> Res
         Some(
             RustlsConfig::from_pem_file(options.cert, options.key)
                 .await
-                .map_err(|_| "無法讀取憑證或私鑰")?,
+                .map_err(|_| "invalidCertificate")?,
         )
     };
     let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|_| "無法產生金鑰")?;
+    getrandom::fill(&mut bytes).map_err(|_| "keyFailed")?;
     let key = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
     let url = format!(
         "{}://{host}:{}/?token={key}",
@@ -304,11 +304,11 @@ async fn configure(app: AppHandle, options: Option<Options>, ticket: u64) -> Res
         url,
     };
     let handle = Handle::new();
-    let listener = std::net::TcpListener::bind(options.address).map_err(|_| "無法監聽指定位置")?;
-    listener.set_nonblocking(true).map_err(|_| "無法監聽")?;
+    let listener = std::net::TcpListener::bind(options.address).map_err(|_| "listenFailed")?;
+    listener.set_nonblocking(true).map_err(|_| "listenFailed")?;
     let mut state = service.running.lock().unwrap();
     if service.epoch.load(Ordering::Acquire) != ticket {
-        return Err("已取消".into());
+        return Err("cancelled".into());
     }
     let server = routes(site.clone()).into_make_service();
 

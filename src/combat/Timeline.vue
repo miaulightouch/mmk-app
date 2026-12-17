@@ -230,7 +230,7 @@ defineExpose({ latest, plot })
     <svg width="100%" height="100%" aria-hidden="true">
       <g v-for="level in plot.levels" :key="level.value">
         <line :x1="gutter" x2="100%" :y1="level.y" :y2="level.y" stroke="currentColor" stroke-dasharray="3 4" opacity=".3"/>
-        <text :x="gutter - 6" :y="level.y + 4" text-anchor="end">{{ curves ? formatSummary(level.value, true) : level.value }}</text>
+        <text :x="gutter - 6" :y="level.y + 4" text-anchor="end">{{ curves ? formatSummary(level.value, true, locale) : level.value }}</text>
       </g>
       <text v-for="label in plot.labels" :key="label.x" :x="label.x" :y="plot.height - 4"
             text-anchor="middle">{{ label.text }}</text>

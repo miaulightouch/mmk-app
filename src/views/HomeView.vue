@@ -38,7 +38,7 @@ const reports = computed(() => {
     combat.source?.completeness === 'incomplete' && text.value.incomplete,
     combat.failed && text.value.queryFailed,
     (core.captureError || core.resendError || core.status?.state === CaptureState.ERROR) && text.value.commandFailed,
-    core.status?.state === CaptureState.NO_NPCAP && '即時擷取需要 Npcap',
+    core.status?.state === CaptureState.NO_NPCAP && text.value.npcap,
     (protocol || model) && text.value.process + ' · ' + (protocol ? text.value.protocol : text.value.disabled),
   ].filter(Boolean).join(' · ')
 })
@@ -86,17 +86,17 @@ onMounted(() => void combat.refresh())
       </div>
     </template>
     <div v-if="!remote" class="sourcebar">
-      <strong>飄字觀察 · 技能為候選 · 本次限定</strong>
-      <select v-model="core.region" aria-label="伺服器"><option>TW</option><option>JP</option></select>
-      <button @click="core.startLive()">即時</button>
-      <button @click="core.stop()">停止</button>
-      <button @click="replay = !replay">錄檔 {{ replay ? '▴' : '▾' }}</button>
-      <span>{{ core.status?.state === CaptureState.ERROR ? '來源錯誤' : core.captureEnded ? '已結束' : core.state?.kind }} · 行程累計事件 {{ core.factsReceived }}</span>
+      <strong>{{ text.observation }}</strong>
+      <select v-model="core.region" :aria-label="text.server"><option>TW</option><option>JP</option></select>
+      <button @click="core.startLive()">{{ text.startLive }}</button>
+      <button @click="core.stop()">{{ text.stop }}</button>
+      <button @click="replay = !replay">{{ text.recordingFile }} {{ replay ? '▴' : '▾' }}</button>
+      <span>{{ core.status?.state === CaptureState.ERROR ? text.sourceError : core.captureEnded ? text.ended : core.state && text.states[core.state.kind] }} · {{ text.processEvents }} {{ core.factsReceived }}</span>
     </div>
     <form v-if="replay" class="sourcebar" @submit.prevent="core.startRecording(path.trim(), 'FAST', root.trim())">
-      <input required v-model="path" placeholder="PCAP 或 PCAPNG 完整路徑" aria-label="錄檔路徑"/>
-      <input v-model="root" placeholder="當版客戶端目錄（預設自動）" aria-label="客戶端目錄"/>
-      <button>播放</button>
+      <input required v-model="path" :placeholder="text.fileHint" :aria-label="text.filePath"/>
+      <input v-model="root" :placeholder="text.clientHint" :aria-label="text.clientFolder"/>
+      <button>{{ text.play }}</button>
     </form>
     <div v-if="reports" class="report bg-amber-950 text-amber-300" role="status">
       {{ reports }} <RouterLink v-if="!remote" to="/diagnostics">{{ text.diagnostics }} →</RouterLink>

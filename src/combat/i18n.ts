@@ -3,6 +3,37 @@ import { targetKey, type Page } from './client'
 export type Locale = 'zh-TW' | 'ja' | 'en'
 
 const zh = {
+  character: '角色', lookup: '資料查詢',
+  npcap: '即時擷取需要 Npcap',
+  observation: '飄字觀察 · 技能為候選 · 本次限定',
+  server: '伺服器',
+  startLive: '即時',
+  stop: '停止',
+  recordingFile: '錄檔',
+  sourceError: '來源錯誤',
+  ended: '已結束',
+  processEvents: '行程累計事件',
+  fileHint: 'PCAP 或 PCAPNG 完整路徑',
+  filePath: '錄檔路徑',
+  clientHint: '當版客戶端目錄（預設自動）',
+  clientFolder: '客戶端目錄',
+  useDevice: '使用此網卡',
+  candidate: '候選技能',
+  ownerCredit: '傷害歸入主人',
+  attacker: '攻方',
+  defender: '守方',
+  spawnAttack: '出現時攻擊力',
+  damageAttack: '傷害攻擊力',
+  targetDefence: '目標出現時防禦',
+  floating: '飄字',
+  ratioHint: '觀察比值含其他加成影響，未分離技能倍率與減傷。',
+  beforeHit: '命中前狀態',
+  noEffects: '未觀察到命中前狀態',
+  stacks: '層',
+  caster: '施放者',
+  effectsHint: '僅列已觀察變化，缺同擊證據時不推定耗層。',
+  updatedAgo: (ms: number) => '更新於 ' + ms + ' ms 前',
+  states: { Starting: '啟動中', Restarting: '重新啟動中', NotFound: '找不到核心', Incompatible: '不相容', Running: '執行中', Stopped: '已停止' },
   settings: '設定',
   strong:'強擊率', includedEstimate:'其中估計', protocol:'解碼已停用',
   interface: '介面',
@@ -144,6 +175,37 @@ const zh = {
 export const strings: Record<Locale, typeof zh> = {
   'zh-TW': zh,
   ja: {
+    character: 'キャラ', lookup: 'データ検索',
+    npcap: 'ライブキャプチャには Npcap が必要です',
+    observation: '表示ダメージ · スキルは候補 · 今回のみ',
+    server: 'サーバー',
+    startLive: 'ライブ',
+    stop: '停止',
+    recordingFile: '記録ファイル',
+    sourceError: 'ソースエラー',
+    ended: '終了',
+    processEvents: 'プロセス内の総イベント数',
+    fileHint: 'PCAP または PCAPNG のフルパス',
+    filePath: '記録ファイルのパス',
+    clientHint: '現行クライアントフォルダー（既定は自動）',
+    clientFolder: 'クライアントフォルダー',
+    useDevice: 'このアダプターを使用',
+    candidate: '候補スキル',
+    ownerCredit: 'ダメージは主人に加算',
+    attacker: '攻撃側',
+    defender: '防御側',
+    spawnAttack: '出現時の攻撃力',
+    damageAttack: 'ダメージ攻撃力',
+    targetDefence: '対象の出現時の防御力',
+    floating: '表示ダメージ',
+    ratioHint: '観測値の比率には他の補正も含まれ、スキル倍率とダメージ軽減は分離されていません。',
+    beforeHit: '命中直前の状態',
+    noEffects: '命中直前の状態を観測できませんでした',
+    stacks: 'スタック',
+    caster: '使用者',
+    effectsHint: '観測した変化のみ表示します。同じ命中での根拠がない限りスタック消費は推定しません。',
+    updatedAgo: (ms: number) => ms + ' ms 前に更新',
+    states: { Starting: '起動中', Restarting: '再起動中', NotFound: 'コアが見つかりません', Incompatible: '非対応', Running: '実行中', Stopped: '停止中' },
     settings: '設定',
     strong:'強撃率', includedEstimate:'うち推定', protocol:'デコードが無効です',
     interface: 'インターフェース',
@@ -282,6 +344,37 @@ export const strings: Record<Locale, typeof zh> = {
     capturing: '取得中', stopped: '停止中', latency: 'デコード遅延', source: 'ソース',
   },
   en: {
+    character: 'Character', lookup: 'Lookup',
+    npcap: 'Live capture requires Npcap',
+    observation: 'Floating damage · Candidate skills · This session only',
+    server: 'Server',
+    startLive: 'Live',
+    stop: 'Stop',
+    recordingFile: 'Recording',
+    sourceError: 'Source error',
+    ended: 'Ended',
+    processEvents: 'Events this run',
+    fileHint: 'Full PCAP or PCAPNG path',
+    filePath: 'Recording path',
+    clientHint: 'Current client folder (auto by default)',
+    clientFolder: 'Client folder',
+    useDevice: 'Use this adapter',
+    candidate: 'Candidate skill',
+    ownerCredit: 'Damage credited to owner',
+    attacker: 'Attacker',
+    defender: 'Defender',
+    spawnAttack: 'Attack at spawn',
+    damageAttack: 'Damage attack',
+    targetDefence: 'Target defence at spawn',
+    floating: 'Floating damage',
+    ratioHint: 'The observed ratio includes other bonuses. Skill multipliers and damage reduction are not isolated.',
+    beforeHit: 'Pre-hit effects',
+    noEffects: 'No effects observed before this hit',
+    stacks: 'stacks',
+    caster: 'Caster',
+    effectsHint: 'Only observed changes are shown. Stack use requires evidence from this hit.',
+    updatedAgo: (ms: number) => 'Updated ' + ms + ' ms ago',
+    states: { Starting: 'Starting', Restarting: 'Restarting', NotFound: 'Core not found', Incompatible: 'Incompatible', Running: 'Running', Stopped: 'Stopped' },
     settings: 'Settings',
     strong:'Strong hit rate', includedEstimate:'Of which estimated', protocol:'Decoding disabled',
     interface: 'Interface',
@@ -432,13 +525,18 @@ export function recordingNotice(page: Page, locale: Locale) {
 }
 
 /** Presentation only. Retain the original value for comparisons and details. */
-export function formatSummary(value: number | null, narrow = false) {
+export function formatSummary(value: number | null, narrow = false, locale: Locale = 'zh-TW') {
   if (value === null || !Number.isFinite(value)) return '—'
+  if (locale === 'en') {
+    return value.toLocaleString(locale, {
+      notation: value >= 1000 ? 'compact' : 'standard', maximumFractionDigits: narrow ? 1 : 2,
+    })
+  }
   const unit = value >= 1e8 ? 1e8 : value >= 1e4 ? 1e4 : 1
   const scaled = value / unit
   const digits = narrow && scaled >= 100 ? (scaled >= 1000 ? 0 : 1) : 2
-  const suffix = unit === 1e8 ? '億' : unit === 1e4 ? '萬' : ''
-  return scaled.toLocaleString('en-US', { maximumFractionDigits: digits }) + suffix
+  const suffix = unit === 1e8 ? '億' : unit === 1e4 ? (locale === 'ja' ? '万' : '萬') : ''
+  return scaled.toLocaleString(locale, { maximumFractionDigits: digits }) + suffix
 }
 
 export function formatMemory(bytes: number | null) {

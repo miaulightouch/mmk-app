@@ -67,6 +67,7 @@ beforeEach(() => {
   localStorage.clear()
   setActivePinia(createPinia())
   vi.resetAllMocks()
+  vi.spyOn(navigator, 'language', 'get').mockReturnValue('zh-TW')
   vi.stubGlobal('requestAnimationFrame', () => 1)
   vi.stubGlobal('cancelAnimationFrame', () => {})
   client.subscribe.mockResolvedValue(undefined)
@@ -80,7 +81,7 @@ beforeEach(() => {
   stressMode.value = false
 })
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 async function launch(state = running()) {
   client.state.mockResolvedValue(state)
@@ -378,7 +379,7 @@ describe('DiagnosticsView', () => {
     await button.trigger('click')
     await flushPromises()
     const text = wrapper.text()
-    expect(text.split('core refused: UNSUPPORTED')).toHaveLength(2)
+    expect(text.split('核心拒絕請求：UNSUPPORTED')).toHaveLength(2)
     expect(text).not.toContain('eth0：Ethernet')
   })
 })

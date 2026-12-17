@@ -10,6 +10,8 @@ import {
   ContentReplySchema, ContentStatus, EntityAction, EntityKind, FactSchema,
   InventoryDetails_Location as Location, NameKind, Region,
 } from '../../proto/gen/mmk_pb'
+import { defaults } from '../../settings/client'
+import { useSettingsStore } from '../../stores/settings'
 import { useCoreStore } from '../../stores/core'
 
 afterEach(() => vi.restoreAllMocks())
@@ -123,6 +125,16 @@ it('separates storage and searches equipment, rune and gem names for the confirm
   await places[3]!.trigger('click')
   expect(inventory.text()).toContain('名稱77')
   expect(inventory.text()).not.toContain('private-key')
+  useSettingsStore(pinia).committed = {
+    values: { desktop: defaults, automatic: true, field: false, locale: 'en' },
+    blocked: null, invalid: [],
+  }
+  await nextTick()
+  expect(view.get('main').attributes('lang')).toBe('en')
+  expect(view.get('h1').text()).toContain('Character overview')
+  expect(inventory.get('input').attributes('aria-label')).toBe('Search by name or code')
+  expect(inventory.text()).toContain('名稱77')
+  expect(lookup).toHaveBeenCalledOnce()
   core.character.apply(create(FactSchema, {
     ...source, body: { case: 'entity', value: { ...entity, characterId: 'next' } },
   }))

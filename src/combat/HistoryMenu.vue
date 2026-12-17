@@ -43,8 +43,8 @@ function date(entry: Entry) {
 function metrics(duration?: string | null, damage?: string | null, dps?: number | null) {
   return [
     [t.value.battle, duration == null ? '—' : clock(BigInt(duration))],
-    [t.value.damage, formatSummary(damage == null ? null : Number(damage), true)],
-    [t.value.allDps, formatSummary(dps ?? null, true)],
+    [t.value.damage, formatSummary(damage == null ? null : Number(damage), true, combat.locale)],
+    [t.value.allDps, formatSummary(dps ?? null, true, combat.locale)],
   ]
 }
 
