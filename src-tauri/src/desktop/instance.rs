@@ -22,9 +22,24 @@ fn owned(h: HANDLE) -> OwnedHandle {
 pub struct Instance {
     show: OwnedHandle,
     exit: OwnedHandle,
+    remote_on: OwnedHandle,
+    remote_off: OwnedHandle,
 }
 
 impl Instance {
+    pub fn remote(&self) -> Option<bool> {
+        unsafe {
+            let on = WaitForSingleObject(handle(&self.remote_on), 0) == WAIT_OBJECT_0;
+            let off = WaitForSingleObject(handle(&self.remote_off), 0) == WAIT_OBJECT_0;
+            if off {
+                Some(false)
+            } else if on {
+                Some(true)
+            } else {
+                None
+            }
+        }
+    }
     pub fn restore(&self) -> bool {
         unsafe { WaitForSingleObject(handle(&self.show), 0) == WAIT_OBJECT_0 }
     }
@@ -68,10 +83,24 @@ pub fn enter(product: &str, quit: bool) -> Result<Option<Instance>> {
             let show = owned(CreateEventW(None, false, false, &restore)?);
             let exists = GetLastError() == ERROR_ALREADY_EXISTS;
             let exit = owned(CreateEventW(None, false, false, &name("quit"))?);
-            if exists {
+            let remote_on = owned(CreateEventW(None, false, false, &name("remote-on"))?);
+            let remote_off = owned(CreateEventW(None, false, false, &name("remote-off"))?);
+            if std::env::args_os().any(|a| a == "--remote-off") {
+                SetEvent(handle(&remote_off))?;
+                if !exists {
+                    return Ok(None);
+                }
+            } else if std::env::args_os().any(|a| a == "--remote-on") {
+                SetEvent(handle(&remote_on))?;
+            } else if exists {
                 SetEvent(handle(if quit { &exit } else { &show }))?;
             }
-            Ok((!exists && !quit).then_some(Instance { show, exit }))
+            Ok((!exists && !quit).then_some(Instance {
+                show,
+                exit,
+                remote_on,
+                remote_off,
+            }))
         })();
         ReleaseMutex(handle(&lock))?;
         result

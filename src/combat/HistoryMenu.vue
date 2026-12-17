@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {remote} from '../remote'
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { routerKey } from 'vue-router'
 import { Region } from '../proto/gen/mmk_pb'
@@ -214,7 +215,7 @@ onUnmounted(() => {
               <small>{{ key }}</small>{{ val }}
             </span>
           </button>
-          <button class="more" :aria-label="t.more" @click="more(entry)">•••</button>
+          <button v-if="!remote" class="more" :aria-label="t.more" @click="more(entry)">•••</button>
         </div>
       </section>
       <dialog v-if="chosen" ref="actions" :aria-label="t.more" @cancel.prevent="dismiss">

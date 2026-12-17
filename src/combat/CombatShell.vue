@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {remote,admin,awake} from '../remote'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useCombatStore } from '../stores/combat'
@@ -33,13 +34,13 @@ const links = [
         <path class="fill-yellow-200" d="M16 27 26 4h5l5 23h-6l-3-13-5 13Z"/>
       </svg>
       <RouterLink to="/character" class="text-yellow-300">角色概況</RouterLink>
-      <RouterLink to="/content" class="text-yellow-300">資料查詢</RouterLink>
+      <button v-if="remote" @click="awake">常亮</button><RouterLink to="/content" class="text-yellow-300">資料查詢</RouterLink>
       <HistoryMenu v-if="!settings" @open="open = false" />
       <slot name="header" />
     </header>
     <button v-if="open" class="veil" :aria-label="text.sidebar" @click="open = false"/>
     <nav id="sidebar" class="bg-stone-900">
-      <RouterLink v-for="[label, to, path] in links"
+      <RouterLink v-for="[label, to, path] in links.filter(([name]) => !remote || (name !== 'diagnostics' && (name !== 'settings'|| admin)))"
                  :key="label" :to="to" :title="text[label]" :aria-label="text[label]"
                  exact-active-class="active" @click="open = false">
         <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"

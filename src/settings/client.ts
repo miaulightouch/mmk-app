@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from '../remote'
 import type { Locale } from '../combat/i18n'
 
 export type Desktop = {

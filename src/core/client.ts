@@ -151,9 +151,10 @@ export function launchMode(): Promise<LaunchMode> {
 }
 
 /** Sends one request and returns the response body. */
+import {invoke as remoteInvoke,remote} from '../remote'
 export async function request(body: Request['body'], initialLive = false): Promise<Response['body']> {
   const bytes = toBinary(RequestSchema, create(RequestSchema, { id: 0n, body }))
-  const raw = await invoke<number[] | ArrayBuffer>('core_request', { request: Array.from(bytes), initialLive })
+  const raw = remote ? await remoteInvoke<number[]>('content_query',{request:Array.from(bytes)}) : await invoke<number[] | ArrayBuffer>('core_request', { request: Array.from(bytes), initialLive })
   return fromBinary(ResponseSchema, bytesOf(raw)).body
 }
 

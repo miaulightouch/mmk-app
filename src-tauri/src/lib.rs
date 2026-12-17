@@ -1,4 +1,5 @@
 mod combat;
+mod remote;
 mod desktop;
 pub mod history;
 pub mod meter;
@@ -84,6 +85,7 @@ pub fn run() {
                 .build(),
         )
         .invoke_handler(desktop::restrict(tauri::generate_handler![
+            remote::remote_active, remote::remote_info, remote::remote_configure, remote::remote_publish,
             desktop::overlay_snapshot,
             desktop::desktop_test,
             desktop::desktop_status,
@@ -189,7 +191,7 @@ pub fn run() {
             commands::spawn_state_emitter(app.handle().clone(), sup.subscribe_state());
             let slot: SupervisorSlot = Mutex::new(Some(sup));
             app.manage(slot);
-            app.manage(mode);
+            app.manage(mode); app.manage(remote::Service::default());
             app.manage(StressDir(stress));
             app.manage(credit);
             app.manage(subscriber);
@@ -226,3 +228,4 @@ pub fn run() {
         }
     });
 }
+

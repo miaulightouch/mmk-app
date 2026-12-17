@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Sharing from './Sharing.vue'
+import {remote} from '../remote'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import CombatShell from '../combat/CombatShell.vue'
@@ -24,7 +26,7 @@ watch(() => settings.committed, (current, _, onCleanup) => {
   delivery.value = undefined
   testError.value = false
   actual.value = undefined
-  if (!current || current.blocked || !(current.values.desktop.tray || current.values.desktop.overlay)) return
+  if (remote || !current || current.blocked || !(current.values.desktop.tray || current.values.desktop.overlay)) return
   let active = true
   let timer: ReturnType<typeof setTimeout>
   onCleanup(() => { active = false; clearTimeout(timer) })
@@ -160,7 +162,7 @@ function decide(leave: boolean) {
 <template>
   <CombatShell settings>
     <template #header><h1>{{ t.settings }}</h1></template>
-    <form @submit.prevent="apply">
+    <Sharing v-if="!remote"/><form @submit.prevent="apply">
       <div v-if="message" class="notice">
         <p role="alert">{{ message }}</p>
         <button class="reload" type="button" :disabled="busy" @click="reload">{{ t.reload }}</button>
@@ -229,7 +231,7 @@ function decide(leave: boolean) {
         </div>
         <p v-if="badTime" role="alert">{{ d.different }}</p>
         <div class="row" aria-live="polite">
-          <button type="button" class="reload test-notice"
+          <button v-if="!remote" type="button" class="reload test-notice"
                   :disabled="locked || dirty || !!invalid.length || !channels.some(key => prefs[key])"
                   @click="sendTest">{{ d.test }}</button>
           <span v-if="testError">{{ d.failed }}</span>

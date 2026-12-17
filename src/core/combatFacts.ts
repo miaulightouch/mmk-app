@@ -24,6 +24,7 @@ export class CombatFacts {
   private processEnded = false
   private sourceEnded = false
 
+  resetRemote(){this.sourceGeneration=0n}
   acceptProcess(processGeneration: bigint): boolean {
     if (processGeneration <= this.processGeneration) return false
     this.processGeneration = processGeneration

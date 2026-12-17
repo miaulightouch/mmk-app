@@ -290,6 +290,7 @@ pub fn start(app: AppHandle, instance: instance::Instance, live: bool) -> std::i
                     app.exit(0);
                     break;
                 }
+                if let Some(on)=instance.remote(){crate::remote::toggle(&app,on);}
                 if instance.restore() {
                     restore(&app)
                 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {remote} from '../remote'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import CombatShell from '../combat/CombatShell.vue'
@@ -84,7 +85,7 @@ onMounted(() => void combat.refresh())
         </button>
       </div>
     </template>
-    <div class="sourcebar">
+    <div v-if="!remote" class="sourcebar">
       <strong>飄字觀察 · 技能為候選 · 本次限定</strong>
       <select v-model="core.region" aria-label="伺服器"><option>TW</option><option>JP</option></select>
       <button @click="core.startLive()">即時</button>
@@ -98,7 +99,7 @@ onMounted(() => void combat.refresh())
       <button>播放</button>
     </form>
     <div v-if="reports" class="report bg-amber-950 text-amber-300" role="status">
-      {{ reports }} <RouterLink to="/diagnostics">{{ text.diagnostics }} →</RouterLink>
+      {{ reports }} <RouterLink v-if="!remote" to="/diagnostics">{{ text.diagnostics }} →</RouterLink>
     </div>
     <AnalysisView v-if="analysis" :key="combat.sessionKey" v-model:hit-tab="hitTab"/>
     <CombatPanels v-else-if="combat.encounter" :key="combat.sessionKey" :data="combat.encounter" :personal="personal"/>
