@@ -168,6 +168,36 @@ message InventoryDetails {
   optional float max_weight = 3;
   optional float personal_weight = 4;
   optional float shared_weight = 5;
+  Wallet wallet = 6;
+}
+
+message Wallet {
+  message Split {
+    optional int64 paid = 1;
+    optional int64 free = 2;
+  }
+  message RaidBalance {
+    uint32 code = 1;
+    int64 amount = 2;
+  }
+  Split gold = 1;
+  Split m_cash = 2;
+  Split deca = 3;
+  Split weca = 4;
+  optional int64 shop_points = 5;
+  optional int64 package_points = 6;
+  optional int64 guild_coins = 7;
+  optional int64 silver_coins = 8;
+  optional int64 deep_passes = 9;
+  optional int64 cat_tokens = 10;
+  optional int64 renewal_tickets = 11;
+  optional int64 monster_tokens = 12;
+  optional int64 heart_tokens = 13;
+  optional int64 red_souls = 14;
+  optional int64 blue_souls = 15;
+  optional int64 yellow_souls = 16;
+  optional int64 saga_coins = 17;
+  repeated RaidBalance raids = 18;
 }
 message InventorySnapshot {
   InventoryDetails details = 16;

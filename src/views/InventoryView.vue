@@ -8,6 +8,7 @@ import {
   type InventoryDetails, type InventoryDetails_Row as Row,
 } from '../proto/gen/mmk_pb'
 import { useSettingsStore } from '../stores/settings'
+import WalletView from './WalletView.vue'
 
 const props = defineProps<{ details: InventoryDetails }>()
 const core = useCoreStore()
@@ -128,6 +129,7 @@ watch([search, selected, () => props.details], () => { limit.value = 40 })
 
 <template>
   <div class="inventory">
+    <WalletView v-if="details.wallet" :wallet="details.wallet" />
     <input v-model="search" type="search" :placeholder="labels.search" :aria-label="labels.search" />
     <div class="places">
       <button v-for="(place, i) in locations" :key="place" :aria-pressed="selected === place"

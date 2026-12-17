@@ -103,7 +103,10 @@ it('separates storage and searches equipment, rune and gem names for the confirm
   core.character.apply(create(FactSchema, { ...source, body: { case: 'entity', value: entity } }))
   core.character.apply(create(FactSchema, {
     ...source, body: { case: 'inventory', value: {
-      ...who, details: { weight: 15, maxWeight: 40, rows: [
+      ...who, details: { wallet: {
+        gold: { paid: 0n, free: 117n }, deca: { free: 400n },
+        silverCoins: 9007199254740993n, guildCoins: 0n, raids: [{ code: 7, amount: 5n }],
+      }, weight: 15, maxWeight: 40, rows: [
         { location: Location.WORN, slot: 101, kind: NameKind.EQUIPMENT, sheet: 11, durability: 0, enhancement: 3,
           rune: 42, runeLevel: 2, socketCount: 2, sockets: [{ position: 1, sheet: 79 }],
           dyes: [{ position: 2, rgb: 0x123456 }] },
@@ -116,6 +119,14 @@ it('separates storage and searches equipment, rune and gem names for the confirm
   }))
   await vi.waitFor(() => expect(view.text()).toContain('名稱11'))
   expect(lookup).toHaveBeenCalledOnce()
+  const wallet = view.get('.wallet')
+  expect(wallet.get('summary').text()).toContain('貨幣')
+  const entries = () => wallet.findAll('dl > div').map(row => row.text())
+  expect(entries()).toEqual(expect.arrayContaining([
+    '金幣117付費 0免費 117', 'DECA—付費 —免費 400',
+    '銀幣9,007,199,254,740,993', '公會幣0', '深淵團本 #75',
+  ]))
+  expect(entries()).not.toContain('貓咪代幣0')
   const inventory = view.get('.inventory')
   expect(inventory.text()).toContain('名稱rune:42')
   expect(inventory.text()).toContain('#123456')
@@ -143,6 +154,7 @@ it('separates storage and searches equipment, rune and gem names for the confirm
   await nextTick()
   expect(view.get('main').attributes('lang')).toBe('en')
   expect(view.get('h1').text()).toContain('Character overview')
+  expect(entries()).toContain('Gold117Paid 0Free 117')
   expect(inventory.get('input').attributes('aria-label')).toBe('Search by name or code')
   expect(inventory.text()).toContain('名稱77')
   expect(lookup).toHaveBeenCalledOnce()
@@ -151,5 +163,6 @@ it('separates storage and searches equipment, rune and gem names for the confirm
   }))
   await nextTick()
   expect(view.find('.inventory').exists()).toBe(false)
+  expect(view.find('.wallet').exists()).toBe(false)
   view.unmount()
 })
