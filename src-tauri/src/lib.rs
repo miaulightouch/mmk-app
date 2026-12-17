@@ -78,8 +78,17 @@ pub fn run() {
         stress.is_some(),
         std::env::var_os("MMK_RECORDING_TEST").as_deref(),
     );
-    let Ok(Some(instance)) = desktop::enter(mode, &context.config().identifier) else {
-        return;
+    let mut startup = option_env!("MMK_RELEASE_PUBKEY")
+        .and_then(|_| update::health::Startup::from_launcher());
+    let instance = match desktop::enter(mode, &context.config().identifier) {
+        Ok(Some(instance)) => instance,
+        Ok(None) => {
+            if let Some(startup) = startup {
+                startup.forwarded();
+            }
+            return;
+        }
+        Err(_) => return,
     };
     let app = tauri::Builder::default()
         .plugin(
@@ -205,7 +214,19 @@ pub fn run() {
         .build(context)
         .expect("error while building tauri application");
 
-    app.run(|handle, event| {
+    app.run(move |handle, event| {
+        if matches!(event, RunEvent::Ready)
+            && let Some(startup) = startup.take()
+        {
+            let slot = handle.state::<SupervisorSlot>();
+            let states = slot.lock().unwrap().as_ref().map(|sup| sup.subscribe_state());
+            let handle = handle.clone();
+            std::thread::spawn(move || {
+                if !states.is_some_and(|states| startup.ready(states)) {
+                    handle.exit(1);
+                }
+            });
+        }
         if let RunEvent::WindowEvent {
             label,
             event: tauri::WindowEvent::CloseRequested { api, .. },

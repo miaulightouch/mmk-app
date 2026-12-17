@@ -10,6 +10,8 @@ use std::{
     process::Command,
 };
 
+pub(crate) mod health;
+
 const MAGIC: &[u8; 8] = b"MMKPAIR1";
 const PAIR: [&str; 2] = ["mmk.exe", "mmk-core.exe"];
 const MANIFEST: &str = "pair.sig";
@@ -103,7 +105,11 @@ fn versions_at(path: &Path) -> Vec<u64> {
     versions
 }
 
-fn activate(root: &Path, key: &[u8], mut launch: impl FnMut(&Path) -> bool) -> bool {
+fn activate(
+    root: &Path,
+    key: &[u8],
+    mut launch: impl FnMut(&Path) -> io::Result<bool>,
+) -> io::Result<bool> {
     let versions = root.join("versions");
     let last = versions_at(&versions)
         .into_iter()
@@ -114,11 +120,11 @@ fn activate(root: &Path, key: &[u8], mut launch: impl FnMut(&Path) -> bool) -> b
     }
     for version in versions_at(&versions) {
         let dir = versions.join(version.to_string());
-        if verify(&dir, key, None).ok() == Some(version) && launch(&dir) {
-            return true;
+        if verify(&dir, key, None).ok() == Some(version) && launch(&dir)? {
+            return Ok(true);
         }
     }
-    false
+    Ok(false)
 }
 
 pub fn bootstrap() -> bool {
@@ -143,11 +149,10 @@ pub fn bootstrap() -> bool {
             && verify(root, &key, None).is_ok());
     }
     let _ = activate(root, &key, |dir| {
-        Command::new(dir.join(PAIR[0]))
-            .args(std::env::args_os().skip(1))
-            .env_remove("MMK_CORE_PATH")
-            .spawn()
-            .is_ok()
+        let mut cmd = Command::new(dir.join(PAIR[0]));
+        cmd.args(std::env::args_os().skip(1))
+            .env_remove("MMK_CORE_PATH");
+        health::launch(cmd, std::time::Duration::from_secs(30)).map(|child| child.is_some())
     });
     true
 }
@@ -190,7 +195,7 @@ mod tests {
                     .parse::<u64>()
                     .unwrap();
                 if fail && version == 2 {
-                    return false;
+                    return Ok(false);
                 }
                 for name in PAIR {
                     assert_eq!(
@@ -199,8 +204,9 @@ mod tests {
                     );
                 }
                 started = Some(version);
-                true
-            });
+                Ok(true)
+            })
+            .unwrap();
             started
         };
         fs::create_dir_all(root.join("versions/999")).unwrap();
@@ -247,17 +253,20 @@ mod tests {
         let sig = key.sign(&msg);
         msg.extend(sig.as_ref());
         fs::write(feed.join(MANIFEST), msg).unwrap();
-        assert!(activate(root, key.public_key().as_ref(), |dir| {
-            assert_eq!(
-                fs::read(dir.join(PAIR[0])).unwrap(),
-                fs::read(pair.join(PAIR[0])).unwrap()
-            );
-            Command::new(dir.join(PAIR[1]))
-                .arg("--version")
-                .output()
-                .unwrap()
-                .status
-                .success()
-        }));
+        assert!(
+            activate(root, key.public_key().as_ref(), |dir| {
+                assert_eq!(
+                    fs::read(dir.join(PAIR[0])).unwrap(),
+                    fs::read(pair.join(PAIR[0])).unwrap()
+                );
+                Ok(Command::new(dir.join(PAIR[1]))
+                    .arg("--version")
+                    .output()
+                    .unwrap()
+                    .status
+                    .success())
+            })
+            .unwrap()
+        );
     }
 }
