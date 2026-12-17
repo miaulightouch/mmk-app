@@ -7,7 +7,7 @@ import { progressText } from './progressText'
 
 const settings = useSettingsStore()
 const t = computed(() => progressText[settings.locale])
-const props=defineProps<{progress:PersonalProgress,sourceMs?:bigint,live?:boolean}>()
+const props=defineProps<{progress:PersonalProgress,updatedMissions?:ReadonlySet<string>,sourceMs?:bigint,live?:boolean}>()
 const now=ref(Date.now())
 const timer=setInterval(()=>{if(props.live)now.value=Date.now()},1000)
 onUnmounted(()=>clearInterval(timer))
@@ -83,6 +83,7 @@ function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? 
             <div>{{ definition.objective }}</div>
           </template>
           <small>#{{ x.key }}</small>
+          <span v-if="updatedMissions?.has(group[0] + '/' + x.key)" class="updated">{{ t.updated }}</span>
         </td>
         <td v-else>{{ x.key }}</td>
         <td v-if="group[2]">{{ x.count ?? '—' }}<template v-if="missionTab"> / {{ definition?.goal ?? '—' }}</template></td>
@@ -106,4 +107,5 @@ td,th{padding:6px 9px;border-bottom:1px solid #423727}th{position:sticky;top:0;b
 .mission{white-space:normal;overflow-wrap:anywhere}
 .mission small{color:#ccbeaa}
 .members{display:inline-block;margin-inline-start:8px;color:#efca84;font-size:12px}
+.updated{margin-inline-start:8px;color:#98e6cb;font-size:12px}
 </style>

@@ -282,3 +282,41 @@ it('drops a stale marker when the same instance reports another generation', () 
   position(6n, 2n)
   expect(overview.members).toEqual([undefined])
 })
+
+it('merges only confirmed mission updates, keeping inventory, shop and work intact', () => {
+  const { overview, send } = observe()
+  const actor = { instanceId: 1n, characterId: 'self' }
+  const change = { ...actor, missionUpdate: true, sourceMs: 5n,
+    progress: { daily: [{ key: -1n, count: 4n, claimed: true }] } }
+  send({ case: 'entity', value: local })
+  send({ case: 'inventory', value: change })
+  expect(overview.inventory).toBeUndefined()
+  send({ case: 'inventory', value: { ...actor, sourceMs: 4n, gold: 123n, progress: {
+    daily: [{ key: 8n }, { key: -1n, count: 3n, claimed: false }],
+    weekly: [{ key: -1n, count: 2n }], shops: [{ key: 2n }], work: [{ key: 9n }],
+    dailyReset: 40n, accountReset: 41n,
+  } } })
+  for (let n = 0; n < 2; n++) send({ case: 'inventory', value: change })
+  const reset = { ...change, sourceMs: 6n, progress: { dailyReset: 50n } }
+  send({ case: 'inventory', value: reset })
+  send({ case: 'inventory', value: { ...reset, progress: { weekly: [{ key: 6n, count: 1n, claimed: false }] } } })
+  for (const ignored of [{ sourceMs: 3n }, { characterId: 'other' }, { instanceId: 2n }])
+    send({ case: 'inventory', value: { ...reset, ...ignored, progress: { accountReset: 23n } } })
+  expect(overview.inventory).toMatchObject({ sourceMs: 6n, gold: 123n, progress: {
+    daily: [{ key: 8n }, { key: -1n, count: 4n, claimed: true }],
+    weekly: [{ key: -1n, count: 2n }, { key: 6n, count: 1n, claimed: false }],
+    dailyReset: 50n, accountReset: 41n, shops: [{ key: 2n }], work: [{ key: 9n }],
+  } })
+  expect(overview.inventoryMs).toBe(4n)
+  send({ case: 'inventory', value: { ...actor, sourceMs: 4n, progress: {
+    daily: [{ key: -1n, count: 3n, claimed: false }],
+  } } })
+  expect(overview.inventory?.progress?.daily[1]?.claimed).toBe(true)
+  expect([...overview.updatedMissions]).toEqual(['daily/-1', 'weekly/6'])
+  send({ case: 'inventory', value: { ...actor, sourceMs: 7n, progress: {} } })
+  expect(overview.updatedMissions.size).toBe(0)
+  overview.reset()
+  send({ case: 'entity', value: local })
+  send({ case: 'inventory', value: change })
+  expect(overview.inventory).toBeUndefined()
+})

@@ -2,8 +2,8 @@ import type { Locale } from '../combat/i18n'
 
 export const progressText = {
   'zh-TW': {
-    title: '進度快照',
-    note: '本人快照含已收到的商店及加工異動。時間按本機時區顯示，空白不代表已完成。',
+    title: '進度快照', updated: '快照後更新',
+    note: '本人快照含已收到的日週任務、商店及加工異動。時間按本機時區顯示，空白不代表已完成。',
     rift: '次元洞剩餘次數',
     today: '今日',
     total: '合計',
@@ -59,8 +59,8 @@ export const progressText = {
     start: '佇列開始',
   },
   ja: {
-    title: '進捗の記録',
-    note: '自分の記録には受信済みのショップと加工の変更が含まれます。時刻は現地時間です。空欄は完了を意味しません。',
+    title: '進捗の記録', updated: '記録後に更新',
+    note: '自分の記録には受信済みのデイリー・ウィークリーミッション、ショップと加工の変更が含まれます。時刻は現地時間です。空欄は完了を意味しません。',
     rift: '次元の穴の残り回数',
     today: '今日',
     total: '合計',
@@ -116,8 +116,8 @@ export const progressText = {
     start: 'キュー開始',
   },
   en: {
-    title: 'Progress snapshot',
-    note: 'Includes shop and processing updates received for your character. Times are local. Blank entries do not indicate completion.',
+    title: 'Progress snapshot', updated: 'Updated since snapshot',
+    note: 'Includes daily and weekly mission, shop and processing updates received for your character. Times are local. Blank entries do not indicate completion.',
     rift: 'Dimensional rift attempts left',
     today: 'Today',
     total: 'Total',

@@ -1,4 +1,12 @@
-import { MapSighting_Kind, type MapSighting, EntityAction, EntityKind, type Fact, type PartyRoster, Region } from '../proto/gen/mmk_pb'
+import { MapSighting_Kind, type MapSighting, type PersonalProgress_Entry, EntityAction, EntityKind, type Fact, type PartyRoster, Region } from '../proto/gen/mmk_pb'
+
+// Mission counts and reward flags are absolute. Preserve row order and allow resets.
+function mergeMissions(rows: PersonalProgress_Entry[], changes: PersonalProgress_Entry[]) {
+  if (!changes.length) return rows
+  const byKey = new Map(rows.map(row => [row.key, row]))
+  for (const row of changes) byKey.set(row.key, row)
+  return [...byKey.values()]
+}
 
 interface Observation {
   x: number
@@ -21,6 +29,7 @@ export class CharacterOverview {
   guildLines: {ms:bigint,text:string}[]=[]
   sourceMs=0n
   inventoryMs?: bigint
+  updatedMissions = new Set<string>()
   private snapshot?: import("../proto/gen/mmk_pb").InventorySnapshot
   get inventory() {
     return this.characterId && this.snapshot?.characterId === this.characterId ? this.snapshot : undefined
@@ -114,6 +123,7 @@ export class CharacterOverview {
     this.sightings = []
     this.pins = []
     this.inventoryMs = undefined
+    this.updatedMissions = new Set()
     this.guildLines=[]
     this.account = undefined
     this.snapshot = undefined
@@ -146,14 +156,33 @@ export class CharacterOverview {
             this.guildLines=[...this.guildLines.slice(-99),{ms:v.sourceMs,text:v.guildLine}]
             break
           }
-          if(v.shopUpdate||v.facilityUpdate!==undefined){
+          if (v.missionUpdate) {
+            const old = this.snapshot, progress = old?.progress, change = v.progress
+            if (!old || !progress || !change || v.sourceMs < old.sourceMs) break
+            const updated = new Set(this.updatedMissions)
+            for (const period of ['daily', 'weekly'] as const)
+              for (const row of change[period]) updated.add(period + '/' + row.key)
+            this.updatedMissions = updated
+            this.snapshot = {
+              ...old, sourceMs: v.sourceMs,
+              progress: {
+                ...progress,
+                daily: mergeMissions(progress.daily, change.daily),
+                weekly: mergeMissions(progress.weekly, change.weekly),
+                dailyReset: change.dailyReset ?? progress.dailyReset,
+                accountReset: change.accountReset ?? progress.accountReset,
+              },
+            }
+          } else if(v.shopUpdate||v.facilityUpdate!==undefined){
             const old=this.snapshot,p=old?.progress,d=v.progress
             if(!old||!p||!d||v.sourceMs<old.sourceMs) break
             const shops=v.shopUpdate?[...d.shops,...p.shops.filter(row=>!d.shops.some(next=>next.key===row.key))]:p.shops
             const work=v.facilityUpdate!==undefined?[...d.work,...p.work.filter(row=>row.count!==v.facilityUpdate)]:p.work
             this.snapshot={...old,sourceMs:v.sourceMs,progress:{...p,shops,work}}
           } else {
+            if (this.snapshot && v.sourceMs < this.snapshot.sourceMs) break
             this.snapshot = v
+            this.updatedMissions = new Set()
             // Progress deltas advance sourceMs without refreshing the inventory.
             this.inventoryMs = v.sourceMs
           }

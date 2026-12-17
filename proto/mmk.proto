@@ -201,6 +201,8 @@ message Wallet {
 }
 message InventorySnapshot {
   InventoryDetails details = 16;
+  // Merge only the supplied daily/weekly rows or reset times into a full snapshot.
+  bool mission_update = 17;
   PersonalProgress progress = 10;
   optional int64 facility_update = 11;
   bool shop_update = 12;

@@ -103,6 +103,7 @@ impl Work {
                     || owner.region != f.region
                     || i.guild_line.is_some()
                     || i.shop_update
+                    || i.mission_update
                     || i.source_ms <= 0
                     || self.last.is_some_and(|ms| ms > i.source_ms)
                 {
@@ -294,6 +295,23 @@ mod tests {
         assert!(!m.work.valid(&ticket, NOW + 1001));
         assert!(m.work.take_due(NOW + 1001).is_some());
         assert!(m.work.take_due(NOW + 120000).is_none());
+    }
+    #[test]
+    fn mission_updates_leave_the_live_work_queue_intact() {
+        let mut m = meter(true);
+        seed(&mut m, 1);
+        send(
+            &mut m,
+            1,
+            Body::Inventory(v1::InventorySnapshot {
+                mission_update: true,
+                source_ms: NOW + 1,
+                progress: Some(Default::default()),
+                ..full()
+            }),
+        );
+        assert_eq!(m.work.seconds(NOW + 1), Some(61));
+        assert!(m.work.take_due(NOW + 1000).is_some());
     }
     #[test]
     fn facility_cancellation_retires_the_notice_and_stale_full_cannot_revive_it() {
