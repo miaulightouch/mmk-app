@@ -154,6 +154,7 @@ fn native_locale(locale: Option<Locale>) -> Locale {
 
 #[tauri::command]
 pub fn desktop_test(
+    reader: State<'_, Arc<CombatReader>>,
     app: AppHandle,
     settings: State<'_, Arc<FieldRecording>>,
     runtime: State<'_, Runtime>,
@@ -165,6 +166,7 @@ pub fn desktop_test(
         prefs,
         now.wHour * 60 + now.wMinute,
         |channel| match channel {
+            _ if *mode != LaunchMode::Live || !reader.desktop_live() => Outcome::Unavailable,
             Channel::App if visible(&app, "main") => Outcome::Submitted,
             Channel::Windows if *mode == LaunchMode::Live => {
                 notification::toast(&app.config().identifier, native_locale(locale))
@@ -172,10 +174,9 @@ pub fn desktop_test(
             }
             Channel::Overlay
                 if prefs.overlay
-                    && runtime.status.lock().unwrap().overlay == Availability::Ready
-                    && visible(&app, overlay::LABEL) =>
+                    && matches!(runtime.status.lock().unwrap().overlay, Availability::Ready | Availability::Waiting) =>
             {
-                *runtime.notice.lock().unwrap() = Some(Instant::now() + Duration::from_secs(4));
+                *runtime.notice.lock().unwrap() = Some(Instant::now() + Duration::from_secs(10));
                 Outcome::Submitted
             }
             _ => Outcome::Unavailable,
@@ -201,7 +202,7 @@ pub async fn overlay_snapshot(
         runtime.status.lock().unwrap().overlay == Availability::Ready
             && !runtime.paused.load(Ordering::Relaxed)
     };
-    if !active() {
+    if !active() || !reader.desktop_live() {
         return Ok(None);
     }
     let source = Arc::clone(&reader);
@@ -210,7 +211,7 @@ pub async fn overlay_snapshot(
         .map_err(|_| ())?
         .map_err(|_| ())?;
     let (prefs, locale) = settings.desktop();
-    if !prefs.overlay
+    if !prefs.overlay || !reader.desktop_live()
         || !active()
         || !visible(&app, overlay::LABEL)
         || damage
@@ -293,7 +294,11 @@ pub fn start(app: AppHandle, instance: instance::Instance, live: bool) -> std::i
                     restore(&app)
                 }
                 let (prefs, locale) = settings.desktop();
+                if !prefs.tray || !prefs.overlay {
+                    runtime.paused.store(false, Ordering::Relaxed);
+                }
                 let paused = runtime.paused.load(Ordering::Relaxed);
+                let can_show = live && app.state::<Arc<CombatReader>>().desktop_live();
                 let icon = tray.update(&app, prefs.tray, native_locale(locale), paused);
                 let overlay = if !prefs.overlay || paused {
                     overlay::hide(&app);
@@ -302,6 +307,9 @@ pub fn start(app: AppHandle, instance: instance::Instance, live: bool) -> std::i
                     } else {
                         Availability::Off
                     }
+                } else if !can_show {
+                    overlay::hide(&app);
+                    Availability::Waiting
                 } else {
                     match overlay::sync(&app, prefs.corner, live) {
                         Ok(true) => Availability::Ready,
@@ -312,7 +320,7 @@ pub fn start(app: AppHandle, instance: instance::Instance, live: bool) -> std::i
                         }
                     }
                 };
-                if overlay != Availability::Ready {
+                if !can_show || !matches!(overlay, Availability::Ready | Availability::Waiting) {
                     *runtime.notice.lock().unwrap() = None
                 }
                 *runtime.status.lock().unwrap() = Status {

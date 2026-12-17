@@ -1311,7 +1311,13 @@ struct DamageRow {
 }
 
 impl CombatReader {
+    pub fn desktop_live(&self) -> bool {
+        self.meter.lock().is_ok_and(|m| m.formal && !m.recording
+            && m.current().and_then(|key| m.session(key)).is_some_and(|s| !s.ended))
+    }
+
     pub fn live_matches(&self, snapshot: &Damage) -> Result<bool, ReadError> {
+        if !self.desktop_live() { return Ok(false); }
         Ok(self.current()?.is_some_and(|now| {
             !now.ended
                 && now.target == snapshot.source.target
@@ -1322,6 +1328,7 @@ impl CombatReader {
     /// Never accept a target or range from the renderer. The two small reads
     /// share the live index, and neither decoding nor serialization holds ingest.
     pub fn live_damage(&self) -> Result<Option<Damage>, ReadError> {
+        if !self.desktop_live() { return Ok(None); }
         let Some(live) = self.current()?.filter(|s| !s.ended) else {
             return Ok(None);
         };

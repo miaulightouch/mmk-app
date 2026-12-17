@@ -2,12 +2,10 @@ use crate::meter::field_recording::Corner;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, HWND, POINT, RECT},
+        Foundation::{HWND, POINT, RECT},
         Graphics::Gdi::*,
-        System::Threading::*,
         UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::*},
     },
-    core::PWSTR,
 };
 
 pub const LABEL: &str = "damage";
@@ -36,32 +34,18 @@ pub fn position(
 }
 
 fn game(hwnd: HWND) -> Option<()> {
-    // Only consult the foreground window. Never enumerate processes or request
-    // access to game memory. Fail closed for unknown classes and executables.
+    // Only inspect the foreground window. Never open the game process.
     unsafe {
         let mut class = [0u16; 64];
         let n = GetClassNameW(hwnd, &mut class);
         if String::from_utf16_lossy(&class[..n as usize]) != "UnityWndClass" {
             return None;
         }
-        let mut pid = 0;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut path = [0u16; 1024];
-        let mut length = path.len() as u32;
-        let result = QueryFullProcessImageNameW(
-            process,
-            PROCESS_NAME_WIN32,
-            PWSTR(path.as_mut_ptr()),
-            &mut length,
-        );
-        let _ = CloseHandle(process);
-        result.ok()?;
-        let path = String::from_utf16_lossy(&path[..length as usize]);
-        path.rsplit('\\')
-            .next()?
-            .eq_ignore_ascii_case("MabinogiMobile.exe")
-            .then_some(())
+        let mut title = [0u16; 256];
+        let len = GetWindowTextW(hwnd, &mut title);
+        let text = String::from_utf16_lossy(&title[..len as usize]);
+        matches!(text.replace(' ', "").to_ascii_lowercase().as_str(),
+            "mabinogimobile" | "マビノギモバイル" | "마비노기모바일" | "瑪奇行動版" | "瑪奇mobile").then_some(())
     }
 }
 

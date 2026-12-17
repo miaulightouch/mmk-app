@@ -50,11 +50,13 @@ pub async fn combat_get_automatic_history(
 
 #[tauri::command]
 pub async fn combat_set_automatic_history(
+    life: State<'_, crate::desktop::Lifecycle>,
     settings: State<'_, Arc<FieldRecording>>,
     enabled: bool,
 ) -> Result<(), SettingError> {
     let settings = Arc::clone(&settings);
-    tauri::async_runtime::spawn_blocking(move || settings.set_automatic(enabled))
+    let guard = life.begin().ok_or(SettingError::Unavailable)?;
+    tauri::async_runtime::spawn_blocking(move || { let _guard = guard; settings.set_automatic(enabled) })
         .await
         .map_err(|_| SettingError::Unavailable)?
 }
@@ -71,11 +73,13 @@ pub async fn combat_get_field_recording(
 
 #[tauri::command]
 pub async fn combat_set_field_recording(
+    life: State<'_, crate::desktop::Lifecycle>,
     settings: State<'_, Arc<FieldRecording>>,
     enabled: bool,
 ) -> Result<(), SettingError> {
     let settings = Arc::clone(&settings);
-    tauri::async_runtime::spawn_blocking(move || settings.set(enabled))
+    let guard = life.begin().ok_or(SettingError::Unavailable)?;
+    tauri::async_runtime::spawn_blocking(move || { let _guard = guard; settings.set(enabled) })
         .await
         .map_err(|_| SettingError::Unavailable)?
 }
