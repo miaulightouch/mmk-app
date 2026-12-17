@@ -44,17 +44,26 @@ const total = computed(() => actor.value ? stats.value.players.find(p => p.insta
 const breakdown = computed(() => {
   const id = actor.value
   if (props.personal && !id) return ""
-  const m = id ? stats.value.players.find(p => p.instanceId === id) : stats.value
-  if (!m) return ''
+  const rows = id ? ranking.value.filter(p => p.instanceId === id)
+    : party.value ? ranking.value : [stats.value]
+  if (!rows.length) return ''
   const t1 = t.value
-  const pets = (stats.value.companions ?? []).filter(p => !id || p.instanceId === id)
+  const pets = (stats.value.companions ?? []).filter(p =>
+    (!id || p.ownerInstanceId === id) && (!party.value || p.party && p.ownerInstanceId))
   const skillHits = props.data.points.filter(p => p.kind === 'hit' && p.skillId != null &&
-    (!id || p.playerInstanceId === id)).length
-  const parts = [t1.hit + ' ' + m.hits, t1.noSkill + ' ' + Math.max(0,m.hits - skillHits)]
-  if (!id && stats.value.unattributed?.hits) parts.push(t1.noPlayer + ' ' + stats.value.unattributed.hits)
-  if (pets.length) parts.push(t1.petShare + ' ' + pets.reduce((n,p) => n + BigInt(p.damage ?? 0),0n).toLocaleString())
-  if (m.shieldAbsorbed != null) parts.push(t1.shield + ' ' + BigInt(m.shieldAbsorbed).toLocaleString())
-  if (m.estimatedDamage != null) parts.push(t1.includedEstimate + ' ' + BigInt(m.estimatedDamage).toLocaleString())
+    (!party.value || p.partyMember) && (!id || p.playerInstanceId === id)).length
+  const hits = rows.reduce((sum, r) => sum + r.hits, 0)
+  const parts = [t1.hit + ' ' + hits, t1.noSkill + ' ' + Math.max(0,hits - skillHits)]
+  if (!id && !party.value && stats.value.unattributed?.hits)
+    parts.push(t1.noPlayer + ' ' + stats.value.unattributed.hits)
+  if (pets.length) {
+    const damage = pets.reduce((n,p) => n + BigInt((party.value ? p.party?.damage : p.damage) ?? 0), 0n)
+    parts.push(t1.petShare + ' ' + damage.toLocaleString())
+  }
+  for (const [key, label] of [['shieldAbsorbed', t1.shield], ['estimatedDamage', t1.includedEstimate]] as const) {
+    if (rows.some(r => r[key] != null))
+      parts.push(label + ' ' + rows.reduce((n,r) => n + BigInt(r[key] ?? 0), 0n).toLocaleString())
+  }
   return parts.join(' · ')
 })
 const encounterKey = computed(() => {
@@ -146,7 +155,7 @@ const columns = computed(() => {
                 @select="store.select" @latest="store.latest" />
       <span v-if="!series.length" class="empty">{{ personal && !data.localInstanceId ? t.noSelf : '—' }}</span>
     </section>
-    <DamageTable v-if="!personal" :rows="ranking" :analysis="analysis" :party="party" :total="party ? ranking.reduce((sum,r) => sum + BigInt(r.damage ?? 0), 0n).toString() : stats.damage"
+    <DamageTable v-if="!personal" :rows="ranking" :companions="stats.companions" :encounter-key="encounterKey" :analysis="analysis" :party="party" :total="party ? ranking.reduce((sum,r) => sum + BigInt(r.damage ?? 0), 0n).toString() : stats.damage"
                  :highlight="hover" :filter="filter" @hover="hover = $event" @filter="filter = $event"/>
     <CastTable v-if="analysis" :data="data" :filter="filter" :total="total" :skills="skills"
                @reset="filter = null" @inspect="$emit('inspect', $event)"/>

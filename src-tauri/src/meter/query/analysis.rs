@@ -273,7 +273,10 @@ impl Evidence {
             actor.filter(|&id| actors.player(id))
         };
         self.players.push(player.and_then(NonZeroU64::new));
-        self.members.push(player.and_then(|id| actors.member(id)));
+        self.members.push(match body {
+            Some(Body::Hit(h)) => actors.hit_member(h),
+            _ => player.and_then(|id| actors.member(id)),
+        });
         self.locals.push(local);
     }
 

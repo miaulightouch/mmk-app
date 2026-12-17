@@ -28,6 +28,35 @@ async function open() {
   return { view, snapshot, store }
 }
 
+it('lists unknown owners separately, expands each companion and uses only its party hits', async () => {
+  const { view, snapshot, store } = await open()
+  const stats = snapshot.stats!
+  const base = stats.players[0]!
+  stats.ranking = [base]
+  stats.companions = [
+    { ...base, instanceId: '7', damage: '12', ownerInstanceId: '1', party: { ...base, damage: '9' } },
+    { ...base, instanceId: '8', damage: '4', ownerInstanceId: '1', party: null },
+    { ...base, instanceId: '9', damage: '5', ownerInstanceId: null, party: null },
+  ]
+  snapshot.version = '2'
+  snapshot.latestEncounter = { ...snapshot.latestEncounter!, version: '2' }
+  await store.refresh()
+  const children = '.ranking [data-companion]'
+  const button = '.ranking [data-player="1"] .pet-toggle'
+  expect(view.findAll(children)).toHaveLength(1)
+  expect(view.get(children).text()).toContain('主人未知')
+  await view.get(button).trigger('click')
+  expect(view.findAll(children)).toHaveLength(3)
+  expect(view.get('[data-companion="7"]').text()).toContain('傷害 12')
+  expect(view.get('[data-player="1"]').attributes('data-damage')).toBe('60')
+  await view.get('[data-testid="party-only"]').trigger('click')
+  expect(view.findAll(children)).toHaveLength(1)
+  expect(view.get(children).text()).toContain('傷害 9')
+  expect(view.get('.attribution').text()).toContain('含同伴傷害 9')
+  await view.get(button).trigger('click')
+  expect(view.findAll(children)).toHaveLength(0)
+})
+
 const firstButton = '.skills [data-player="1"] button'
 const secondButton = '.skills [data-player="2"] button'
 const detail = '.skills .skill-detail'

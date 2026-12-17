@@ -52,6 +52,17 @@ pub struct PlayerStats {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CompanionStats {
+    #[serde(with = "decimal")]
+    pub instance_id: u64,
+    pub owner_instance_id: Option<String>,
+    #[serde(flatten)]
+    pub metrics: Metrics,
+    pub party: Option<Metrics>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SkillStats {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skill_name: Option<String>,
@@ -68,7 +79,7 @@ pub struct Stats {
     #[serde(flatten)]
     pub total: Metrics,
     pub unattributed: Metrics,
-    pub companions: Vec<PlayerStats>,
+    pub companions: Vec<CompanionStats>,
     pub players: Vec<PlayerStats>,
     pub skills: Vec<SkillStats>,
     pub ranking: Option<Vec<PlayerStats>>,
@@ -85,10 +96,15 @@ impl Stats {
         for player in self
             .players
             .iter_mut()
-            .chain(self.companions.iter_mut())
             .chain(self.ranking.iter_mut().flatten())
         {
             update(&mut player.metrics);
+        }
+        for companion in &mut self.companions {
+            update(&mut companion.metrics);
+            if let Some(party) = &mut companion.party {
+                update(party);
+            }
         }
         for skill in &mut self.skills {
             update(&mut skill.metrics);
@@ -206,7 +222,7 @@ pub(super) struct Accumulator {
     names: BTreeMap<u64, String>,
     total: Counts,
     unattributed: Counts,
-    companions: BTreeMap<u64, Counts>,
+    companions: BTreeMap<(u64, Option<u64>), (Counts, Option<Counts>)>,
     players: BTreeMap<u64, Counts>,
     party: Option<BTreeMap<u64, Counts>>,
     skills: BTreeMap<(u64, u64), Counts>,
@@ -275,16 +291,22 @@ impl Accumulator {
         match body {
             Some(Body::Hit(hit)) => {
                 let actor = hit.attacker_instance_id.and_then(|id| context.credit(id));
-                if let Some(owner) = actor
-                    && Some(owner) != hit.attacker_instance_id
+                let party_member = actor.and_then(|id| {
+                    party
+                        .map(|ids| ids.contains(&id))
+                        .or_else(|| context.hit_member(hit))
+                });
+                if let Some(id) = hit.attacker_instance_id
+                    && context.owners.contains_key(&id)
                     && let Some(damage) = super::hits::counted_damage(hit)
                 {
-                    self.companions
-                        .entry(owner)
-                        .or_default()
-                        .record(damage, hit, hit.into());
+                    let (all, team) = self.companions.entry((id, actor)).or_default();
+                    all.record(damage, hit, hit.into());
+                    if party_member == Some(true) {
+                        team.get_or_insert_default().record(damage, hit, hit.into());
+                    }
                 }
-                self.hit(hit, actor, actor.and_then(member), hit.into());
+                self.hit(hit, actor, party_member, hit.into());
             }
             Some(Body::SkillCast(c)) => {
                 self.total.casts += 1;
@@ -343,7 +365,16 @@ impl Accumulator {
         Stats {
             total: self.total.metrics(total, duration),
             unattributed: self.unattributed.metrics(total, duration),
-            companions: by_player(self.companions, total),
+            companions: self
+                .companions
+                .into_iter()
+                .map(|((instance_id, owner), (all, team))| CompanionStats {
+                    instance_id,
+                    owner_instance_id: owner.map(|v| v.to_string()),
+                    metrics: all.metrics(total, duration),
+                    party: team.map(|t| t.metrics(total, duration)),
+                })
+                .collect(),
             players: by_player(self.players, total),
             skills,
             ranking: self.party.map(|counts| {
@@ -360,9 +391,80 @@ struct Roster {
     members: HashSet<String>,
 }
 
+// A later confirmation may update only the exact unresolved appearance.
+// Index by row location, never by a reusable object or character name.
+#[derive(Clone)]
+pub(super) struct Confirmation {
+    owner: u64,
+    character: Option<String>,
+}
+
+pub(super) fn confirmations(
+    rows: impl Iterator<Item = (u64, Option<Body>)>,
+) -> BTreeMap<u64, Confirmation> {
+    let mut players = BTreeMap::new();
+    let mut pending: BTreeMap<u64, (Vec<u64>, EntityKind)> = BTreeMap::new();
+    let mut resolved = BTreeMap::new();
+    for (loc, body) in rows {
+        match body {
+            Some(Body::Zone(_)) => {
+                players.clear();
+                pending.clear();
+            }
+            Some(Body::Entity(e)) if e.instance_id != 0 => {
+                let id = e.instance_id;
+                let before = pending.remove(&id);
+                players.remove(&id);
+                if e.action() != EntityAction::Upsert {
+                    continue;
+                }
+                match e.kind() {
+                    EntityKind::Player => {
+                        players.insert(id, e.character_id.filter(|k| !k.is_empty()));
+                    }
+                    kind @ (EntityKind::Pet | EntityKind::Companion) => {
+                        if let Some(owner) = e.owner_instance_id {
+                            if let Some((appearances, prior)) = before
+                                && prior == kind
+                                && let Some(character) = players.get(&owner)
+                            {
+                                for initial in appearances {
+                                    resolved.insert(
+                                        initial,
+                                        Confirmation {
+                                            owner,
+                                            character: character.clone(),
+                                        },
+                                    );
+                                }
+                            }
+                        } else {
+                            let mut appearances = before
+                                .filter(|(_, prior)| *prior == kind)
+                                .map(|(rows, _)| rows)
+                                .unwrap_or_default();
+                            appearances.push(loc);
+                            pending.insert(id, (appearances, kind));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    resolved
+}
+
+enum Ownership {
+    Unknown,
+    Known(u64),
+    Later(Confirmation),
+}
+
 #[derive(Default)]
 pub(crate) struct Context {
-    owners: BTreeMap<u64, u64>,
+    owners: BTreeMap<u64, Ownership>,
     players: BTreeMap<u64, Option<String>>,
     appearances: BTreeMap<String, usize>,
     pub(super) local: HashSet<u64>,
@@ -379,10 +481,28 @@ impl Context {
         if self.player(id) {
             return Some(id);
         }
-        self.owners
-            .get(&id)
-            .copied()
-            .filter(|owner| self.player(*owner))
+        match self.owners.get(&id)? {
+            Ownership::Later(c) => Some(c.owner),
+            Ownership::Known(owner) if self.player(*owner) => Some(*owner),
+            _ => None,
+        }
+    }
+
+    pub(super) fn hit_member(&self, hit: &Hit) -> Option<bool> {
+        let id = hit.attacker_instance_id?;
+        let owner = self.credit(id)?;
+        if self.player(owner) {
+            return self.member(owner);
+        }
+        let Ownership::Later(c) = self.owners.get(&id)? else {
+            return None;
+        };
+        let key = c.character.as_ref()?;
+        let roster = self.roster.as_ref()?;
+        if self.appearances.contains_key(key) || roster.local != self.local_character()? {
+            return None;
+        }
+        Some(roster.members.contains(key))
     }
 
     fn character(&self, id: u64) -> Option<&str> {
@@ -443,6 +563,15 @@ impl Context {
     }
 
     pub(crate) fn update(&mut self, body: &Option<Body>, scoped: bool) {
+        self.update_confirmed(body, scoped, None);
+    }
+
+    pub(super) fn update_confirmed(
+        &mut self,
+        body: &Option<Body>,
+        scoped: bool,
+        confirmation: Option<&Confirmation>,
+    ) {
         if !scoped {
             // A real query never links membership across an unknown or
             // conflicting region. Player activity remains independently usable.
@@ -460,8 +589,12 @@ impl Context {
                 self.owners.remove(&id);
                 if e.action() == EntityAction::Upsert
                     && matches!(e.kind(), EntityKind::Pet | EntityKind::Companion)
-                    && let Some(owner) = e.owner_instance_id.filter(|&v| v != id && v != 0)
                 {
+                    let owner = match (e.owner_instance_id, confirmation) {
+                        (Some(v), _) if v != id && v != 0 => Ownership::Known(v),
+                        (None, Some(c)) => Ownership::Later(c.clone()),
+                        _ => Ownership::Unknown,
+                    };
                     self.owners.insert(id, owner);
                 }
                 let was_local = self.local.remove(&id);
@@ -501,8 +634,13 @@ impl Context {
 pub fn summarize(rows: &[Row], party: Option<&[u64]>, duration_ns: Option<u64>) -> Stats {
     let mut stats = Accumulator::default();
     let mut context = Context::default();
-    for row in rows {
-        context.update(&row.body, false);
+    let late = confirmations(
+        rows.iter()
+            .enumerate()
+            .map(|(i, row)| (i as u64, row.body.clone())),
+    );
+    for (i, row) in rows.iter().enumerate() {
+        context.update_confirmed(&row.body, false, late.get(&(i as u64)));
         stats.observe(&row.body, &context, party);
     }
     stats.finish(duration_ns)

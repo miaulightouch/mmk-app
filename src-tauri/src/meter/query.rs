@@ -563,6 +563,7 @@ struct Index {
     ordered: Vec<Entry>,
     replacements: BTreeMap<u64, u64>,
     rosters: Vec<Entry>,
+    confirmations: BTreeMap<u64, super::stats::Confirmation>,
     synthetic: bool,
     selections: [Option<Selection>; 2],
     overview: Option<Overview>,
@@ -577,11 +578,18 @@ impl Index {
         let mut ordered = Vec::new();
         let mut replacements = BTreeMap::new();
         let mut rosters = Vec::new();
+        let mut lifecycle = Vec::new();
+        let mut has_owner = false;
         for (loc, f) in session.located() {
             match f.body {
                 Some(Body::PartyRoster(_)) => rosters.push((f.ts_ns, loc)),
                 Some(Body::Hit(hit)) => hits.index(session.key, f.ts_ns, loc, &hit),
                 body => {
+                    if matches!(body, Some(Body::Zone(_) | Body::Entity(_))) {
+                        lifecycle.push((f.ts_ns, loc));
+                        has_owner |=
+                            matches!(&body,Some(Body::Entity(e)) if e.owner_instance_id.is_some());
+                    }
                     synthetic |= matches!(body, Some(Body::Synthetic(_)));
                     ordered.push((f.ts_ns, loc));
                 }
@@ -593,6 +601,20 @@ impl Index {
                 replacements.insert(origin.1, current);
             }
         }
+        let confirmations = if has_owner {
+            lifecycle.sort_unstable();
+            super::stats::confirmations(lifecycle.into_iter().map(|(_, loc)| {
+                let f = session.fact_at(loc);
+                let body = if f.region == session.region {
+                    f.body
+                } else {
+                    Some(Body::Zone(Default::default()))
+                };
+                (loc, body)
+            }))
+        } else {
+            BTreeMap::new()
+        };
         rosters.sort_unstable();
         ordered.sort_unstable(); // The locator strictly orders ties.
         Self {
@@ -601,6 +623,7 @@ impl Index {
             ordered,
             replacements,
             rosters,
+            confirmations,
             synthetic,
             selections: [None, None],
             overview: None,
@@ -771,7 +794,7 @@ impl Selection {
                 let r = s.fact_at(location);
                 actors.update(&r.body, scoped(r.region));
             }
-            actors.update(&body, scoped(fact.region));
+            actors.update_confirmed(&body, scoped(fact.region), index.confirmations.get(&loc));
             let local = &actors.local;
             if i < bounds.start {
                 // Retain the context at a leading gap, even when no row
@@ -1312,12 +1335,19 @@ struct DamageRow {
 
 impl CombatReader {
     pub fn desktop_live(&self) -> bool {
-        self.meter.lock().is_ok_and(|m| m.formal && !m.recording
-            && m.current().and_then(|key| m.session(key)).is_some_and(|s| !s.ended))
+        self.meter.lock().is_ok_and(|m| {
+            m.formal
+                && !m.recording
+                && m.current()
+                    .and_then(|key| m.session(key))
+                    .is_some_and(|s| !s.ended)
+        })
     }
 
     pub fn live_matches(&self, snapshot: &Damage) -> Result<bool, ReadError> {
-        if !self.desktop_live() { return Ok(false); }
+        if !self.desktop_live() {
+            return Ok(false);
+        }
         Ok(self.current()?.is_some_and(|now| {
             !now.ended
                 && now.target == snapshot.source.target
@@ -1328,7 +1358,9 @@ impl CombatReader {
     /// Never accept a target or range from the renderer. The two small reads
     /// share the live index, and neither decoding nor serialization holds ingest.
     pub fn live_damage(&self) -> Result<Option<Damage>, ReadError> {
-        if !self.desktop_live() { return Ok(None); }
+        if !self.desktop_live() {
+            return Ok(None);
+        }
         let Some(live) = self.current()?.filter(|s| !s.ended) else {
             return Ok(None);
         };
@@ -3899,6 +3931,130 @@ mod tests {
         roster(v1::party_roster::Change::Snapshot(v1::PartySnapshot {
             character_ids: vec!["excluded-1".into(), "excluded-2".into()],
         }))
+    }
+
+    #[test]
+    fn owner_and_revision_count_once_for_the_team() {
+        let (reader, q) = setup();
+        let pet = |owner| {
+            Body::Entity(v1::Entity {
+                instance_id: 3,
+                kind: EntityKind::Companion as i32,
+                action: EntityAction::Upsert as i32,
+                owner_instance_id: owner,
+                ..Default::default()
+            })
+        };
+        append(
+            &reader,
+            vec![
+                (
+                    T - 5,
+                    Body::Zone(v1::Zone {
+                        zone_generation: 7,
+                        ..Default::default()
+                    }),
+                ),
+                (T - 4, player(1)),
+                (T - 3, snapshot()),
+                (T - 2, pet(None)),
+                (T, hit(1, 1, 3, Some(1))),
+                (T + 1, player(2)),
+                (T + 1, pet(Some(2))),
+                (T + 2, hit(2, 1, 2, Some(100))),
+                (T + 3, hit(1, 2, 3, Some(20))),
+                (T + 4, hit(1, 2, 3, Some(20))),
+            ],
+        );
+        let s = reader.query(q).unwrap().stats.unwrap();
+        assert_eq!(s.total.damage, Some(120));
+        assert_eq!(s.players[0].metrics.damage, Some(120));
+        assert_eq!(s.companions[0].metrics.damage, Some(20));
+        assert_eq!(s.companions[0].party.as_ref().unwrap().damage, Some(20));
+        assert_eq!(s.ranking.unwrap()[0].metrics.damage, Some(120));
+    }
+
+    #[test]
+    fn late_owner_revises_the_original_selection_once() {
+        let (reader, mut q) = setup();
+        let pet = |id, owner| {
+            Body::Entity(v1::Entity {
+                instance_id: id,
+                kind: EntityKind::Pet as i32,
+                action: EntityAction::Upsert as i32,
+                owner_instance_id: owner,
+                ..Default::default()
+            })
+        };
+        append(
+            &reader,
+            vec![
+                (
+                    T - 5,
+                    Body::Zone(v1::Zone {
+                        zone_generation: 7,
+                        ..Default::default()
+                    }),
+                ),
+                (T - 4, player(1)),
+                (T - 3, snapshot()),
+                (T - 2, pet(3, None)),
+                (T - 1, pet(4, None)),
+                (T, hit(1, 1, 3, Some(10))),
+                (T, hit(1, 1, 3, Some(10))),
+                (T + 1, hit(2, 1, 4, Some(5))),
+                (T + 1, pet(3, None)),
+            ],
+        );
+        q.limit = Some(50);
+        let original = reader.query(q.clone()).unwrap().stats.unwrap();
+        assert!(original.players.is_empty());
+        assert_eq!(original.unattributed.hits, 2);
+        assert_eq!(original.companions.len(), 2);
+        append(
+            &reader,
+            vec![
+                (
+                    T + 2,
+                    roster(v1::party_roster::Change::Removed("excluded-2".into())),
+                ),
+                (T + 3, player(2)),
+                (T + 3, pet(3, Some(2))),
+                (T + 4, hit(1, 2, 3, Some(20))),
+                (T + 5, hit(3, 1, 2, Some(100))),
+            ],
+        );
+        let battle = reader.query(single_encounter(&reader, &q, 0)).unwrap();
+        let stats = battle.stats.unwrap();
+        assert_eq!(stats.total.damage, Some(125));
+        assert_eq!(stats.players[0].metrics.damage, Some(120));
+        assert_eq!(stats.unattributed.damage, Some(5));
+        assert_eq!(stats.ranking.unwrap()[0].metrics.damage, Some(20));
+        let points = serde_json::to_value(battle.analysis.unwrap()).unwrap();
+        assert_eq!(points["points"][0]["playerInstanceId"], "2");
+        assert_eq!(points["points"][0]["partyMember"], true);
+        q.range = Some(TimeRange {
+            start_ns: T,
+            end_ns: i128::from(T) + 1,
+        });
+        let window = reader.query(q.clone()).unwrap().stats.unwrap();
+        assert_eq!(window.players[0].metrics.damage, Some(20));
+        assert_eq!(window.skills[0].instance_id, 2);
+        assert_eq!(window.companions.len(), 1);
+        assert_eq!(window.companions[0].instance_id, 3);
+        append(
+            &reader,
+            vec![
+                (T + 6, Body::Zone(Default::default())),
+                (T + 7, player(2)),
+                (T + 8, pet(4, Some(2))),
+            ],
+        );
+        q.range = None;
+        assert_eq!(
+            reader.query(q).unwrap().stats.unwrap().unattributed.damage,
+            Some(5)
+        );
     }
 
     #[test]

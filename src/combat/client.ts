@@ -172,8 +172,13 @@ export interface PlayerStats extends Metrics {
   jobIcon?: string
 }
 
+export interface CompanionStats extends PlayerStats {
+  ownerInstanceId: string | null
+  party: Metrics | null
+}
+
 export interface Stats extends Metrics {
-  companions?: PlayerStats[]
+  companions?: CompanionStats[]
   unattributed: Metrics
   players: PlayerStats[]
   skills: (PlayerStats & { skillId: string; skillName?: string; skillIcon?: string; slot?: number })[]

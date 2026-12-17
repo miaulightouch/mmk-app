@@ -554,7 +554,9 @@ impl Meter {
                 };
                 let self_observed = self.observed;
                 let budget = self.budget;
-                let Some(s) = self.active(key) else { return true };
+                let Some(s) = self.active(key) else {
+                    return true;
+                };
                 let mut changed = false;
                 for fact in &batch.facts {
                     if fact.source_generation != key.source {
@@ -569,7 +571,9 @@ impl Meter {
                     } else {
                         fact
                     };
-                    if matches!(fact.body, Some(v1::fact::Body::Inventory(_))) { continue; }
+                    if matches!(fact.body, Some(v1::fact::Body::Inventory(_))) {
+                        continue;
+                    }
                     s.identity.observe(fact);
                     s.has_hit |= matches!(fact.body, Some(v1::fact::Body::Hit(_)));
                     if let Some(v1::fact::Body::CharacterPosition(position)) = &fact.body {
@@ -1083,13 +1087,9 @@ mod tests {
     }
 }
 
-#[test]
-#[ignore = "requires paired core, snapshot and frozen JP sample"]
-fn paired_replay() {
-    use std::{
-        process::{Command, Stdio},
-        sync::Mutex,
-    };
+#[cfg(test)]
+fn replay_meter(region: i32) -> Meter {
+    use std::process::{Command, Stdio};
     use v1::{configure, envelope, event, request};
     let mut child = Command::new(std::env::var_os("MMK_TEST_CORE").unwrap())
         .arg("serve")
@@ -1106,7 +1106,7 @@ fn paired_replay() {
             pace: 1,
         })),
         client: Some(v1::Client {
-            region: 2,
+            region,
             root: std::env::var("MMK_TEST_ROOT").unwrap(),
         }),
         support: vec![],
@@ -1146,6 +1146,89 @@ fn paired_replay() {
     drop(input);
     drop(output);
     child.wait().unwrap();
+    m
+}
+
+#[test]
+#[ignore = "requires paired core, snapshot and frozen sample"]
+fn companion_replay() {
+    use std::collections::HashSet;
+    use v1::fact::Body;
+    let region = if std::env::var("MMK_TEST_REGION").as_deref() == Ok("TW") {
+        v1::Region::Tw
+    } else {
+        v1::Region::Jp
+    };
+    let meter = replay_meter(region.into());
+    let key = meter.current().unwrap();
+    let mut seen = HashSet::new();
+    let mut owned = HashSet::new();
+    let mut late = HashSet::new();
+    let mut before = HashSet::new();
+    let mut pet_events = HashSet::new();
+    let session = meter.session(key).unwrap();
+    assert!(session.scope().is_none() && !session.incomplete);
+    for (_, row) in session.located() {
+        match row.body {
+            Some(Body::Entity(e))
+                if matches!(e.kind(), v1::EntityKind::Pet | v1::EntityKind::Companion)
+                    && e.action() == v1::EntityAction::Upsert =>
+            {
+                let first = seen.insert(e.instance_id);
+                if e.owner_instance_id.is_some() && owned.insert(e.instance_id) && !first {
+                    late.insert(e.instance_id);
+                }
+            }
+            Some(Body::Hit(h)) if h.attacker_instance_id.is_some_and(|id| seen.contains(&id)) => {
+                let id = h.attacker_instance_id.unwrap();
+                pet_events.insert(h.hit_id);
+                if !owned.contains(&id) {
+                    before.insert((id, h.hit_id));
+                }
+            }
+            _ => {}
+        }
+    }
+    let reader = query::CombatReader::new(Arc::new(std::sync::Mutex::new(meter)));
+    let page = reader
+        .query(query::Query {
+            target: query::ReadTarget::Session(key),
+            playback: Default::default(),
+            through_playhead: false,
+            encounter: None,
+            range: None,
+            version: None,
+            cursor: None,
+            limit: Some(1),
+            newest_first: false,
+        })
+        .unwrap();
+    let s = page.stats.unwrap();
+    let pet_hits = s.companions.iter().map(|p| p.metrics.hits).sum::<u32>();
+    let corrected = before.iter().filter(|(id, _)| late.contains(id)).count();
+    eprintln!(
+        "companions {} owned {} late {} corrected {} pet_hits {} hits {} unattributed {}",
+        seen.len(),
+        owned.len(),
+        late.len(),
+        corrected,
+        pet_hits,
+        s.total.hits,
+        s.unattributed.hits
+    );
+    assert_eq!(
+        s.total.hits,
+        s.players.iter().map(|p| p.metrics.hits).sum::<u32>() + s.unattributed.hits
+    );
+    assert!(!seen.is_empty());
+    assert_eq!(pet_hits as usize, pet_events.len());
+}
+
+#[test]
+#[ignore = "requires paired core, snapshot and frozen JP sample"]
+fn paired_replay() {
+    use std::sync::Mutex;
+    let m = replay_meter(v1::Region::Jp.into());
     let key = m.current().unwrap();
     assert!(m.session(key).unwrap().scope().is_none());
     let samples = m
