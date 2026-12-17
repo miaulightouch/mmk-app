@@ -43,7 +43,7 @@ tauri = { version = "2.13.1", features = ["tray-icon"] }
 tauri-plugin-log = "2"
 mmk-proto = { path = "../proto" }
 prost = "0.14.6"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_UI_Controls_Dialogs", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_Graphics_Gdi", "Win32_Globalization", "UI_Notifications", "Data_Xml_Dom"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_UI_Controls_Dialogs", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_Diagnostics_ToolHelp", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_Graphics_Gdi", "Win32_Globalization", "UI_Notifications", "Data_Xml_Dom"] }
 tempfile = "3"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 getrandom = "0.4"

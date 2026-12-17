@@ -3,9 +3,12 @@ import DiagnosticsView from '../views/DiagnosticsView.vue'
 import SettingsView from '../views/SettingsView.vue'
 import HomeView from '../views/HomeView.vue'
 
+import { remote } from '../remote'
+
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
+    ...remote ? [] : [{ path: '/voice', name: 'voice', component: () => import('../views/VoiceView.vue') }],
     { path: '/settings', name: 'settings', component: SettingsView },
     { path: '/character', name: 'character', component: () => import('../views/CharacterView.vue') },
     { path: '/content', name: 'content', component: () => import('../views/ContentView.vue') },

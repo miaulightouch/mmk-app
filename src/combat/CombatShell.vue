@@ -17,6 +17,7 @@ const links = [
   ['settings', '/settings', 'M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6M9 15v6'],
   ['live', '/', 'M2 12h5l3-9 4 18 3-9h5'],
   ['analysis', '/analysis', 'M4 20V9h3v11zM11 20V4h3v16zM18 20v-7h3v7z'],
+  ['voice', '/voice', 'M8 17V6l12-3v11M8 17a3 3 0 1 1-3-3h3m12 0a3 3 0 1 1-3-3h3'],
   ['diagnostics', '/diagnostics', 'M2 4h20v16H2zM6 9l3 3-3 3m6 0h5'],
 ] as const
 </script>
@@ -45,7 +46,7 @@ const links = [
     </header>
     <button v-if="open" class="veil" :aria-label="text.sidebar" @click="open = false"/>
     <nav id="sidebar" class="bg-stone-900">
-      <RouterLink v-for="[label, to, path] in links.filter(([name]) => !remote || (name !== 'diagnostics' && (name !== 'settings'|| admin)))"
+      <RouterLink v-for="[label, to, path] in links.filter(([name]) => !remote || (name !== 'voice' && name !== 'diagnostics' && (name !== 'settings'|| admin)))"
                  :key="label" :to="to" :title="text[label]" :aria-label="text[label]"
                  exact-active-class="active" @click="open = false">
         <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
