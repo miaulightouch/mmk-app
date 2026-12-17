@@ -59,7 +59,9 @@ export async function queryContent(
   if (reply.region !== region || reply.sourceGeneration !== source) throw new Error('stale content reply')
 
   if (reply.body.case === 'page' && reply.body.value.items.some(row =>
-    !['abyssSchedule','raidSchedule','craftingRecipe','processingRecipe','shopProduct'].includes(row.body?.case ?? '')
+    row.body.case === 'dailyMission'
+      ? !row.body.value.key || !row.body.value.title || !row.body.value.objective || !row.body.value.goal
+      : !['abyssSchedule','raidSchedule','craftingRecipe','processingRecipe','shopProduct'].includes(row.body?.case ?? '')
   )) throw new ContentQueryError(ErrorCode.UNSUPPORTED)
   if (reply.status === ContentStatus.UNSPECIFIED || ContentStatus[reply.status] === undefined) {
     throw new Error('unknown content status')

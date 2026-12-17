@@ -1,12 +1,16 @@
 import { create } from '@bufbuild/protobuf'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import { defaults } from '../../settings/client'
 import { useSettingsStore } from '../../stores/settings'
-import { it, expect, beforeEach } from 'vitest'
+import { it, expect, beforeEach, vi, afterEach } from 'vitest'
 import ProgressView from '../ProgressView.vue'
-import { PersonalProgressSchema } from '../../proto/gen/mmk_pb'
+import { useCoreStore } from '../../stores/core'
+import * as content from '../../core/content'
+import { ContentReplySchema, ContentStatus, FactSchema, Region, PersonalProgressSchema } from '../../proto/gen/mmk_pb'
+
+afterEach(() => vi.restoreAllMocks())
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -52,4 +56,44 @@ it('anchors replay estimates to source time',async()=>{
    }))
  }
  wrapper.unmount()
+})
+
+it('shows mission names, current and goal, and excludes only verified members-only rows', async () => {
+  const core = useCoreStore()
+  core.combatFacts.acceptProcess(1n)
+  core.combatFacts.acceptSourceStarted(1n, 1n)
+  core.character.apply(create(FactSchema, {
+    region: Region.TW, sourceGeneration: 1n, body: { case: 'zone', value: { zoneGeneration: 1n } },
+  }))
+  const progress = create(PersonalProgressSchema, {
+    daily: [{ key: -1n, count: 2n }, { key: 22n, count: 0n }],
+    weekly: [{ key: 31n, count: 8n, claimed: true }],
+  })
+  const mission = (key: string, title: string, objective: string, goal: number, membersOnly: boolean) =>
+    ({ body: { case: 'dailyMission' as const, value: { key, title, objective, goal, membersOnly } } })
+  vi.spyOn(content, 'queryContent').mockResolvedValueOnce(create(ContentReplySchema, {
+    status: ContentStatus.OK, body: { case: 'page', value: { items: [
+      mission('4294967295', '討伐', '擊退魔物', 3, true), mission('31', '採集', '採集木材', 7, false),
+    ] } },
+  })).mockResolvedValue(create(ContentReplySchema, { status: ContentStatus.UNREADABLE }))
+  const view = mount(ProgressView, { props: { progress } })
+  await flushPromises()
+  expect(view.get('tbody').text()).toContain('討伐')
+  expect(view.get('tbody').text()).toContain('擊退魔物')
+  expect(view.get('tbody').text()).toContain('2 / 3')
+  expect(view.get('tbody').text()).toContain('會員限定')
+  await view.get('input[type=search]').setValue('魔物')
+  expect(view.findAll('tbody tr')).toHaveLength(1)
+  await view.get('input[type=search]').setValue('')
+  await view.findAll('label').find(x => x.text().includes('排除會員限定'))!.get('input').setValue(true)
+  expect(view.findAll('tbody tr')).toHaveLength(1)
+  expect(view.get('tbody').text()).toContain('22')
+  await view.findAll('button').find(x => x.text().includes('每週'))!.trigger('click')
+  expect(view.get('tbody').text()).toContain('採集')
+  expect(view.get('tbody').text()).toContain('8 / 7')
+  core.combatFacts.acceptSourceStarted(1n, 2n)
+  await flushPromises()
+  expect(view.get('tbody').text()).not.toContain('採集')
+  expect(view.get('tbody').text()).toContain('31')
+  view.unmount()
 })

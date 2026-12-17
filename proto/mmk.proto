@@ -466,7 +466,13 @@ message ContentEntry {
     FixedLocation fixed_location = 9;
   }
 }
-message DailyMission {}
+message DailyMission {
+  string key = 1;
+  string title = 2;
+  string objective = 3;
+  uint32 goal = 4;
+  bool members_only = 5;
+}
 message PartTimeJob {}
 // Static intervals are [start, end) in UTC. The offset is the source offset.
 // Rows may overlap. Group order and repetitions are significant.
