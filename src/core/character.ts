@@ -29,7 +29,8 @@ export class CharacterOverview {
   zoneId?: bigint
   partySize?: number
 
-  private readonly players = new Map<bigint, string>()
+  private readonly players = new Map<bigint, { id: string, generation?: bigint }>()
+  private latestZone?: bigint
   private readonly seen = new Map<bigint, Observation>()
   members: (Observation | undefined)[] = []
   pins: Observation[] = []
@@ -66,7 +67,7 @@ export class CharacterOverview {
   private refreshMembers() {
     const byPlayer = new Map<string, Observation>()
     for (const [instance, point] of this.seen) {
-      const id = this.players.get(instance)
+      const id = this.players.get(instance)?.id
       if (id) byPlayer.set(id, point)
     }
     this.members = [...(this.roster ?? [])].filter(id => id !== this.characterId).map(id => byPlayer.get(id))
@@ -92,6 +93,7 @@ export class CharacterOverview {
     this.region = undefined
     this.snapshot = undefined
     this.players.clear()
+    this.latestZone = undefined
     this.places.clear()
     this.zones.clear()
     this.clearPlayer()
@@ -152,6 +154,7 @@ export class CharacterOverview {
       case 'zone': {
         const { zoneGeneration, zoneId } = body.value
         if (zoneGeneration === 0n) return
+        this.latestZone = zoneGeneration
         this.zones.set(zoneGeneration, zoneId)
         if (this.zones.size > MAX_ZONES) {
           const oldest = this.zones.keys().next().value
@@ -167,12 +170,13 @@ export class CharacterOverview {
           this.players.delete(instanceId)
           if (this.seen.delete(instanceId)) this.refreshMembers()
           if (action === EntityAction.UPSERT && kind === EntityKind.PLAYER && characterId) {
-            this.players.set(instanceId, characterId)
+            this.players.set(instanceId, { id: characterId, generation: this.latestZone })
           }
           return
         }
         if (this.instanceId !== instanceId || this.characterId !== characterId || this.account !== accountId) this.clearPlayer()
         if (this.snapshot?.characterId !== characterId) this.snapshot = undefined
+        this.players.delete(instanceId)
         this.instanceId = instanceId
         this.characterId = characterId
         this.power = body.value.appearancePower
@@ -184,7 +188,9 @@ export class CharacterOverview {
         const { instanceId, x, y, zoneGeneration } = body.value
         if (!Number.isFinite(x) || !Number.isFinite(y)) return
         if (instanceId !== this.instanceId) {
-          const id = this.players.get(instanceId)
+          const player = this.players.get(instanceId)
+          if (player && zoneGeneration) player.generation = zoneGeneration
+          const id = player?.id
           if (id && body.value.isTeammate && zoneGeneration && zoneGeneration === this.position?.zoneGeneration && this.roster?.has(id)) {
             this.seen.set(instanceId, { x, y, tsNs, zoneGeneration })
             this.refreshMembers()
@@ -192,6 +198,13 @@ export class CharacterOverview {
           return
         }
         if (this.position?.zoneGeneration !== zoneGeneration) {
+          // Appearance can precede the local entity. Its position supersedes
+          // the provisional zone when multiple connections interleave.
+          for (const [instance, player] of this.players) {
+            if (player.generation !== undefined && player.generation !== zoneGeneration)
+              this.players.delete(instance)
+            else player.generation = zoneGeneration
+          }
           this.clearRoster()
           this.pins = []
           this.zoneId = zoneGeneration ? this.zones.get(zoneGeneration) : undefined
@@ -230,7 +243,7 @@ export class CharacterOverview {
     }
     if (this.roster?.size && !this.roster.has(localCharacterId)) return this.clearRoster()
     for (const instance of this.seen.keys()) {
-      if (!this.roster?.has(this.players.get(instance) ?? '')) this.seen.delete(instance)
+      if (!this.roster?.has(this.players.get(instance)?.id ?? '')) this.seen.delete(instance)
     }
     this.refreshMembers()
     this.partySize = this.roster?.size

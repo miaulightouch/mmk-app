@@ -189,3 +189,19 @@ it('remembers observed gates and resources across area visits only within a sour
   visit(1n, 10n)
   expect(overview.sightings).toEqual([])
 })
+
+it('retires old players across 150 zones and keeps the arriving teammate', () => {
+  const { overview, send, position, party } = observe()
+  for (let generation = 1n; generation <= 150n; generation++) {
+    const instanceId = generation + 1n
+    send({ case: 'zone', value: { zoneGeneration: generation } })
+    send({ case: 'entity', value: { ...player, instanceId, characterId: 'friend' } })
+    position(generation, instanceId)
+    send({ case: 'entity', value: local })
+    position(generation)
+    party({ case: 'snapshot', value: { characterIds: ['self', 'friend'] } }, generation)
+    send({ case: 'characterPosition', value: { instanceId, zoneGeneration: generation, isTeammate: true, x: 3 } })
+    expect(overview.members[0]?.x).toBe(3)
+    expect(overview['players'].size).toBe(1)
+  }
+})
