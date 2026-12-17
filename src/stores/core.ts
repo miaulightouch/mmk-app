@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowReactive, shallowRef, watch } from 'vue'
 import * as client from '../core/client'
 import type { EventMeta, SupervisorState } from '../core/client'
+import { CharacterOverview } from '../core/character'
 import { CombatFacts } from '../core/combatFacts'
 import { FrameQueue, onEachFrame } from '../core/frames'
 import type { FactObservation, Level } from '../core/stress'
@@ -53,6 +54,7 @@ export const useCoreStore = defineStore('core', () => {
   const version = shallowRef<VersionStatus | null>(null)
   const diagnostics = shallowRef<Diagnostic[]>([])
   const factsReceived = ref(0)
+  const character = shallowReactive(new CharacterOverview())
   const combatFacts = shallowReactive(new CombatFacts())
   const captureEnded = ref(false)
   const sourceCommands = ref(0)
@@ -105,6 +107,7 @@ export const useCoreStore = defineStore('core', () => {
   }
 
   function resetSession() {
+    character.reset()
     previousPong = -1
     clearCommandError()
     version.value = null
@@ -208,6 +211,7 @@ export const useCoreStore = defineStore('core', () => {
         // Version and diagnostics are process reports. Both can arrive
         // before this marker and cannot be attributed to a recording.
         clearCommandError()
+        character.reset()
         captureEnded.value = false
         legacySyntheticActive = false
       }
@@ -225,6 +229,7 @@ export const useCoreStore = defineStore('core', () => {
           fresh.push(body.value)
           break
         case 'coreReset':
+          if (meta.sourceWatermark === combatFacts.sourceGeneration) character.invalidate()
           coreResets.value = body.value.count
           break
         case 'captureEnded': {
@@ -234,7 +239,11 @@ export const useCoreStore = defineStore('core', () => {
             ? meta.sourceWatermark === current && meta.legacyCaptureEnded
             : combatFacts.endSource(meta.processGeneration, sourceGeneration)
           if (ended) {
-            if (sourceGeneration === 0n) combatFacts.beginLegacySource()
+            if (sourceGeneration === 0n) {
+              combatFacts.beginLegacySource()
+              character.reset()
+            }
+            character.ended = true
             captureEnded.value = true
             legacySyntheticActive = false
           }
@@ -247,12 +256,16 @@ export const useCoreStore = defineStore('core', () => {
             if (fact.sourceGeneration === 0n && fact.body.case === 'synthetic') {
               if (meta.sourceWatermark !== combatFacts.sourceGeneration) continue
               if (!legacySyntheticActive) {
+                character.reset()
                 legacySyntheticActive = true
                 captureEnded.value = false
                 combatFacts.beginLegacySource()
               }
               seqs.push(fact.body.value.seq)
             } else {
+              if (combatFacts.acceptsSource(meta.processGeneration, fact.sourceGeneration)) {
+                character.apply(fact)
+              }
               combatFacts.applyCombatFact(meta.processGeneration, fact)
             }
           }
@@ -384,6 +397,14 @@ export const useCoreStore = defineStore('core', () => {
       const items = queue.drain()
       if (items.length > 0) applyAndAck(items)
     }
+
+    // Loss notifications arrive outside the frame queue. Drain older events
+    // first so they cannot restore a baseline after it was invalidated.
+    const invalidateCharacter = (process?: bigint) => {
+      flush()
+      if (process !== undefined && process !== combatFacts.processGeneration) return
+      character.invalidate()
+    }
     // A hidden window gets no animation frames, so events are applied from the
     // message path instead, once per microtask.
     let flushScheduled = false
@@ -418,15 +439,38 @@ export const useCoreStore = defineStore('core', () => {
       // Subscribe first: events sent before it are lost, but the state can be
       // read afterwards. A state event that lands meanwhile is newer than the read.
       await client.subscribe(
-        (event, meta) => enqueue({ event, meta, arrivedPerfMs: perfMs() }),
+        (event, meta) => {
+          if (stale()) {
+            client.ack(meta.bytes).catch(() => {})
+            return
+          }
+          enqueue({ event, meta, arrivedPerfMs: perfMs() })
+        },
         // Owed back to the credit gate even though nothing could be shown.
-        (bytes) => client.ack(bytes).catch(() => {}),
+        (bytes) => {
+          if (!stale()) invalidateCharacter()
+          client.ack(bytes).catch(() => {})
+        },
       )
       if (stale()) return
+      const updateState = (next: SupervisorState) => {
+        if (next.kind === 'Running' && BigInt(next.process_generation) >= combatFacts.processGeneration) {
+          const previous = state.value
+          const same = previous?.kind === 'Running' && previous.process_generation === next.process_generation
+          const before = same ? previous.status : null
+          if (next.app_dropped > (same ? previous.app_dropped : 0) ||
+              (next.status?.facts_dropped ?? 0) > (before?.facts_dropped ?? 0) ||
+              (next.status?.pending_dropped ?? 0) > (before?.pending_dropped ?? 0) ||
+              (next.status?.pcap_dropped ?? 0) > (before?.pcap_dropped ?? 0)) {
+            invalidateCharacter(BigInt(next.process_generation))
+          }
+        }
+        setState(next)
+      }
       let sawEvent = false
       const off = await client.onState((s) => {
         sawEvent = true
-        setState(s)
+        updateState(s)
       })
       if (stale()) {
         off()
@@ -479,6 +523,7 @@ export const useCoreStore = defineStore('core', () => {
     diagnostics,
     factsReceived,
     combatFacts,
+    character,
     captureEnded,
     sourceCommands,
     coreResets,

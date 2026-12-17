@@ -86,7 +86,18 @@ message Fact {
     DamageFloaterObserved damage_floater_observed = 15;
     HitPresentationObserved hit_presentation_observed = 16;
     SkillCandidate skill_candidate = 17;
+    InventorySnapshot inventory = 18;
   }
+}
+message InventorySnapshot {
+  string character_id = 1;
+  uint32 equipped = 2;
+  uint32 equipment = 3;
+  uint32 stored = 4;
+  uint32 stacks = 5;
+  uint32 shared_stacks = 6;
+  uint32 personal_stacks = 7;
+  int64 gold = 8;
 }
 message SyntheticFact { uint64 seq = 1; bytes pad = 2; }
 
@@ -107,6 +118,15 @@ message AppearancePower {
   int64 attack = 1;
   int64 damage_attack = 2;
   int64 defence = 3;
+  optional int32 level = 4;
+  float combat_score = 5;
+  float living_score = 6;
+  int64 strength = 7;
+  int64 dexterity = 8;
+  int64 intelligence = 9;
+  int64 will = 10;
+  int64 luck = 11;
+  int64 critical = 12;
 }
 message Entity {
   AppearancePower appearance_power = 7;

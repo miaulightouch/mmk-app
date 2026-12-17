@@ -526,6 +526,7 @@ impl Meter {
                     } else {
                         fact
                     };
+                    if matches!(fact.body, Some(v1::fact::Body::Inventory(_))) { continue; }
                     s.identity.observe(fact);
                     s.has_hit |= matches!(fact.body, Some(v1::fact::Body::Hit(_)));
                     if let Some(v1::fact::Body::CharacterPosition(position)) = &fact.body {
