@@ -89,7 +89,33 @@ message Fact {
     InventorySnapshot inventory = 18;
   }
 }
+message PersonalProgress {
+  message Entry {
+    int64 key = 1;
+    optional int64 count = 2;
+    optional int64 other = 3;
+    optional bool claimed = 4;
+    optional int64 time_raw = 5;
+  }
+  repeated Entry daily = 1;
+  repeated Entry weekly = 2;
+  repeated Entry quests = 3;
+  repeated Entry abyss = 4;
+  repeated Entry raids = 5;
+  repeated Entry shops = 6;
+  repeated Entry work = 7;
+  repeated Entry memberships = 8;
+  optional int64 today_left = 9;
+  optional int64 total_left = 10;
+  optional int64 guild_size = 11;
+  optional int64 daily_reset = 12;
+  optional int64 account_reset = 13;
+  optional int64 job_reset = 14;
+  repeated Entry guild_missions = 15;
+  repeated Entry seasons = 16;
+}
 message InventorySnapshot {
+  PersonalProgress progress = 10;
   string character_id = 1;
   uint32 equipped = 2;
   uint32 equipment = 3;

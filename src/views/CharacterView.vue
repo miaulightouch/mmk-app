@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProgressView from './ProgressView.vue'
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { Region } from '../proto/gen/mmk_pb'
@@ -81,7 +82,7 @@ const inventory = computed(() => {
             </dl>
           </template>
           <p v-else>{{ text.missing }}</p>
-          <template v-if="character.inventory">
+          <ProgressView v-if="character.inventory?.progress" :progress="character.inventory.progress" /> <template v-if="character.inventory">
             <b>{{ locale === 'ja' ? '所持品の記録' : locale === 'en' ? 'Inventory snapshot' : '物品快照' }}</b>
             <dl class="attributes">
               <div v-for="item in inventory" :key="item.label"><dt>{{item.label}}</dt><dd>{{item.value}}</dd></div>
