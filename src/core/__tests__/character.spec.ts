@@ -454,3 +454,25 @@ it('replaces each supplied balance once without clearing unrelated fields or cha
   expect(overview.walletUpdateMs).toBeUndefined()
   expect(overview.inventory?.gold).toBe(17n)
 })
+
+it('accepts absolute shop changes only after the local snapshot and discards stale or foreign rows', () => {
+  const { overview, send } = observe()
+  const actor = { instanceId: 1n, characterId: 'self' }
+  const change = { ...actor, shopUpdate: true, sourceMs: 5n,
+    progress: { shops: [{ key: -1n, count: 4n, timeRaw: 500n }] } }
+  send({ case: 'entity', value: local })
+  send({ case: 'inventory', value: change })
+  expect(overview.inventory).toBeUndefined()
+  send({ case: 'inventory', value: { ...actor, sourceMs: 4n, progress: { shops: [{ key: 2n }] } } })
+  for (const override of [{ instanceId: 2n }, { characterId: 'other' }, { sourceMs: 3n }])
+    send({ case: 'inventory', value: { ...change, ...override } })
+  send({ case: 'inventory', value: change }, Region.JP)
+  overview.apply(create(FactSchema, { region: Region.TW, accountId: 'other', body: { case: 'inventory', value: change } }))
+  expect(overview.inventory?.progress?.shops).toHaveLength(1)
+  send({ case: 'inventory', value: change })
+  send({ case: 'inventory', value: change })
+  expect(overview.inventory?.progress?.shops).toHaveLength(2)
+  expect(overview.inventory?.progress?.shops[0]).toMatchObject({ key: -1n, count: 4n, timeRaw: 500n })
+  send({ case: 'entity', value: { ...local, instanceId: 2n } })
+  expect(overview.inventory).toBeUndefined()
+})

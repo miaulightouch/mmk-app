@@ -534,6 +534,12 @@ message ShopProduct {
   int32 reward_amount_input = 8;
   repeated ShopRequirement purchase_requirements = 9;
   repeated ShopRequirement display_requirements = 10;
+  // Static configuration only. No current balance or server reset instant.
+  string limit_scope = 11;
+  uint32 purchase_limit = 12;
+  string restock_cycle = 13;
+  // Empty when the matching local name could not be established.
+  string reward_name = 14;
 }
 enum RecipeItemKind {
   RECIPE_ITEM_KIND_UNSPECIFIED = 0;

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,ref,onUnmounted} from 'vue'
-import { useMissionCatalog } from './useMissionCatalog'
-import type { PersonalProgress } from '../proto/gen/mmk_pb'
+import { useProgressCatalog } from './useProgressCatalog'
+import type { PersonalProgress, ShopProduct } from '../proto/gen/mmk_pb'
 import { useSettingsStore } from '../stores/settings'
 import { progressText } from './progressText'
 
@@ -28,7 +28,7 @@ const groups = computed(() => {
     ['seasons', s.seasons, s.cycleRewards, '', '', s.change],
     ['raids', s.raids, s.scheduled, s.allClears, '', ''],
     ['memberships', s.memberships, '', '', '', s.expiry],
-    ['shops', s.shops, s.purchases, '', '', s.purchase],
+    ['shops', s.shops, s.purchases, s.limit, s.cycle, s.purchase],
     ['work', s.work, s.facility, s.ticks, '', s.start],
     ['guildMissions', s.guildMissions, s.progress, '', s.reward, ''],
   ] as const
@@ -37,21 +37,41 @@ const selected=ref(0)
 const remaining=ref(false)
 const filter=ref('')
 const group=computed(()=>groups.value[selected.value] ?? groups.value[0])
-const { mission, loading, retry } = useMissionCatalog()
+const { lookup: mission, loading, retry } = useProgressCatalog('dailyMission', () => true)
+const shopTab = computed(() => group.value[0] === 'shops')
+const { lookup: shop, loading: shopLoading, retry: shopRetry } = useProgressCatalog('shopProduct',
+  () => shopTab.value && props.progress.shops.length > 0)
+const missingShop = computed(() => shopTab.value && props.progress.shops.some(x => !shop(x.key)))
+function limit(product?: ShopProduct) {
+  if (!product?.purchaseLimit) return '—'
+  if (product.limitScope === 'Account') return t.value.account + ' ' + product.purchaseLimit
+  if (product.limitScope === 'Character') return t.value.character + ' ' + product.purchaseLimit
+  return '—'
+}
+function cycle(product?: ShopProduct) {
+  switch (product?.restockCycle) {
+    case 'Daily': return t.value.daily
+    case 'Weekly': return t.value.weekly
+    case 'None': return t.value.noCycle
+    default: return '—'
+  }
+}
 const missionTab = computed(() => group.value[0] === 'daily' || group.value[0] === 'weekly')
 const excludeMembers = ref(false)
 const incomplete = computed(() => missionTab.value && props.progress[group.value[0]].some(x => !mission(x.key)))
 const rows = computed(() => {
   const search = filter.value.trim().toLocaleLowerCase()
   return props.progress[group.value[0]].flatMap(x => {
-    if (group.value[4] && remaining.value && x.claimed) return []
+    if (!shopTab.value && group.value[4] && remaining.value && x.claimed) return []
     const definition = missionTab.value ? mission(x.key) : undefined
     if (excludeMembers.value && definition?.membersOnly) return []
-    const fields = [String(x.key), definition?.key, definition?.title, definition?.objective]
+    const product = shopTab.value ? shop(x.key) : undefined
+    const fields = [String(x.key), product?.key, product?.rewardName, product?.rewardParameter, product?.rewardKind, definition?.key, definition?.title, definition?.objective]
     if (!fields.some(field => field?.toLocaleLowerCase().includes(search))) return []
-    return [{ x, definition }]
+    return [{ x, definition, product }]
   })
 })
+const placeholder = computed(() => shopTab.value ? t.value.shopFilter : missionTab.value ? t.value.missionFilter : t.value.filter)
 const date=computed(()=>new Intl.DateTimeFormat(settings.locale,{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}))
 function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? date.value.format(Number(ms)) : '—'}
 </script>
@@ -65,17 +85,20 @@ function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? 
     <button v-for="(g,i) in groups" :key="g[0]" :aria-pressed="selected===i" @click="selected=i; filter=''; remaining=false">{{g[1]}} {{progress[g[0]].length}}</button>
   </nav>
   <div class="filters">
-    <input v-model="filter" type="search" :aria-label="missionTab ? t.missionFilter : t.filter" :placeholder="missionTab ? t.missionFilter : t.filter">
-    <label v-if="group[4]"><input type="checkbox" v-model="remaining"> {{ t.hide }}</label>
+    <input v-model="filter" type="search" :aria-label="placeholder" :placeholder="placeholder">
+    <label v-if="!shopTab && group[4]"><input type="checkbox" v-model="remaining"> {{ t.hide }}</label>
     <label v-if="missionTab"><input type="checkbox" v-model="excludeMembers"> {{ t.excludeMembers }}</label>
     <span>{{ t.rows }} {{ rows.length }}</span>
   </div>
   <p v-if="group[0]==='work'">{{ t.estimate }} {{ live ? t.live : t.recorded }}</p>
   <p v-if="incomplete && !loading">{{ t.missingMission }} <button @click="retry++">{{ t.retry }}</button></p>
+  <p v-if="shopTab">{{ t.shopNote }}</p>
+  <p v-if="shopLoading" role="status">{{ t.shopLoading }}</p>
+  <p v-else-if="missingShop" role="status">{{ t.missingShop }} <button @click="shopRetry++">{{ t.retry }}</button></p>
   <div class="scroll" :key="selected">
     <table v-if="rows.length">
-      <thead><tr><th>{{ missionTab ? t.mission : t.code }}</th><template v-for="(label,index) in group.slice(2)" :key="index"><th v-if="label">{{label}}</th></template><template v-if="group[0]==='work'"><th>{{ t.finish }}</th><th>{{ t.left }}</th></template></tr></thead>
-      <tbody><tr v-for="({ x, definition },i) in rows" :key="i">
+      <thead><tr><th>{{ shopTab ? t.product : missionTab ? t.mission : t.code }}</th><template v-for="(label,index) in group.slice(2)" :key="index"><th v-if="label">{{label}}</th></template><template v-if="group[0]==='work'"><th>{{ t.finish }}</th><th>{{ t.left }}</th></template></tr></thead>
+      <tbody><tr v-for="({ x, definition, product },i) in rows" :key="i">
         <td v-if="missionTab" class="mission">
           <template v-if="definition">
             <strong>{{ definition.title }}</strong>
@@ -85,10 +108,19 @@ function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? 
           <small>#{{ x.key }}</small>
           <span v-if="updatedMissions?.has(group[0] + '/' + x.key)" class="updated">{{ t.updated }}</span>
         </td>
+        <td v-else-if="shopTab" class="mission">
+          <template v-if="product">
+            <strong>{{ product.rewardName || product.rewardParameter }}</strong>
+            <div v-if="product.rewardName">{{ product.rewardParameter }}</div>
+            <small v-else>{{ t.noShopName }} · {{ product.rewardKind }}</small>
+          </template>
+          <small>#{{ x.key }}</small>
+        </td>
         <td v-else>{{ x.key }}</td>
         <td v-if="group[2]">{{ x.count ?? '—' }}<template v-if="missionTab"> / {{ definition?.goal ?? '—' }}</template></td>
-        <td v-if="group[3]">{{x.other ?? '—'}}</td>
-        <td v-if="group[4]">{{x.claimed==null?'—':x.claimed?t.claimed:t.unclaimed}}</td>
+        <template v-if="shopTab"><td>{{ limit(product) }}</td><td>{{ cycle(product) }}</td></template>
+        <td v-if="!shopTab && group[3]">{{x.other ?? '—'}}</td>
+        <td v-if="!shopTab && group[4]">{{x.claimed==null?'—':x.claimed?t.claimed:t.unclaimed}}</td>
         <td v-if="group[5]">{{time(x.timeRaw)}}</td>
       <template v-if="group[0]==='work'"><td>{{time(x.finishMs)}}</td><td>{{eta(x.finishMs)}}</td></template></tr></tbody>
     </table>

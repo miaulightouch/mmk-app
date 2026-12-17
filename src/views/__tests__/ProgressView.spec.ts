@@ -97,3 +97,52 @@ it('shows mission names, current and goal, and excludes only verified members-on
   expect(view.get('tbody').text()).toContain('31')
   view.unmount()
 })
+
+it('joins visible shop products by unsigned key and keeps historical counts separate from limits', async () => {
+  const core = useCoreStore()
+  core.combatFacts.acceptProcess(1n)
+  core.combatFacts.acceptSourceStarted(1n, 1n)
+  core.character.apply(create(FactSchema, {
+    region: Region.TW, sourceGeneration: 1n, body: { case: 'zone', value: { zoneGeneration: 1n } },
+  }))
+  const progress = create(PersonalProgressSchema, {
+    shops: [{ key: -1n, count: 2n, timeRaw: 1700000000000n }, { key: 123n, count: 0n }],
+  })
+  const shop = create(ContentReplySchema, {
+    status: ContentStatus.OK, body: { case: 'page', value: { items: [
+      { body: { case: 'shopProduct', value: {
+        key: '4294967295', rewardName: '煎蛋', rewardParameter: 'TestEgg', rewardKind: 'Consumable',
+        limitScope: 'Account', purchaseLimit: 8, restockCycle: 'Daily',
+      } } },
+    ] } },
+  })
+  const missing = create(ContentReplySchema, { status: ContentStatus.UNREADABLE })
+  vi.spyOn(content, 'queryContent').mockResolvedValueOnce(missing).mockResolvedValueOnce(shop).mockResolvedValue(missing)
+  const view = mount(ProgressView, { props: { progress } })
+  await view.findAll('button').find(b => b.text().includes('商店'))!.trigger('click')
+  await flushPromises()
+  const cells = view.findAll('tbody tr')[0]!.findAll('td').map(c => c.text())
+  expect(cells[0]).toContain('TestEgg')
+  expect(cells[0]).toContain('煎蛋')
+  expect(cells.slice(1, 4)).toEqual(['2', '帳號 8', '每日'])
+  expect(cells[4]).toContain('2023')
+  expect(view.findAll('tbody tr')[1]!.text()).toContain('123')
+  expect(view.text()).toContain('無法推算')
+  await view.get('input[type=search]').setValue('煎蛋')
+  expect(view.findAll('tbody tr')).toHaveLength(1)
+  await view.get('input[type=search]').setValue('egg')
+  expect(view.findAll('tbody tr')).toHaveLength(1)
+  const settings = useSettingsStore()
+  for (const [locale, label] of [['ja', 'アカウント 8'], ['en', 'Account 8']] as const) {
+    settings.committed = { ...settings.committed!, values: { ...settings.committed!.values, locale } }
+    await nextTick()
+    expect(view.get('tbody').text()).toContain(label)
+  }
+  await view.get('input[type=search]').setValue('')
+  core.combatFacts.acceptSourceStarted(1n, 2n)
+  await flushPromises()
+  expect(view.text()).not.toContain('TestEgg')
+  expect(view.text()).not.toContain('煎蛋')
+  expect(view.get('tbody').text()).toContain('-1')
+  view.unmount()
+})
