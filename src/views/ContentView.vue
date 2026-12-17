@@ -23,7 +23,7 @@ const failures: Partial<Record<ContentStatus, keyof Message>> = {
   [ContentStatus.BUSY]: 'busy',
 }
 const kinds = [[NameKind.SKILL,'skill'],[NameKind.COMBAT_JOB,'job'],[NameKind.MONSTER,'monster'],[NameKind.COMPANION,'companion'],[NameKind.ZONE,'zone'],[NameKind.NPC,'npc']] as const
-const pages = [[PageKind.ABYSS_SCHEDULE,'abyss'],[PageKind.RAID_SCHEDULE,'raid'],[PageKind.CRAFTING_RECIPE,'crafting'],[PageKind.PROCESSING_RECIPE,'processing']] as const
+const pages = [[PageKind.ABYSS_SCHEDULE,'abyss'],[PageKind.RAID_SCHEDULE,'raid'],[PageKind.CRAFTING_RECIPE,'crafting'],[PageKind.PROCESSING_RECIPE,'processing'],[PageKind.SHOP_PRODUCT,'shop']] as const
 const kind=ref<NameKind>(NameKind.SKILL), key=ref(''), png=ref(''), rows=ref<ContentEntry[]>([]), next=ref(''), page=ref<PageKind>()
 const current=()=>[core.combatFacts.processGeneration,core.status?.state!==CaptureState.IDLE && core.combatFacts.acceptsProcess(core.combatFacts.processGeneration)?core.combatFacts.sourceGeneration:0n] as const
 let serial=0
@@ -82,6 +82,13 @@ async function load(p?:PageKind,cursor=''){
 <article v-for="({body}, i) in rows" :key="i">
 <template v-if="body.case==='abyssSchedule'||body.case==='raidSchedule'">
 <b>#{{body.value.key}}</b> {{date(body.value.startUnixSeconds)}} – {{date(body.value.endUnixSeconds)}} · {{ t.group }} {{body.value.groupKeys.join(separator)}}
+</template>
+<template v-else-if="body.case==='shopProduct'">
+<b>#{{body.value.key}}</b> {{t.tab}} #{{body.value.tabKey}} · {{body.value.rewardKind}} {{body.value.rewardParameter}}
+ · {{t.amount}} {{body.value.rewardAmountInput}} · {{t.price}} {{body.value.basePrice}} ({{t.currency}} #{{body.value.currencyKey}})
+<div v-for="[label, conditions] in [[t.display,body.value.displayRequirements],[t.purchase,body.value.purchaseRequirements]] as const" :key="label">
+<span v-if="conditions.length">{{label}} · {{conditions.map(c=>c.kind+'('+c.parameters.join(separator)+')').join(separator)}}</span>
+</div>
 </template>
 <template v-else-if="body.case==='craftingRecipe'||body.case==='processingRecipe'">
 <b>#{{body.value.key}}</b> {{body.value.materials.map(describe).join(separator)}} → {{body.case==='craftingRecipe'?body.value.products.map(describe).join(separator):body.value.product?describe(body.value.product):'—'}}
