@@ -60,6 +60,11 @@ it.each([
   character.ended = true
   await router.push('/character')
   await nextTick()
+  expect(view.findAll('.map-dot')).toHaveLength(1)
+  await view.get('.party-map button:nth-of-type(2)').trigger('click')
+  expect(view.findAll('.map-dot')).toHaveLength(2)
+  await view.get('.party-map button:nth-of-type(3)').trigger('click')
+  expect(view.findAll('.map-dot')).toHaveLength(1)
   expect(view.text()).toContain(ended)
   expect(view.text()).toContain(solo)
   expect(view.text()).toContain('X 0')

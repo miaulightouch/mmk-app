@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PartyMap from './PartyMap.vue'
 import InventoryView from './InventoryView.vue'
 import ProgressView from './ProgressView.vue'
 import { computed } from 'vue'
@@ -78,6 +79,7 @@ const inventory = computed(() => {
               </dd>
             </div>
           </dl>
+          <PartyMap v-if="character.position" />
           <template v-if="attributes.length">
             <b>{{ locale === 'ja' ? '出現時の能力値' : locale === 'en' ? 'Stats on appearance' : '出現時素質' }}</b>
             <dl class="attributes">

@@ -29,6 +29,25 @@ export class CharacterOverview {
   zoneId?: bigint
   partySize?: number
 
+  private readonly players = new Map<bigint, string>()
+  private readonly seen = new Map<bigint, Observation>()
+  members: (Observation | undefined)[] = []
+  pins: Observation[] = []
+
+  mark() {
+    if (this.position?.zoneGeneration && this.pins.length < 32)
+      this.pins = [...this.pins, this.position]
+  }
+
+  private refreshMembers() {
+    const byPlayer = new Map<string, Observation>()
+    for (const [instance, point] of this.seen) {
+      const id = this.players.get(instance)
+      if (id) byPlayer.set(id, point)
+    }
+    this.members = [...(this.roster ?? [])].filter(id => id !== this.characterId).map(id => byPlayer.get(id))
+  }
+
   private readonly zones = new Map<bigint, bigint | undefined>()
   private instanceId?: bigint
   private characterId?: string
@@ -53,6 +72,8 @@ export class CharacterOverview {
   }
 
   private clearPlayer() {
+    this.players.clear()
+    this.pins = []
     this.inventoryMs = undefined
     this.guildLines=[]
     this.account = undefined
@@ -67,6 +88,8 @@ export class CharacterOverview {
   }
 
   private clearRoster() {
+    this.members = []
+    this.seen.clear()
     this.roster = undefined
     this.partySize = undefined
   }
@@ -112,6 +135,11 @@ export class CharacterOverview {
         if (instanceId === 0n) return
         if (action !== EntityAction.UPSERT || kind !== EntityKind.PLAYER || isLocal !== true) {
           if (instanceId === this.instanceId) this.clearPlayer()
+          this.players.delete(instanceId)
+          if (this.seen.delete(instanceId)) this.refreshMembers()
+          if (action === EntityAction.UPSERT && kind === EntityKind.PLAYER && characterId) {
+            this.players.set(instanceId, characterId)
+          }
           return
         }
         if (this.instanceId !== instanceId || this.characterId !== characterId || this.account !== accountId) this.clearPlayer()
@@ -125,9 +153,18 @@ export class CharacterOverview {
       }
       case 'characterPosition': {
         const { instanceId, x, y, zoneGeneration } = body.value
-        if (instanceId !== this.instanceId || !Number.isFinite(x) || !Number.isFinite(y)) return
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return
+        if (instanceId !== this.instanceId) {
+          const id = this.players.get(instanceId)
+          if (id && body.value.isTeammate && zoneGeneration && zoneGeneration === this.position?.zoneGeneration && this.roster?.has(id)) {
+            this.seen.set(instanceId, { x, y, tsNs, zoneGeneration })
+            this.refreshMembers()
+          }
+          return
+        }
         if (this.position?.zoneGeneration !== zoneGeneration) {
           this.clearRoster()
+          this.pins = []
           this.zoneId = zoneGeneration ? this.zones.get(zoneGeneration) : undefined
         }
         this.position = { x, y, tsNs, zoneGeneration }
@@ -161,6 +198,10 @@ export class CharacterOverview {
         return this.clearRoster()
     }
     if (this.roster?.size && !this.roster.has(localCharacterId)) return this.clearRoster()
+    for (const instance of this.seen.keys()) {
+      if (!this.roster?.has(this.players.get(instance) ?? '')) this.seen.delete(instance)
+    }
+    this.refreshMembers()
     this.partySize = this.roster?.size
   }
 }
