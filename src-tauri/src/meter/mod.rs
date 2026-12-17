@@ -1113,7 +1113,7 @@ mod tests {
 }
 
 #[cfg(test)]
-fn replay_meter(region: i32) -> Meter {
+fn replay_meter(region: i32) -> (Meter, usize) {
     use std::process::{Command, Stdio};
     use v1::{configure, envelope, event, request};
     let mut child = Command::new(std::env::var_os("MMK_TEST_CORE").unwrap())
@@ -1155,6 +1155,7 @@ fn replay_meter(region: i32) -> Meter {
     send(&mut input, 1, request::Body::Configure(cfg));
     let mut timed_work = 0;
     let mut mission_resets = [0usize; 2];
+    let mut quest_deadlines = 0;
     while let Some(env) = mmk_proto::read_frame(&mut output).unwrap() {
         match env.body {
             Some(envelope::Body::Event(ev)) => {
@@ -1163,6 +1164,21 @@ fn replay_meter(region: i32) -> Meter {
                     for f in &batch.facts {
                         if let Some(v1::fact::Body::Inventory(i)) = &f.body {
                             assert!(!i.live_capture);
+                            use v1::quest_update::Change;
+                            let changed = match i.quest_update.as_ref().and_then(|u| u.change.as_ref()) {
+                                Some(Change::Add(row) | Change::Update(row)) => Some(row),
+                                _ => None,
+                            };
+                            for row in i.progress.iter().flat_map(|p| &p.quests).chain(changed) {
+                                if let Some(at) = row.time_raw.filter(|ms| {
+                                    row.claimed == Some(false)
+                                        && *ms > i.source_ms
+                                        && (946684800000..4102444800000).contains(ms)
+                                }) {
+                                    quest_deadlines += 1;
+                                    assert!(m.work.take_due(at - 1).is_none());
+                                }
+                            }
                             if let Some(p) = &i.progress {
                                 for (idx, reset) in [p.daily_reset, p.account_reset].into_iter().enumerate() {
                                     if let Some(at) = reset.filter(|ms| *ms > i.source_ms) {
@@ -1193,9 +1209,17 @@ fn replay_meter(region: i32) -> Meter {
     drop(input);
     drop(output);
     child.wait().unwrap();
+    eprintln!("recording quest deadlines checked for silence: {quest_deadlines}");
     eprintln!("recording work estimates checked for silence: {timed_work}");
     eprintln!("recording mission resets checked for silence: {mission_resets:?}");
-    m
+    (m, quest_deadlines)
+}
+
+#[test]
+#[ignore = "requires paired core, snapshot and TW sample with unclaimed timed quests"]
+fn quest_replay_silence() {
+    let (_, deadlines) = replay_meter(v1::Region::Tw.into());
+    assert!(deadlines > 0, "expected unclaimed quest with future deadline");
 }
 
 #[test]
@@ -1208,7 +1232,7 @@ fn companion_replay() {
     } else {
         v1::Region::Jp
     };
-    let meter = replay_meter(region.into());
+    let (meter, _) = replay_meter(region.into());
     let key = meter.current().unwrap();
     let mut seen = HashSet::new();
     let mut owned = HashSet::new();
@@ -1277,7 +1301,7 @@ fn companion_replay() {
 #[ignore = "requires paired core, snapshot and frozen JP sample"]
 fn paired_replay() {
     use std::sync::Mutex;
-    let m = replay_meter(v1::Region::Jp.into());
+    let (m, _) = replay_meter(v1::Region::Jp.into());
     let key = m.current().unwrap();
     assert!(m.session(key).unwrap().scope().is_none());
     let samples = m

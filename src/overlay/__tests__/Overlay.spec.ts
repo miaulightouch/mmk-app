@@ -2,6 +2,19 @@ import { mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
 import Overlay from '../DamageOverlay.vue'
 
+it('distinguishes expiring quests from reset notices', async () => {
+  const view = mount(Overlay, { props: {
+    locale: 'en', notice: false, damage: null, reminders: ['quest'] as const,
+  } })
+  expect(view.text()).toContain('quest expires')
+  await view.setProps({ locale: 'ja' })
+  expect(view.text()).toContain('クエスト')
+  await view.setProps({ locale: 'zh-TW' })
+  expect(view.text()).toContain('任務即將到期')
+  await view.setProps({ reminders: [] })
+  expect(view.text()).toBe('')
+})
+
 it('shows daily and weekly reset notices in the selected language and clears them', async () => {
   const view = mount(Overlay, { props: {
     locale: 'en', notice: false, damage: null, reminders: ['daily', 'weekly'] as const,

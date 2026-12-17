@@ -259,6 +259,30 @@ export class CharacterOverview {
           }
           if (v.itemUpdate) {
             this.applyItem(v)
+          } else if (v.questUpdate) {
+            const old = this.snapshot, progress = old?.progress
+            if (!old || !progress?.questsReady || v.sourceMs < old.sourceMs) break
+            const change = v.questUpdate.change
+            const id = change.case === 'remove' ? change.value : change.value?.questInstance
+            if (id === undefined) break
+            const quests = progress.quests.slice()
+            const index = quests.findIndex(row => row.questInstance === id)
+            const updated = new Set(this.updatedMissions)
+            if (change.case === 'remove') {
+              if (index >= 0) quests.splice(index, 1)
+              updated.delete('quests/' + id)
+            } else if (change.case === 'add' || change.case === 'update') {
+              if (index >= 0) quests[index] = change.value
+              else if (change.case === 'add') quests.push(change.value)
+              else {
+                // A missed add must not be replayed after a newer claim.
+                this.snapshot = { ...old, sourceMs: v.sourceMs }
+                break
+              }
+              updated.add('quests/' + id)
+            }
+            this.updatedMissions = updated
+            this.snapshot = { ...old, sourceMs: v.sourceMs, progress: { ...progress, quests } }
           } else if (v.missionUpdate) {
             const old = this.snapshot, progress = old?.progress, change = v.progress
             if (!old || !progress || !change || v.sourceMs < old.sourceMs) break

@@ -36,6 +36,22 @@ it('filters a snapshot by claim and key and resets filters on tab switch',async(
   expect(wrapper.get('tbody').text()).toContain('31')
 })
 
+it('counts down individual quests at source time and marks only the changed instance', async () => {
+  const sourceMs = 1700000000000n
+  const progress = create(PersonalProgressSchema, { questsReady: true, quests: [
+    { key: 4n, questInstance: 1n, timeRaw: sourceMs + 62000n },
+    { key: 4n, questInstance: 2n, timeRaw: sourceMs },
+  ] })
+  const view = mount(ProgressView, { props: { progress, sourceMs, updatedMissions: new Set(['quests/1']) } })
+  await view.findAll('button').find(b => b.text().includes('日誌'))!.trigger('click')
+  const rows = view.findAll('tbody tr')
+  expect(rows[0]!.text()).toContain('1分 2秒')
+  expect(rows[0]!.find('.updated').exists()).toBe(true)
+  expect(rows[1]!.text()).toContain('期限已到')
+  expect(rows[1]!.find('.updated').exists()).toBe(false)
+  view.unmount()
+})
+
 it('anchors replay estimates to source time',async()=>{
  const sourceMs=1700000000000n
  const progress=create(PersonalProgressSchema,{work:[{key:4n,finishMs:sourceMs+62000n}]})

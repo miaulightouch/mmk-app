@@ -284,6 +284,47 @@ it('drops a stale marker when the same instance reports another generation', () 
   expect(overview.members).toEqual([undefined])
 })
 
+it('uses quest instance identity, requires a baseline and never revives a removed quest on update', () => {
+  const { overview, send } = observe()
+  const actor = { instanceId: 1n, characterId: 'self', sourceMs: 4n }
+  const row = { key: 9n, questInstance: 2n, count: 3n, claimed: false }
+  const add = { ...actor, questUpdate: { change: { case: 'add' as const, value: row } } }
+  send({ case: 'entity', value: local })
+  send({ case: 'inventory', value: add })
+  expect(overview.inventory).toBeUndefined()
+  const base = { ...actor, progress: { questsReady: true, quests: [{ ...row, questInstance: 1n }], daily: [{ key: 9n }] } }
+  send({ case: 'inventory', value: base })
+  for (let i = 0; i < 2; i++) send({ case: 'inventory', value: add })
+  const update = { ...actor, sourceMs: 6n,
+    questUpdate: { change: { case: 'update' as const, value: { ...row, count: 7n } } } }
+  send({ case: 'inventory', value: update })
+  const remove = { ...actor, sourceMs: 6n, questUpdate: { change: { case: 'remove' as const, value: 2n } } }
+  for (const ignored of [{ sourceMs: 5n }, { characterId: 'other' }, { instanceId: 2n }])
+    send({ case: 'inventory', value: { ...remove, ...ignored } })
+  expect(overview.inventory?.progress).toMatchObject({
+    daily: [{ key: 9n }], quests: [{ count: 3n }, { count: 7n }],
+  })
+  send({ case: 'inventory', value: remove })
+  send({ case: 'inventory', value: update })
+  expect(overview.inventory?.progress?.quests).toMatchObject([{ questInstance: 1n }])
+  send({ case: 'inventory', value: { ...base, sourceMs: 8n, progress: {} } })
+  send({ case: 'inventory', value: { ...add, sourceMs: 9n } })
+  expect(overview.inventory?.progress?.quests).toEqual([])
+})
+
+it('ignores a late quest add after a newer claim for an unknown instance', () => {
+  const { overview, send } = observe()
+  send({ case: 'entity', value: local })
+  const actor = { instanceId: 1n, characterId: 'self' }
+  const row = { key: 9n, questInstance: 2n }
+  send({ case: 'inventory', value: { ...actor, sourceMs: 1n, progress: { questsReady: true } } })
+  send({ case: 'inventory', value: { ...actor, sourceMs: 3n,
+    questUpdate: { change: { case: 'update', value: { ...row, claimed: true } } } } })
+  send({ case: 'inventory', value: { ...actor, sourceMs: 2n,
+    questUpdate: { change: { case: 'add', value: { ...row, claimed: false } } } } })
+  expect(overview.inventory?.progress?.quests).toEqual([])
+})
+
 it('merges only confirmed mission updates, keeping inventory, shop and work intact', () => {
   const { overview, send } = observe()
   const actor = { instanceId: 1n, characterId: 'self' }

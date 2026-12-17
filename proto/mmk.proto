@@ -114,6 +114,8 @@ message PersonalProgress {
     optional bool claimed = 4;
     optional int64 time_raw = 5;
     optional int64 finish_ms = 6;
+    // Source-local opaque instance. Quest sheet keys can repeat.
+    optional fixed64 quest_instance = 7;
   }
   repeated Entry daily = 1;
   repeated Entry weekly = 2;
@@ -131,6 +133,7 @@ message PersonalProgress {
   optional int64 job_reset = 14;
   repeated Entry guild_missions = 15;
   repeated Entry seasons = 16;
+  bool quests_ready = 17;
 }
 // Shared sheet keys only. No unique item or stack identifiers.
 message InventoryDetails {
@@ -221,7 +224,16 @@ message ItemUpdate {
   }
 }
 
+message QuestUpdate {
+  oneof change {
+    PersonalProgress.Entry add = 1;
+    PersonalProgress.Entry update = 2;
+    fixed64 remove = 3;
+  }
+}
+
 message InventorySnapshot {
+  QuestUpdate quest_update = 19;
   ItemUpdate item_update = 18;
   InventoryDetails details = 16;
   // Merge only the supplied daily/weekly rows or reset times into a full snapshot.

@@ -83,6 +83,9 @@ pub fn toast(
                 (Locale::English, Notice::Work) => "Processing should finish within a minute.",
                 (Locale::Japanese, Notice::Work) => "加工はあと1分以内に完了する見込みです。",
                 (Locale::TraditionalChinese, Notice::Work) => "加工預計在 1 分鐘內完成。",
+                (Locale::English, Notice::Quest) => "A quest expires within a minute. Reward not received.",
+                (Locale::Japanese, Notice::Quest) => "報酬未受領のクエストが1分以内に期限を迎えます。",
+                (Locale::TraditionalChinese, Notice::Quest) => "未領獎的任務即將到期，剩餘時間在 1 分鐘內。",
                 (Locale::English, Notice::Daily) => {
                     "Daily missions reset within a minute. Some missions are unfinished or have unclaimed rewards."
                 }

@@ -10,6 +10,7 @@ pub(crate) enum Notice {
     Work,
     Daily,
     Weekly,
+    Quest,
 }
 
 #[derive(Default)]
@@ -80,6 +81,7 @@ struct Job {
 enum Kind {
     Processing { facility: i64, sheet: i64 },
     Reset(Notice),
+    Quest(u64),
 }
 
 #[derive(Clone)]
@@ -99,6 +101,7 @@ pub(crate) struct Work {
     warned: BTreeSet<(Job, Owner)>,
     daily: Reset,
     weekly: Reset,
+    active_quests: Option<BTreeSet<u64>>,
 }
 
 impl Work {
@@ -111,11 +114,25 @@ impl Work {
 
     pub(super) fn invalidate(&mut self) {
         self.owner = None;
+        self.active_quests = None;
         self.epoch += 1;
         self.last = None;
         self.daily = Reset::default();
         self.weekly = Reset::default();
         self.jobs.clear();
+    }
+
+    fn schedule_quest(&mut self, id: u64, row: &Entry, source_ms: i64) {
+        if row.claimed == Some(false)
+            && let Some(finish) = row.time_raw
+            && (946684800000..4102444800000).contains(&finish)
+            && finish > source_ms
+        {
+            self.jobs.insert(Job {
+                finish,
+                kind: Kind::Quest(id),
+            });
+        }
     }
 
     pub(super) fn observe(&mut self, f: &v1::Fact, region: i32) {
@@ -174,6 +191,39 @@ impl Work {
                 {
                     return;
                 }
+                if let Some(update) = &i.quest_update {
+                    use v1::quest_update::Change;
+                    let Some(active) = &mut self.active_quests else {
+                        return;
+                    };
+                    let (id, row) = match &update.change {
+                        Some(Change::Add(row)) => {
+                            let Some(id) = row.quest_instance else { return };
+                            active.insert(id);
+                            (id, Some(row))
+                        }
+                        Some(Change::Update(row)) => {
+                            let Some(id) = row.quest_instance else { return };
+                            if !active.contains(&id) {
+                                // Keep a delayed add from reviving a newer, unknown claim.
+                                self.last = Some(i.source_ms);
+                                return;
+                            };
+                            (id, Some(row))
+                        }
+                        Some(Change::Remove(id)) => {
+                            active.remove(id);
+                            (*id, None)
+                        }
+                        None => return,
+                    };
+                    self.last = Some(i.source_ms);
+                    self.jobs.retain(|j| j.kind != Kind::Quest(id));
+                    if let Some(row) = row {
+                        self.schedule_quest(id, row, i.source_ms);
+                    }
+                    return;
+                }
                 // Match the character view's snapshot clock. Other inventory
                 // changes advance it without seeding or replacing timers.
                 if i.item_update.is_some() || i.shop_update {
@@ -195,10 +245,10 @@ impl Work {
                     self.jobs.retain(|j| !matches!(j.kind, Kind::Processing { facility: id, .. } if id == facility));
                 } else {
                     if i.mission_update {
-                        self.jobs
-                            .retain(|j| matches!(j.kind, Kind::Processing { .. }));
+                        self.jobs.retain(|j| !matches!(j.kind, Kind::Reset(_)));
                     } else {
                         self.jobs.clear();
+                        self.active_quests = None;
                         self.daily = Reset::default();
                         self.weekly = Reset::default();
                     }
@@ -211,6 +261,16 @@ impl Work {
                     self.jobs.extend(self.weekly.job(Notice::Weekly));
                     if i.mission_update {
                         return;
+                    }
+                    if p.quests_ready {
+                        let mut active = BTreeSet::new();
+                        for row in &p.quests {
+                            if let Some(id) = row.quest_instance {
+                                active.insert(id);
+                                self.schedule_quest(id, row, i.source_ms);
+                            }
+                        }
+                        self.active_quests = Some(active);
                     }
                 }
                 let Some(progress) = &i.progress else { return };
@@ -279,6 +339,7 @@ impl Work {
             .map(|job| match job.kind {
                 Kind::Processing { .. } => Notice::Work,
                 Kind::Reset(notice) => notice,
+                Kind::Quest(_) => Notice::Quest,
             })
             .collect()
     }
@@ -388,6 +449,135 @@ mod tests {
         send(m, source, actor(1));
         send(m, source, Body::Inventory(full()));
     }
+    fn quest(id: u64, due: i64) -> Entry {
+        Entry {
+            quest_instance: Some(id),
+            key: 9,
+            time_raw: Some(NOW + due),
+            claimed: Some(false),
+            ..Default::default()
+        }
+    }
+    fn quests(rows: Vec<Entry>) -> v1::InventorySnapshot {
+        v1::InventorySnapshot {
+            progress: Some(v1::PersonalProgress {
+                quests_ready: true,
+                quests: rows,
+                ..Default::default()
+            }),
+            ..full()
+        }
+    }
+    fn delta(change: v1::quest_update::Change) -> v1::InventorySnapshot {
+        v1::InventorySnapshot {
+            quest_update: Some(v1::QuestUpdate {
+                change: Some(change),
+            }),
+            progress: None,
+            source_ms: NOW + 1,
+            ..full()
+        }
+    }
+    #[test]
+    fn unknown_quest_update_excludes_a_stale_add() {
+        use v1::quest_update::Change::*;
+        let mut m = meter(true);
+        send(&mut m, 1, actor(1));
+        send(&mut m, 1, Body::Inventory(quests(vec![])));
+        let mut claim = delta(Update(Entry {
+            claimed: Some(true),
+            ..quest(1, 60000)
+        }));
+        claim.source_ms += 1;
+        send(&mut m, 1, Body::Inventory(claim));
+        send(&mut m, 1, Body::Inventory(delta(Add(quest(1, 60000)))));
+        assert!(m.work.take_due(NOW + 3).is_none());
+    }
+
+    #[test]
+    fn quest_expiry_tracks_each_instance_and_revokes_changed_deadlines() {
+        use v1::quest_update::Change::*;
+        let mut m = meter(true);
+        send(&mut m, 1, actor(1));
+        let add = delta(Add(quest(1, 61000)));
+        send(&mut m, 1, Body::Inventory(add.clone()));
+        assert!(m.work.take_due(NOW + 1000).is_none());
+        send(&mut m, 1, Body::Inventory(quests(vec![quest(2, 61000)])));
+        send(&mut m, 1, Body::Inventory(add));
+        assert!(m.work.take_due(NOW + 999).is_none());
+        let t = m.work.take_due(NOW + 1000).expect("two expiring quests");
+        assert_eq!(t.jobs.len(), 2);
+        assert!(m.work.take_due(NOW + 1001).is_none());
+        send(&mut m, 1, Body::Inventory(delta(Remove(1))));
+        assert!(m.work.valid(&t, NOW + 1002));
+        let later = delta(Update(quest(2, 65000)));
+        send(&mut m, 1, Body::Inventory(later.clone()));
+        assert!(!m.work.valid(&t, NOW + 1002));
+        send(&mut m, 1, Body::Inventory(delta(Update(quest(1, 63000)))));
+        assert!(m.work.take_due(NOW + 4999).is_none());
+        let next = m.work.take_due(NOW + 5000).unwrap();
+        send(&mut m, 1, Body::Inventory(later));
+        assert!(m.work.take_due(NOW + 5001).is_none());
+        assert!(!m.work.valid(&next, NOW + 65000));
+        send(
+            &mut m,
+            1,
+            Body::Inventory(delta(Update(Entry {
+                claimed: Some(true),
+                ..quest(2, 65000)
+            }))),
+        );
+        assert!(!m.work.valid(&next, NOW + 5002));
+    }
+
+    #[test]
+    fn quest_expiry_needs_live_valid_unclaimed_baseline_and_current_owner() {
+        for live in [true, false] {
+            let mut m = meter(live);
+            send(&mut m, 1, actor(1));
+            send(
+                &mut m,
+                1,
+                Body::Inventory(quests(vec![
+                    quest(1, 0),
+                    Entry {
+                        claimed: None,
+                        ..quest(2, 1)
+                    },
+                    Entry {
+                        claimed: Some(true),
+                        ..quest(3, 1)
+                    },
+                    Entry {
+                        time_raw: None,
+                        ..quest(4, 1)
+                    },
+                    Entry {
+                        quest_instance: None,
+                        ..quest(5, 1)
+                    },
+                ])),
+            );
+            assert!(m.work.take_due(NOW).is_none());
+            let base = quests(vec![quest(1, 60000)]);
+            send(&mut m, 1, Body::Inventory(base));
+            let t = m.work.take_due(NOW);
+            if !live {
+                assert!(t.is_none());
+                continue;
+            }
+            let t = t.unwrap();
+            send(&mut m, 1, Body::Inventory(quests(vec![])));
+            assert!(!m.work.valid(&t, NOW));
+            send(&mut m, 1, Body::Inventory(quests(vec![quest(2, 60000)])));
+            let t = m.work.take_due(NOW).unwrap();
+            send(&mut m, 1, actor(2));
+            assert!(!m.work.valid(&t, NOW));
+            start(&mut m, 2);
+            assert!(!m.work.valid(&t, NOW));
+        }
+    }
+
     #[test]
     fn daily_and_weekly_reset_independently_with_claim_cancellation() {
         let mut m = meter(true);
@@ -677,7 +867,14 @@ mod tests {
     }
     #[test]
     fn simultaneous_missions_are_rechecked_between_channels_and_quiet_is_final() {
-        use super::Notice::{Daily, Weekly};
+        use super::Notice::{Daily, Quest, Weekly};
+        let combined = || {
+            let mut s = missions();
+            let p = s.progress.as_mut().unwrap();
+            p.quests_ready = true;
+            p.quests.push(quest(1, 120000));
+            Body::Inventory(s)
+        };
         use crate::desktop::{notification::Outcome, reminders::dispatch};
         use crate::meter::{field_recording::Desktop, query::CombatReader};
         use std::sync::{Arc, Mutex};
@@ -692,7 +889,7 @@ mod tests {
         };
         let mut m = meter(true);
         send(&mut m, 1, actor(1));
-        send(&mut m, 1, Body::Inventory(missions()));
+        send(&mut m, 1, combined());
         let meter = Arc::new(Mutex::new(m));
         let reader = CombatReader::new(meter.clone());
         let mut count = 0;
@@ -703,7 +900,7 @@ mod tests {
             || NOW + 60000,
             |(_, _, notices)| {
                 if count == 0 {
-                    assert_eq!(*notices, [Daily, Weekly].into());
+                    assert_eq!(*notices, [Daily, Weekly, Quest].into());
                     let mut claim = missions();
                     claim.mission_update = true;
                     claim.source_ms += 1;
@@ -717,7 +914,7 @@ mod tests {
                     });
                     send(&mut meter.lock().unwrap(), 1, Body::Inventory(claim));
                 } else {
-                    assert_eq!(*notices, [Daily].into());
+                    assert_eq!(*notices, [Daily, Quest].into());
                 }
                 count += 1;
                 Outcome::Submitted
@@ -727,7 +924,7 @@ mod tests {
         let mut m = meter.lock().unwrap();
         start(&mut m, 2);
         send(&mut m, 2, actor(1));
-        send(&mut m, 2, Body::Inventory(missions()));
+        send(&mut m, 2, combined());
         drop(m);
         for minute in [419, 420] {
             assert!(

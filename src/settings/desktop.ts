@@ -1,7 +1,7 @@
 import type { Locale } from '../combat/i18n'
 import type { Desktop } from './client'
 
-export type Reminder = 'work' | 'daily' | 'weekly'
+export type Reminder = 'work' | 'daily' | 'weekly' | 'quest'
 
 export const desktopText = {
   'zh-TW': {
@@ -11,7 +11,8 @@ export const desktopText = {
     work: '加工預計剩餘', workNotice: '加工預計在 1 分鐘內完成。',
     dailyNotice: '每日任務將在 1 分鐘內重置，仍有未完成或未領獎的任務。',
     weeklyNotice: '每週任務將在 1 分鐘內重置，仍有未完成或未領獎的任務。',
-    reminders: '即時擷取時，於本人加工預計完成前、有未完成或未領獎項目的每日或每週任務重置前 1 分鐘內各提醒一次。勿擾期間略過，不補送。',
+    questNotice: '未領獎的任務即將到期，剩餘時間在 1 分鐘內。',
+    reminders: '即時擷取時，於本人加工預計完成、未領獎的日週任務重置或一般任務到期前 1 分鐘內各提醒一次。勿擾期間略過，不補送。',
     local: '通知', mobile: '手機推播', inApp: '應用程式內', windows: 'Windows', onOverlay: '覆蓋層',
     quiet: '勿擾時段', start: '開始', end: '結束', different: '請選擇不同的起訖時間。',
     test: '試送通知（10 秒內切回遊戲檢視覆蓋層）', notice: '測試通知', suppressed: '勿擾中，未傳送', submitted: '已提交',
@@ -25,7 +26,8 @@ export const desktopText = {
     work: '加工残り時間（目安）', workNotice: '加工はあと1分以内に完了する見込みです。',
     dailyNotice: 'デイリーミッションは1分以内にリセットされます。未達成または報酬未受領のミッションがあります。',
     weeklyNotice: 'ウィークリーミッションは1分以内にリセットされます。未達成または報酬未受領のミッションがあります。',
-    reminders: 'ライブ取得中、加工完了予定の1分前と未達成または報酬未受領のデイリー・ウィークリーミッションのリセット前1分以内に一度ずつ通知します。通知停止中の分は再送しません。',
+    questNotice: '報酬未受領のクエストが1分以内に期限を迎えます。',
+    reminders: 'ライブ取得中、加工完了予定、報酬未受領のデイリー・ウィークリーミッションのリセット、報酬未受領のクエストの期限の各1分前から一度ずつ通知します。通知停止中の分は再送しません。',
     local: '通知', mobile: 'スマホ通知', inApp: 'アプリ内', windows: 'Windows', onOverlay: 'オーバーレイ',
     quiet: '通知しない時間帯', start: '開始', end: '終了', different: '開始と終了には異なる時刻を指定してください。',
     test: 'テスト送信（10 秒以内にゲームに戻る）', notice: 'テスト通知', suppressed: '通知停止中のため未送信', submitted: '送信済み',
@@ -39,7 +41,8 @@ export const desktopText = {
     work: 'Estimated processing time left', workNotice: 'Processing should finish within a minute.',
     dailyNotice: 'Daily missions reset within a minute. Some missions are unfinished or have unclaimed rewards.',
     weeklyNotice: 'Weekly missions reset within a minute. Some missions are unfinished or have unclaimed rewards.',
-    reminders: 'During live capture, get one reminder in the last minute before processing is due to finish or daily or weekly missions reset. Mission reminders apply to unfinished missions or unclaimed rewards. Reminders skipped during quiet hours are never retried.',
+    questNotice: 'A quest expires within a minute. Reward not received.',
+    reminders: 'Live capture sends one reminder in the last minute before processing finishes, daily or weekly missions reset, or a quest expires. Mission and quest reminders require an unclaimed reward. Reminders skipped during quiet hours are never retried.',
     local: 'Notifications', mobile: 'Mobile push', inApp: 'In app', windows: 'Windows', onOverlay: 'Overlay',
     quiet: 'Do not disturb', start: 'Start', end: 'End', different: 'Choose different start and end times.',
     test: 'Send test (return to game within 10s)', notice: 'Test notification', suppressed: 'Do not disturb, skipped', submitted: 'Submitted',
