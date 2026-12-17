@@ -1986,6 +1986,7 @@ dependencies = [
  "mmk-proto",
  "prost",
  "qrcode",
+ "ring",
  "rusqlite",
  "rustls",
  "serde",

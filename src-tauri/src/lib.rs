@@ -69,6 +69,9 @@ fn storage(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if update::bootstrap() {
+        return;
+    }
     let context = tauri::generate_context!();
     let stress = std::env::var_os("MMK_STRESS").map(PathBuf::from);
     let mode = commands::launch_mode(
@@ -133,7 +136,7 @@ pub fn run() {
                 .ok()
                 .and_then(|p| p.parent().map(|d| d.to_path_buf()))
                 .unwrap_or_default();
-            let path = sidecar::core_path(std::env::var_os("MMK_CORE_PATH"), &exe_dir);
+            let path = sidecar::core_path(if option_env!("MMK_RELEASE_PUBKEY").is_none() { std::env::var_os("MMK_CORE_PATH") } else { None }, &exe_dir);
             let mut meter = meter::Meter::default();
             meter.observed = true;
             let storage = storage(
@@ -229,3 +232,5 @@ pub fn run() {
     });
 }
 
+
+mod update;
