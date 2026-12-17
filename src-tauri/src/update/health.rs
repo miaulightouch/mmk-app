@@ -97,17 +97,27 @@ impl Startup {
     /// initial session too, before the launcher can release the new pair.
     pub(crate) fn ready(self, states: Receiver<SupervisorState>) -> bool {
         let deadline = Instant::now() + Duration::from_secs(12);
-        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        let mut stable_until = None;
+        loop {
+            // Drain already queued state changes even at the deadline. A
+            // core can answer once and then die while the app stays alive.
+            let left = stable_until
+                .unwrap_or(deadline)
+                .saturating_duration_since(Instant::now());
             match states.recv_timeout(left) {
-                Ok(SupervisorState::Starting { attempt: 1 }) => (),
+                Ok(SupervisorState::Starting { attempt: 1 }) if stable_until.is_none() => (),
                 Ok(SupervisorState::Running {
                     process_generation,
                     pongs,
                     ..
                 }) if process_generation == "1" => {
                     if pongs > 0 {
-                        return self.signal("ready").is_ok();
+                        stable_until
+                            .get_or_insert_with(|| Instant::now() + Duration::from_millis(500));
                     }
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) if stable_until.is_some() => {
+                    return self.signal("ready").is_ok();
                 }
                 _ => break,
             }
@@ -136,6 +146,31 @@ mod tests {
     fn candidate() {
         match std::env::var("MMK_TEST_CANDIDATE").as_deref() {
             Ok("early-exit") => (),
+            Ok("core-exit-after-pong") => {
+                let (tx, states) = std::sync::mpsc::channel();
+                tx.send(SupervisorState::Running {
+                    process_generation: "1".into(),
+                    contract_major: mmk_proto::CONTRACT_MAJOR,
+                    core_version: "test".into(),
+                    dev_build: false,
+                    pongs: 1,
+                    pong_age_ms: Some(0),
+                    rtt_ms: None,
+                    status: None,
+                    app_dropped: 0,
+                    interrupted: false,
+                    resend_error: None,
+                    live_error: None,
+                })
+                .unwrap();
+                tx.send(SupervisorState::Stopped {
+                    process_generation: "1".into(),
+                })
+                .unwrap();
+                if Startup::from_launcher().unwrap().ready(states) {
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+            }
             Ok("stall") => std::thread::sleep(Duration::from_secs(15)),
             Ok("forward") => Startup::from_launcher().unwrap().forwarded(),
             Ok("ready-exit") => Startup::from_launcher().unwrap().signal("ready").unwrap(),
@@ -173,6 +208,15 @@ mod tests {
     fn spawning_an_app_that_immediately_exits_is_not_activation() {
         assert!(
             launch(child("early-exit"), Duration::from_secs(5))
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_pong_followed_by_core_exit_is_not_ready() {
+        assert!(
+            launch(child("core-exit-after-pong"), Duration::from_secs(5))
                 .unwrap()
                 .is_none()
         );
