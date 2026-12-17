@@ -43,11 +43,13 @@ const total = computed(() => actor.value ? stats.value.players.find(p => p.insta
   : stats.value.damage)
 const breakdown = computed(() => {
   const id = actor.value
+  if (props.personal && !id) return ""
   const m = id ? stats.value.players.find(p => p.instanceId === id) : stats.value
   if (!m) return ''
   const t1 = t.value
   const pets = (stats.value.companions ?? []).filter(p => !id || p.instanceId === id)
-  const skillHits = skills.value.reduce((n, s) => n + s.hits, 0)
+  const skillHits = props.data.points.filter(p => p.kind === 'hit' && p.skillId != null &&
+    (!id || p.playerInstanceId === id)).length
   const parts = [t1.hit + ' ' + m.hits, t1.noSkill + ' ' + Math.max(0,m.hits - skillHits)]
   if (!id && stats.value.unattributed?.hits) parts.push(t1.noPlayer + ' ' + stats.value.unattributed.hits)
   if (pets.length) parts.push(t1.petShare + ' ' + pets.reduce((n,p) => n + BigInt(p.damage ?? 0),0n).toLocaleString())

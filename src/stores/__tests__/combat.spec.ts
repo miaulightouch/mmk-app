@@ -190,3 +190,16 @@ it('keeps a recent range through the maximum signed timestamp', async () => {
   await store.lastThirty()
   expect(store.page?.range?.endNs).toBe('9223372036854775808')
 })
+it('pins a settled battle by receipt order even when another opens at its end', async () => {
+  const store = useCombatStore()
+  const a = {firstTsNs: at(1), lastTsNs: at(5), firstIngestOrder:'1',lastIngestOrder:'2',
+    idleEndNs:at(20),end:{reason:'idle' as const,tsNs:at(20)},hits:2}
+  const b = {...a,firstIngestOrder:'3',firstTsNs:at(20),lastTsNs:at(21),end:null}
+  const {target,version}=sample()
+  vi.mocked(combatClient.query).mockImplementation(async q => sample({target,version,range:q.range ?? null,
+    battles:[a,b],latestEncounter:{target,version,firstTsNs:b.firstTsNs,firstIngestOrder:'3'}}))
+  const read = vi.spyOn(combatClient,'encounter').mockRejectedValue('notFound')
+  await store.refresh()
+  await store.jumpBattle(a)
+  expect(read.mock.calls.at(-1)?.[0].firstIngestOrder).toBe('1')
+})

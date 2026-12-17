@@ -85,6 +85,7 @@ impl Stats {
         for player in self
             .players
             .iter_mut()
+            .chain(self.companions.iter_mut())
             .chain(self.ranking.iter_mut().flatten())
         {
             update(&mut player.metrics);

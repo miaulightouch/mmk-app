@@ -22,11 +22,7 @@ const activeBattle = computed(() => battles.value.findIndex(b =>
 function jump(event: Event) {
   const battle = battles.value[Number((event.target as HTMLSelectElement).value)]
   if (!battle) return
-  combat.selection = null
-  combat.recent = false
-  const end = battle.end
-  const time = end ? BigInt(end.tsNs) - (end.reason === 'zone' || end.reason === 'boss' ? 1n : 0n) : combat.last
-  void combat.seek(time < BigInt(battle.lastTsNs) ? BigInt(battle.lastTsNs) : time)
+  void combat.jumpBattle(battle)
 }
 
 function scrub(event: Event) {

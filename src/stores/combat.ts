@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
-import { combatClient, targetKey, type Entry, type Cursor, type EncounterData, type HitDetail, type Page, type ReadTarget, type SourceSummary, type TimeRange } from '../combat/client'
+import { combatClient, targetKey, type Entry, type Cursor, type EncounterSummary, type EncounterData, type HitDetail, type Page, type ReadTarget, type SourceSummary, type TimeRange } from '../combat/client'
 import { createAliases } from '../combat/trends'
 import type { Locale } from '../combat/i18n'
 import { useCoreStore } from './core'
@@ -53,6 +53,7 @@ export const useCombatStore = defineStore('combat', () => {
   const aliases = shallowRef(createAliases())
   const sessionKey = computed(() => targetKey(source.value?.target))
   watch(sessionKey, () => { aliases.value = createAliases() }, { flush: 'sync' })
+  let pinned: EncounterSummary | undefined
   let cached: EncounterData | null = null
   let inspection = 0
   let inspecting: string | null = null
@@ -92,7 +93,12 @@ export const useCombatStore = defineStore('combat', () => {
   // Keep the full set of points private. Replaying or selecting a range
   // needs only the first page of its aggregates, even in a long encounter.
   async function loadEncounter(result: Page, ticket: number, playheadNs?: string) {
-    const key = result.latestEncounter
+    const battle = pinned && !saved.value && result.battles?.find(b =>
+      b.firstTsNs === pinned?.firstTsNs && b.firstIngestOrder === pinned.firstIngestOrder)
+    const key = battle ? {
+      target: result.target, version: result.version,
+      firstTsNs: battle.firstTsNs, firstIngestOrder: battle.firstIngestOrder,
+    } : result.latestEncounter
     if (!key) return null
     const { target, version } = key
     if (!sameSource(target, result.target) || version !== result.version) throw 'stale'
@@ -159,6 +165,7 @@ export const useCombatStore = defineStore('combat', () => {
   let reading: Promise<void> | null = null
 
   function reset(keepSession = false) {
+    pinned = undefined
     epoch++
     probe++
     pending = null
@@ -206,6 +213,9 @@ export const useCombatStore = defineStore('combat', () => {
           if (cursor && result.version !== cursor.version) {
             pending = 'first'
             continue
+          }
+          if (cursor && page.value?.version === result.version && sameSource(page.value.target, result.target)) {
+            result.battles = page.value.battles
           }
           const boundsChanged = page.value?.firstTsNs !== result.firstTsNs ||
             page.value?.lastTsNs !== result.lastTsNs || page.value?.observedThroughNs !== result.observedThroughNs
@@ -375,6 +385,7 @@ export const useCombatStore = defineStore('combat', () => {
   }
 
   function latest() {
+    pinned = undefined
     epoch++
     position.value = null
     playing.value = false
@@ -392,8 +403,16 @@ export const useCombatStore = defineStore('combat', () => {
     return read()
   }
 
-  function seek(time: bigint, play = false) {
-    if (time >= last.value) return latest()
+  function jumpBattle(battle: EncounterSummary) {
+    selection.value = null
+    recent.value = false
+    if (!battle.end && page.value?.battles?.at(-1)?.firstIngestOrder === battle.firstIngestOrder) return latest()
+    return seek(BigInt(battle.end?.tsNs ?? battle.lastTsNs), false, battle)
+  }
+
+  function seek(time: bigint, play = false, battle?: EncounterSummary) {
+    pinned = battle
+    if (!battle && time >= last.value) return latest()
     epoch++
     encounter.value = null
     clearDetail()
@@ -410,6 +429,7 @@ export const useCombatStore = defineStore('combat', () => {
   // independent and unnecessary while the selection remains fixed.
   function advance(delta: bigint, sample: boolean) {
     if (!playing.value) return
+    pinned = undefined
     const time = head.value + delta
     if (time >= last.value) return latest()
     position.value = time
@@ -438,6 +458,6 @@ export const useCombatStore = defineStore('combat', () => {
   return {
     live, saved, review, reviewError, invalidateReview, source, page, selection, locale, personal, recent, position, first, last, head, playing, failed, loading,
     encounter, expandedSkill, detail, detailFailed, inspectHit, clearDetail, aliases, sessionKey,
-    refresh, pageOffset, nextPage, previousPage, select, lastThirty, latest, seek, pause, advance,
+    refresh, pageOffset, nextPage, previousPage, select, lastThirty, latest, seek, jumpBattle, pause, advance,
   }
 })
