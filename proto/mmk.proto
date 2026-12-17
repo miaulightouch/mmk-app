@@ -98,6 +98,7 @@ message InventorySnapshot {
   uint32 shared_stacks = 6;
   uint32 personal_stacks = 7;
   int64 gold = 8;
+  uint64 instance_id = 9;
 }
 message SyntheticFact { uint64 seq = 1; bytes pad = 2; }
 

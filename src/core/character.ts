@@ -15,6 +15,7 @@ const MAX_ZONES = 128
 export class CharacterOverview {
   region?: Region
   ended = false
+  private account?: string
   private snapshot?: import("../proto/gen/mmk_pb").InventorySnapshot
   get inventory() {
     return this.characterId && this.snapshot?.characterId === this.characterId ? this.snapshot : undefined
@@ -48,6 +49,8 @@ export class CharacterOverview {
   }
 
   private clearPlayer() {
+    this.account = undefined
+    this.snapshot = undefined
     this.instanceId = undefined
     this.characterId = undefined
     this.power = undefined
@@ -68,7 +71,7 @@ export class CharacterOverview {
     this.region ??= region
     switch (body.case) {
       case 'inventory':
-        this.snapshot = body.value
+        if (this.confirmed && this.instanceId === body.value.instanceId && accountId === this.account && this.characterId === body.value.characterId) this.snapshot = body.value
         break
       case 'zone': {
         const { zoneGeneration, zoneId } = body.value
@@ -87,11 +90,12 @@ export class CharacterOverview {
           if (instanceId === this.instanceId) this.clearPlayer()
           return
         }
-        if (this.instanceId !== instanceId || this.characterId !== characterId) this.clearPlayer()
+        if (this.instanceId !== instanceId || this.characterId !== characterId || this.account !== accountId) this.clearPlayer()
         if (this.snapshot?.characterId !== characterId) this.snapshot = undefined
         this.instanceId = instanceId
         this.characterId = characterId
         this.power = body.value.appearancePower
+        this.account = accountId
         this.accountKnown = !!accountId
         break
       }
