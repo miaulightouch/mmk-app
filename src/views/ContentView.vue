@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import {create} from '@bufbuild/protobuf'
 import { useSettingsStore } from '../stores/settings'
+import { lookupRecipes, recipeKey, type RecipeNames } from './recipeNames'
 import { contentText } from './contentText'
-import {computed,onBeforeUnmount,ref,watch} from 'vue'
+import {computed,onBeforeUnmount,ref,shallowRef,watch} from 'vue'
 import CombatShell from '../combat/CombatShell.vue'
 import {useCoreStore} from '../stores/core'
 import {queryContent} from '../core/content'
-import {CaptureState, ContentQuerySchema, ContentStatus, Region, NameKind, PageKind, type ContentEntry, type RecipeItem} from '../proto/gen/mmk_pb'
+import {CaptureState, ContentQuerySchema, ContentStatus, Region, NameKind, PageKind, RecipeItemKind, type ContentEntry, type RecipeItem} from '../proto/gen/mmk_pb'
 const core=useCoreStore()
 const settings = useSettingsStore()
 const t = computed(() => contentText[settings.locale])
@@ -26,15 +27,34 @@ const kinds = [[NameKind.SKILL,'skill'],[NameKind.COMBAT_JOB,'job'],[NameKind.MO
 const pages = [[PageKind.ABYSS_SCHEDULE,'abyss'],[PageKind.RAID_SCHEDULE,'raid'],[PageKind.CRAFTING_RECIPE,'crafting'],[PageKind.PROCESSING_RECIPE,'processing'],[PageKind.SHOP_PRODUCT,'shop']] as const
 const kind=ref<NameKind>(NameKind.SKILL), key=ref(''), png=ref(''), rows=ref<ContentEntry[]>([]), next=ref(''), page=ref<PageKind>()
 const current=()=>[core.combatFacts.processGeneration,core.status?.state!==CaptureState.IDLE && core.combatFacts.acceptsProcess(core.combatFacts.processGeneration)?core.combatFacts.sourceGeneration:0n] as const
+const names = shallowRef<RecipeNames>(new Map())
 let serial=0
 let refresh: ReturnType<typeof setTimeout> | undefined
 function clear(){
   clearTimeout(refresh)
+  names.value = new Map()
   serial++;status.value=s=>s.hint;rows.value=[];png.value='';next.value='';page.value=undefined
 }
 onBeforeUnmount(clear)
 watch([()=>current()[0],()=>current()[1],()=>core.region,kind,key],clear)
-const describe=(v:RecipeItem)=>'#'+v.key+' × '+(v.quantity ?? '—')
+function describe(item: RecipeItem) {
+  const label = t.value
+  const code = '#' + item.key
+  const amount = ' × ' + (item.quantity ?? '—')
+  if (item.kind !== RecipeItemKind.ITEM && item.kind !== RecipeItemKind.EQUIPMENT) {
+    const type = item.kind === RecipeItemKind.TOOL ? label.tool
+      : item.kind === RecipeItemKind.QUEST_ITEM ? label.questItem : label.unknown
+    return type + ' ' + code + ' (' + label.unsupported + ')' + amount
+  }
+  const result = names.value.get(recipeKey(item))
+  const name = result?.text?.trim()
+  const title = name ? name + ' ' + code : code
+  if (result?.status === ContentStatus.OK && name) return title + amount
+  const status = result?.status
+  const reason = status === ContentStatus.MISSING ? 'missing'
+    : status === undefined ? 'unavailable' : failures[status] ?? 'unknown'
+  return title + ' (' + label[reason] + ')' + amount
+}
 const date=(s:bigint)=>new Date(Number(s)*1000).toLocaleString(settings.locale)
 async function load(p?:PageKind,cursor='',background=false){
  if(!background) clear()
@@ -59,7 +79,11 @@ async function load(p?:PageKind,cursor='',background=false){
  }
  if(r.body.case==='page'){
  shouldRefresh = true
- rows.value=r.body.value.items;next.value=r.body.value.nextCursor
+ const { items, nextCursor } = r.body.value
+ const resolved = await lookupRecipes(items, region, sourceGeneration, r.revision, current, () => id !== serial)
+ if (id !== serial) return
+ names.value = resolved
+ rows.value=items;next.value=nextCursor
  status.value=s=>rows.value.length+' '+s.summary
  }else if(r.body.case==='names'){
  const n=r.body.value.items[0]
@@ -105,6 +129,7 @@ async function load(p?:PageKind,cursor='',background=false){
 </template>
 <template v-else-if="body.case==='craftingRecipe'||body.case==='processingRecipe'">
 <b>#{{body.value.key}}</b> {{body.value.materials.map(describe).join(separator)}} → {{body.case==='craftingRecipe'?body.value.products.map(describe).join(separator):body.value.product?describe(body.value.product):'—'}}
+<div v-if="body.case==='craftingRecipe' && body.value.additionalReward">{{ t.reward }} · {{ describe(body.value.additionalReward) }}</div>
 </template>
 </article>
 <button v-if="next" @click="load(page,next)">{{ t.next }}</button>
@@ -117,5 +142,5 @@ h2,b{color:#facc15}b{padding-right:1rem}
 form,.tabs,p{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin:1rem 0}
 select,input,button{border:1px solid #57534e;background:#292524;color:#fafaf9;padding:.5rem .8rem;border-radius:6px}
 button:hover,button[aria-pressed=true]{border-color:#facc15;color:#facc15}
-article{padding:.7rem;border-bottom:1px solid #44403c}
+article{overflow-wrap:anywhere;padding:.7rem;border-bottom:1px solid #44403c}
 </style>

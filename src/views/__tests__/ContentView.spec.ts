@@ -3,7 +3,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as content from '../../core/content'
-import { ContentReplySchema, ContentStatus, PageKind } from '../../proto/gen/mmk_pb'
+import { ContentReplySchema, ContentStatus, NameKind, PageKind, RecipeItemKind, Region } from '../../proto/gen/mmk_pb'
 import { defaults } from '../../settings/client'
 import { useCoreStore } from '../../stores/core'
 import { useSettingsStore } from '../../stores/settings'
@@ -93,4 +93,100 @@ it('refreshes empty schedules without overwriting a later tab choice', async () 
   view.unmount()
   await vi.advanceTimersByTimeAsync(30000)
   expect(query).toHaveBeenCalledTimes(3)
+})
+
+const ingredient = { kind: RecipeItemKind.ITEM, key: '7', quantity: 2 }
+const processing = create(ContentReplySchema, {
+  status: ContentStatus.OK, revision: 5n,
+  body: { case: 'page', value: { items: [
+    { body: { case: 'processingRecipe', value: {
+      key: '101', materials: [ingredient], product: { ...ingredient, key: '8', quantity: 1 },
+    } } },
+  ] } },
+})
+
+it('batches typed recipe keys and keeps quantities, extra rewards and localised reasons', async () => {
+  const query = vi.spyOn(content, 'queryContent')
+    .mockResolvedValueOnce(create(ContentReplySchema, {
+      status: ContentStatus.OK, revision: 5n,
+      body: { case: 'page', value: { items: [
+        { body: { case: 'craftingRecipe', value: {
+          key: '99', materials: [ingredient, { kind: RecipeItemKind.QUEST_ITEM, key: '7', quantity: 3 }],
+          products: [{ kind: RecipeItemKind.EQUIPMENT, key: '7' }, { kind: RecipeItemKind.TOOL, key: '7' }, ingredient],
+          additionalReward: { ...ingredient, key: '8' },
+        } } },
+      ] } },
+    }))
+    .mockResolvedValueOnce(create(ContentReplySchema, {
+      status: ContentStatus.OK, revision: 5n,
+      body: { case: 'names', value: { items: [
+        { status: ContentStatus.OK, text: '木材' }, { status: ContentStatus.OK, text: '木劍' },
+        { status: ContentStatus.MISSING },
+      ] } },
+    }))
+  const view = render()
+  await view.findAll('.tabs button').find(b => b.text() === '製作')!.trigger('click')
+  await flushPromises()
+  const recipe = () => view.get('article').text()
+  expect(recipe()).toMatch(/木材 #7 × 2.*任務道具.*#7.*未支援.*× 3.*木劍 #7 × —.*工具.*#7.*未支援.*木材 #7 × 2.*額外獎勵.*#8.*查無名稱.*× 2/)
+  expect(query.mock.calls[1]![0]).toMatchObject({ sourceGeneration: 1n, body: { case: 'names', value: { keys: [
+    { kind: NameKind.ITEM, key: '7' }, { kind: NameKind.EQUIPMENT, key: '7' }, { kind: NameKind.ITEM, key: '8' },
+  ] } } })
+  const settings = useSettingsStore()
+  for (const [locale, missing] of [['ja', '名前が見つかりません'], ['en', 'Name not found']] as const) {
+    settings.committed = { ...settings.committed!, values: { ...settings.committed!.values, locale } }
+    await flushPromises()
+    expect(recipe()).toContain(missing)
+    expect(recipe()).toContain('木材')
+  }
+  expect(query).toHaveBeenCalledTimes(2)
+})
+
+it('discards delayed names across sources and reports unreadable and untranslated processing items', async () => {
+  let finish!: (reply: typeof processing) => void
+  const query = vi.spyOn(content, 'queryContent')
+    .mockResolvedValueOnce(processing)
+    .mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    .mockResolvedValueOnce(processing)
+    .mockResolvedValueOnce(create(ContentReplySchema, {
+      status: ContentStatus.OK, revision: 5n,
+      body: { case: 'names', value: { items: [
+        { status: ContentStatus.UNREADABLE }, { status: ContentStatus.UNTRANSLATED, text: '原文' },
+      ] } },
+    }))
+  const view = render()
+  const button = view.findAll('.tabs button').find(b => b.text() === '加工')!
+  await button.trigger('click')
+  await flushPromises()
+  const core = useCoreStore()
+  core.combatFacts.acceptSourceStarted(1n, 2n)
+  core.region = 'JP'
+  await flushPromises()
+  expect(view.find('article').exists()).toBe(false)
+  await button.trigger('click')
+  await flushPromises()
+  expect(query.mock.calls[3]?.[0]).toMatchObject({ sourceGeneration: 2n, region: Region.JP })
+  finish(create(ContentReplySchema, {
+    status: ContentStatus.OK, revision: 5n,
+    body: { case: 'names', value: { items: [{ status: ContentStatus.OK, text: '舊資料' }] } },
+  }))
+  await flushPromises()
+  expect(view.get('article').text()).toMatch(/#7.*無法讀取.*× 2.*原文 #8.*缺少譯文.*× 1/)
+  expect(view.text()).not.toContain('舊資料')
+})
+
+it('preserves processing codes on lookup failure and avoids mixing catalog revisions', async () => {
+  vi.spyOn(content, 'queryContent').mockResolvedValueOnce(processing)
+    .mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(processing)
+    .mockResolvedValueOnce(create(ContentReplySchema, {
+      status: ContentStatus.OK, revision: 6n,
+      body: { case: 'names', value: { items: [{ status: ContentStatus.OK, text: '新版' }] } },
+    }))
+  const view = render()
+  await view.findAll('.tabs button').find(b => b.text() === '加工')!.trigger('click')
+  await flushPromises()
+  expect(view.get('article').text()).toMatch(/#7.*資料無法取得.*× 2.*#8.*資料無法取得.*× 1/)
+  await vi.advanceTimersByTimeAsync(30000)
+  expect(view.get('article').text()).toContain('來源已變更')
+  expect(view.text()).not.toContain('新版')
 })
