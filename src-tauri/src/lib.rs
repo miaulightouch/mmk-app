@@ -103,7 +103,7 @@ pub fn run() {
             remote::remote_active, remote::remote_info, remote::remote_configure, remote::remote_publish,
             voice::voice_copy,
             desktop::overlay_snapshot,
-            desktop::reminders::work_notice,
+            desktop::reminders::active_reminders,
             desktop::desktop_test,
             desktop::desktop_status,
             combat::settings_read,

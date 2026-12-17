@@ -2,6 +2,22 @@ import { mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
 import Overlay from '../DamageOverlay.vue'
 
+it('shows daily and weekly reset notices in the selected language and clears them', async () => {
+  const view = mount(Overlay, { props: {
+    locale: 'en', notice: false, damage: null, reminders: ['daily', 'weekly'] as const,
+  } })
+  expect(view.text()).toContain('Daily missions reset')
+  expect(view.text()).toContain('Weekly missions reset')
+  expect(view.text()).not.toContain('Processing')
+  await view.setProps({locale:'ja', reminders: ['weekly']})
+  expect(view.text()).toContain('ウィークリー')
+  await view.setProps({locale:'zh-TW', reminders: ['daily', 'work']})
+  expect(view.text()).toContain('每日任務')
+  expect(view.text()).toContain('加工')
+  await view.setProps({reminders: []})
+  expect(view.text()).toBe('')
+})
+
 it('renders the entire party denominator, warnings and absent damage without fabricated zeroes', () => {
   const view = mount(Overlay, { props: {
     locale: 'en', notice: true,
@@ -22,12 +38,12 @@ it('renders the entire party denominator, warnings and absent damage without fab
 })
 
 it('shows the next work countdown without combat, separates real reminders and clears both', async () => {
-  const props = {locale:'en' as const, damage:null, notice:false, workSeconds:3661, workNotice:true}
+  const props = {locale:'en' as const, damage:null, notice:false, workSeconds:3661, reminders:['work'] as const}
   const view = mount(Overlay, {props})
   expect(view.text()).toContain('01:01:01')
   expect(view.text()).toContain('within a minute')
   expect(view.text()).not.toContain('Test notification')
-  await view.setProps({locale:'ja', workSeconds:1, workNotice:false})
+  await view.setProps({locale:'ja', workSeconds:1, reminders:[]})
   expect(view.text()).toContain('加工')
   expect(view.text()).toContain('00:00:01')
   await view.setProps({workSeconds:null})

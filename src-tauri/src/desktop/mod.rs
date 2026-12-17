@@ -172,7 +172,7 @@ pub fn desktop_test(
             Channel::Mobile => crate::remote::push::submit(&app, None),
             Channel::App if visible(&app, "main") => Outcome::Submitted,
             Channel::Windows if *mode == LaunchMode::Live => {
-                notification::toast(&app.config().identifier, native_locale(locale), false)
+                notification::toast(&app.config().identifier, native_locale(locale), &Default::default())
                     .unwrap_or(Outcome::Failed)
             }
             Channel::Overlay
@@ -191,7 +191,7 @@ pub fn desktop_test(
 #[serde(rename_all="camelCase")]
 pub struct Snapshot {
     work_seconds: Option<i64>,
-    work_notice: bool,
+    reminders: std::collections::BTreeSet<crate::meter::work::Notice>,
     damage: Option<Damage>,
     minimap: Option<crate::meter::minimap::Snapshot>,
     notice: bool,
@@ -231,13 +231,13 @@ pub async fn overlay_snapshot(
         .unwrap()
         .is_some_and(|until| until > Instant::now());
     let work_seconds = reminders::seconds(&reader);
-    let work_notice = reminders::current(&reader, &runtime, prefs, true);
+    let reminders = reminders::current(&reader, &runtime, prefs, true);
     let Ok((damage, minimap)) = reader.finish_overlay(key, damage, prefs.minimap) else {
         return Ok(None);
     };
     Ok(Some(Snapshot {
         work_seconds,
-        work_notice,
+        reminders,
         damage,
         minimap,
         notice,

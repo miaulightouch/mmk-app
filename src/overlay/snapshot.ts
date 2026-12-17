@@ -9,7 +9,7 @@ export type Snapshot = {
   locale: Locale
   notice: boolean
   workSeconds?: number | null
-  workNotice?: boolean
+  reminders?: readonly import('../settings/desktop').Reminder[]
   damage: Pick<SourceSummary, 'target' | 'version' | 'completeness'> & {
     protocolVersionState: 'unknown' | 'verified' | 'compatible' | 'protocolDisabled'
     count: number

@@ -35,9 +35,9 @@ const rows = computed(() => {
 </script>
 
 <template>
-  <main v-if="minimap || damage || countdown || workNotice || notice" :lang="locale">
+  <main v-if="minimap || damage || countdown || reminders?.length || notice" :lang="locale">
     <header v-if="countdown">{{ desktopText[locale].work }} <time>{{ countdown }}</time></header>
-    <strong v-if="workNotice">{{ desktopText[locale].workNotice }}</strong>
+    <strong v-for="kind in reminders" :key="kind">{{ desktopText[locale][`${kind}Notice`] }}</strong>
     <template v-if="damage">
       <header>{{ text.ranking }} · {{ damage.count }} {{ text.people }}
         <time v-if="damage.duration">{{ clock(BigInt(damage.duration)) }}</time>
@@ -54,7 +54,7 @@ const rows = computed(() => {
         <template v-if="damage.estimated"> · {{ text.estimated }}</template>
       </footer>
     </template>
-    <strong v-if="notice && !workNotice">{{ desktopText[locale].notice }}</strong>
+    <strong v-if="notice && !reminders?.length">{{ desktopText[locale].notice }}</strong>
     <MiniMap class="map" v-if="minimap" :map="minimap" :locale="locale" />
   </main>
 </template>

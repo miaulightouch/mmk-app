@@ -1154,6 +1154,7 @@ fn replay_meter(region: i32) -> Meter {
     };
     send(&mut input, 1, request::Body::Configure(cfg));
     let mut timed_work = 0;
+    let mut mission_resets = [0usize; 2];
     while let Some(env) = mmk_proto::read_frame(&mut output).unwrap() {
         match env.body {
             Some(envelope::Body::Event(ev)) => {
@@ -1163,6 +1164,12 @@ fn replay_meter(region: i32) -> Meter {
                         if let Some(v1::fact::Body::Inventory(i)) = &f.body {
                             assert!(!i.live_capture);
                             if let Some(p) = &i.progress {
+                                for (idx, reset) in [p.daily_reset, p.account_reset].into_iter().enumerate() {
+                                    if let Some(at) = reset.filter(|ms| *ms > i.source_ms) {
+                                        mission_resets[idx] += 1;
+                                        assert!(m.work.take_due(at - 1).is_none());
+                                    }
+                                }
                                 for finish in p.work.iter().filter_map(|job| job.finish_ms) {
                                     timed_work += 1;
                                     assert!(m.work.seconds(finish - 1).is_none());
@@ -1187,6 +1194,7 @@ fn replay_meter(region: i32) -> Meter {
     drop(output);
     child.wait().unwrap();
     eprintln!("recording work estimates checked for silence: {timed_work}");
+    eprintln!("recording mission resets checked for silence: {mission_resets:?}");
     m
 }
 

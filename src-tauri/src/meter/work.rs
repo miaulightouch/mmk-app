@@ -2,6 +2,56 @@
 use super::SourceKey;
 use mmk_proto::v1::{self, fact::Body};
 use std::collections::BTreeSet;
+use v1::personal_progress::Entry;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Notice {
+    Work,
+    Daily,
+    Weekly,
+}
+
+#[derive(Default)]
+struct Reset {
+    at: Option<i64>,
+    pending: BTreeSet<i64>,
+}
+
+impl Reset {
+    fn update(&mut self, now: i64, at: Option<i64>, period: i64, rows: &[Entry]) {
+        // Never carry the old cycle's claims across its deadline. A time
+        // update does not prove any mission exists in the next cycle.
+        if self.at.is_some_and(|t| t <= now) {
+            *self = Self::default();
+        }
+        if let Some(t) = at {
+            if self.at != Some(t) {
+                self.pending.clear();
+            }
+            self.at = ((946684800000..4102444800000).contains(&t)
+                && (1..=period).contains(&(t - now)))
+            .then_some(t);
+        }
+        if self.at.is_some() {
+            for row in rows {
+                if row.claimed == Some(false) {
+                    self.pending.insert(row.key);
+                } else {
+                    self.pending.remove(&row.key);
+                }
+            }
+        }
+    }
+
+    fn job(&self, notice: Notice) -> Option<Job> {
+        let finish = self.at?;
+        (!self.pending.is_empty()).then_some(Job {
+            finish,
+            kind: Kind::Reset(notice),
+        })
+    }
+}
 
 const LEAD_MS: i64 = 60_000;
 
@@ -15,8 +65,13 @@ struct Owner {
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 struct Job {
     finish: i64,
-    facility: i64,
-    sheet: i64,
+    kind: Kind,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+enum Kind {
+    Processing { facility: i64, sheet: i64 },
+    Reset(Notice),
 }
 
 #[derive(Clone)]
@@ -34,6 +89,8 @@ pub(crate) struct Work {
     last: Option<i64>,
     jobs: BTreeSet<Job>,
     warned: BTreeSet<(Job, Owner)>,
+    daily: Reset,
+    weekly: Reset,
 }
 
 impl Work {
@@ -48,6 +105,8 @@ impl Work {
         self.owner = None;
         self.epoch += 1;
         self.last = None;
+        self.daily = Reset::default();
+        self.weekly = Reset::default();
         self.jobs.clear();
     }
 
@@ -102,23 +161,50 @@ impl Work {
                     || owner.account != f.account_id
                     || owner.region != f.region
                     || i.guild_line.is_some()
-                    || i.shop_update
-                    || i.item_update.is_some()
-                    || i.mission_update
                     || i.source_ms <= 0
                     || self.last.is_some_and(|ms| ms > i.source_ms)
                 {
                     return;
                 }
-                if let Some(facility) = i.facility_update {
-                    if self.last.is_none() {
-                        return;
+                // Match the character view's snapshot clock. Other inventory
+                // changes advance it without seeding or replacing timers.
+                if i.item_update.is_some() || i.shop_update {
+                    if self.last.is_some()
+                        && (i.item_update.as_ref().is_some_and(|u| u.change.is_some())
+                            || (i.shop_update && i.progress.is_some()))
+                    {
+                        self.last = Some(i.source_ms);
                     }
-                    self.jobs.retain(|j| j.facility != facility);
-                } else {
-                    self.jobs.clear();
+                    return;
+                }
+                if (i.mission_update || i.facility_update.is_some())
+                    && (self.last.is_none() || i.progress.is_none())
+                {
+                    return;
                 }
                 self.last = Some(i.source_ms);
+                if let Some(facility) = i.facility_update {
+                    self.jobs.retain(|j| !matches!(j.kind, Kind::Processing { facility: id, .. } if id == facility));
+                } else {
+                    if i.mission_update {
+                        self.jobs
+                            .retain(|j| matches!(j.kind, Kind::Processing { .. }));
+                    } else {
+                        self.jobs.clear();
+                        self.daily = Reset::default();
+                        self.weekly = Reset::default();
+                    }
+                    let Some(p) = &i.progress else { return };
+                    const DAY: i64 = 86_400_000;
+                    self.daily.update(i.source_ms, p.daily_reset, DAY, &p.daily);
+                    self.weekly
+                        .update(i.source_ms, p.account_reset, 7 * DAY, &p.weekly);
+                    self.jobs.extend(self.daily.job(Notice::Daily));
+                    self.jobs.extend(self.weekly.job(Notice::Weekly));
+                    if i.mission_update {
+                        return;
+                    }
+                }
                 let Some(progress) = &i.progress else { return };
                 for row in &progress.work {
                     let (Some(finish), Some(facility)) = (row.finish_ms, row.count) else {
@@ -130,8 +216,10 @@ impl Work {
                     {
                         self.jobs.insert(Job {
                             finish,
-                            facility,
-                            sheet: row.key,
+                            kind: Kind::Processing {
+                                facility,
+                                sheet: row.key,
+                            },
                         });
                     }
                 }
@@ -141,7 +229,10 @@ impl Work {
     }
 
     pub(crate) fn seconds(&self, now: i64) -> Option<i64> {
-        let next = self.jobs.iter().find(|j| j.finish > now)?;
+        let next = self
+            .jobs
+            .iter()
+            .find(|j| j.finish > now && matches!(j.kind, Kind::Processing { .. }))?;
         Some((next.finish - now + 999) / 1000)
     }
 
@@ -167,11 +258,21 @@ impl Work {
         })
     }
     pub(crate) fn valid(&self, t: &Ticket, now: i64) -> bool {
-        self.source == Some(t.source)
-            && self.epoch == t.epoch
-            && t.jobs
-                .iter()
-                .any(|job| self.jobs.contains(job) && (1..=LEAD_MS).contains(&(job.finish - now)))
+        !self.notices(t, now).is_empty()
+    }
+
+    pub(crate) fn notices(&self, t: &Ticket, now: i64) -> BTreeSet<Notice> {
+        if self.source != Some(t.source) || self.epoch != t.epoch {
+            return BTreeSet::new();
+        }
+        t.jobs
+            .iter()
+            .filter(|job| self.jobs.contains(job) && (1..=LEAD_MS).contains(&(job.finish - now)))
+            .map(|job| match job.kind {
+                Kind::Processing { .. } => Notice::Work,
+                Kind::Reset(notice) => notice,
+            })
+            .collect()
     }
 }
 #[cfg(test)]
@@ -280,6 +381,90 @@ mod tests {
         send(m, source, Body::Inventory(full()));
     }
     #[test]
+    fn daily_and_weekly_reset_independently_with_claim_cancellation() {
+        let mut m = meter(true);
+        send(&mut m, 1, actor(1));
+        send(&mut m, 1, Body::Inventory(missions()));
+        assert_eq!(m.work.seconds(NOW), None);
+        assert!(m.work.take_due(NOW + 999).is_none());
+        let daily = m.work.take_due(NOW + 1000).expect("daily reset");
+        assert!(m.work.valid(&daily, NOW + 1000));
+        assert!(!m.work.valid(&daily, NOW + 61000));
+        send(&mut m, 1, Body::Inventory(missions()));
+        assert!(m.work.take_due(NOW + 1001).is_none());
+        let mut claim = missions();
+        claim.source_ms += 2;
+        claim.mission_update = true;
+        claim.progress = Some(v1::PersonalProgress {
+            daily: vec![Entry {
+                key: 1,
+                claimed: Some(true),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        send(&mut m, 1, Body::Inventory(claim));
+        send(&mut m, 1, Body::Inventory(missions()));
+        assert!(!m.work.valid(&daily, NOW + 1002));
+        let weekly = m.work.take_due(NOW + 60000).expect("weekly reset");
+        assert!(m.work.valid(&weekly, NOW + 60000));
+        start(&mut m, 2);
+        assert!(!m.work.valid(&weekly, NOW + 60001));
+        assert!(m.work.take_due(NOW + 60001).is_none());
+    }
+
+    fn missions() -> v1::InventorySnapshot {
+        let pending = Entry {
+            key: 1,
+            claimed: Some(false),
+            ..Default::default()
+        };
+        v1::InventorySnapshot {
+            progress: Some(v1::PersonalProgress {
+                daily_reset: Some(NOW + 61000),
+                account_reset: Some(NOW + 120000),
+                daily: vec![
+                    pending.clone(),
+                    Entry {
+                        key: 2,
+                        ..Default::default()
+                    },
+                ],
+                weekly: vec![pending],
+                ..Default::default()
+            }),
+            ..full()
+        }
+    }
+
+    #[test]
+    fn reset_time_alone_cannot_carry_unclaimed_rows_into_a_new_cycle() {
+        let mut m = meter(true);
+        send(&mut m, 1, actor(1));
+        send(&mut m, 1, Body::Inventory(missions()));
+        let mut change = missions();
+        change.source_ms += 130000;
+        change.mission_update = true;
+        change.progress = Some(v1::PersonalProgress {
+            daily_reset: Some(NOW + 180000),
+            ..Default::default()
+        });
+        send(&mut m, 1, Body::Inventory(change.clone()));
+        assert!(m.work.take_due(NOW + 130000).is_none());
+        change.progress = Some(v1::PersonalProgress {
+            daily: vec![Entry {
+                key: 3,
+                claimed: Some(false),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        send(&mut m, 1, Body::Inventory(change));
+        assert!(m.work.take_due(NOW + 130001).is_some());
+        assert!(m.work.take_due(NOW + 180000).is_none());
+    }
+
+    #[test]
     fn live_work_once_per_generation_and_only_before_finish() {
         let mut m = meter(true);
         seed(&mut m, 1);
@@ -301,11 +486,15 @@ mod tests {
     fn item_updates_leave_the_live_work_queue_intact() {
         let mut m = meter(true);
         seed(&mut m, 1);
-        send(&mut m, 1, Body::Inventory(v1::InventorySnapshot {
-            item_update: Some(Default::default()),
-            progress: None,
-            ..full()
-        }));
+        send(
+            &mut m,
+            1,
+            Body::Inventory(v1::InventorySnapshot {
+                item_update: Some(Default::default()),
+                progress: None,
+                ..full()
+            }),
+        );
         assert_eq!(m.work.seconds(NOW + 1), Some(61));
     }
     #[test]
@@ -376,6 +565,171 @@ mod tests {
             assert!(m.work.take_due(NOW + 1000).is_none());
         }
     }
+    #[test]
+    fn simultaneous_missions_are_rechecked_between_channels_and_quiet_is_final() {
+        use super::Notice::{Daily, Weekly};
+        use crate::desktop::{notification::Outcome, reminders::dispatch};
+        use crate::meter::{field_recording::Desktop, query::CombatReader};
+        use std::sync::{Arc, Mutex};
+        let prefs = Desktop {
+            in_app: true,
+            windows: true,
+            mobile: true,
+            on_overlay: true,
+            overlay: true,
+            quiet: true,
+            ..Default::default()
+        };
+        let mut m = meter(true);
+        send(&mut m, 1, actor(1));
+        send(&mut m, 1, Body::Inventory(missions()));
+        let meter = Arc::new(Mutex::new(m));
+        let reader = CombatReader::new(meter.clone());
+        let mut count = 0;
+        let _ = dispatch(
+            &reader,
+            prefs,
+            420,
+            || NOW + 60000,
+            |(_, _, notices)| {
+                if count == 0 {
+                    assert_eq!(*notices, [Daily, Weekly].into());
+                    let mut claim = missions();
+                    claim.mission_update = true;
+                    claim.source_ms += 1;
+                    claim.progress = Some(v1::PersonalProgress {
+                        weekly: vec![Entry {
+                            key: 1,
+                            claimed: Some(true),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    });
+                    send(&mut meter.lock().unwrap(), 1, Body::Inventory(claim));
+                } else {
+                    assert_eq!(*notices, [Daily].into());
+                }
+                count += 1;
+                Outcome::Submitted
+            },
+        );
+        assert_eq!(count, 4);
+        let mut m = meter.lock().unwrap();
+        start(&mut m, 2);
+        send(&mut m, 2, actor(1));
+        send(&mut m, 2, Body::Inventory(missions()));
+        drop(m);
+        for minute in [419, 420] {
+            assert!(
+                dispatch(
+                    &reader,
+                    prefs,
+                    minute,
+                    || NOW + 60000,
+                    |_| panic!("quiet or late")
+                )
+                .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn unconfirmed_or_out_of_range_mission_deadlines_stay_silent() {
+        for mut snapshot in [
+            v1::InventorySnapshot {
+                live_capture: false,
+                ..missions()
+            },
+            v1::InventorySnapshot {
+                instance_id: 2,
+                ..missions()
+            },
+            v1::InventorySnapshot {
+                mission_update: true,
+                ..missions()
+            },
+            missions(),
+        ] {
+            let mut m = meter(true);
+            send(&mut m, 1, actor(1));
+            if snapshot.live_capture && snapshot.instance_id == 1 && !snapshot.mission_update {
+                let p = snapshot.progress.as_mut().unwrap();
+                p.daily_reset = Some(NOW + 86_400_001);
+                p.account_reset = Some(NOW + 604_800_001);
+            }
+            send(&mut m, 1, Body::Inventory(snapshot));
+            for offset in [1000, 60000, 86_400_000, 604_800_000] {
+                assert!(m.work.take_due(NOW + offset).is_none());
+            }
+        }
+        let mut m = meter(false);
+        send(&mut m, 1, actor(1));
+        send(&mut m, 1, Body::Inventory(missions()));
+        assert!(m.work.take_due(NOW + 60000).is_none());
+    }
+
+    #[test]
+    fn newer_inventory_delta_blocks_stale_missions_but_never_seeds_a_snapshot() {
+        for shop in [true, false] {
+            let mut m = meter(true);
+            send(&mut m, 1, actor(1));
+            let delta = v1::InventorySnapshot {
+                shop_update: shop,
+                item_update: (!shop).then(|| v1::ItemUpdate {
+                    change: Some(v1::item_update::Change::Remove(12)),
+                }),
+                source_ms: NOW + 2,
+                progress: shop.then(Default::default),
+                ..missions()
+            };
+            send(&mut m, 1, Body::Inventory(delta.clone()));
+            assert!(m.work.last.is_none());
+            let mut base = missions();
+            base.details = Some(Default::default());
+            base.progress.as_mut().unwrap().daily[0].claimed = Some(true);
+            send(&mut m, 1, Body::Inventory(base));
+            send(&mut m, 1, Body::Inventory(delta));
+            for mission_update in [false, true] {
+                let old = v1::InventorySnapshot {
+                    source_ms: NOW + 1,
+                    mission_update,
+                    ..missions()
+                };
+                send(&mut m, 1, Body::Inventory(old));
+                assert!(m.work.take_due(NOW + 1000).is_none());
+            }
+            assert!(m.work.take_due(NOW + 60000).is_some());
+        }
+    }
+
+    #[test]
+    fn early_reset_change_requires_fresh_rows_and_preserves_other_timers() {
+        use super::Notice::{Daily, Weekly, Work};
+        let mut m = meter(true);
+        send(&mut m, 1, actor(1));
+        let mut snapshot = missions();
+        snapshot.progress.as_mut().unwrap().work = full().progress.unwrap().work;
+        send(&mut m, 1, Body::Inventory(snapshot));
+        let ticket = m.work.take_due(NOW + 60000).unwrap();
+        assert_eq!(
+            m.work.notices(&ticket, NOW + 60000),
+            [Work, Daily, Weekly].into()
+        );
+        assert_eq!(m.work.notices(&ticket, NOW + 61000), [Work, Weekly].into());
+        let change = v1::InventorySnapshot {
+            source_ms: NOW + 60001,
+            mission_update: true,
+            progress: Some(v1::PersonalProgress {
+                daily_reset: Some(NOW + 90000),
+                ..Default::default()
+            }),
+            ..missions()
+        };
+        send(&mut m, 1, Body::Inventory(change));
+        assert_eq!(m.work.notices(&ticket, NOW + 60001), [Work, Weekly].into());
+        assert!(m.work.take_due(NOW + 60001).is_none());
+    }
+
     #[test]
     fn quiet_boundary_consumes_all_simultaneously_due_jobs() {
         use crate::desktop::reminders::dispatch;

@@ -1,5 +1,7 @@
 use crate::meter::field_recording::{Desktop, Locale};
+use crate::meter::work::Notice;
 use serde::Serialize;
+use std::collections::BTreeSet;
 use windows::{Data::Xml::Dom::XmlDocument, UI::Notifications::*, core::HSTRING};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -56,25 +58,52 @@ pub fn deliver(p: Desktop, now: u16, mut submit: impl FnMut(Channel) -> Outcome)
     }
 }
 
-pub fn toast(id: &str, locale: Locale, work: bool) -> windows::core::Result<Outcome> {
+pub fn toast(
+    id: &str,
+    locale: Locale,
+    notices: &BTreeSet<Notice>,
+) -> windows::core::Result<Outcome> {
     // Report OS acceptance only. Portable builds may not have a registered
     // application identity. Never borrow another program's identity.
     let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(id))?;
     if notifier.Setting()? != NotificationSetting::Enabled {
         return Ok(Outcome::Unavailable);
     }
-    let text = if work {
-        match locale {
-            Locale::English => "Processing should finish within a minute.",
-            Locale::Japanese => "加工はあと1分以内に完了する見込みです。",
-            Locale::TraditionalChinese => "加工預計在 1 分鐘內完成。",
-        }
-    } else {
+    let text = if notices.is_empty() {
         match locale {
             Locale::English => "Test notification",
             Locale::Japanese => "テスト通知",
             Locale::TraditionalChinese => "測試通知",
         }
+        .to_owned()
+    } else {
+        notices
+            .iter()
+            .map(|kind| match (locale, kind) {
+                (Locale::English, Notice::Work) => "Processing should finish within a minute.",
+                (Locale::Japanese, Notice::Work) => "加工はあと1分以内に完了する見込みです。",
+                (Locale::TraditionalChinese, Notice::Work) => "加工預計在 1 分鐘內完成。",
+                (Locale::English, Notice::Daily) => {
+                    "Daily missions reset within a minute. Some missions are unfinished or have unclaimed rewards."
+                }
+                (Locale::Japanese, Notice::Daily) => {
+                    "デイリーミッションは1分以内にリセットされます。未達成または報酬未受領のミッションがあります。"
+                }
+                (Locale::TraditionalChinese, Notice::Daily) => {
+                    "每日任務將在 1 分鐘內重置，仍有未完成或未領獎的任務。"
+                }
+                (Locale::English, Notice::Weekly) => {
+                    "Weekly missions reset within a minute. Some missions are unfinished or have unclaimed rewards."
+                }
+                (Locale::Japanese, Notice::Weekly) => {
+                    "ウィークリーミッションは1分以内にリセットされます。未達成または報酬未受領のミッションがあります。"
+                }
+                (Locale::TraditionalChinese, Notice::Weekly) => {
+                    "每週任務將在 1 分鐘內重置，仍有未完成或未領獎的任務。"
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
     };
     let xml = XmlDocument::new()?;
     xml.LoadXml(&HSTRING::from(format!(r#"<toast><visual><binding template="ToastGeneric"><text>MMK</text><text>{text}</text></binding></visual></toast>"#)))?;

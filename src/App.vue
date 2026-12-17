@@ -5,7 +5,7 @@ import { runAuto } from './core/stress'
 import { useCoreStore } from './stores/core'
 import { useSettingsStore } from './stores/settings'
 import { sharingText } from './views/sharingText'
-import { desktopText } from './settings/desktop'
+import { desktopText, type Reminder } from './settings/desktop'
 
 // The core subscription lives as long as the app, not as long as a page.
 import {CaptureState} from './proto/gen/mmk_pb'
@@ -23,8 +23,8 @@ const router = useRouter()
 watch(() => core.mode, mode => {
   if (mode === 'stress') void runAuto(core, () => router.push('/diagnostics'))
 })
-const workNotice = ref(false)
-function clearWorkNotice() { workNotice.value = false }
+const reminders = ref<Reminder[]>([])
+function clearReminders() { reminders.value = [] }
 let poll:number
 let stopped=false
 async function sync(){
@@ -43,8 +43,8 @@ async function sync(){
    await combat.refresh()
    connected.value=true
   }else {
-    const notice = await invoke<boolean>('work_notice').catch(() => false)
-    workNotice.value = notice && !document.hidden
+    const notices = await invoke<Reminder[]>('active_reminders').catch(() => [])
+    reminders.value = document.hidden ? [] : notices
     const generation=await invoke<number>('remote_active')
     if (generation) await invoke('remote_publish',{generation,character:serialize({character:core.character,region:core.region,process:core.combatFacts.processGeneration,source:core.combatFacts.sourceGeneration,active:core.combatFacts.acceptsProcess(core.combatFacts.processGeneration) && core.status?.state!==CaptureState.IDLE})})
   }
@@ -55,7 +55,7 @@ async function sync(){
 }
 onMounted(() => {
   if (!remote) {
-    document.addEventListener('visibilitychange', clearWorkNotice)
+    document.addEventListener('visibilitychange', clearReminders)
     void core.init()
   }
   void sync()
@@ -64,20 +64,23 @@ onUnmounted(() => {
   if (remote) screenWake.stop()
   stopped = true
   clearTimeout(poll)
-  document.removeEventListener('visibilitychange', clearWorkNotice)
+  document.removeEventListener('visibilitychange', clearReminders)
   if (!remote) core.dispose()
 })
 
 </script>
 
 <template>
-  <aside v-if="!remote && workNotice" role="status" class="work-notice">{{ desktopText[settings.locale].workNotice }}</aside>
+  <aside v-if="!remote && reminders.length" role="status" class="work-notice">
+    <div v-for="kind in reminders" :key="kind">{{ desktopText[settings.locale][`${kind}Notice`] }}</div>
+  </aside>
   <RouterView v-if="!remote || connected" /><p v-else style="color:#ffc441;background:#181613;padding:2em">MMK · {{ sharingText[settings.locale].connecting }}</p>
 </template>
 
 <style scoped>
 .work-notice {
   position: fixed; top: 1rem; right: 1rem; z-index: 100; pointer-events: none;
+  max-width: min(28rem, 80vw);
   padding: 12px 16px; border: 1px solid #957648; border-radius: 8px;
   background: #211d18; color: #f5d59d; box-shadow: 0 4px 20px #0006;
 }

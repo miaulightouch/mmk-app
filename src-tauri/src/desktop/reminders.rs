@@ -6,9 +6,10 @@ use super::{
 use crate::meter::{
     field_recording::{Desktop, FieldRecording, Locale},
     query::CombatReader,
-    work::Ticket,
+    work::{Notice, Ticket},
 };
 use std::{
+    collections::BTreeSet,
     sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -57,11 +58,11 @@ pub(super) fn tick(
         prefs,
         minute(),
         now_ms,
-        |(channel, ticket)| match channel {
+        |(channel, ticket, notices)| match channel {
             Channel::Mobile => crate::remote::push::submit(app, Some(ticket.clone())),
             Channel::App if visible(app, "main") => Outcome::Submitted,
             Channel::Windows => {
-                notification::toast(&app.config().identifier, native_locale(locale), true)
+                notification::toast(&app.config().identifier, native_locale(locale), notices)
                     .unwrap_or(Outcome::Failed)
             }
             Channel::Overlay
@@ -85,15 +86,15 @@ pub(crate) fn dispatch(
     prefs: Desktop,
     minute: u16,
     now: impl Fn() -> i64,
-    mut submit: impl FnMut((Channel, &Ticket)) -> Outcome,
+    mut submit: impl FnMut((Channel, &Ticket, &BTreeSet<Notice>)) -> Outcome,
 ) -> Option<Reminder> {
     let ticket = reader.work(|w| w.take_due(now()))?;
     let report = notification::deliver(prefs, minute, |channel| {
-        if reader
-            .work(|w| Some(w.valid(&ticket, now())))
-            .unwrap_or(false)
-        {
-            submit((channel, &ticket))
+        let notices = reader
+            .work(|w| Some(w.notices(&ticket, now())))
+            .unwrap_or_default();
+        if !notices.is_empty() {
+            submit((channel, &ticket, &notices))
         } else {
             Outcome::Unavailable
         }
@@ -115,29 +116,38 @@ pub(super) fn current(
     runtime: &Runtime,
     prefs: Desktop,
     overlay: bool,
-) -> bool {
+) -> BTreeSet<Notice> {
     let mut active = runtime.reminders.lock().unwrap();
     if active.is_empty() {
-        return false;
+        return BTreeSet::new();
     }
     if notification::quiet(prefs, minute()) {
         active.clear();
-        return false;
+        return BTreeSet::new();
     }
     let ms = now_ms();
     let now = Instant::now();
     reader
         .work(|w| {
-            active.retain(|r| r.until > now && w.valid(&r.ticket, ms));
-            Some(active.iter().any(|r| {
-                if overlay {
-                    r.on_overlay && prefs.on_overlay
-                } else {
-                    r.in_app && prefs.in_app
+            let mut current = BTreeSet::new();
+            active.retain(|r| {
+                if r.until <= now {
+                    return false;
                 }
-            }))
+                let valid = w.notices(&r.ticket, ms);
+                if valid.is_empty() {
+                    return false;
+                }
+                if (overlay && r.on_overlay && prefs.on_overlay)
+                    || (!overlay && r.in_app && prefs.in_app)
+                {
+                    current.extend(valid);
+                }
+                true
+            });
+            Some(current)
         })
-        .unwrap_or(false)
+        .unwrap_or_default()
 }
 
 pub(super) fn seconds(reader: &CombatReader) -> Option<i64> {
@@ -145,11 +155,15 @@ pub(super) fn seconds(reader: &CombatReader) -> Option<i64> {
 }
 
 #[tauri::command]
-pub fn work_notice(
+pub fn active_reminders(
     app: AppHandle,
     reader: State<'_, Arc<CombatReader>>,
     runtime: State<'_, Runtime>,
     settings: State<'_, Arc<FieldRecording>>,
-) -> bool {
-    current(&reader, &runtime, settings.desktop().0, false) && visible(&app, "main")
+) -> BTreeSet<Notice> {
+    if visible(&app, "main") {
+        current(&reader, &runtime, settings.desktop().0, false)
+    } else {
+        BTreeSet::new()
+    }
 }
