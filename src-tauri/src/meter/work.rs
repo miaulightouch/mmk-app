@@ -15,25 +15,33 @@ pub(crate) enum Notice {
 #[derive(Default)]
 struct Reset {
     at: Option<i64>,
+    // When the old deadline passes, rows may arrive before the new
+    // deadline. They cannot become a job while at is None.
+    previous: Option<i64>,
     pending: BTreeSet<i64>,
 }
 
 impl Reset {
     fn update(&mut self, now: i64, at: Option<i64>, period: i64, rows: &[Entry]) {
-        // Never carry the old cycle's claims across its deadline. A time
-        // update does not prove any mission exists in the next cycle.
         if self.at.is_some_and(|t| t <= now) {
+            self.previous = self.at.take();
+            self.pending.clear();
+        }
+        if self.previous.is_some_and(|old| now >= old + period) {
             *self = Self::default();
         }
         if let Some(t) = at {
-            if self.at != Some(t) {
+            // Never infer the next deadline. Only an explicit consecutive
+            // reset can confirm rows observed after the previous boundary.
+            let consecutive = self.previous.take().is_some_and(|old| t == old + period);
+            let valid =
+                (946684800000..4102444800000).contains(&t) && (1..=period).contains(&(t - now));
+            if !valid || (!consecutive && self.at != Some(t)) {
                 self.pending.clear();
             }
-            self.at = ((946684800000..4102444800000).contains(&t)
-                && (1..=period).contains(&(t - now)))
-            .then_some(t);
+            self.at = valid.then_some(t);
         }
-        if self.at.is_some() {
+        if self.at.is_some() || self.previous.is_some_and(|old| now > old) {
             for row in rows {
                 if row.claimed == Some(false) {
                     self.pending.insert(row.key);
@@ -462,6 +470,108 @@ mod tests {
         send(&mut m, 1, Body::Inventory(change));
         assert!(m.work.take_due(NOW + 130001).is_some());
         assert!(m.work.take_due(NOW + 180000).is_none());
+    }
+
+    #[test]
+    fn rows_between_verified_boundaries_require_the_matching_next_reset() {
+        use super::Notice::{Daily, Weekly};
+        for (weekly, old, period, kind) in [
+            (false, NOW + 61_000, 86_400_000, Daily),
+            (true, NOW + 120_000, 604_800_000, Weekly),
+        ] {
+            let mut m = meter(true);
+            send(&mut m, 1, actor(1));
+            send(&mut m, 1, Body::Inventory(missions()));
+            let change = |ms, reset, row: Option<Entry>| {
+                let mut p = v1::PersonalProgress::default();
+                if weekly {
+                    p.account_reset = reset;
+                    p.weekly.extend(row);
+                } else {
+                    p.daily_reset = reset;
+                    p.daily.extend(row);
+                }
+                Body::Inventory(v1::InventorySnapshot {
+                    source_ms: ms,
+                    mission_update: true,
+                    progress: Some(p),
+                    ..missions()
+                })
+            };
+            let row = Entry {
+                key: 3,
+                claimed: Some(false),
+                ..Default::default()
+            };
+            let next = old + period;
+            send(&mut m, 1, change(old + 1, None, Some(row.clone())));
+            assert!(m.work.take_due(next - 60_000).is_none());
+            send(&mut m, 1, change(old + 2, Some(next), None));
+            let ticket = m
+                .work
+                .take_due(next - 60_000)
+                .expect("fresh row before reset info");
+            assert_eq!(m.work.notices(&ticket, next - 60_000), [kind].into());
+            send(&mut m, 1, change(old + 2, Some(next), None));
+            assert!(m.work.take_due(next - 1).is_none());
+            let claim = Entry {
+                claimed: Some(true),
+                ..row
+            };
+            send(&mut m, 1, change(old + 3, None, Some(claim)));
+            assert!(!m.work.valid(&ticket, next - 1));
+        }
+    }
+
+    #[test]
+    fn no_reset_without_both_boundaries_or_after_claim_while_waiting() {
+        let old = NOW + 61_000;
+        for (deadline, row_ms, next, claim) in [
+            (None, old + 1, old + 86_400_000, false),
+            (Some(old), old - 1, old + 86_400_000, false),
+            (Some(old), old, old + 86_400_000, false),
+            (Some(old), old + 1, old + 85_000_000, false),
+            (Some(old), old + 1, old + 86_400_000, true),
+        ] {
+            let mut m = meter(true);
+            send(&mut m, 1, actor(1));
+            let mut snapshot = missions();
+            snapshot.progress.as_mut().unwrap().daily_reset = deadline;
+            send(&mut m, 1, Body::Inventory(snapshot));
+            for claimed in [false, claim] {
+                send(
+                    &mut m,
+                    1,
+                    Body::Inventory(v1::InventorySnapshot {
+                        source_ms: row_ms,
+                        mission_update: true,
+                        progress: Some(v1::PersonalProgress {
+                            daily: vec![Entry {
+                                key: 3,
+                                claimed: Some(claimed),
+                                ..Default::default()
+                            }],
+                            ..Default::default()
+                        }),
+                        ..missions()
+                    }),
+                );
+            }
+            send(
+                &mut m,
+                1,
+                Body::Inventory(v1::InventorySnapshot {
+                    source_ms: old + 2,
+                    mission_update: true,
+                    progress: Some(v1::PersonalProgress {
+                        daily_reset: Some(next),
+                        ..Default::default()
+                    }),
+                    ..missions()
+                }),
+            );
+            assert!(m.work.take_due(next - 1).is_none());
+        }
     }
 
     #[test]
