@@ -11,6 +11,8 @@ import { desktopText } from './settings/desktop'
 import {CaptureState} from './proto/gen/mmk_pb'
 import { invoke,admin,connected,remote,serialize,deserialize } from './remote'
 import { useCombatStore } from './stores/combat'
+import { screenWake } from './screenWake'
+if (remote) watch(connected, online => { if (!online) screenWake.stop() })
 const combat=useCombatStore()
 const settings = useSettingsStore()
 watch(() => settings.locale, locale => { document.documentElement.lang = locale }, { immediate: true })
@@ -59,6 +61,7 @@ onMounted(() => {
   void sync()
 })
 onUnmounted(() => {
+  if (remote) screenWake.stop()
   stopped = true
   clearTimeout(poll)
   document.removeEventListener('visibilitychange', clearWorkNotice)

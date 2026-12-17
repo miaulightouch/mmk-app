@@ -20,7 +20,3 @@ export function serialize(data: unknown) {
 export function deserialize(data:string){
  return JSON.parse(data,(_,v)=>v && typeof v==='object' && typeof v.$big==='string'?BigInt(v.$big):v)
 }
-export async function awake(failure: string){
- try {await navigator.wakeLock.request('screen')} catch {alert(failure)}
-}
-

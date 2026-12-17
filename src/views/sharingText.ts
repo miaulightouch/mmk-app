@@ -26,7 +26,7 @@ export const sharingText = {
     failed: '無法變更分享設定，請檢查監聽位置與憑證',
     connecting: '正在連線，若已停止分享請重新取得連結',
     awake: '常亮',
-    wakeFailed: '常亮需要支援 Wake Lock 的安全連線',
+    wakeFailed: '常亮已停止。請確認安全連線、瀏覽器支援與省電設定，再按常亮重試。',
   },
   ja: {
     title: 'リモート表示 · 今回の起動中のみ',
@@ -53,7 +53,7 @@ export const sharingText = {
     failed: '共有設定を変更できません。アドレスと証明書を確認してください',
     connecting: '接続中です。共有が停止している場合は新しいリンクを取得してください',
     awake: '画面を維持',
-    wakeFailed: '画面を維持するには安全な接続と Wake Lock 対応ブラウザーが必要です',
+    wakeFailed: '画面維持が停止しました。安全な接続、ブラウザーの対応と省電力設定を確認して再試行してください。',
   },
   en: {
     title: 'Remote viewing · This session',
@@ -80,6 +80,6 @@ export const sharingText = {
     failed: 'Could not change sharing settings. Check the address and certificate.',
     connecting: 'Connecting. If sharing has stopped, request a new link.',
     awake: 'Stay awake',
-    wakeFailed: 'Keeping the screen awake requires a secure connection and Wake Lock support.',
+    wakeFailed: 'Screen lock released. Check your secure connection, browser support and power settings, then try again.',
   },
 } satisfies Record<Locale, Record<string, string>>
