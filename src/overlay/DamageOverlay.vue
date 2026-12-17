@@ -4,6 +4,7 @@ import { clock, strings } from '../combat/i18n'
 import { targetKey } from '../combat/client'
 import { createAliases, percent, ratio } from '../combat/trends'
 import { desktopText } from '../settings/desktop'
+import MiniMap from './MiniMap.vue'
 import type { Snapshot } from './snapshot'
 
 const props = defineProps<Snapshot>()
@@ -34,7 +35,7 @@ const rows = computed(() => {
 </script>
 
 <template>
-  <main v-if="damage || countdown || workNotice || notice" :lang="locale">
+  <main v-if="minimap || damage || countdown || workNotice || notice" :lang="locale">
     <header v-if="countdown">{{ desktopText[locale].work }} <time>{{ countdown }}</time></header>
     <strong v-if="workNotice">{{ desktopText[locale].workNotice }}</strong>
     <template v-if="damage">
@@ -54,6 +55,7 @@ const rows = computed(() => {
       </footer>
     </template>
     <strong v-if="notice && !workNotice">{{ desktopText[locale].notice }}</strong>
+    <MiniMap class="map" v-if="minimap" :map="minimap" :locale="locale" />
   </main>
 </template>
 
@@ -68,4 +70,8 @@ div { display: grid; grid-template-columns: 3em 1fr 4em 8em; align-items: center
 i { height: 5px; border-radius: 5px; background: currentColor }
 b, span:last-of-type { color: #fafaf9; text-align: right; overflow: hidden; text-overflow: ellipsis }
 footer { color: #d6d3d1; font-size: 12px; margin-top: 4px }
+/* Small game windows keep the existing 240px overlay during combat. */
+@media (max-height: 380px) {
+  footer ~ .map { display: none }
+}
 </style>

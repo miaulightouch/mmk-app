@@ -1338,14 +1338,39 @@ impl CombatReader {
         f(&mut self.meter.lock().ok()?.work)
     }
 
+    fn desktop_session(m: &Meter) -> Option<&Session> {
+        if !m.formal || m.recording {
+            return None;
+        }
+        m.session(m.current()?).filter(|s| !s.ended)
+    }
+
+    pub(crate) fn desktop_source(&self) -> Option<SourceKey> {
+        let meter = self.meter.lock().ok()?;
+        Some(Self::desktop_session(&meter)?.key)
+    }
+
     pub fn desktop_live(&self) -> bool {
-        self.meter.lock().is_ok_and(|m| {
-            m.formal
-                && !m.recording
-                && m.current()
-                    .and_then(|key| m.session(key))
-                    .is_some_and(|s| !s.ended)
-        })
+        self.desktop_source().is_some()
+    }
+
+    // The ranking query and reminders run outside this lock. Drop the whole
+    // frame on source change, but only the ranking if new damage arrived.
+    pub(crate) fn finish_overlay(
+        &self,
+        source: SourceKey,
+        damage: Option<Damage>,
+        enabled: bool,
+    ) -> Result<(Option<Damage>, Option<super::minimap::Snapshot>), ReadError> {
+        let meter = self.meter.lock().map_err(|_| ReadError::Unavailable)?;
+        let session = Self::desktop_session(&meter)
+            .filter(|s| s.key == source)
+            .ok_or(ReadError::Stale)?;
+        let ranking = damage.filter(|d| {
+            d.source.target == ReadTarget::Session(source) && d.source.version == session.version
+        });
+        let map = if enabled { meter.minimap.snapshot() } else { None };
+        Ok((ranking, map))
     }
 
     pub fn live_matches(&self, snapshot: &Damage) -> Result<bool, ReadError> {
@@ -1486,6 +1511,27 @@ mod tests {
                 newest_first: false,
             },
         )
+    }
+
+    #[test]
+    fn minimap_rejects_an_in_flight_overlay_on_source_change_and_drops_stale_damage() {
+        let (reader, _) = setup();
+        let source = reader.meter.lock().unwrap().current().unwrap();
+        let damage = Damage {
+            source: reader.current().unwrap().unwrap(),
+            duration: None,
+            estimated: false,
+            total: "10".into(),
+            rows: vec![],
+            count: 1,
+        };
+        append(&reader, vec![(T, cast(1, 2))]);
+        let (ranking, _) = reader.finish_overlay(source, Some(damage), true).unwrap();
+        assert!(ranking.is_none());
+        reader.meter.lock().unwrap().observe(PROCESS, &v1::Event {
+            body: Some(event::Body::SourceStarted(v1::SourceStarted { source_generation: 2 })),
+        });
+        assert!(matches!(reader.finish_overlay(source, None, true), Err(ReadError::Stale)));
     }
 
     #[test]

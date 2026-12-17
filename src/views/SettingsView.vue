@@ -201,6 +201,11 @@ function decide(leave: boolean) {
           </span>
           <span class="state" aria-hidden="true">{{ prefs[key] ? t.on : t.off }}<i/></span>
         </button>
+        <button type="button" class="row minimap" role="switch" :aria-checked="prefs.minimap" :aria-label="d.minimap"
+                :disabled="locked || !prefs.overlay" @click="prefs.minimap = !prefs.minimap; changed('desktop')">
+          <span>{{ d.minimap }}</span>
+          <span class="state" aria-hidden="true">{{ prefs.minimap ? t.on : t.off }}<i/></span>
+        </button>
         <div class="row">
           <label for="corner">{{ d.corner }}</label>
           <select id="corner" v-model="prefs.corner" :disabled="locked || !prefs.overlay" @change="changed('desktop')">

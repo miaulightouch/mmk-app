@@ -6,7 +6,7 @@ import { useSettingsStore } from '../settings'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn<typeof invoke>() }))
 const rpc = vi.mocked(invoke)
-const desktop = { tray: false, overlay: false, corner: 'topRight', inApp: false, windows: false, onOverlay: false, mobile: false, quiet: false, start: 1320, end: 420 } as const
+const desktop = { tray: false, overlay: false, minimap: false, corner: 'topRight', inApp: false, windows: false, onOverlay: false, mobile: false, quiet: false, start: 1320, end: 420 } as const
 const initial: SettingsRead = {
   values: { desktop, locale: null, automatic: true, field: false }, invalid: [], blocked: null,
 }

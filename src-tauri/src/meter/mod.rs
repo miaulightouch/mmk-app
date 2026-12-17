@@ -10,6 +10,7 @@ use prost::Message;
 pub mod encounters;
 pub mod field_recording;
 pub mod hits;
+pub(crate) mod minimap;
 mod observations;
 pub mod query;
 pub mod stats;
@@ -342,6 +343,7 @@ impl Session {
 }
 
 pub struct Meter {
+    minimap: minimap::Map,
     work: work::Work,
     pub observed: bool,
     pub(crate) history: Option<Notifier>,
@@ -366,6 +368,7 @@ impl Default for Meter {
     fn default() -> Self {
         Self {
             observed: false,
+            minimap: Default::default(),
             work: Default::default(),
             history: None,
             formal: false,
@@ -412,6 +415,7 @@ impl Meter {
         if let Some(s) = self.active(key) {
             s.finish(None);
             self.work.start(None);
+            self.minimap = Default::default();
         }
     }
 
@@ -419,6 +423,7 @@ impl Meter {
         if let Some(s) = self.active(key) {
             s.mark_loss();
             self.work.invalidate();
+            self.minimap = Default::default();
         }
     }
 
@@ -544,6 +549,7 @@ impl Meter {
                 if let Some(s) = self.active(key) {
                     s.finish(end.recording_eof_ns);
                     self.work.start(None);
+                    self.minimap = Default::default();
                     self.notify();
                 }
             }
@@ -554,6 +560,7 @@ impl Meter {
                 {
                     s.accepts_recording_eof = false;
                     self.work.invalidate();
+                    self.minimap = Default::default();
                 }
             }
             Some(event::Body::Facts(batch)) => {
@@ -573,6 +580,9 @@ impl Meter {
                     s.awaiting_version = false;
                     if s.protocol_version_state != ProtocolVersionState::ProtocolDisabled {
                         self.work.observe(fact, s.region);
+                        if self.formal && !self.recording {
+                            self.minimap.observe(fact, s.region);
+                        }
                     }
                     if matches!(fact.body, Some(v1::fact::Body::Inventory(_) | v1::fact::Body::MapSighting(_))) {
                         continue;
@@ -661,6 +671,7 @@ impl Meter {
         let next = [status.facts_dropped, status.pending_dropped];
         if failed || status.state() != v1::CaptureState::Running || self.counts != next {
             self.work.invalidate();
+            self.minimap = Default::default();
         }
         if self.counts != next {
             if self.shared_interval || next[0] < self.counts[0] || next[1] < self.counts[1] {

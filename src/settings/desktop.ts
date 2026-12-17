@@ -4,6 +4,7 @@ import type { Desktop } from './client'
 export const desktopText = {
   'zh-TW': {
     desktop: '桌面', tray: '關閉主視窗時縮到系統匣', overlay: '傷害與加工倒數覆蓋層', corner: '顯示位置',
+    minimap: '覆蓋層小地圖（本人、隊友與月門）',
     topLeft: '左上', topRight: '右上', bottomLeft: '左下', bottomRight: '右下',
     work: '加工預計剩餘', workNotice: '加工預計在 1 分鐘內完成。',
     reminders: '即時擷取時，在本人加工預計完成前 1 分鐘內提醒一次。勿擾期間略過，不補送。',
@@ -15,6 +16,7 @@ export const desktopText = {
   },
   ja: {
     desktop: 'デスクトップ', tray: '閉じるときにシステムトレイに格納', overlay: 'ダメージと加工タイマーの表示', corner: '表示位置',
+    minimap: 'ミニマップを表示（自分・仲間・ムーンゲート）',
     topLeft: '左上', topRight: '右上', bottomLeft: '左下', bottomRight: '右下',
     work: '加工残り時間（目安）', workNotice: '加工はあと1分以内に完了する見込みです。',
     reminders: 'ライブ取得中、自分の加工の完了予定まで1分以内になると一度通知します。通知停止中の分は再送しません。',
@@ -26,6 +28,7 @@ export const desktopText = {
   },
   en: {
     desktop: 'Desktop', tray: 'Minimize to tray on close', overlay: 'Live damage and processing overlay', corner: 'Position',
+    minimap: 'Minimap overlay (you, party and moon gates)',
     topLeft: 'Top left', topRight: 'Top right', bottomLeft: 'Bottom left', bottomRight: 'Bottom right',
     work: 'Estimated processing time left', workNotice: 'Processing should finish within a minute.',
     reminders: 'During live capture, get one reminder in the last minute before your processing job is expected to finish. Reminders skipped during quiet hours are never retried.',

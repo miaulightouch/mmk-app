@@ -14,9 +14,15 @@ pub fn position(
     [left, top, right, bottom]: [i32; 4],
     dpi: u32,
     corner: Corner,
+    minimap: bool,
 ) -> Option<[i32; 4]> {
     let w = (360 * dpi / 96) as i32;
-    let h = (240 * dpi / 96) as i32;
+    let expanded = (400 * dpi / 96) as i32;
+    let h = if minimap && bottom - top >= expanded {
+        expanded
+    } else {
+        (240 * dpi / 96) as i32
+    };
     if dpi == 0 || right - left < w || bottom - top < h {
         return None;
     }
@@ -49,7 +55,7 @@ fn game(hwnd: HWND) -> Option<()> {
     }
 }
 
-fn target(_app: &AppHandle, corner: Corner, live: bool) -> Option<[i32; 4]> {
+fn target(_app: &AppHandle, corner: Corner, live: bool, minimap: bool) -> Option<[i32; 4]> {
     // SAFETY: the OS owns these handles. Every output is a sized local and
     // every query is checked before taking a physical pixel intersection.
     unsafe {
@@ -93,12 +99,12 @@ fn target(_app: &AppHandle, corner: Corner, live: bool) -> Option<[i32; 4]> {
         if live && GetForegroundWindow() != hwnd {
             return None;
         }
-        position(rect, GetDpiForWindow(hwnd), corner)
+        position(rect, GetDpiForWindow(hwnd), corner, minimap)
     }
 }
 
-pub fn sync(app: &AppHandle, corner: Corner, live: bool) -> Result<bool, ()> {
-    let Some([x, y, w, h]) = target(app, corner, live) else {
+pub fn sync(app: &AppHandle, corner: Corner, live: bool, minimap: bool) -> Result<bool, ()> {
+    let Some([x, y, w, h]) = target(app, corner, live, minimap) else {
         hide(app);
         return Ok(false);
     };
@@ -126,7 +132,7 @@ pub fn sync(app: &AppHandle, corner: Corner, live: bool) -> Result<bool, ()> {
             window
         }
     };
-    if target(app, corner, live) != Some([x, y, w, h]) {
+    if target(app, corner, live, minimap) != Some([x, y, w, h]) {
         hide(app);
         return Ok(false);
     }

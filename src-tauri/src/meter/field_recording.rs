@@ -67,6 +67,8 @@ pub enum Corner {
 pub struct Desktop {
     pub tray: bool,
     pub overlay: bool,
+    #[serde(default)]
+    pub minimap: bool,
     pub corner: Corner,
     pub in_app: bool,
     pub windows: bool,
@@ -83,6 +85,7 @@ impl Default for Desktop {
         Self {
             tray: false,
             overlay: false,
+            minimap: false,
             corner: Corner::TopRight,
             in_app: false,
             windows: false,

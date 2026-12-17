@@ -11,7 +11,7 @@ import { useCombatStore } from '../../stores/combat'
 import { useSettingsStore } from '../../stores/settings'
 import { useCoreStore } from '../../stores/core'
 
-const desktop = { tray: false, overlay: false, corner: 'topRight', inApp: false, windows: false, onOverlay: false, mobile: false, quiet: false, start: 1320, end: 420 } as const
+const desktop = { tray: false, overlay: false, minimap: false, corner: 'topRight', inApp: false, windows: false, onOverlay: false, mobile: false, quiet: false, start: 1320, end: 420 } as const
 const initial: SettingsRead = {
   values: { desktop, locale: null, automatic: true, field: false }, blocked: null, invalid: [],
 }
@@ -388,4 +388,17 @@ it('rebases only edited desktop fields after a concurrent change', async () => {
   await flushPromises()
   expect(view.get('.tray').attributes('aria-checked')).toBe('true')
   expect(view.get('.overlay').attributes('aria-checked')).toBe('true')
+})
+
+it('lets users opt into the minimap only when the overlay is enabled', async () => {
+  const { view } = await open()
+  const map = () => view.get<HTMLButtonElement>('.minimap')
+  expect(map().element.disabled).toBe(true)
+  await view.get('.overlay').trigger('click')
+  expect(map().element.disabled).toBe(false)
+  await map().trigger('click')
+  expect(map().attributes('aria-checked')).toBe('true')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(useSettingsStore().committed?.values.desktop.minimap).toBe(true)
 })

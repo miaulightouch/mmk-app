@@ -193,6 +193,7 @@ pub struct Snapshot {
     work_seconds: Option<i64>,
     work_notice: bool,
     damage: Option<Damage>,
+    minimap: Option<crate::meter::minimap::Snapshot>,
     notice: bool,
     locale: Locale,
 }
@@ -208,22 +209,20 @@ pub async fn overlay_snapshot(
         runtime.status.lock().unwrap().overlay == Availability::Ready
             && !runtime.paused.load(Ordering::Relaxed)
     };
-    if !active() || !reader.desktop_live() {
+    let Some(key) = reader.desktop_source().filter(|_| active()) else {
         return Ok(None);
-    }
+    };
     let source = Arc::clone(&reader);
-    let damage = tauri::async_runtime::spawn_blocking(move || source.live_damage())
+    let damage = match tauri::async_runtime::spawn_blocking(move || source.live_damage())
         .await
         .map_err(|_| ())?
-        .map_err(|_| ())?;
-    let (prefs, locale) = settings.desktop();
-    if !prefs.overlay || !reader.desktop_live()
-        || !active()
-        || !visible(&app, overlay::LABEL)
-        || damage
-            .as_ref()
-            .is_some_and(|d| !reader.live_matches(d).unwrap_or(false))
     {
+        Ok(damage) => damage,
+        Err(crate::meter::query::ReadError::Stale) => None,
+        Err(_) => return Err(()),
+    };
+    let (prefs, locale) = settings.desktop();
+    if !prefs.overlay || !active() || !visible(&app, overlay::LABEL) {
         return Ok(None);
     }
     let notice = runtime
@@ -231,10 +230,16 @@ pub async fn overlay_snapshot(
         .lock()
         .unwrap()
         .is_some_and(|until| until > Instant::now());
+    let work_seconds = reminders::seconds(&reader);
+    let work_notice = reminders::current(&reader, &runtime, prefs, true);
+    let Ok((damage, minimap)) = reader.finish_overlay(key, damage, prefs.minimap) else {
+        return Ok(None);
+    };
     Ok(Some(Snapshot {
-        work_seconds: reminders::seconds(&reader),
-        work_notice: reminders::current(&reader, &runtime, prefs, true),
+        work_seconds,
+        work_notice,
         damage,
+        minimap,
         notice,
         locale: native_locale(locale),
     }))
@@ -321,7 +326,7 @@ pub fn start(app: AppHandle, instance: instance::Instance, live: bool) -> std::i
                     overlay::hide(&app);
                     Availability::Waiting
                 } else {
-                    match overlay::sync(&app, prefs.corner, live) {
+                    match overlay::sync(&app, prefs.corner, live, prefs.minimap) {
                         Ok(true) => Availability::Ready,
                         Ok(false) => Availability::Waiting,
                         Err(()) => {
@@ -424,22 +429,24 @@ mod desktop_contract {
     fn geometry_stays_inside_the_game_on_a_negative_monitor() {
         use crate::meter::field_recording::Corner::*;
         let rect = [-1200, -200, -100, 700];
+        assert_eq!(overlay::position(rect, 144, BottomRight, true), Some([-640, 100, 540, 600]));
+        assert_eq!(overlay::position([0,0,400,280], 96, TopLeft, true), Some([0,0,360,240]));
         assert_eq!(
-            overlay::position(rect, 96, TopLeft),
+            overlay::position(rect, 96, TopLeft, false),
             Some([-1200, -200, 360, 240])
         );
         assert_eq!(
-            overlay::position(rect, 144, BottomRight),
+            overlay::position(rect, 144, BottomRight, false),
             Some([-640, 340, 540, 360])
         );
         assert_eq!(
-            overlay::position(rect, 96, BottomLeft),
+            overlay::position(rect, 96, BottomLeft, false),
             Some([-1200, 460, 360, 240])
         );
         assert_eq!(
-            overlay::position(rect, 96, TopRight),
+            overlay::position(rect, 96, TopRight, false),
             Some([-460, -200, 360, 240])
         );
-        assert_eq!(overlay::position([0, 0, 100, 100], 96, TopRight), None);
+        assert_eq!(overlay::position([0, 0, 100, 100], 96, TopRight, false), None);
     }
 }

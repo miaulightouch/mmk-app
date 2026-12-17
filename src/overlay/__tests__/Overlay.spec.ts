@@ -33,3 +33,25 @@ it('shows the next work countdown without combat, separates real reminders and c
   await view.setProps({workSeconds:null})
   expect(view.text()).toBe('')
 })
+
+it('shows last known positions without combat and clears the map when the source ends', async () => {
+  const view = mount(Overlay, {props: {
+    locale: 'en', notice: false, damage: null,
+    minimap: { here: [2, 3], party: [[7, 8]], gates: [[-3, 3]] },
+  }})
+  expect(view.text()).toContain('Moon gate')
+  const x = (kind: string) => Number(view.get('svg .' + kind).attributes('cx'))
+  const y = (kind: string) => Number(view.get('svg .' + kind).attributes('cy'))
+  expect(x('gate')).toBeLessThan(x('self'))
+  expect(x('ally')).toBeGreaterThan(x('self'))
+  expect(y('ally')).toBeLessThan(y('self'))
+  expect(x('ally') - x('self')).toBeCloseTo(y('self') - y('ally'))
+  await view.setProps({locale: 'ja', minimap: { here: [0,0], party: [], gates: [] }})
+  expect(view.text()).toContain('ムーンゲート')
+  expect(view.find('svg .ally').exists()).toBe(false)
+  expect(Number.isFinite(x('self'))).toBe(true)
+  await view.setProps({locale: 'zh-TW'})
+  expect(view.text()).toContain('月門')
+  await view.setProps({minimap: null})
+  expect(view.find('main').exists()).toBe(false)
+})
