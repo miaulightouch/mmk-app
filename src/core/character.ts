@@ -1,4 +1,4 @@
-import { InventoryDetails_Location as Location, NameKind, type InventorySnapshot, MapSighting_Kind, type MapSighting, type PersonalProgress_Entry, EntityAction, EntityKind, type Fact, type PartyRoster, Region } from '../proto/gen/mmk_pb'
+import { InventoryDetails_Location as Location, NameKind, type InventorySnapshot, type Wallet, MapSighting_Kind, type MapSighting, type PersonalProgress_Entry, EntityAction, EntityKind, type Fact, type PartyRoster, Region } from '../proto/gen/mmk_pb'
 
 // Mission counts and reward flags are absolute. Preserve row order and allow resets.
 function mergeMissions(rows: PersonalProgress_Entry[], changes: PersonalProgress_Entry[]) {
@@ -6,6 +6,30 @@ function mergeMissions(rows: PersonalProgress_Entry[], changes: PersonalProgress
   const byKey = new Map(rows.map(row => [row.key, row]))
   for (const row of changes) byKey.set(row.key, row)
   return [...byKey.values()]
+}
+
+function mergeBalances(current: Wallet, update: Wallet): Wallet {
+  const next = { ...current }
+  for (const key of ['gold', 'deca', 'weca', 'mCash'] as const) {
+    const pair = update[key]
+    if (pair) next[key] = {
+      ...pair,
+      free: pair.free ?? current[key]?.free,
+      paid: pair.paid ?? current[key]?.paid,
+    }
+  }
+  for (const key of [
+    'shopPoints', 'packagePoints', 'guildCoins', 'silverCoins', 'deepPasses', 'catTokens',
+    'renewalTickets', 'monsterTokens', 'heartTokens', 'redSouls', 'blueSouls', 'yellowSouls', 'sagaCoins',
+  ] as const) {
+    if (update[key] !== undefined) next[key] = update[key]
+  }
+  if (update.raids.length) {
+    const byCode = new Map(current.raids.map(row => [row.code, row]))
+    for (const row of update.raids) byCode.set(row.code, row)
+    next.raids = [...byCode.values()]
+  }
+  return next
 }
 
 interface Observation {
@@ -30,6 +54,7 @@ export class CharacterOverview {
   sourceMs=0n
   inventoryMs?: bigint
   itemUpdateMs?: bigint
+  walletUpdateMs?: bigint
   updatedItems = new Set<bigint>()
   updatedMissions = new Set<string>()
   private snapshot?: InventorySnapshot
@@ -126,6 +151,7 @@ export class CharacterOverview {
     this.pins = []
     this.inventoryMs = undefined
     this.itemUpdateMs = undefined
+    this.walletUpdateMs = undefined
     this.updatedItems = new Set()
     this.updatedMissions = new Set()
     this.guildLines=[]
@@ -144,6 +170,15 @@ export class CharacterOverview {
     const old = this.snapshot, details = old?.details
     const change = v.itemUpdate?.change
     if (!old || !details || v.sourceMs < old.sourceMs || !change?.case) return
+    if (change.case === 'wallet') {
+      if (!details.wallet) return
+      const wallet = mergeBalances(details.wallet, change.value)
+      const pair = wallet.gold
+      const gold = pair?.free != null && pair.paid != null ? pair.free + pair.paid : old.gold
+      this.snapshot = { ...old, gold, sourceMs: v.sourceMs, details: { ...details, wallet } }
+      this.walletUpdateMs = v.sourceMs
+      return
+    }
     if (change.case === 'enhancement') {
       const { slot, count } = change.value
       const enhancements = [...details.enhancements.filter(e => e.slot !== slot), change.value]
@@ -249,6 +284,7 @@ export class CharacterOverview {
             if (this.snapshot && v.sourceMs < this.snapshot.sourceMs) break
             this.snapshot = v
             this.itemUpdateMs = undefined
+            this.walletUpdateMs = undefined
             this.updatedItems = new Set()
             this.updatedMissions = new Set()
             // Progress deltas advance sourceMs without refreshing the inventory.

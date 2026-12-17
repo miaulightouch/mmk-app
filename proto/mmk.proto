@@ -216,6 +216,8 @@ message ItemUpdate {
     float personal_weight = 5;
     float shared_weight = 6;
     InventoryDetails.Enhancement enhancement = 7;
+    // Replace only supplied balances, matching raids by code.
+    Wallet wallet = 8;
   }
 }
 

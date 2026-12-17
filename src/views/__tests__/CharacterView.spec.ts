@@ -127,6 +127,14 @@ it('separates storage and searches equipment, rune and gem names for the confirm
     '銀幣9,007,199,254,740,993', '公會幣0', '深淵團本 #75',
   ]))
   expect(entries()).not.toContain('貓咪代幣0')
+  core.character.apply(create(FactSchema, {
+    ...source, body: { case: 'inventory', value: {
+      ...who, sourceMs: 1n, itemUpdate: { change: { case: 'wallet', value: { gold: { paid: 3n } } } },
+    } },
+  }))
+  await nextTick()
+  expect(entries()).toContain('金幣120付費 3免費 117')
+  expect(view.text()).toContain('貨幣最後更新')
   const inventory = view.get('.inventory')
   expect(inventory.text()).toContain('名稱rune:42')
   expect(inventory.text()).toContain('#123456')
@@ -183,7 +191,7 @@ it('separates storage and searches equipment, rune and gem names for the confirm
   await nextTick()
   expect(view.get('main').attributes('lang')).toBe('en')
   expect(view.get('h1').text()).toContain('Character overview')
-  expect(entries()).toContain('Gold117Paid 0Free 117')
+  expect(entries()).toContain('Gold120Paid 3Free 117')
   expect(inventory.get('input').attributes('aria-label')).toBe('Search by name or code')
   expect(inventory.text()).toContain('名稱77')
   expect(lookup).toHaveBeenCalledOnce()

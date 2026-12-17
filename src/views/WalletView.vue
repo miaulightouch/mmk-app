@@ -6,9 +6,9 @@ import { useSettingsStore } from '../stores/settings'
 const props = defineProps<{ wallet: Wallet }>()
 const settings = useSettingsStore()
 const labels = computed(() => ({
-  'zh-TW': { title: '貨幣', paid: '付費', free: '免費', raid: '深淵團本', note: '依物品快照顯示，部分名稱暫譯或使用代號。' },
-  ja: { title: '通貨', paid: '有償', free: '無償', raid: '深淵レイド', note: '所持品の記録時点の残高です。一部は仮訳または番号で表示します。' },
-  en: { title: 'Currencies', paid: 'Paid', free: 'Free', raid: 'Abyss raid', note: 'Balances at the inventory snapshot. Some names are provisional or shown as codes.' },
+  'zh-TW': { title: '貨幣', paid: '付費', free: '免費', raid: '深淵團本', note: '顯示快照及後續收到的餘額。部分名稱暫譯或使用代號。' },
+  ja: { title: '通貨', paid: '有償', free: '無償', raid: '深淵レイド', note: '記録後に受信した残高も反映します。一部は仮訳または番号で表示します。' },
+  en: { title: 'Currencies', paid: 'Paid', free: 'Free', raid: 'Abyss raid', note: 'Balances include updates received since the snapshot. Some names are provisional or shown as codes.' },
 })[settings.locale])
 
 function local(zh: string, ja: string, en: string) {

@@ -102,6 +102,10 @@ const inventory = computed(() => {
               {{ locale === 'ja' ? '装着品・バッグ・倉庫の最終更新' : locale === 'en' ? 'Last equipped item, bag or storage update' : '穿戴、背包或倉庫最後更新' }}
               {{ clock.format(Number(character.itemUpdateMs)) }}
             </p>
+            <p v-if="character.walletUpdateMs !== undefined">
+              {{ locale === 'ja' ? '通貨の最終更新' : locale === 'en' ? 'Last currency update' : '貨幣最後更新' }}
+              {{ clock.format(Number(character.walletUpdateMs)) }}
+            </p>
             <InventoryView :updated-items="character.updatedItems" v-if="character.inventory.details" :details="character.inventory.details" />
           </template>
         </template>

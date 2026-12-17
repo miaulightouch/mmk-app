@@ -424,3 +424,33 @@ it('keeps upgrades on slots across swaps, removals and updates while empty, unti
   wear(11n)
   expect(overview.inventory?.details?.rows[0]?.enhancement).toBeUndefined()
 })
+
+it('replaces each supplied balance once without clearing unrelated fields or changing the snapshot time', () => {
+  const { overview, send } = observe()
+  const actor = { instanceId: 1n, characterId: 'self' }
+  const change = { ...actor, sourceMs: 6n, itemUpdate: { change: { case: 'wallet' as const,
+    value: { gold: { free: 0n }, deca: { paid: 5n }, guildCoins: 0n, raids: [{ code: 2, amount: 0n }, { code: 3, amount: 9n }] },
+  } } }
+  send({ case: 'entity', value: local })
+  send({ case: 'inventory', value: change })
+  expect(overview.inventory).toBeUndefined()
+  const full = { ...actor, sourceMs: 4n, gold: 17n, details: { weight: 3, wallet: {
+    gold: { paid: 7n, free: 10n }, deca: { free: 1n }, guildCoins: 4n, redSouls: 9007199254740993n,
+    raids: [{ code: 1, amount: 4n }, { code: 2, amount: 8n }],
+  } } }
+  send({ case: 'inventory', value: full })
+  for (let n = 0; n < 2; n++) send({ case: 'inventory', value: change })
+  for (const [sourceMs, instanceId] of [[5n, 1n], [7n, 2n]] as const)
+    send({ case: 'inventory', value: { ...actor, sourceMs, instanceId,
+      itemUpdate: { change: { case: 'wallet', value: { gold: { paid: 10n } } } } } })
+  expect(overview.inventory).toMatchObject({ gold: 7n, sourceMs: 6n, details: { weight: 3, wallet: {
+    gold: { paid: 7n, free: 0n }, deca: { paid: 5n, free: 1n }, guildCoins: 0n, redSouls: 9007199254740993n,
+    raids: [{ code: 1, amount: 4n }, { code: 2, amount: 0n }, { code: 3, amount: 9n }],
+  } } })
+  expect(overview.inventoryMs).toBe(4n)
+  expect(overview.walletUpdateMs).toBe(6n)
+  expect(overview.itemUpdateMs).toBeUndefined()
+  send({ case: 'inventory', value: { ...full, sourceMs: 9n } })
+  expect(overview.walletUpdateMs).toBeUndefined()
+  expect(overview.inventory?.gold).toBe(17n)
+})
