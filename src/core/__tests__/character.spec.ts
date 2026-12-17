@@ -190,18 +190,95 @@ it('remembers observed gates and resources across area visits only within a sour
   expect(overview.sightings).toEqual([])
 })
 
-it('retires old players across 150 zones and keeps the arriving teammate', () => {
+it.each([false, true])('retires old players across 150 zones and keeps the arriving teammate (replace local: %s)', replace => {
   const { overview, send, position, party } = observe()
   for (let generation = 1n; generation <= 150n; generation++) {
     const instanceId = generation + 1n
     send({ case: 'zone', value: { zoneGeneration: generation } })
     send({ case: 'entity', value: { ...player, instanceId, characterId: 'friend' } })
     position(generation, instanceId)
-    send({ case: 'entity', value: local })
-    position(generation)
+    const self = replace ? generation + 200n : 1n
+    send({ case: 'entity', value: { ...local, instanceId: self } })
+    position(generation, self)
     party({ case: 'snapshot', value: { characterIds: ['self', 'friend'] } }, generation)
     send({ case: 'characterPosition', value: { instanceId, zoneGeneration: generation, isTeammate: true, x: 3 } })
     expect(overview.members[0]?.x).toBe(3)
     expect(overview['players'].size).toBe(1)
   }
+})
+
+it('expires player identities with the zone cache even without local positions', () => {
+  const { overview, send, position } = observe()
+  for (let generation = 1n; generation <= 150n; generation++) {
+    send({ case: 'zone', value: { zoneGeneration: generation } })
+    send({ case: 'entity', value: { ...player, instanceId: generation + 1n, characterId: 'friend' } })
+    position(generation, generation + 1n)
+  }
+  expect(overview['players'].size).toBe(128)
+  expect(overview['players'].has(2n)).toBe(false)
+  expect(overview['players'].has(151n)).toBe(true)
+  expect(overview.members).toEqual([])
+})
+
+it('keeps a second connection’s earlier appearance until its own roster and position confirm it', () => {
+  const { overview, send, position, party } = observe()
+  send({ case: 'zone', value: { zoneGeneration: 1n } })
+  send({ case: 'zone', value: { zoneGeneration: 2n } })
+  send({ case: 'entity', value: { ...player, instanceId: 3n, characterId: 'friend' } })
+  position(2n, 3n)
+  send({ case: 'entity', value: local })
+  position(1n)
+  const roster = { case: 'snapshot' as const, value: { characterIds: ['self', 'friend'] } }
+  const teammate = () => send({ case: 'characterPosition', value: { instanceId: 3n, zoneGeneration: 2n, isTeammate: true, x: 9 } })
+  party(roster, 1n)
+  teammate()
+  expect(overview.members).toEqual([undefined])
+  send({ case: 'entity', value: { ...local, instanceId: 2n } })
+  position(2n, 2n)
+  party(roster, 2n)
+  position(2n, 3n)
+  expect(overview.members).toEqual([undefined])
+  teammate()
+  expect(overview.members[0]?.x).toBe(9)
+})
+
+it('bounds player appearances without zone facts and preserves a confirmed teammate under churn', () => {
+  const { overview, send, position, snapshot } = observe()
+  send({ case: 'entity', value: local })
+  position(5n)
+  snapshot('self', 'friend')
+  send({ case: 'entity', value: { ...player, instanceId: 2n, characterId: 'friend' } })
+  const teammate = (x: number) => send({ case: 'characterPosition', value: { instanceId: 2n, zoneGeneration: 5n, isTeammate: true, x } })
+  teammate(1)
+  for (let instanceId = 3n; instanceId <= 4200n; instanceId++)
+    send({ case: 'entity', value: { ...player, instanceId, characterId: 'other' } })
+  expect(overview['players'].size).toBeLessThanOrEqual(4096)
+  teammate(2)
+  expect(overview.members[0]?.x).toBe(2)
+})
+
+it('keeps the active party when other connections fill the zone cache', () => {
+  const { overview, send, position, snapshot } = observe()
+  send({ case: 'zone', value: { zoneGeneration: 5n } })
+  send({ case: 'entity', value: local })
+  position(5n)
+  snapshot('self', 'friend')
+  send({ case: 'entity', value: { ...player, instanceId: 2n, characterId: 'friend' } })
+  position(5n, 2n)
+  for (let generation = 6n; generation <= 140n; generation++)
+    send({ case: 'zone', value: { zoneGeneration: generation } })
+  send({ case: 'characterPosition', value: { instanceId: 2n, zoneGeneration: 5n, isTeammate: true, x: 7 } })
+  expect(overview.members[0]?.x).toBe(7)
+})
+
+it('drops a stale marker when the same instance reports another generation', () => {
+  const { overview, send, position, snapshot } = observe()
+  send({ case: 'entity', value: local })
+  position(5n)
+  snapshot('self', 'friend')
+  send({ case: 'entity', value: { ...player, instanceId: 2n, characterId: 'friend' } })
+  send({ case: 'characterPosition', value: { instanceId: 2n, zoneGeneration: 5n, isTeammate: true, x: 9 } })
+  expect(overview.members[0]?.x).toBe(9)
+  position(6n, 2n)
+  expect(overview.members).toEqual([undefined])
 })

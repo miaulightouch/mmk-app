@@ -10,6 +10,8 @@ interface Observation {
 // A zone may belong to another connection. Keep recent entries by generation
 // until the local position tells us which one to use.
 const MAX_ZONES = 128
+// Appearances can also arrive without any zone or local position.
+const MAX_PLAYERS = 4096
 
 /** Consumes facts in arrival order after process and source filtering. */
 export class CharacterOverview {
@@ -31,6 +33,8 @@ export class CharacterOverview {
 
   private readonly players = new Map<bigint, { id: string, generation?: bigint }>()
   private latestZone?: bigint
+  // The local instance may be replaced before its next position arrives.
+  private lastLocalZone?: bigint
   private readonly seen = new Map<bigint, Observation>()
   members: (Observation | undefined)[] = []
   pins: Observation[] = []
@@ -64,6 +68,12 @@ export class CharacterOverview {
       this.pins = [...this.pins, this.position]
   }
 
+  private retirePlayers(generation: bigint) {
+    for (const [instance, player] of this.players) {
+      if (player.generation === generation) this.players.delete(instance)
+    }
+  }
+
   private refreshMembers() {
     const byPlayer = new Map<string, Observation>()
     for (const [instance, point] of this.seen) {
@@ -94,6 +104,7 @@ export class CharacterOverview {
     this.snapshot = undefined
     this.players.clear()
     this.latestZone = undefined
+    this.lastLocalZone = undefined
     this.places.clear()
     this.zones.clear()
     this.clearPlayer()
@@ -158,7 +169,10 @@ export class CharacterOverview {
         this.zones.set(zoneGeneration, zoneId)
         if (this.zones.size > MAX_ZONES) {
           const oldest = this.zones.keys().next().value
-          if (oldest !== undefined) this.zones.delete(oldest)
+          if (oldest !== undefined) {
+            this.zones.delete(oldest)
+            if (oldest !== this.position?.zoneGeneration) this.retirePlayers(oldest)
+          }
         }
         break
       }
@@ -171,6 +185,13 @@ export class CharacterOverview {
           if (this.seen.delete(instanceId)) this.refreshMembers()
           if (action === EntityAction.UPSERT && kind === EntityKind.PLAYER && characterId) {
             this.players.set(instanceId, { id: characterId, generation: this.latestZone })
+            if (this.players.size > MAX_PLAYERS) {
+              for (const oldest of this.players.keys()) {
+                if (this.seen.has(oldest)) continue
+                this.players.delete(oldest)
+                break
+              }
+            }
           }
           return
         }
@@ -189,7 +210,10 @@ export class CharacterOverview {
         if (!Number.isFinite(x) || !Number.isFinite(y)) return
         if (instanceId !== this.instanceId) {
           const player = this.players.get(instanceId)
-          if (player && zoneGeneration) player.generation = zoneGeneration
+          if (player && zoneGeneration && player.generation !== zoneGeneration) {
+            player.generation = zoneGeneration
+            if (this.seen.delete(instanceId)) this.refreshMembers()
+          }
           const id = player?.id
           if (id && body.value.isTeammate && zoneGeneration && zoneGeneration === this.position?.zoneGeneration && this.roster?.has(id)) {
             this.seen.set(instanceId, { x, y, tsNs, zoneGeneration })
@@ -198,13 +222,9 @@ export class CharacterOverview {
           return
         }
         if (this.position?.zoneGeneration !== zoneGeneration) {
-          // Appearance can precede the local entity. Its position supersedes
-          // the provisional zone when multiple connections interleave.
-          for (const [instance, player] of this.players) {
-            if (player.generation !== undefined && player.generation !== zoneGeneration)
-              this.players.delete(instance)
-            else player.generation = zoneGeneration
-          }
+          // Other connections may already have sent players for a later visit.
+          if (this.lastLocalZone && this.lastLocalZone !== zoneGeneration) this.retirePlayers(this.lastLocalZone)
+          this.lastLocalZone = zoneGeneration
           this.clearRoster()
           this.pins = []
           this.zoneId = zoneGeneration ? this.zones.get(zoneGeneration) : undefined
