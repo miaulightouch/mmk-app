@@ -55,6 +55,7 @@ const inventory = computed(() => {
     <article>
       <header>
         <h1><RouterLink to="/" :aria-label="text.home">MMK</RouterLink> ／ {{ text.title }}</h1>
+        <RouterLink to="/guild">{{ text.guild(character.guildLines.length) }}</RouterLink>
         <RemoteDevices v-if="remote" :locale="locale" />
         <span>{{ region }} · {{ source }}</span>
       </header>
@@ -90,8 +91,6 @@ const inventory = computed(() => {
             </dl>
           </template>
           <p v-else>{{ text.missing }}</p>
-          <details v-if="character.guildLines.length"><summary>{{ text.guild(character.guildLines.length) }}</summary>
-          <p v-for="(line,i) in character.guildLines" :key="i" style="overflow-wrap:anywhere">{{clock.format(Number(line.ms))}}　{{line.text}}</p></details>
           <ProgressView :updated-missions="character.updatedMissions" :source-ms="character.sourceMs" :live="character.inventory?.liveCapture && core.combatFacts.sourceActive && !character.ended" v-if="character.inventory?.progress" :progress="character.inventory.progress" /> <template v-if="character.inventory">
             <b>{{ locale === 'ja' ? '所持品の記録' : locale === 'en' ? 'Inventory snapshot' : '物品快照' }}</b>
             <dl class="attributes">

@@ -10,6 +10,7 @@ const router = createRouter({
   routes: [
     ...remote ? [] : [{ path: '/voice', name: 'voice', component: () => import('../views/VoiceView.vue') }],
     { path: '/settings', name: 'settings', component: SettingsView },
+    { path: '/guild', name: 'guild', component: () => import('../views/GuildView.vue') },
     { path: '/character', name: 'character', component: () => import('../views/CharacterView.vue') },
     { path: '/content', name: 'content', component: () => import('../views/ContentView.vue') },
     { path: '/', name: 'home', component: HomeView },

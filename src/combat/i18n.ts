@@ -3,7 +3,7 @@ import { targetKey, type Page } from './client'
 export type Locale = 'zh-TW' | 'ja' | 'en'
 
 const zh = {
-  top: (n: number) => '前 ' + n + ' 名', character: '角色', lookup: '資料查詢',
+  top: (n: number) => '前 ' + n + ' 名', character: '角色', guild: '公會聊天', lookup: '資料查詢',
   npcap: '即時擷取需要 Npcap',
   observation: '飄字觀察 · 技能為候選 · 本次限定',
   server: '伺服器',
@@ -176,7 +176,7 @@ const zh = {
 export const strings: Record<Locale, typeof zh> = {
   'zh-TW': zh,
   ja: {
-    top: (n: number) => '上位 ' + n + ' 名', character: 'キャラ', lookup: 'データ検索',
+    top: (n: number) => '上位 ' + n + ' 名', character: 'キャラ', guild: 'ギルドチャット', lookup: 'データ検索',
     npcap: 'ライブキャプチャには Npcap が必要です',
     observation: '表示ダメージ · スキルは候補 · 今回のみ',
     server: 'サーバー',
@@ -346,7 +346,7 @@ export const strings: Record<Locale, typeof zh> = {
     capturing: '取得中', stopped: '停止中', latency: 'デコード遅延', source: 'ソース',
   },
   en: {
-    top: (n: number) => 'Top ' + n, character: 'Character', lookup: 'Lookup',
+    top: (n: number) => 'Top ' + n, character: 'Character', guild: 'Guild chat', lookup: 'Lookup',
     npcap: 'Live capture requires Npcap',
     observation: 'Floating damage · Candidate skills · This session only',
     server: 'Server',

@@ -50,7 +50,8 @@ export class CharacterOverview {
   region?: Region
   ended = false
   private account?: string
-  guildLines: {ms:bigint,text:string}[]=[]
+  guildSession = 0
+  guildLines: { ms: bigint, text: string }[] = []
   sourceMs=0n
   inventoryMs?: bigint
   itemUpdateMs?: bigint
@@ -154,7 +155,8 @@ export class CharacterOverview {
     this.walletUpdateMs = undefined
     this.updatedItems = new Set()
     this.updatedMissions = new Set()
-    this.guildLines=[]
+    this.guildSession++
+    this.guildLines = []
     this.account = undefined
     this.snapshot = undefined
     this.instanceId = undefined
