@@ -26,12 +26,15 @@ function exact(amount?: string | null) {
 const metrics = computed(() => {
   const rows = pair.value.map(id => players.value.get(id))
   const labels = t.value
+  const rates = rows.some(p => p?.rapid != null)
+    ? ['critical', 'strong', 'rapid'] as const
+    : ['critical', 'strong', 'combo', 'followUp'] as const
   return [
     { key: 'dps', label: 'DPS', values: rows.map(p => formatSummary(p?.dps ?? null, false, store.locale)) },
     { key: 'damage', label: labels.damage, values: rows.map(p => exact(p?.damage)) },
     { key: 'hits', label: labels.hit, values: rows.map(p => p?.hits ?? '—') },
     { key: 'shield', label: labels.shield, values: rows.map(p => exact(p?.shieldAbsorbed)) },
-    ...(['critical', 'strong', 'combo', 'followUp'] as const).map(key => ({
+    ...rates.map(key => ({
       key, label: key === 'followUp' ? labels.pursuit : labels[key],
       values: rows.map(p => percent(p?.[key] ?? null)),
     })),

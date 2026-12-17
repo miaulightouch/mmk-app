@@ -246,7 +246,11 @@ fn serialize_activity<S: Serializer>(body: &Option<Body>, s: S) -> Result<S::Ok,
             "targetInstanceId":id(v.target_instance_id), "attackerInstanceId":id(v.attacker_instance_id),
             "damage":id(v.damage), "shieldAbsorbed":id(v.shield_absorbed),
             "estimated":v.estimated, "countable":v.countable, "sourceKind":v.source_kind,
-            "sourceId":id(v.source_id), "flags":v.flags
+            "sourceId":id(v.source_id), "flags":v.flags,
+            "observedFlags": v.observed_flags.map(|f| json!({
+                "critical":f.critical, "strong":f.strong, "rapid":f.rapid,
+                "killed":f.killed, "breakOccurred":f.break_occurred
+            }))
         }),
     }.serialize(s)
 }
@@ -4303,6 +4307,91 @@ mod tests {
         assert_eq!(stats.skills[1].metrics.casts, 1);
         assert_eq!(stats.unattributed.damage, Some(120));
         assert!(stats.ranking.is_none());
+    }
+
+    #[test]
+    fn observed_rates_replace_candidates_and_require_complete_groups() {
+        let (reader, mut q) = setup();
+        q.range = Some(TimeRange {
+            start_ns: T,
+            end_ns: i128::from(T) + 2,
+        });
+        q.limit = Some(8);
+        let observed = |id, revision, actor, evidence| {
+            let Body::Hit(mut h) = hit(id, revision, actor, Some(40)) else {
+                unreachable!()
+            };
+            h.flags.clear();
+            h.observed_flags = evidence;
+            if revision == 1 {
+                h.source_kind = 0;
+                h.source_id = None;
+            }
+            Body::Hit(h)
+        };
+        let all = Some(v1::ObservedHitFlags {
+            critical: true,
+            strong: true,
+            rapid: true,
+            killed: true,
+            break_occurred: true,
+        });
+        let none = Some(v1::ObservedHitFlags::default());
+        append(
+            &reader,
+            vec![
+                (
+                    T - 3,
+                    Body::Zone(v1::Zone {
+                        zone_generation: 7,
+                        ..Default::default()
+                    }),
+                ),
+                (T - 2, player(1)),
+                (T - 2, player(2)),
+                (T - 1, snapshot()),
+                (T, observed(1, 1, 1, all)),
+                (T, observed(2, 1, 1, none)),
+                (T + 1, observed(3, 1, 2, None)),
+            ],
+        );
+        append(
+            &reader,
+            vec![
+                (T + 2, observed(1, 2, 1, all)),
+                (T + 3, observed(2, 2, 1, none)),
+            ],
+        );
+        let result = reader.query(q).unwrap();
+        let wire = serde_json::to_value(&result).unwrap();
+        let stats = result.stats.unwrap();
+        assert_eq!((stats.total.hits, stats.total.damage), (3, Some(120)));
+        assert_eq!(
+            (stats.total.critical, stats.total.strong, stats.total.rapid),
+            (None, None, None)
+        );
+        for group in [
+            &stats.players[0].metrics,
+            &stats.skills[0].metrics,
+            &stats.ranking.unwrap()[0].metrics,
+        ] {
+            assert_eq!((group.hits, group.damage), (2, Some(80)));
+            assert_eq!(
+                (group.critical, group.strong, group.rapid),
+                (Some(0.5), Some(0.5), Some(0.5))
+            );
+            assert_eq!((group.combo, group.follow_up), (None, None));
+        }
+        let rows = &wire["rows"];
+        assert_eq!(rows[0]["flags"], json!([]));
+        assert_eq!(
+            rows[0]["observedFlags"],
+            json!({
+                "critical":true,"strong":true,"rapid":true,"killed":true,"breakOccurred":true
+            })
+        );
+        assert_eq!(rows[1]["observedFlags"]["critical"], false);
+        assert!(rows[2]["observedFlags"].is_null());
     }
 
     #[test]

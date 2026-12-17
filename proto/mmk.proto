@@ -312,6 +312,16 @@ message DamageFloaterObserved {
   int64 damage = 4;
   int64 shield_damage = 5;
   bool hidden = 6;
+  ObservedHitFlags observed_flags = 7;
+}
+// Present only when the floater describes all five flags. An empty message
+// is a known negative for each flag. Absence means no evidence.
+message ObservedHitFlags {
+  bool critical = 1;
+  bool strong = 2;
+  bool rapid = 3;
+  bool killed = 4;
+  bool break_occurred = 5;
 }
 message HitPresentationObserved {
   uint64 observation_id = 1;
@@ -355,6 +365,8 @@ message Hit {
   optional uint64 source_id = 10;
   repeated HitFlag flags = 11;
   optional string candidate_name = 12;
+  // Desktop projection of a floater only. Never part of authoritative flags.
+  ObservedHitFlags observed_flags = 13;
 }
 message SkillCast {
   uint64 caster_instance_id = 1;

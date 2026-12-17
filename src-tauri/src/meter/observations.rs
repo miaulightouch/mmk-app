@@ -20,6 +20,7 @@ impl Observations {
                     return None;
                 }
                 row.body = Some(Body::Hit(v1::Hit {
+                    observed_flags: d.observed_flags,
                     hit_id: d.observation_id,
                     revision: 1,
                     countable: true,
@@ -85,7 +86,13 @@ fn candidate_replaces_original() {
             .is_none()
         );
     }
+    let observed_flags = Some(v1::ObservedHitFlags {
+        strong: true,
+        rapid: true,
+        ..Default::default()
+    });
     let f = fact(Body::DamageFloaterObserved(v1::DamageFloaterObserved {
+        observed_flags,
         observation_id: 1,
         damage: 55,
         attacker_instance_id: Some(1),
@@ -104,8 +111,14 @@ fn candidate_replaces_original() {
     }));
     assert!(o.project(&f).is_some());
     assert!(o.project(&p).is_none());
-    assert!(
-        matches!(o.project(&c).unwrap().body,Some(Body::Hit(h)) if h.hit_id==1 && h.damage==Some(55) && h.source_id==Some(7) && h.revision==2)
+    let Some(Body::Hit(h)) = o.project(&c).unwrap().body else {
+        panic!()
+    };
+    assert_eq!(
+        (h.hit_id, h.damage, h.source_id, h.revision),
+        (1, Some(55), Some(7), 2)
     );
+    assert_eq!(h.observed_flags, observed_flags);
+    assert!(h.flags.is_empty());
     assert!(o.project(&c).is_none());
 }

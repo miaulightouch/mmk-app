@@ -114,11 +114,14 @@ const cards = computed(() => {
   const m = summary.value
   const text = t.value
   const ns = props.data.durationNs
+  const observed = m?.rapid != null
   return [
     [props.personal ? text.myDps : text.allDps, formatSummary(m?.dps ?? null, true, store.locale), m?.dps],
     [text.damage, formatSummary(m?.damage != null ? Number(m.damage) : null, true, store.locale), m?.damage],
-    [text.critical, percent(m?.critical ?? null)], [text.combo, percent(m?.combo ?? null)],
-    [text.pursuit, percent(m?.followUp ?? null)], [text.battle, ns ? clock(BigInt(ns)) : '—'],
+    [text.critical, percent(m?.critical ?? null)],
+    [observed ? text.strongShort : text.combo, percent((observed ? m?.strong : m?.combo) ?? null)],
+    [observed ? text.rapid : text.pursuit, percent((observed ? m?.rapid : m?.followUp) ?? null)],
+    [text.battle, ns ? clock(BigInt(ns)) : '—'],
   ] as const
 })
 
@@ -127,7 +130,10 @@ const cards = computed(() => {
 const columns = computed(() => {
   const widths = [0, 0, 0, 0]
   function measure(row: PlayerStats) {
-    const values = [formatSummary(row.dps, true, store.locale), percent(row.critical), percent(row.combo), percent(row.followUp)]
+    const values = [
+      formatSummary(row.dps, true, store.locale), percent(row.critical),
+      percent(row.rapid != null ? row.strong : row.combo), percent(row.rapid ?? row.followUp),
+    ]
     values.forEach((s, i) => { widths[i] = Math.max(widths[i]!, s.length + (/[萬万億]/.test(s) ? 1 : 0)) })
   }
   ranking.value.forEach(measure)

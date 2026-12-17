@@ -18,6 +18,7 @@ defineEmits<{ filter: [id: string | null]; hover: [id: string | null] }>()
 const store = useCombatStore()
 const t = computed(() => strings[store.locale])
 const title = computed(() => props.skill ? t.value.skills : props.analysis ? t.value.rank : t.value.ranking)
+const observed = computed(() => props.rows.some(r => r.rapid != null))
 const tooltip = ref<string | null>(null)
 const expandedOwner = ref<string | null>(null)
 const companions = computed(() => {
@@ -89,7 +90,8 @@ function exact(value: string | null) {
     <div class="list" :tabindex="skill ? undefined : 0" :aria-label="title" role="table">
       <div class="tr thead" role="row">
         <span>{{ skill ? t.skill : t.actor }}</span><span v-if="analysis" class="amount">{{ t.damage }}</span>
-        <span>DPS</span><span>{{ t.critical }}</span><span>{{ t.combo }}</span><span>{{ t.pursuit }}</span>
+        <span>DPS</span><span>{{ t.critical }}</span>
+        <span>{{ observed ? t.strongShort : t.combo }}</span><span>{{ observed ? t.rapid : t.pursuit }}</span>
       </div>
       <template v-for="r in formatted" :key="r.key">
         <div role="row"
@@ -123,7 +125,9 @@ function exact(value: string | null) {
           </div>
           <span v-if="analysis" class="amount" :title="r.damage ?? undefined">{{ formatSummary(r.damage != null ? Number(r.damage) : null, true, store.locale) }}</span>
           <span :title="r.dps?.toString()">{{ formatSummary(r.dps, true, store.locale) }}</span>
-          <span>{{ percent(r.critical) }}</span><span>{{ percent(r.combo) }}</span><span>{{ percent(r.followUp) }}</span>
+          <span>{{ percent(r.critical) }}</span>
+          <span>{{ percent(observed ? r.strong : r.combo) }}</span>
+          <span>{{ percent(observed ? r.rapid ?? null : r.followUp) }}</span>
         </div>
         <template v-if="expandedOwner === r.key">
           <div v-for="pet in r.pets" :key="pet.instanceId" role="row" class="skill-detail companion" :data-companion="pet.instanceId">
@@ -140,7 +144,9 @@ function exact(value: string | null) {
             <span v-if="r.estimatedDamage != null">{{ t.includedEstimate }} {{ exact(r.estimatedDamage) }}</span>
             <span>{{ t.hit }} {{ r.hits }}</span>
             <span v-if="r.shieldAbsorbed != null">{{ t.shield }} {{ exact(r.shieldAbsorbed) }}</span>
+            <span v-if="observed">{{ t.critical }} {{ percent(r.critical) }}</span>
             <span>{{ t.strong }} {{ percent(r.strong) }}</span>
+            <span v-if="observed">{{ t.rapid }} {{ percent(r.rapid ?? null) }}</span>
           </div>
         </div>
       </template>

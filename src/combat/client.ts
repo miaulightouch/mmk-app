@@ -119,6 +119,13 @@ type Activity =
       sourceKind: number
       sourceId: string | null
       flags: number[]
+      observedFlags?: {
+        critical: boolean
+        strong: boolean
+        rapid: boolean
+        killed: boolean
+        breakOccurred: boolean
+      } | null
     }
 
 export type Row = Activity & {
@@ -163,6 +170,7 @@ export interface Metrics {
   combo: number | null
   followUp: number | null
   strong: number | null
+  rapid?: number | null
 }
 
 export interface PlayerStats extends Metrics {

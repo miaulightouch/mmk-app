@@ -98,6 +98,7 @@ onMounted(() => void combat.refresh())
       <button @click="replay = !replay">{{ text.recordingFile }} {{ replay ? '▴' : '▾' }}</button>
       <span>{{ core.status?.state === CaptureState.ERROR ? text.sourceError : core.captureEnded ? text.ended : core.state && text.states[core.state.kind] }} · {{ text.processEvents }} {{ core.factsReceived }}</span>
     </div>
+    <div v-else-if="combat.encounter" class="sourcebar"><strong>{{ text.observation }}</strong></div>
     <form v-if="replay" class="sourcebar" @submit.prevent="core.startRecording(path.trim(), 'FAST', root.trim())">
       <input required v-model="path" :placeholder="text.fileHint" :aria-label="text.filePath"/>
       <input v-model="root" :placeholder="text.clientHint" :aria-label="text.clientFolder"/>

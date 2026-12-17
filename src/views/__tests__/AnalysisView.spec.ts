@@ -282,6 +282,46 @@ it('distinguishes matching labels and only shows the observed positive hit flags
   expect(view.get('.hero').text()).not.toContain('擊殺')
 })
 
+it('shows the independent floater rates and flags in each locale', async () => {
+  const page = fight()
+  for (const metrics of [page.stats!, page.stats!.players[0]!, page.stats!.skills[0]!])
+    Object.assign(metrics, { strong: 0, rapid: .75 })
+  vi.mocked(combatClient.query).mockResolvedValue(page)
+  vi.mocked(combatClient.hit).mockImplementation(async (_, id) => {
+    const hit = detail(id)
+    const on = id === '4'
+    if (id !== '2') hit.current.observedFlags = {
+      critical: on, strong: on, rapid: on, killed: on, breakOccurred: on,
+    }
+    return hit
+  })
+  const view = await open(false)
+  for (const table of ['.summary', '.skills', '.ranking']) {
+    const text = view.get(table).text()
+    expect(text).toContain('強擊率')
+    expect(text).toContain('連擊率')
+    expect(text).toContain('75.0%')
+    expect(text).toMatch(/(?<!\d)0\.0%/)
+  }
+  await view.setProps({ analysis: true })
+  await view.get('#tab-hit').trigger('click')
+  for (const [locale, label] of [
+    ['zh-TW', '暴擊 · 強擊 · 連擊 · 擊殺 · 觸發破防'],
+    ['ja', 'クリティカル · 強撃 · 連撃 · 撃破 · ブレイク発生'],
+    ['en', 'Critical · Strong hit · Rapid hit · Kill · Break triggered'],
+  ] as const) {
+    useCombatStore().locale = locale
+    await flushPromises()
+    expect(view.get('.hero').text()).toContain(label)
+  }
+  await view.get('[data-hit="3"]').trigger('click')
+  await flushPromises()
+  expect(view.get('.hero').text()).toContain('None of these five')
+  await view.get('[data-hit="2"]').trigger('click')
+  await flushPromises()
+  expect(view.get('.hero').text()).not.toContain('None of these five')
+})
+
 it('keeps unknown DPS and personal identity distinct from a genuine zero hit', async () => {
   const page = fight()
   page.analysis!.localInstanceId = null

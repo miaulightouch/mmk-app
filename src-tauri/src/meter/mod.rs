@@ -1349,11 +1349,28 @@ fn paired_replay() {
     }
     assert!(page.stats.as_ref().unwrap().total.damage == Some(damage));
     let (mut ratios, mut active, mut changed) = (0, 0, 0);
+    let mut observed = [0; 6];
     for sample in samples {
         let detail = reader
             .hit(request.target, sample, page.source.version)
             .unwrap();
         assert!(detail.observation.attack.is_some() && detail.observation.defence.is_some());
+        let Some(v1::fact::Body::Hit(hit)) = &detail.current.body else {
+            panic!()
+        };
+        assert!(hit.flags.is_empty());
+        let flags = hit.observed_flags.unwrap();
+        let values = [
+            flags.critical,
+            flags.strong,
+            flags.rapid,
+            flags.strong && flags.rapid,
+            flags.killed,
+            flags.break_occurred,
+        ];
+        for (count, set) in observed.iter_mut().zip(values) {
+            *count += u32::from(set);
+        }
         ratios += usize::from(detail.observation.ratio.is_some());
         active += usize::from(!detail.observation.active.is_empty());
         for layer in &detail.observation.active {
@@ -1361,6 +1378,11 @@ fn paired_replay() {
             changed += usize::from(layer.previous.zip(layer.count).is_some_and(|(a, b)| a != b));
         }
     }
+    assert_eq!(observed, [1, 16, 45, 3, 37, 20]);
+    let total = &page.stats.as_ref().unwrap().total;
+    assert_eq!(total.critical, Some(1. / 242.));
+    assert_eq!(total.strong, Some(16. / 242.));
+    assert_eq!(total.rapid, Some(45. / 242.));
     eprintln!("ratios {ratios} active {active} changed {changed}");
     let mut last = request.clone();
     last.encounter = Some(page.latest_encounter.unwrap());

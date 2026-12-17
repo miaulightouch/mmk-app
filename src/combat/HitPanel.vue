@@ -52,6 +52,14 @@ function links(origin: boolean) {
   })
 }
 const flags = computed(() => {
+  const observed = detail.value?.current.observedFlags
+  if (observed) return [
+    observed.critical && t.value.critHit,
+    observed.strong && t.value.strongHit,
+    observed.rapid && t.value.rapidHit,
+    observed.killed && t.value.kill,
+    observed.breakOccurred && t.value.triggeredBreak,
+  ].filter(Boolean).join(' · ') || t.value.noFlags
   const values = detail.value?.current.flags ?? []
   return [
     values.includes(HitFlag.CRITICAL) && t.value.critHit,

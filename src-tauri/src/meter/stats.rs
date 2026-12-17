@@ -39,6 +39,7 @@ pub struct Metrics {
     pub combo: Option<f64>,
     pub follow_up: Option<f64>,
     pub strong: Option<f64>,
+    pub rapid: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -165,6 +166,7 @@ struct Counts {
     combo: Rate,
     follow_up: Rate,
     strong: Rate,
+    rapid: Rate,
 }
 
 impl Counts {
@@ -177,6 +179,12 @@ impl Counts {
         if let Some(shield) = hit.shield_absorbed {
             *self.shield_absorbed.get_or_insert(0) += u128::from(shield);
         }
+        if let Some(observed) = hit.observed_flags {
+            self.critical.record(Some(observed.critical));
+            self.strong.record(Some(observed.strong));
+            self.rapid.record(Some(observed.rapid));
+            return;
+        }
         self.critical_positive_only |= flags.critical_positive_only;
         self.critical.record(flags.critical);
         self.combo.record(flags.combo);
@@ -184,6 +192,9 @@ impl Counts {
         self.strong.record(flags.strong);
     }
     fn metrics(self, total: Option<u128>, duration: Option<u64>) -> Metrics {
+        // All three observed rates share the full hit count. A partially
+        // upgraded history must not report rates from just its known subset.
+        let partial = self.rapid.samples != 0 && self.rapid.samples < self.hits;
         let damage = self.damage;
         Metrics {
             damage,
@@ -197,14 +208,17 @@ impl Counts {
             dps: damage.and_then(|d| dps(d, duration)),
             // With positive-only reporting, selecting just the flagged
             // samples would always yield 100%, even with unknown hits.
-            critical: if self.critical_positive_only && self.critical.samples < self.hits {
+            critical: if partial
+                || (self.critical_positive_only && self.critical.samples < self.hits)
+            {
                 None
             } else {
                 self.critical.ratio()
             },
             combo: self.combo.ratio(),
             follow_up: self.follow_up.ratio(),
-            strong: self.strong.ratio(),
+            strong: if partial { None } else { self.strong.ratio() },
+            rapid: if partial { None } else { self.rapid.ratio() },
         }
     }
 }
