@@ -31,6 +31,7 @@ const links = [
         <path class="fill-yellow-400" d="M0 27 10 4h6l3 11-4 8-3-10-6 14Z"/>
         <path class="fill-yellow-200" d="M16 27 26 4h5l5 23h-6l-3-13-5 13Z"/>
       </svg>
+      <RouterLink to="/content" class="text-yellow-300">資料查詢</RouterLink>
       <HistoryMenu @open="open = false" />
       <slot name="header" />
     </header>

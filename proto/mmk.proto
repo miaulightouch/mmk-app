@@ -307,8 +307,7 @@ enum PageKind {
 }
 message PageQuery { PageKind kind = 1; uint32 limit = 2; string cursor = 3; }
 message ContentPage { repeated ContentEntry items = 1; string next_cursor = 2; }
-// These categories have no displayable fields yet. Return an error or
-// non-OK status for unavailable content, never a placeholder item.
+// Unavailable categories return a non-OK status, never a placeholder item.
 message ContentEntry {
   oneof body {
     DailyMission daily_mission = 1;
@@ -324,11 +323,66 @@ message ContentEntry {
 }
 message DailyMission {}
 message PartTimeJob {}
-message AbyssSchedule {}
-message RaidSchedule {}
-message ShopProduct {}
-message CraftingRecipe {}
-message ProcessingRecipe {}
+// Static intervals are [start, end) in UTC. The offset is the source offset.
+// Rows may overlap. Group order and repetitions are significant.
+message AbyssSchedule {
+  string key = 1;
+  int64 start_unix_seconds = 2;
+  int64 end_unix_seconds = 3;
+  int32 utc_offset_minutes = 4;
+  repeated string group_keys = 5;
+  string season_key = 6;
+}
+message RaidSchedule {
+  string key = 1;
+  int64 start_unix_seconds = 2;
+  int64 end_unix_seconds = 3;
+  int32 utc_offset_minutes = 4;
+  repeated string group_keys = 5;
+}
+message ShopRequirement {
+  string kind = 1;
+  repeated string parameters = 2;
+}
+
+// Static product definition. Eligibility and the actual price depend on the player.
+message ShopProduct {
+  string key = 1;
+  string tab_key = 2;
+  string preset_key = 3;
+  string currency_key = 4;
+  uint32 base_price = 5;
+  string reward_kind = 6;
+  // Reward constructor inputs. Their meaning depends on reward_kind.
+  string reward_parameter = 7;
+  int32 reward_amount_input = 8;
+  repeated ShopRequirement purchase_requirements = 9;
+  repeated ShopRequirement display_requirements = 10;
+}
+enum RecipeItemKind {
+  RECIPE_ITEM_KIND_UNSPECIFIED = 0;
+  RECIPE_ITEM_KIND_ITEM = 1;
+  RECIPE_ITEM_KIND_QUEST_ITEM = 2;
+  RECIPE_ITEM_KIND_EQUIPMENT = 3;
+  RECIPE_ITEM_KIND_TOOL = 4;
+}
+message RecipeItem {
+  RecipeItemKind kind = 1;
+  string key = 2;
+  optional uint32 quantity = 3; // absent when no quantity is specified
+}
+// Base inputs and outputs per operation. No character-specific adjustments.
+message CraftingRecipe {
+  string key = 1;
+  repeated RecipeItem materials = 2;
+  repeated RecipeItem products = 3;
+  RecipeItem additional_reward = 4;
+}
+message ProcessingRecipe {
+  string key = 1;
+  repeated RecipeItem materials = 2;
+  RecipeItem product = 3;
+}
 message MapObjectKind {}
 message FixedLocation {}
 
@@ -342,6 +396,7 @@ enum ParameterKind {
 message ParameterQuery {
   ParameterKind kind = 1;
   ContentKey subject = 2;
+  // For enhancement multipliers use a root skill key and its grade.
   optional uint32 level = 3;
 }
 enum ParameterOrigin {

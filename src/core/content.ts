@@ -58,11 +58,9 @@ export async function queryContent(
   const reply = response.value
   if (reply.region !== region || reply.sourceGeneration !== source) throw new Error('stale content reply')
 
-  // This version knows the page categories but no displayable entry fields.
-  // Even a newer server's fields would decode as an empty entry here.
-  if (reply.body.case === 'page' && reply.body.value.items.length > 0) {
-    throw new ContentQueryError(ErrorCode.UNSUPPORTED)
-  }
+  if (reply.body.case === 'page' && reply.body.value.items.some(row =>
+    !['abyssSchedule','raidSchedule','craftingRecipe','processingRecipe','shopProduct'].includes(row.body?.case ?? '')
+  )) throw new ContentQueryError(ErrorCode.UNSUPPORTED)
   if (reply.status === ContentStatus.UNSPECIFIED || ContentStatus[reply.status] === undefined) {
     throw new Error('unknown content status')
   }
