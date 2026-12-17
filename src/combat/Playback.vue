@@ -71,7 +71,7 @@ onUnmounted(() => {
     <select v-if="battles.length > 1" class="bg-stone-800" :aria-label="text.thisSession" :value="activeBattle" @change="jump">
       <option disabled value="-1">{{ text.thisSession }}</option>
       <option v-for="(battle,i) in battles" :key="battle.firstIngestOrder" :value="i">
-        #{{ i + 1 }} · {{ clock(BigInt(battle.firstTsNs) - combat.first) }} · {{ text.hit }} {{ battle.hits }}
+        #{{ i + 1 }} · {{ clock(BigInt(battle.firstTsNs) - combat.first) }} · {{ text.hit }} {{ battle.hits }}{{ battle.end?.reason === 'boss' ? ' · ' + text.bossEnd : '' }}
       </option>
     </select>
     <button class="play bg-yellow-400 text-stone-950" :aria-label="running ? text.pause : text.play"

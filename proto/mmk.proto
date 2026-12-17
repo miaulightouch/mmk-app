@@ -284,6 +284,8 @@ message AppearancePower {
   int64 critical = 12;
 }
 message Entity {
+  // One visible boss appearance, not proof of a new spawn. Upsert only.
+  bool boss_appearance = 8;
   AppearancePower appearance_power = 7;
   uint64 instance_id = 1;
   EntityAction action = 2;

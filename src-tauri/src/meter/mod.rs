@@ -1328,10 +1328,26 @@ fn paired_replay() {
     let page = reader.query(request.clone()).unwrap();
     assert_eq!(
         page.battles.iter().map(|e| e.hits).collect::<Vec<_>>(),
-        [31, 94, 56, 22, 39]
+        [31, 52, 42, 56, 22, 39]
     );
 
     assert_eq!(samples.len(), 242);
+    assert!(matches!(page.battles[1].end, Some(query::EncounterEnd::Boss { .. })));
+    let mut damage = 0;
+    for battle in &page.battles {
+        let mut selected = request.clone();
+        selected.version = Some(page.source.version);
+        selected.encounter = Some(query::EncounterSelector {
+            target: request.target,
+            version: page.source.version,
+            first_ts_ns: battle.first_ts_ns,
+            first_ingest_order: battle.first_ingest_order,
+        });
+        let total = reader.query(selected).unwrap().stats.unwrap().total;
+        assert_eq!(total.hits, battle.hits);
+        damage += total.damage.unwrap();
+    }
+    assert!(page.stats.as_ref().unwrap().total.damage == Some(damage));
     let (mut ratios, mut active, mut changed) = (0, 0, 0);
     for sample in samples {
         let detail = reader
@@ -1382,7 +1398,7 @@ fn paired_replay() {
     }
     assert_eq!(
         counts.values().copied().collect::<Vec<_>>(),
-        [31, 94, 56, 22, 39]
+        [31, 52, 42, 56, 22, 39]
     );
     let stats = page.stats.unwrap();
     let players = stats.players.iter().map(|v| v.metrics.hits).sum::<u32>();

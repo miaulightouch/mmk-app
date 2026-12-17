@@ -1180,6 +1180,42 @@ mod tests {
     }
 
     #[test]
+    fn boss_appearance_and_damage_survive_history_reopen() -> Result<(), HistoryError> {
+        let dir = tempdir()?;
+        let mut db = History::open(dir.path());
+        let mut m = Meter::default();
+        start(&mut m, 1, Tw, false);
+        append(
+            &mut m,
+            vec![
+                actor(),
+                hit(0, 1, 1, 150),
+                hit(6, 2, 1, 30),
+                fact(6, crate::meter::encounters::boss_fixture()),
+                hit(6, 3, 1, 60),
+                movement(21),
+            ],
+        );
+        let scope = current(&m).scope().unwrap();
+        db.save(current(&m))?;
+        let entries = db.list(&scope)?;
+        assert_eq!(entries.len(), 2);
+        let reader = CombatReader::with_history(Arc::new(Mutex::new(m)), db);
+        let mut results = vec![];
+        for entry in entries {
+            let full = reader.query(query(ReadTarget::Saved(entry.id))).unwrap();
+            assert_eq!(full.encounters.len(), 1);
+            let total = full.stats.unwrap().total;
+            results.push((total.damage, total.dps, full.encounters[0].end));
+        }
+        results.sort_by_key(|row| row.0);
+        assert_eq!((results[0].0, results[0].1), (Some(60), Some(4.)));
+        assert_eq!((results[1].0, results[1].1), (Some(180), Some(30.)));
+        assert!(matches!(results[1].2, Some(EncounterEnd::Boss{ ts_ns, .. }) if ts_ns == T+6*S));
+        Ok(())
+    }
+
+    #[test]
     fn final_fact_prefix_does_not_include_later_settlement() -> Result<(), HistoryError> {
         for eof in [false, true] {
             let dir = tempdir()?;

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { combatClient, type HitDetail, type Metrics, type Page, type EncounterPoint } from '../../combat/client'
 import { at, first, sample } from '../../combat/__tests__/fixture'
 import { useCombatStore } from '../../stores/combat'
+import Playback from '../../combat/Playback.vue'
 import AnalysisView from '../AnalysisView.vue'
 import HomeView from '../HomeView.vue'
 
@@ -36,6 +37,23 @@ function fight(filtered = false): Page {
       points, localInstanceId: '2', end: { reason: 'recordingEof', tsNs: at(4) } },
   })
 }
+
+it('marks only the battle closed by a boss appearance in each locale', async () => {
+  const store = useCombatStore()
+  const battle = { firstTsNs: at(0), lastTsNs: at(1), firstIngestOrder: '1', lastIngestOrder: '2',
+    hits: 2, idleEndNs: null }
+  store.page = sample({ battles: [
+    { ...battle, end: { reason: 'boss', tsNs: at(2), ingestOrder: '3' } },
+    { ...battle, firstTsNs: at(2), lastTsNs: at(3), firstIngestOrder: '4', lastIngestOrder: '5', end: null },
+  ] })
+  const view = mount(Playback)
+  for (const [locale, marker] of [['zh-TW', '王出現'], ['ja', 'ボス出現'], ['en', 'Boss appeared']] as const) {
+    store.locale = locale
+    await flushPromises()
+    expect(view.get('option[value="0"]').text()).toContain(marker)
+    expect(view.get('option[value="1"]').text()).not.toContain(marker)
+  }
+})
 
 function detail(id: string): HitDetail {
   const current: HitDetail['current'] = {

@@ -429,12 +429,7 @@ impl OverviewBuilder {
 
     fn observe(&mut self, i: usize, time: i64, body: &Option<Body>) {
         self.marks.observe(time, body);
-        #[cfg(test)]
-        let evidence = (body.as_ref() == Some(&super::encounters::boss_fixture()))
-            .then_some(super::encounters::Kind::Boss);
-        #[cfg(not(test))]
-        let evidence = None;
-        self.segments.observe(i, time, body.as_ref(), evidence);
+        self.segments.observe(i, time, body.as_ref());
     }
 
     fn finish(mut self, session: &Session) -> Overview {
