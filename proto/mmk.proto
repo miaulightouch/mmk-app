@@ -162,6 +162,8 @@ message InventoryDetails {
     optional uint32 socket_count = 10;
     repeated Socket sockets = 11;
     repeated Dye dyes = 12;
+    // Opaque for one source. Worn slots have no inventory key.
+    fixed64 row_key = 13;
   }
   repeated Row rows = 1;
   optional float weight = 2;
@@ -199,7 +201,19 @@ message Wallet {
   optional int64 saga_coins = 17;
   repeated RaidBalance raids = 18;
 }
+message ItemUpdate {
+  oneof change {
+    InventoryDetails.Row row = 1;
+    fixed64 remove = 2;
+    float weight = 3;
+    float max_weight = 4;
+    float personal_weight = 5;
+    float shared_weight = 6;
+  }
+}
+
 message InventorySnapshot {
+  ItemUpdate item_update = 18;
   InventoryDetails details = 16;
   // Merge only the supplied daily/weekly rows or reset times into a full snapshot.
   bool mission_update = 17;

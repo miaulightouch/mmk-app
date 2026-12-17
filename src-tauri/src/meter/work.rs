@@ -103,6 +103,7 @@ impl Work {
                     || owner.region != f.region
                     || i.guild_line.is_some()
                     || i.shop_update
+                    || i.item_update.is_some()
                     || i.mission_update
                     || i.source_ms <= 0
                     || self.last.is_some_and(|ms| ms > i.source_ms)
@@ -295,6 +296,17 @@ mod tests {
         assert!(!m.work.valid(&ticket, NOW + 1001));
         assert!(m.work.take_due(NOW + 1001).is_some());
         assert!(m.work.take_due(NOW + 120000).is_none());
+    }
+    #[test]
+    fn item_updates_leave_the_live_work_queue_intact() {
+        let mut m = meter(true);
+        seed(&mut m, 1);
+        send(&mut m, 1, Body::Inventory(v1::InventorySnapshot {
+            item_update: Some(Default::default()),
+            progress: None,
+            ..full()
+        }));
+        assert_eq!(m.work.seconds(NOW + 1), Some(61));
     }
     #[test]
     fn mission_updates_leave_the_live_work_queue_intact() {

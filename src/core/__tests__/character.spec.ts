@@ -1,6 +1,7 @@
+import { serialize, deserialize } from '../../remote'
 import { create, type MessageInitShape } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
-import { EntityAction, EntityKind, FactSchema, Region, PartyRosterSchema } from '../../proto/gen/mmk_pb'
+import { InventoryDetails_Location as Location, NameKind, EntityAction, EntityKind, FactSchema, Region, PartyRosterSchema } from '../../proto/gen/mmk_pb'
 import { CharacterOverview } from '../character'
 
 type Body = MessageInitShape<typeof FactSchema>['body']
@@ -319,4 +320,71 @@ it('merges only confirmed mission updates, keeping inventory, shop and work inta
   send({ case: 'entity', value: local })
   send({ case: 'inventory', value: change })
   expect(overview.inventory).toBeUndefined()
+})
+
+it('merges only current item changes by stack, retaining wallet, missions and the original snapshot time', () => {
+  const { overview, send } = observe()
+  const actor = { instanceId: 1n, characterId: 'self' }
+  const row = { rowKey: 3n, sheet: 99, kind: NameKind.ITEM, location: Location.BAG, quantity: 4n }
+  const change = { ...actor, sourceMs: 6n, itemUpdate: { change: { case: 'row' as const, value: row } } }
+  send({ case: 'entity', value: local })
+  send({ case: 'inventory', value: change })
+  expect(overview.inventory).toBeUndefined()
+  const full = { ...actor, sourceMs: 4n, stacks: 2, progress: { daily: [{key: 8n}] },
+    details: { rows: [{ ...row, rowKey: 2n }, { ...row, quantity: 7n }], wallet: { guildCoins: 9n } } }
+  send({ case: 'inventory', value: full })
+  for (let n = 0; n < 2; n++) send({ case: 'inventory', value: change })
+  const remove = { ...actor, sourceMs: 7n, itemUpdate: { change: { case: 'remove' as const, value: 2n } } }
+  send({ case: 'inventory', value: { ...remove, instanceId: 2n } })
+  send({ case: 'inventory', value: { ...remove, sourceMs: 5n } })
+  expect(overview.inventory?.details?.rows.map(r => r.quantity)).toEqual([4n, 4n])
+  for (let n = 0; n < 2; n++) send({ case: 'inventory', value: remove })
+  send({ case: 'inventory', value: { ...actor, sourceMs: 8n, itemUpdate: {
+    change: { case: 'row', value: { ...row, rowKey: 5n, location: Location.SHARED, quantity: 9007199254740993n } },
+  } } })
+  send({ case: 'inventory', value: { ...actor, sourceMs: 8n, itemUpdate: {change: {case: 'weight', value: 0}} } })
+  expect(overview.inventory?.details?.rows.map(r => r.quantity)).toEqual([4n, 9007199254740993n])
+  expect(overview.inventory).toMatchObject({ stacks: 1, sharedStacks: 1, details: { weight: 0, wallet: {guildCoins: 9n} } })
+  expect(overview.inventory?.progress?.daily[0]?.key).toBe(8n)
+  expect(overview.inventoryMs).toBe(4n)
+  expect(overview.updatedItems).toEqual(new Set([3n, 5n]))
+  send({ case: 'inventory', value: { ...full, sourceMs: 9n } })
+  expect(overview.updatedItems.size).toBe(0)
+  expect(overview.inventory?.stacks).toBe(2)
+  send({ case: 'inventory', value: { ...actor, sourceMs: 11n,
+    itemUpdate: { change: { case: 'remove', value: 8n } } } })
+  send({ case: 'inventory', value: { ...actor, sourceMs: 10n,
+    itemUpdate: { change: { case: 'row', value: { ...row, rowKey: 8n } } } } })
+  expect(overview.inventory?.stacks).toBe(2)
+  expect(overview.inventoryMs).toBe(9n)
+  expect(overview.updatedItems.size).toBe(0)
+})
+
+it('preserves update markers across the shared character view without publishing the account', () => {
+  const update = deserialize(serialize({ character: {
+    updatedItems: new Set([9007199254740993n]), updatedMissions: new Set(['daily/7']), account: 'private',
+  } })).character
+  expect(update.account).toBeUndefined()
+  expect(update.updatedItems).toEqual(new Set([9007199254740993n]))
+  expect(update.updatedMissions).toEqual(new Set(['daily/7']))
+})
+
+it('can reset a shared character after two consecutive inventory refreshes', () => {
+  const { overview, send } = observe()
+  const shared = new CharacterOverview()
+  const actor = { instanceId: 1n, characterId: 'self' }
+  send({ case: 'entity', value: local })
+  send({ case: 'inventory', value: { ...actor, details: { rows: [] } } })
+  for (const quantity of [8n, 2n]) {
+    send({ case: 'inventory', value: { ...actor, itemUpdate: { change: { case: 'row', value: {
+      rowKey: 77n, kind: NameKind.ITEM, location: Location.BAG, sheet: 4, quantity,
+    } } } } })
+    shared.reset()
+    Object.assign(shared, deserialize(serialize({ character: overview })).character)
+    expect(shared.inventory?.details?.rows[0]?.quantity).toEqual(quantity)
+    expect(shared.updatedItems.has(77n)).toBe(true)
+  }
+  shared.reset()
+  expect(shared.inventory).toBeUndefined()
+  expect(shared.updatedItems.size).toBe(0)
 })

@@ -1,4 +1,4 @@
-import { MapSighting_Kind, type MapSighting, type PersonalProgress_Entry, EntityAction, EntityKind, type Fact, type PartyRoster, Region } from '../proto/gen/mmk_pb'
+import { InventoryDetails_Location as Location, NameKind, type InventorySnapshot, MapSighting_Kind, type MapSighting, type PersonalProgress_Entry, EntityAction, EntityKind, type Fact, type PartyRoster, Region } from '../proto/gen/mmk_pb'
 
 // Mission counts and reward flags are absolute. Preserve row order and allow resets.
 function mergeMissions(rows: PersonalProgress_Entry[], changes: PersonalProgress_Entry[]) {
@@ -29,8 +29,10 @@ export class CharacterOverview {
   guildLines: {ms:bigint,text:string}[]=[]
   sourceMs=0n
   inventoryMs?: bigint
+  itemUpdateMs?: bigint
+  updatedItems = new Set<bigint>()
   updatedMissions = new Set<string>()
-  private snapshot?: import("../proto/gen/mmk_pb").InventorySnapshot
+  private snapshot?: InventorySnapshot
   get inventory() {
     return this.characterId && this.snapshot?.characterId === this.characterId ? this.snapshot : undefined
   }
@@ -123,6 +125,8 @@ export class CharacterOverview {
     this.sightings = []
     this.pins = []
     this.inventoryMs = undefined
+    this.itemUpdateMs = undefined
+    this.updatedItems = new Set()
     this.updatedMissions = new Set()
     this.guildLines=[]
     this.account = undefined
@@ -134,6 +138,50 @@ export class CharacterOverview {
     this.position = undefined
     this.zoneId = undefined
     this.clearRoster()
+  }
+
+  private applyItem(v: InventorySnapshot) {
+    const old = this.snapshot, details = old?.details
+    const change = v.itemUpdate?.change
+    if (!old || !details || v.sourceMs < old.sourceMs || !change?.case) return
+    if (change.case !== 'row' && change.case !== 'remove') {
+      if (Number.isFinite(change.value) && change.value >= 0) {
+        this.snapshot = { ...old, sourceMs: v.sourceMs, details: { ...details, [change.case]: change.value } }
+        this.itemUpdateMs = v.sourceMs
+      }
+      return
+    }
+    const row = change.case === 'row' ? change.value : undefined
+    const key = change.case === 'row' ? change.value.rowKey : change.value
+    if (!key) return
+    const rows = details.rows.slice()
+    const index = rows.findIndex(r => r.rowKey === key)
+    const updated = new Set(this.updatedItems)
+    if (row) {
+      if (index < 0) rows.push(row)
+      else rows[index] = row
+      updated.add(key)
+    } else {
+      if (index < 0) {
+        // An earlier add can still arrive late after an unmatched removal.
+        this.snapshot = { ...old, sourceMs: v.sourceMs }
+        return
+      }
+      rows.splice(index, 1)
+      updated.delete(key)
+    }
+    this.updatedItems = updated
+    this.itemUpdateMs = v.sourceMs
+    const count = (kind: NameKind, location: Location) =>
+      rows.filter(r => r.kind === kind && r.location === location).length
+    this.snapshot = {
+      ...old, sourceMs: v.sourceMs, details: { ...details, rows },
+      stacks: count(NameKind.ITEM, Location.BAG),
+      sharedStacks: count(NameKind.ITEM, Location.SHARED),
+      personalStacks: count(NameKind.ITEM, Location.PERSONAL),
+      equipment: count(NameKind.EQUIPMENT, Location.BAG),
+      stored: count(NameKind.EQUIPMENT, Location.SHARED) + count(NameKind.EQUIPMENT, Location.PERSONAL),
+    }
   }
 
   private clearRoster() {
@@ -156,7 +204,9 @@ export class CharacterOverview {
             this.guildLines=[...this.guildLines.slice(-99),{ms:v.sourceMs,text:v.guildLine}]
             break
           }
-          if (v.missionUpdate) {
+          if (v.itemUpdate) {
+            this.applyItem(v)
+          } else if (v.missionUpdate) {
             const old = this.snapshot, progress = old?.progress, change = v.progress
             if (!old || !progress || !change || v.sourceMs < old.sourceMs) break
             const updated = new Set(this.updatedMissions)
@@ -182,6 +232,8 @@ export class CharacterOverview {
           } else {
             if (this.snapshot && v.sourceMs < this.snapshot.sourceMs) break
             this.snapshot = v
+            this.itemUpdateMs = undefined
+            this.updatedItems = new Set()
             this.updatedMissions = new Set()
             // Progress deltas advance sourceMs without refreshing the inventory.
             this.inventoryMs = v.sourceMs

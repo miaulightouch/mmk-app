@@ -98,7 +98,11 @@ const inventory = computed(() => {
               <div v-for="item in inventory" :key="item.label"><dt>{{item.label}}</dt><dd>{{item.value}}</dd></div>
             </dl>
             <p v-if="character.inventoryMs">{{ clock.format(Number(character.inventoryMs)) }}</p>
-            <InventoryView v-if="character.inventory.details" :details="character.inventory.details" />
+            <p v-if="character.itemUpdateMs">
+              {{ locale === 'ja' ? 'バッグ・倉庫の最終更新' : locale === 'en' ? 'Last bag or storage update' : '背包或倉庫最後更新' }}
+              {{ clock.format(Number(character.itemUpdateMs)) }}
+            </p>
+            <InventoryView :updated-items="character.updatedItems" v-if="character.inventory.details" :details="character.inventory.details" />
           </template>
         </template>
         <template v-else>

@@ -14,9 +14,21 @@ export async function invoke<T>(cmd:string,args?:Record<string,unknown>):Promise
   return response.json()
 }
 
+// The receiving CharacterOverview owns these indexes and clears them on every refresh.
+const localOnly = new Set(['account', 'roster', 'zones', 'players', 'seen', 'places'])
+const updateMarkers = new Set(['updatedItems', 'updatedMissions'])
+
 export function serialize(data: unknown) {
- return JSON.stringify(data,(k,v)=>typeof v==='bigint'?{$big:String(v)}: ['account','roster','zones'].includes(k)?undefined:v)
+  return JSON.stringify(data, (key, value) => {
+    if (localOnly.has(key)) return undefined
+    if (updateMarkers.has(key) && value instanceof Set) return [...value]
+    return typeof value === 'bigint' ? { $big: String(value) } : value
+  })
 }
-export function deserialize(data:string){
- return JSON.parse(data,(_,v)=>v && typeof v==='object' && typeof v.$big==='string'?BigInt(v.$big):v)
+export function deserialize(data: string) {
+  return JSON.parse(data, (key, value) => {
+    if (localOnly.has(key)) return undefined
+    if (updateMarkers.has(key)) return new Set(Array.isArray(value) ? value : [])
+    return value && typeof value === 'object' && typeof value.$big === 'string' ? BigInt(value.$big) : value
+  })
 }

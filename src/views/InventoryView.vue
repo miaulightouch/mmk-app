@@ -10,11 +10,12 @@ import {
 import { useSettingsStore } from '../stores/settings'
 import WalletView from './WalletView.vue'
 
-const props = defineProps<{ details: InventoryDetails }>()
+const props = defineProps<{ details: InventoryDetails, updatedItems?: ReadonlySet<bigint> }>()
 const core = useCoreStore()
 const settings = useSettingsStore()
 const messages = {
   'zh-TW': {
+    updated: '快照後更新', only: '只顯示快照後更新的物品',
     places: ['穿戴中', '背包', '角色倉庫', '帳號倉庫'],
     slots: ['主手','頭部','腿部','身體','腰部','手部','腳部','左戒指','右戒指','其他','徽章'],
     names: ['裝備', '消耗品', '鑲嵌物'], weight: '負重', enhance: '欄位強化', durability: '耐久',
@@ -22,6 +23,7 @@ const messages = {
     more: '顯示更多', loading: '讀取名稱中…', missing: '未取得名稱的物品顯示代號', retry: '重試',
   },
   ja: {
+    updated: '記録後に更新', only: '記録後に更新したアイテムのみ',
     places: ['装着中', 'バッグ', 'キャラ倉庫', '共有倉庫'],
     slots: ['メイン', '頭','脚','胴','腰','手','足','左指','右指','その他','紋章'],
     names: ['装備', '消耗品', '装着アイテム'], weight: '重量', enhance: 'スロット強化', durability: '耐久',
@@ -29,6 +31,7 @@ const messages = {
     more: 'さらに表示', loading: '名前を取得中…', missing: '不明な名前は番号で表示', retry: '再試行',
   },
   en: {
+    updated: 'Updated since snapshot', only: 'Show only items updated since snapshot',
     places: ['Equipped', 'Bag', 'Personal storage', 'Shared storage'],
     slots: ['Main hand','Head','Legs','Body','Waist','Hands','Feet','Left ring','Right ring','Other','Emblem'],
     names: ['Equipment', 'Consumables', 'Socketables'], weight: 'Weight', enhance: 'Slot upgrade', durability: 'Durability',
@@ -42,6 +45,7 @@ const kinds = [NameKind.EQUIPMENT, NameKind.ITEM, NameKind.SOCKETABLE]
 const selected = ref(Location.WORN)
 const search = ref('')
 const limit = ref(40)
+const onlyUpdated = ref(false)
 const names = shallowRef(new Map<string, string>())
 const loading = ref(false)
 const incomplete = ref(false)
@@ -51,8 +55,11 @@ const token = (kind: NameKind, id: number) => kind + '/' + id
 const display = (kind: NameKind, id: number) => names.value.get(token(kind, id)) ?? '#' + id
 const hex = (rgb: number) => '#' + rgb.toString(16).padStart(6, '0')
 
-watch([() => props.details, () => current()[0], () => current()[1], () => core.character.region, retry],
-  async ([details, , sourceGeneration, region], _, cleanup) => {
+// A quantity or weight change needs no new name lookup.
+const nameKeys = computed(() => props.details.rows.map(row =>
+  [row.kind, row.sheet, row.rune, ...row.sockets.map(s => s.sheet)].join('/')).join('|'))
+watch([nameKeys, () => current()[0], () => current()[1], () => core.character.region, retry],
+  async ([, , sourceGeneration, region], _, cleanup) => {
     let cancelled = false
     cleanup(() => { cancelled = true })
     names.value = new Map()
@@ -63,7 +70,7 @@ watch([() => props.details, () => current()[0], () => current()[1], () => core.c
     function add(kind: NameKind, id: number) {
       unique.set(token(kind, id), { kind, key: kind === NameKind.JEWEL_OR_RUNE ? 'rune:' + id : String(id) })
     }
-    for (const row of details.rows) {
+    for (const row of props.details.rows) {
       add(row.kind, row.sheet)
       if (row.rune != null) add(NameKind.JEWEL_OR_RUNE, row.rune)
       for (const gem of row.sockets) add(NameKind.SOCKETABLE, gem.sheet)
@@ -120,17 +127,20 @@ function matches(row: Row, text: string) {
 }
 const groups = computed(() => {
   const query = search.value.trim().toLocaleLowerCase(settings.locale)
-  const rows = props.details.rows.filter(row => matches(row, query))
+  const rows = props.details.rows.filter(row =>
+    (!onlyUpdated.value || props.updatedItems?.has(row.rowKey)) && matches(row, query))
   return locations.map(location => rows.filter(row => row.location === location))
 })
 const rows = computed(() => groups.value[locations.indexOf(selected.value)] ?? [])
-watch([search, selected, () => props.details], () => { limit.value = 40 })
+watch(() => props.updatedItems?.size, n => { if (!n) onlyUpdated.value = false })
+watch([search, selected, onlyUpdated, () => core.combatFacts.sourceGeneration], () => { limit.value = 40 })
 </script>
 
 <template>
   <div class="inventory">
     <WalletView v-if="details.wallet" :wallet="details.wallet" />
     <input v-model="search" type="search" :placeholder="labels.search" :aria-label="labels.search" />
+    <label v-if="updatedItems?.size"><input v-model="onlyUpdated" type="checkbox" /> {{ labels.only }}</label>
     <div class="places">
       <button v-for="(place, i) in locations" :key="place" :aria-pressed="selected === place"
         @click="selected = place">{{ labels.places[i] }} · {{ groups[i]?.length }}</button>
@@ -144,6 +154,7 @@ watch([search, selected, () => props.details], () => { limit.value = 40 })
         <span>{{ labels.slots[(row.slot ?? 0) - 101] ?? labels.names[kinds.indexOf(row.kind)] }}</span>
         <div>
           <strong>{{ display(row.kind, row.sheet) }}</strong>
+          <small v-if="updatedItems?.has(row.rowKey)"> · {{ labels.updated }}</small>
           <div v-if="row.kind === NameKind.EQUIPMENT" class="stats">
             <span v-if="row.enhancement != null">{{ labels.enhance }} +{{ row.enhancement }}</span>
             <span>{{ labels.durability }} {{ row.durability ?? '—' }}</span>
@@ -171,7 +182,8 @@ watch([search, selected, () => props.details], () => { limit.value = 40 })
 <style scoped>
 .inventory { font-size: 14px; color: #ccbeaa }
 input, button { background: #161411; border: 1px solid #68543b; border-radius: 7px; padding: 7px 12px; color: inherit }
-input { width: 100%; box-sizing: border-box }
+label { display: block; margin-top: 10px }
+input[type=search] { width: 100%; box-sizing: border-box }
 button { cursor: pointer }
 button[aria-pressed="true"] { color: #221e18; background: #ecc887 }
 .places, .stats { display: flex; flex-wrap: wrap; gap: 4px 12px }
