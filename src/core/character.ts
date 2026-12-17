@@ -44,6 +44,7 @@ export class CharacterOverview {
 
   // A reset or loss can retire observations without reopening an ended source.
   invalidate() {
+    this.sourceMs=0n
     this.region = undefined
     this.snapshot = undefined
     this.zones.clear()
@@ -72,7 +73,7 @@ export class CharacterOverview {
     if (this.ended || (region !== Region.TW && region !== Region.JP)) return
     if (this.region !== undefined && region !== this.region) return
     this.region ??= region
-    this.sourceMs=tsNs/1000000n
+    if(tsNs/1000000n>this.sourceMs)this.sourceMs=tsNs/1000000n
     switch (body.case) {
       case 'inventory':
         if (this.confirmed && this.instanceId === body.value.instanceId && accountId === this.account && this.characterId === body.value.characterId) {

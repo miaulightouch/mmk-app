@@ -121,6 +121,7 @@ message InventorySnapshot {
   bool shop_update = 12;
   optional string guild_line = 13;
   int64 source_ms = 14;
+  bool live_capture = 15;
   string character_id = 1;
   uint32 equipped = 2;
   uint32 equipment = 3;

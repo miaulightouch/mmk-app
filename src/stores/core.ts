@@ -243,6 +243,7 @@ export const useCoreStore = defineStore('core', () => {
               combatFacts.beginLegacySource()
               character.reset()
             }
+            if(body.value.recordingEofNs!==undefined)character.sourceMs=body.value.recordingEofNs/1000000n
             character.ended = true
             captureEnded.value = true
             legacySyntheticActive = false
@@ -313,6 +314,8 @@ export const useCoreStore = defineStore('core', () => {
   }
 
   async function send(body: Parameters<typeof client.request>[0], initialLive = false) {
+    const original= combatFacts.sourceGeneration
+    const process=state.value?.kind==='Running'?state.value.process_generation:null
     const mine = ++command
     const page = session
     const live = body.case === 'configure' && body.value.source.case === 'live'
@@ -320,6 +323,10 @@ export const useCoreStore = defineStore('core', () => {
     if (page !== session) return
     if (mine === command) lastError.value = error || (out?.case === 'ok' ? '' : 'unexpected answer')
     if (out?.case === 'ok') {
+      if(body.case==='stop' && original===combatFacts.sourceGeneration && state.value?.kind==='Running' && process===state.value.process_generation){
+        character.invalidate()
+        character.ended=true
+      }
       sourceCommands.value++
       if (live && mine === command) acceptLive()
     } else if (live && mine !== command && !combatFacts.sourceGeneration && !sourceCommands.value) {
