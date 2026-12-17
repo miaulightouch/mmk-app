@@ -3,8 +3,10 @@ import type { Desktop } from './client'
 
 export const desktopText = {
   'zh-TW': {
-    desktop: '桌面', tray: '關閉主視窗時縮到系統匣', overlay: '即時傷害覆蓋層', corner: '顯示位置',
+    desktop: '桌面', tray: '關閉主視窗時縮到系統匣', overlay: '傷害與加工倒數覆蓋層', corner: '顯示位置',
     topLeft: '左上', topRight: '右上', bottomLeft: '左下', bottomRight: '右下',
+    work: '加工預計剩餘', workNotice: '加工預計在 1 分鐘內完成。',
+    reminders: '即時擷取時，在本人加工預計完成前 1 分鐘內提醒一次。勿擾期間略過，不補送。',
     local: '本機通知', inApp: '應用程式內', windows: 'Windows', onOverlay: '覆蓋層',
     quiet: '勿擾時段', start: '開始', end: '結束', different: '請選擇不同的起訖時間。',
     test: '試送通知（10 秒內切回遊戲檢視覆蓋層）', notice: '測試通知', suppressed: '勿擾中，未傳送', submitted: '已提交',
@@ -12,8 +14,10 @@ export const desktopText = {
     actual: '目前狀態', accepted: 'Windows 接受請求後，仍可能依系統設定隱藏通知。', review: '請核對上方桌面和通知設定',
   },
   ja: {
-    desktop: 'デスクトップ', tray: '閉じるときにシステムトレイに格納', overlay: 'リアルタイムダメージ表示', corner: '表示位置',
+    desktop: 'デスクトップ', tray: '閉じるときにシステムトレイに格納', overlay: 'ダメージと加工タイマーの表示', corner: '表示位置',
     topLeft: '左上', topRight: '右上', bottomLeft: '左下', bottomRight: '右下',
+    work: '加工残り時間（目安）', workNotice: '加工はあと1分以内に完了する見込みです。',
+    reminders: 'ライブ取得中、自分の加工の完了予定まで1分以内になると一度通知します。通知停止中の分は再送しません。',
     local: 'ローカル通知', inApp: 'アプリ内', windows: 'Windows', onOverlay: 'オーバーレイ',
     quiet: '通知しない時間帯', start: '開始', end: '終了', different: '開始と終了には異なる時刻を指定してください。',
     test: 'テスト送信（10 秒以内にゲームに戻る）', notice: 'テスト通知', suppressed: '通知停止中のため未送信', submitted: '送信済み',
@@ -21,8 +25,10 @@ export const desktopText = {
     actual: '現在の状態', accepted: 'Windows が受け付けても、システム設定によって通知が表示されない場合があります。', review: '上記のデスクトップと通知の設定を確認',
   },
   en: {
-    desktop: 'Desktop', tray: 'Minimize to tray on close', overlay: 'Live damage overlay', corner: 'Position',
+    desktop: 'Desktop', tray: 'Minimize to tray on close', overlay: 'Live damage and processing overlay', corner: 'Position',
     topLeft: 'Top left', topRight: 'Top right', bottomLeft: 'Bottom left', bottomRight: 'Bottom right',
+    work: 'Estimated processing time left', workNotice: 'Processing should finish within a minute.',
+    reminders: 'During live capture, get one reminder in the last minute before your processing job is expected to finish. Reminders skipped during quiet hours are never retried.',
     local: 'Local notifications', inApp: 'In app', windows: 'Windows', onOverlay: 'Overlay',
     quiet: 'Do not disturb', start: 'Start', end: 'End', different: 'Choose different start and end times.',
     test: 'Send test (return to game within 10s)', notice: 'Test notification', suppressed: 'Do not disturb, skipped', submitted: 'Submitted',

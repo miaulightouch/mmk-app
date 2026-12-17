@@ -1,5 +1,6 @@
 mod instance;
-mod notification;
+pub(crate) mod notification;
+pub(crate) mod reminders;
 mod overlay;
 mod tray;
 
@@ -114,6 +115,7 @@ pub struct Runtime {
     status: Mutex<Status>,
     paused: AtomicBool,
     notice: Mutex<Option<Instant>>,
+    reminder: Mutex<Option<reminders::Reminder>>,
 }
 
 #[cfg(debug_assertions)]
@@ -169,7 +171,7 @@ pub fn desktop_test(
             _ if *mode != LaunchMode::Live || !reader.desktop_live() => Outcome::Unavailable,
             Channel::App if visible(&app, "main") => Outcome::Submitted,
             Channel::Windows if *mode == LaunchMode::Live => {
-                notification::toast(&app.config().identifier, native_locale(locale))
+                notification::toast(&app.config().identifier, native_locale(locale), false)
                     .unwrap_or(Outcome::Failed)
             }
             Channel::Overlay
@@ -185,7 +187,10 @@ pub fn desktop_test(
 }
 
 #[derive(Serialize)]
+#[serde(rename_all="camelCase")]
 pub struct Snapshot {
+    work_seconds: Option<i64>,
+    work_notice: bool,
     damage: Option<Damage>,
     notice: bool,
     locale: Locale,
@@ -226,6 +231,8 @@ pub async fn overlay_snapshot(
         .unwrap()
         .is_some_and(|until| until > Instant::now());
     Ok(Some(Snapshot {
+        work_seconds: reminders::seconds(&reader),
+        work_notice: reminders::current(&reader, &runtime, prefs, true),
         damage,
         notice,
         locale: native_locale(locale),
@@ -282,6 +289,7 @@ pub fn start(app: AppHandle, instance: instance::Instance, live: bool) -> std::i
             let settings = app.state::<Arc<FieldRecording>>();
             let instance = app.state::<instance::Instance>();
             let mut tray = tray::Icon::default();
+            let reader = app.state::<Arc<CombatReader>>();
             loop {
                 if instance.quit() {
                     quit(&app)
@@ -299,7 +307,7 @@ pub fn start(app: AppHandle, instance: instance::Instance, live: bool) -> std::i
                     runtime.paused.store(false, Ordering::Relaxed);
                 }
                 let paused = runtime.paused.load(Ordering::Relaxed);
-                let can_show = live && app.state::<Arc<CombatReader>>().desktop_live();
+                let can_show = live && reader.desktop_live();
                 let icon = tray.update(&app, prefs.tray, native_locale(locale), paused);
                 let overlay = if !prefs.overlay || paused {
                     overlay::hide(&app);
@@ -328,6 +336,11 @@ pub fn start(app: AppHandle, instance: instance::Instance, live: bool) -> std::i
                     tray: icon,
                     overlay,
                 };
+                if can_show {
+                    reminders::tick(&app, &reader, &runtime, prefs, locale, overlay);
+                } else {
+                    *runtime.reminder.lock().unwrap() = None;
+                }
                 std::thread::sleep(Duration::from_millis(150));
             }
         })?;

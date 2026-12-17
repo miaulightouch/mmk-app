@@ -13,6 +13,7 @@ pub mod hits;
 mod observations;
 pub mod query;
 pub mod stats;
+pub(crate) mod work;
 
 const CHUNK: usize = 64 * 1024;
 const MAX_SESSIONS: usize = 8;
@@ -341,6 +342,7 @@ impl Session {
 }
 
 pub struct Meter {
+    work: work::Work,
     pub observed: bool,
     pub(crate) history: Option<Notifier>,
     formal: bool,
@@ -364,6 +366,7 @@ impl Default for Meter {
     fn default() -> Self {
         Self {
             observed: false,
+            work: Default::default(),
             history: None,
             formal: false,
             recording: false,
@@ -408,12 +411,14 @@ impl Meter {
         self.cancel_pending_recording(key.process);
         if let Some(s) = self.active(key) {
             s.finish(None);
+            self.work.start(None);
         }
     }
 
     pub fn lost(&mut self, key: SourceKey) {
         if let Some(s) = self.active(key) {
             s.mark_loss();
+            self.work.invalidate();
         }
     }
 
@@ -471,6 +476,7 @@ impl Meter {
             self.counts = [0; 2];
         }
         self.current = Some(key);
+        self.work.start((self.formal && !self.recording).then_some(key));
         if self.sessions.len() == MAX_SESSIONS {
             self.sessions.pop_front();
         }
@@ -537,6 +543,7 @@ impl Meter {
                 };
                 if let Some(s) = self.active(key) {
                     s.finish(end.recording_eof_ns);
+                    self.work.start(None);
                     self.notify();
                 }
             }
@@ -546,6 +553,7 @@ impl Meter {
                     && let Some(s) = self.active(key)
                 {
                     s.accepts_recording_eof = false;
+                    self.work.invalidate();
                 }
             }
             Some(event::Body::Facts(batch)) => {
@@ -554,7 +562,7 @@ impl Meter {
                 };
                 let self_observed = self.observed;
                 let budget = self.budget;
-                let Some(s) = self.active(key) else {
+                let Some(s) = self.sessions.back_mut().filter(|s| s.key == key && !s.ended) else {
                     return true;
                 };
                 let mut changed = false;
@@ -563,6 +571,12 @@ impl Meter {
                         continue;
                     }
                     s.awaiting_version = false;
+                    if s.protocol_version_state != ProtocolVersionState::ProtocolDisabled {
+                        self.work.observe(fact, s.region);
+                    }
+                    if matches!(fact.body, Some(v1::fact::Body::Inventory(_))) {
+                        continue;
+                    }
                     let projected;
                     let fact = if self_observed {
                         projected = s.observations.project(fact);
@@ -571,9 +585,6 @@ impl Meter {
                     } else {
                         fact
                     };
-                    if matches!(fact.body, Some(v1::fact::Body::Inventory(_))) {
-                        continue;
-                    }
                     s.identity.observe(fact);
                     s.has_hit |= matches!(fact.body, Some(v1::fact::Body::Hit(_)));
                     if let Some(v1::fact::Body::CharacterPosition(position)) = &fact.body {
@@ -648,6 +659,9 @@ impl Meter {
             s.recording_eof_ns = None;
         }
         let next = [status.facts_dropped, status.pending_dropped];
+        if failed || status.state() != v1::CaptureState::Running || self.counts != next {
+            self.work.invalidate();
+        }
         if self.counts != next {
             if self.shared_interval || next[0] < self.counts[0] || next[1] < self.counts[1] {
                 s.ambiguous = true;
@@ -1128,10 +1142,25 @@ fn replay_meter(region: i32) -> Meter {
         .unwrap()
     };
     send(&mut input, 1, request::Body::Configure(cfg));
+    let mut timed_work = 0;
     while let Some(env) = mmk_proto::read_frame(&mut output).unwrap() {
         match env.body {
             Some(envelope::Body::Event(ev)) => {
                 m.observe(1, &ev);
+                if let Some(event::Body::Facts(batch)) = &ev.body {
+                    for f in &batch.facts {
+                        if let Some(v1::fact::Body::Inventory(i)) = &f.body {
+                            assert!(!i.live_capture);
+                            if let Some(p) = &i.progress {
+                                for finish in p.work.iter().filter_map(|job| job.finish_ms) {
+                                    timed_work += 1;
+                                    assert!(m.work.seconds(finish - 1).is_none());
+                                    assert!(m.work.take_due(finish - 1).is_none());
+                                }
+                            }
+                        }
+                    }
+                }
                 if matches!(ev.body, Some(event::Body::CaptureEnded(_))) {
                     break;
                 }
@@ -1146,6 +1175,7 @@ fn replay_meter(region: i32) -> Meter {
     drop(input);
     drop(output);
     child.wait().unwrap();
+    eprintln!("recording work estimates checked for silence: {timed_work}");
     m
 }
 

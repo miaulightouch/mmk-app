@@ -1334,6 +1334,10 @@ struct DamageRow {
 }
 
 impl CombatReader {
+    pub(crate) fn work<T>(&self, f: impl FnOnce(&mut super::work::Work) -> Option<T>) -> Option<T> {
+        f(&mut self.meter.lock().ok()?.work)
+    }
+
     pub fn desktop_live(&self) -> bool {
         self.meter.lock().is_ok_and(|m| {
             m.formal

@@ -90,6 +90,7 @@ pub fn run() {
         .invoke_handler(desktop::restrict(tauri::generate_handler![
             remote::remote_active, remote::remote_info, remote::remote_configure, remote::remote_publish,
             desktop::overlay_snapshot,
+            desktop::reminders::work_notice,
             desktop::desktop_test,
             desktop::desktop_status,
             combat::settings_read,

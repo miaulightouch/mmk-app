@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, watch } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterView, useRouter } from 'vue-router'
 import { runAuto } from './core/stress'
 import { useCoreStore } from './stores/core'
 import { useSettingsStore } from './stores/settings'
+import { desktopText } from './settings/desktop'
 
 // The core subscription lives as long as the app, not as long as a page.
 import {CaptureState} from './proto/gen/mmk_pb'
@@ -19,6 +20,7 @@ const router = useRouter()
 watch(() => core.mode, mode => {
   if (mode === 'stress') void runAuto(core, () => router.push('/diagnostics'))
 })
+const workNotice = ref(false)
 let poll:number
 let stopped=false
 async function sync(){
@@ -37,6 +39,7 @@ async function sync(){
    await combat.refresh()
    connected.value=true
   }else {
+    workNotice.value = await invoke<boolean>('work_notice').catch(() => false)
     const generation=await invoke<number>('remote_active')
     if (generation) await invoke('remote_publish',{generation,character:serialize({character:core.character,region:core.region,process:core.combatFacts.processGeneration,source:core.combatFacts.sourceGeneration,active:core.combatFacts.acceptsProcess(core.combatFacts.processGeneration) && core.status?.state!==CaptureState.IDLE})})
   }
@@ -51,5 +54,14 @@ onUnmounted(()=>{stopped=true;clearTimeout(poll);if(!remote)core.dispose()})
 </script>
 
 <template>
+  <aside v-if="!remote && workNotice" role="status" class="work-notice">{{ desktopText[settings.locale].workNotice }}</aside>
   <RouterView v-if="!remote || connected" /><p v-else style="color:#ffc441;background:#181613;padding:2em">MMK · 正在連線，若已停止分享請重新取得連結</p>
 </template>
+
+<style scoped>
+.work-notice {
+  position: fixed; top: 1rem; right: 1rem; z-index: 100; pointer-events: none;
+  padding: 12px 16px; border: 1px solid #957648; border-radius: 8px;
+  background: #211d18; color: #f5d59d; box-shadow: 0 4px 20px #0006;
+}
+</style>

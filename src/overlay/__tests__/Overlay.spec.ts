@@ -20,3 +20,16 @@ it('renders the entire party denominator, warnings and absent damage without fab
   expect(view.text()).toContain('unverified')
   expect(view.text()).toContain('Test notification')
 })
+
+it('shows the next work countdown without combat, separates real reminders and clears both', async () => {
+  const props = {locale:'en' as const, damage:null, notice:false, workSeconds:3661, workNotice:true}
+  const view = mount(Overlay, {props})
+  expect(view.text()).toContain('01:01:01')
+  expect(view.text()).toContain('within a minute')
+  expect(view.text()).not.toContain('Test notification')
+  await view.setProps({locale:'ja', workSeconds:1, workNotice:false})
+  expect(view.text()).toContain('加工')
+  expect(view.text()).toContain('00:00:01')
+  await view.setProps({workSeconds:null})
+  expect(view.text()).toBe('')
+})

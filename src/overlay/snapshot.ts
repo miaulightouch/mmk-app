@@ -4,6 +4,8 @@ import type { Locale } from '../combat/i18n'
 export type Snapshot = {
   locale: Locale
   notice: boolean
+  workSeconds?: number | null
+  workNotice?: boolean
   damage: Pick<SourceSummary, 'target' | 'version' | 'completeness'> & {
     protocolVersionState: 'unknown' | 'verified' | 'compatible' | 'protocolDisabled'
     count: number

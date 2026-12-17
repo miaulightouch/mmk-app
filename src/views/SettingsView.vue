@@ -211,6 +211,7 @@ function decide(leave: boolean) {
       </section>
       <section>
         <h2>{{ d.local }}</h2>
+        <p>{{ d.reminders }}</p>
         <div class="row channels">
           <label v-for="key in channels" :key="key">
             <input :id="key" v-model="prefs[key]" type="checkbox" :disabled="locked" @change="changed('desktop')">
