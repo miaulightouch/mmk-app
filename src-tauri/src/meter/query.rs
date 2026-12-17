@@ -214,7 +214,7 @@ pub struct Row {
 fn serialize_activity<S: Serializer>(body: &Option<Body>, s: S) -> Result<S::Ok, S::Error> {
     let id = |n: Option<u64>| n.map(|x| x.to_string());
     match body {
-        None | Some(Body::Inventory(_) | Body::DamageFloaterObserved(_) | Body::HitPresentationObserved(_) | Body::SkillCandidate(_) | Body::CharacterPosition(_) | Body::PartyRoster(_)) => json!({"kind":"unknown"}),
+        None | Some(Body::MapSighting(_) | Body::Inventory(_) | Body::DamageFloaterObserved(_) | Body::HitPresentationObserved(_) | Body::SkillCandidate(_) | Body::CharacterPosition(_) | Body::PartyRoster(_)) => json!({"kind":"unknown"}),
         Some(Body::Synthetic(v)) => json!({"kind":"synthetic","seq":v.seq.to_string()}),
         Some(Body::Entity(v)) => json!({
             "kind":"entity", "instanceId":v.instance_id.to_string(),

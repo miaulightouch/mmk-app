@@ -1,4 +1,4 @@
-import { EntityAction, EntityKind, type Fact, type PartyRoster, Region } from '../proto/gen/mmk_pb'
+import { MapSighting_Kind, type MapSighting, EntityAction, EntityKind, type Fact, type PartyRoster, Region } from '../proto/gen/mmk_pb'
 
 interface Observation {
   x: number
@@ -33,6 +33,30 @@ export class CharacterOverview {
   private readonly seen = new Map<bigint, Observation>()
   members: (Observation | undefined)[] = []
   pins: Observation[] = []
+  private readonly places = new Map<bigint, Map<string, MapSighting>>()
+  sightings: MapSighting[] = []
+
+  private recordPlace(point: MapSighting) {
+    const { zoneGeneration, sheetId, kind, x, y } = point
+    const area = this.zones.get(zoneGeneration)
+    if (!area || !sheetId || !Number.isFinite(x) || !Number.isFinite(y) ||
+        (kind !== MapSighting_Kind.MOON_GATE && kind !== MapSighting_Kind.GATHERABLE)) return
+    const places = this.places.get(area) ?? new Map<string, MapSighting>()
+    const key = [kind, sheetId, x, y].join('/')
+    if (places.has(key)) return
+    if (places.size >= 512) {
+      const first = [...places].find(([,p]) => p.kind === MapSighting_Kind.GATHERABLE)
+      if (!first) return
+      places.delete(first[0])
+    }
+    places.set(key, point)
+    this.places.set(area, places)
+    if (this.places.size > MAX_ZONES) {
+      const oldest = this.places.keys().next().value
+      if (oldest !== undefined) this.places.delete(oldest)
+    }
+    if (this.zoneId === area) this.sightings = [...places.values()]
+  }
 
   mark() {
     if (this.position?.zoneGeneration && this.pins.length < 32)
@@ -67,12 +91,14 @@ export class CharacterOverview {
     this.sourceMs=0n
     this.region = undefined
     this.snapshot = undefined
+    this.players.clear()
+    this.places.clear()
     this.zones.clear()
     this.clearPlayer()
   }
 
   private clearPlayer() {
-    this.players.clear()
+    this.sightings = []
     this.pins = []
     this.inventoryMs = undefined
     this.guildLines=[]
@@ -120,6 +146,9 @@ export class CharacterOverview {
           }
         }
         break
+      case 'mapSighting':
+        this.recordPlace(body.value)
+        break
       case 'zone': {
         const { zoneGeneration, zoneId } = body.value
         if (zoneGeneration === 0n) return
@@ -166,6 +195,8 @@ export class CharacterOverview {
           this.clearRoster()
           this.pins = []
           this.zoneId = zoneGeneration ? this.zones.get(zoneGeneration) : undefined
+          const known = this.zoneId ? this.places.get(this.zoneId) : undefined
+          this.sightings = known ? [...known.values()] : []
         }
         this.position = { x, y, tsNs, zoneGeneration }
         break

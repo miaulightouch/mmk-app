@@ -94,7 +94,17 @@ message Fact {
     HitPresentationObserved hit_presentation_observed = 16;
     SkillCandidate skill_candidate = 17;
     InventorySnapshot inventory = 18;
+    MapSighting map_sighting = 19;
   }
+}
+// Last observed position, not a guarantee of availability.
+message MapSighting {
+  uint64 zone_generation = 1;
+  enum Kind { UNKNOWN = 0; MOON_GATE = 1; GATHERABLE = 2; }
+  Kind kind = 2;
+  uint32 sheet_id = 3;
+  float x = 4;
+  float y = 5;
 }
 message PersonalProgress {
   message Entry {

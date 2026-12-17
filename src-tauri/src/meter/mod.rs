@@ -574,7 +574,7 @@ impl Meter {
                     if s.protocol_version_state != ProtocolVersionState::ProtocolDisabled {
                         self.work.observe(fact, s.region);
                     }
-                    if matches!(fact.body, Some(v1::fact::Body::Inventory(_))) {
+                    if matches!(fact.body, Some(v1::fact::Body::Inventory(_) | v1::fact::Body::MapSighting(_))) {
                         continue;
                     }
                     let projected;

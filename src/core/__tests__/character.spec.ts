@@ -156,3 +156,36 @@ it('maps confirmed members only and retires positions and local pins', () => {
   expect(overview.members).toEqual([])
   expect(overview.pins).toEqual([])
 })
+
+it('retains earlier teammate identities until the source is invalidated', () => {
+  const { overview, send, position, snapshot } = observe()
+  send({ case: 'entity', value: { ...player, instanceId: 2n, characterId: 'b' } })
+  for (const expected of [true, false]) {
+    send({ case: 'entity', value: local })
+    position(5n)
+    snapshot('self', 'b')
+    send({ case: 'characterPosition', value: { instanceId: 2n, x: 1, y: 2, zoneGeneration: 5n, isTeammate: true } })
+    expect(!!overview.members[0]).toBe(expected)
+    overview.invalidate()
+  }
+})
+
+it('remembers observed gates and resources across area visits only within a source', () => {
+  const { overview, send, position } = observe()
+  const visit = (zoneGeneration: bigint, zoneId: bigint) => {
+    send({ case: 'zone', value: { zoneGeneration, zoneId } })
+    send({ case: 'entity', value: local })
+    position(zoneGeneration)
+  }
+  visit(1n, 10n)
+  for (const kind of [1, 1, 2] as const)
+    send({ case: 'mapSighting', value: { zoneGeneration: 1n, kind, sheetId: 2, x: 4, y: 6 } })
+  expect(overview.sightings).toHaveLength(2)
+  visit(2n, 20n)
+  expect(overview.sightings).toEqual([])
+  visit(3n, 10n)
+  expect(overview.sightings).toHaveLength(2)
+  overview.reset()
+  visit(1n, 10n)
+  expect(overview.sightings).toEqual([])
+})

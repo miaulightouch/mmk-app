@@ -57,14 +57,20 @@ it.each([
       ...zone, localCharacterId: keys.characterId, change: { case: 'snapshot', value: {} },
     } },
   }))
+  for (const kind of [1, 2] as const) character.apply(create(FactSchema, {
+    ...source,
+    body: { case: 'mapSighting', value: { ...zone, kind, sheetId: 12, x: kind, y: 3 } },
+  }))
   character.ended = true
   await router.push('/character')
   await nextTick()
-  expect(view.findAll('.map-dot')).toHaveLength(1)
-  await view.get('.party-map button:nth-of-type(2)').trigger('click')
   expect(view.findAll('.map-dot')).toHaveLength(2)
+  await view.get('.party-map button:nth-of-type(2)').trigger('click')
+  expect(view.findAll('.map-dot')).toHaveLength(3)
   await view.get('.party-map button:nth-of-type(3)').trigger('click')
-  expect(view.findAll('.map-dot')).toHaveLength(1)
+  expect(view.findAll('.map-dot')).toHaveLength(2)
+  await view.get('.party-map input').setValue(true)
+  expect(view.findAll('.map-dot')).toHaveLength(3)
   expect(view.text()).toContain(ended)
   expect(view.text()).toContain(solo)
   expect(view.text()).toContain('X 0')
