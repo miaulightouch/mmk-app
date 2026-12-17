@@ -54,8 +54,10 @@ pub(super) fn tick(
         }
         _ => Outcome::Unavailable,
     });
+    let mut active = runtime.reminders.lock().unwrap();
+    active.retain(|r| r.until > Instant::now());
     if let Some(reminder) = reminder {
-        *runtime.reminder.lock().unwrap() = Some(reminder);
+        active.push(reminder);
     }
 }
 
@@ -95,24 +97,28 @@ pub(super) fn current(
     prefs: Desktop,
     overlay: bool,
 ) -> bool {
-    let mut state = runtime.reminder.lock().unwrap();
-    let Some(r) = state.as_ref() else {
-        return false;
-    };
-    if Instant::now() >= r.until
-        || !reader
-            .work(|w| Some(w.valid(&r.ticket, now_ms())))
-            .unwrap_or(false)
-        || notification::quiet(prefs, minute())
-    {
-        *state = None;
+    let mut active = runtime.reminders.lock().unwrap();
+    if active.is_empty() {
         return false;
     }
-    if overlay {
-        r.on_overlay && prefs.on_overlay
-    } else {
-        r.in_app && prefs.in_app
+    if notification::quiet(prefs, minute()) {
+        active.clear();
+        return false;
     }
+    let ms = now_ms();
+    let now = Instant::now();
+    reader
+        .work(|w| {
+            active.retain(|r| r.until > now && w.valid(&r.ticket, ms));
+            Some(active.iter().any(|r| {
+                if overlay {
+                    r.on_overlay && prefs.on_overlay
+                } else {
+                    r.in_app && prefs.in_app
+                }
+            }))
+        })
+        .unwrap_or(false)
 }
 
 pub(super) fn seconds(reader: &CombatReader) -> Option<i64> {

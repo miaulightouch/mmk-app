@@ -115,7 +115,7 @@ pub struct Runtime {
     status: Mutex<Status>,
     paused: AtomicBool,
     notice: Mutex<Option<Instant>>,
-    reminder: Mutex<Option<reminders::Reminder>>,
+    reminders: Mutex<Vec<reminders::Reminder>>,
 }
 
 #[cfg(debug_assertions)]
@@ -339,7 +339,7 @@ pub fn start(app: AppHandle, instance: instance::Instance, live: bool) -> std::i
                 if can_show {
                     reminders::tick(&app, &reader, &runtime, prefs, locale, overlay);
                 } else {
-                    *runtime.reminder.lock().unwrap() = None;
+                    runtime.reminders.lock().unwrap().clear();
                 }
                 std::thread::sleep(Duration::from_millis(150));
             }

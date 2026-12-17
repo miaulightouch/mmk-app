@@ -23,7 +23,7 @@ struct Job {
 pub(crate) struct Ticket {
     source: SourceKey,
     epoch: u64,
-    job: Job,
+    jobs: Vec<Job>,
 }
 
 #[derive(Default)]
@@ -150,22 +150,26 @@ impl Work {
         self.warned.retain(|(j, _)| j.finish > now);
         let (_, owner) = self.owner.as_ref()?;
         self.jobs.retain(|j| j.finish > now);
+        // All jobs already in the lead window share the same quiet-hours
+        // decision and one notification, even at the minute boundary.
+        let mut jobs = Vec::new();
         for &job in self.jobs.iter().take_while(|j| j.finish - now <= LEAD_MS) {
             if self.warned.insert((job, owner.clone())) {
-                return Some(Ticket {
-                    source,
-                    epoch: self.epoch,
-                    job,
-                });
+                jobs.push(job);
             }
         }
-        None
+        (!jobs.is_empty()).then_some(Ticket {
+            source,
+            epoch: self.epoch,
+            jobs,
+        })
     }
     pub(crate) fn valid(&self, t: &Ticket, now: i64) -> bool {
         self.source == Some(t.source)
             && self.epoch == t.epoch
-            && self.jobs.contains(&t.job)
-            && (1..=LEAD_MS).contains(&(t.job.finish - now))
+            && t.jobs
+                .iter()
+                .any(|job| self.jobs.contains(job) && (1..=LEAD_MS).contains(&(job.finish - now)))
     }
 }
 #[cfg(test)]
@@ -341,6 +345,34 @@ mod tests {
             send(&mut m, 1, Body::Inventory(inv));
             assert!(m.work.take_due(NOW + 1000).is_none());
         }
+    }
+    #[test]
+    fn quiet_boundary_consumes_all_simultaneously_due_jobs() {
+        use crate::desktop::reminders::dispatch;
+        use crate::meter::{field_recording::Desktop, query::CombatReader};
+        use std::sync::{Arc, Mutex};
+        let prefs = Desktop {
+            in_app: true,
+            windows: true,
+            on_overlay: true,
+            overlay: true,
+            quiet: true,
+            ..Default::default()
+        };
+        let mut m = meter(true);
+        seed(&mut m, 1);
+        let reader = CombatReader::new(Arc::new(Mutex::new(m)));
+        assert!(dispatch(&reader, prefs, 419, || NOW + 60000, |_| panic!("quiet")).is_none());
+        assert!(
+            dispatch(
+                &reader,
+                prefs,
+                420,
+                || NOW + 60150,
+                |_| panic!("late batch retry")
+            )
+            .is_none()
+        );
     }
     #[test]
     fn midnight_quiet_is_consumed_and_each_selected_channel_submits_once() {

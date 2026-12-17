@@ -21,6 +21,7 @@ watch(() => core.mode, mode => {
   if (mode === 'stress') void runAuto(core, () => router.push('/diagnostics'))
 })
 const workNotice = ref(false)
+function clearWorkNotice() { workNotice.value = false }
 let poll:number
 let stopped=false
 async function sync(){
@@ -39,7 +40,8 @@ async function sync(){
    await combat.refresh()
    connected.value=true
   }else {
-    workNotice.value = await invoke<boolean>('work_notice').catch(() => false)
+    const notice = await invoke<boolean>('work_notice').catch(() => false)
+    workNotice.value = notice && !document.hidden
     const generation=await invoke<number>('remote_active')
     if (generation) await invoke('remote_publish',{generation,character:serialize({character:core.character,region:core.region,process:core.combatFacts.processGeneration,source:core.combatFacts.sourceGeneration,active:core.combatFacts.acceptsProcess(core.combatFacts.processGeneration) && core.status?.state!==CaptureState.IDLE})})
   }
@@ -48,8 +50,19 @@ async function sync(){
  }
  if(!stopped)poll=window.setTimeout(sync,1000)
 }
-onMounted(()=>{if(!remote) void core.init();void sync()})
-onUnmounted(()=>{stopped=true;clearTimeout(poll);if(!remote)core.dispose()})
+onMounted(() => {
+  if (!remote) {
+    document.addEventListener('visibilitychange', clearWorkNotice)
+    void core.init()
+  }
+  void sync()
+})
+onUnmounted(() => {
+  stopped = true
+  clearTimeout(poll)
+  document.removeEventListener('visibilitychange', clearWorkNotice)
+  if (!remote) core.dispose()
+})
 
 </script>
 
