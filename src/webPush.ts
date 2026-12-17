@@ -1,3 +1,4 @@
+import { ref } from 'vue'
 import { invoke } from './remote'
 
 function supported(){
@@ -34,4 +35,30 @@ export async function changePush(enable:boolean){
     await subscription.unsubscribe()
     throw error
   }
+}
+
+// A route change can unmount the control while the browser permission prompt is open.
+const subscribed = ref(false)
+const busy = ref(false)
+const error = ref(false)
+
+async function run(change: boolean) {
+  if (busy.value) return
+  busy.value = true
+  error.value = false
+  try {
+    subscribed.value = change ? await changePush(!subscribed.value) : await currentPush()
+  } catch {
+    error.value = true
+    // Removal can succeed on the server before browser unsubscribe fails.
+    subscribed.value = change ? await currentPush().catch(() => false) : false
+  } finally {
+    busy.value = false
+  }
+}
+
+export const pushControls = {
+  subscribed, busy, error,
+  refresh: () => run(false),
+  change: () => run(true),
 }

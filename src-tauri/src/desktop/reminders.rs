@@ -12,7 +12,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 pub(crate) struct Reminder {
     ticket: Ticket,
@@ -33,6 +33,17 @@ fn minute() -> u16 {
     now.wHour * 60 + now.wMinute
 }
 
+pub(crate) fn mobile_allowed(app: &AppHandle, ticket: Option<&Ticket>) -> bool {
+    use crate::sidecar::commands::LaunchMode;
+    let prefs = app.state::<Arc<FieldRecording>>().desktop().0;
+    let reader = app.state::<Arc<CombatReader>>();
+    prefs.mobile
+        && !notification::quiet(prefs, minute())
+        && *app.state::<LaunchMode>() == LaunchMode::Live
+        && reader.desktop_live()
+        && ticket.is_none_or(|t| reader.work(|w| Some(w.valid(t, now_ms()))).unwrap_or(false))
+}
+
 pub(super) fn tick(
     app: &AppHandle,
     reader: &CombatReader,
@@ -41,20 +52,27 @@ pub(super) fn tick(
     locale: Option<Locale>,
     overlay: Availability,
 ) {
-    let reminder = dispatch(reader, prefs, minute(), now_ms, |channel| match channel {
-        Channel::Mobile => crate::remote::push::submit(app),
-        Channel::App if visible(app, "main") => Outcome::Submitted,
-        Channel::Windows => {
-            notification::toast(&app.config().identifier, native_locale(locale), true)
-                .unwrap_or(Outcome::Failed)
-        }
-        Channel::Overlay
-            if prefs.overlay && matches!(overlay, Availability::Ready | Availability::Waiting) =>
-        {
-            Outcome::Submitted
-        }
-        _ => Outcome::Unavailable,
-    });
+    let reminder = dispatch(
+        reader,
+        prefs,
+        minute(),
+        now_ms,
+        |(channel, ticket)| match channel {
+            Channel::Mobile => crate::remote::push::submit(app, Some(ticket.clone())),
+            Channel::App if visible(app, "main") => Outcome::Submitted,
+            Channel::Windows => {
+                notification::toast(&app.config().identifier, native_locale(locale), true)
+                    .unwrap_or(Outcome::Failed)
+            }
+            Channel::Overlay
+                if prefs.overlay
+                    && matches!(overlay, Availability::Ready | Availability::Waiting) =>
+            {
+                Outcome::Submitted
+            }
+            _ => Outcome::Unavailable,
+        },
+    );
     let mut active = runtime.reminders.lock().unwrap();
     active.retain(|r| r.until > Instant::now());
     if let Some(reminder) = reminder {
@@ -67,7 +85,7 @@ pub(crate) fn dispatch(
     prefs: Desktop,
     minute: u16,
     now: impl Fn() -> i64,
-    mut submit: impl FnMut(Channel) -> Outcome,
+    mut submit: impl FnMut((Channel, &Ticket)) -> Outcome,
 ) -> Option<Reminder> {
     let ticket = reader.work(|w| w.take_due(now()))?;
     let report = notification::deliver(prefs, minute, |channel| {
@@ -75,7 +93,7 @@ pub(crate) fn dispatch(
             .work(|w| Some(w.valid(&ticket, now())))
             .unwrap_or(false)
         {
-            submit(channel)
+            submit((channel, &ticket))
         } else {
             Outcome::Unavailable
         }

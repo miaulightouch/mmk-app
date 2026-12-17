@@ -1,27 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted } from 'vue'
 import { screenWake } from '../screenWake'
 import { sharingText } from './sharingText'
 import type { Locale } from '../combat/i18n'
-import { changePush, currentPush } from '../webPush'
+import { pushControls } from '../webPush'
 const props=defineProps<{locale: Locale}>()
 const t=computed(()=>sharingText[props.locale])
 const {enabled,active,failed,toggle}=screenWake
-const subscribed=ref(false)
-const busy=ref(true)
-const error=ref(false)
-onMounted(async()=>{
-  try { subscribed.value=await currentPush() }
-  catch { error.value=true }
-  finally { busy.value=false }
-})
-async function change(){
-  busy.value=true
-  error.value=false
-  try { subscribed.value=await changePush(!subscribed.value) }
-  catch { error.value=true }
-  finally { busy.value=false }
-}
+const { subscribed, busy, error, change, refresh } = pushControls
+onMounted(refresh)
 </script>
 
 <template>

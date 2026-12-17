@@ -169,7 +169,7 @@ pub fn desktop_test(
         now.wHour * 60 + now.wMinute,
         |channel| match channel {
             _ if *mode != LaunchMode::Live || !reader.desktop_live() => Outcome::Unavailable,
-            Channel::Mobile => crate::remote::push::submit(&app),
+            Channel::Mobile => crate::remote::push::submit(&app, None),
             Channel::App if visible(&app, "main") => Outcome::Submitted,
             Channel::Windows if *mode == LaunchMode::Live => {
                 notification::toast(&app.config().identifier, native_locale(locale), false)

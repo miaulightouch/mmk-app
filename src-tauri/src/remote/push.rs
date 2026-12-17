@@ -80,7 +80,7 @@ impl Push {
             self.public()
         ))
     }
-    async fn send<F, Fut>(&self, valid: &AtomicBool, post: F)
+    async fn send<F, Fut>(&self, valid: &AtomicBool, allowed: impl Fn() -> bool, post: F)
     where
         F: Fn(reqwest::Url, String) -> Fut,
         Fut: std::future::Future<Output = Option<u16>>,
@@ -102,6 +102,9 @@ impl Push {
             let Some(auth) = self.authorization(&url) else {
                 continue;
             };
+            if !allowed() || !valid.load(Ordering::Acquire) {
+                break;
+            }
             if matches!(post((*url).clone(), auth).await, Some(404 | 410)) {
                 self.subscriptions
                     .lock()
@@ -112,7 +115,10 @@ impl Push {
     }
 }
 
-pub(crate) fn submit(app: &tauri::AppHandle) -> Outcome {
+pub(crate) fn submit(
+    app: &tauri::AppHandle,
+    ticket: Option<crate::meter::work::Ticket>,
+) -> Outcome {
     let service = app.state::<Service>();
     let running = service.running.lock().unwrap();
     let Some(active) = running.as_ref() else {
@@ -125,6 +131,7 @@ pub(crate) fn submit(app: &tauri::AppHandle) -> Outcome {
         return Outcome::Unavailable;
     }
     let valid = active.site.valid.clone();
+    let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let Ok(client) = reqwest::Client::builder()
             .https_only(true)
@@ -135,14 +142,18 @@ pub(crate) fn submit(app: &tauri::AppHandle) -> Outcome {
             return;
         };
         // No payload. The worker renders a local message without game data.
-        push.send(&valid, |url, auth| {
-            let request = client
-                .post(url)
-                .header("Authorization", auth)
-                .header("TTL", "30")
-                .header("Content-Length", "0");
-            async move { Some(request.send().await.ok()?.status().as_u16()) }
-        })
+        push.send(
+            &valid,
+            || crate::desktop::reminders::mobile_allowed(&app, ticket.as_ref()),
+            |url, auth| {
+                let request = client
+                    .post(url)
+                    .header("Authorization", auth)
+                    .header("TTL", "30")
+                    .header("Content-Length", "0");
+                async move { Some(request.send().await.ok()?.status().as_u16()) }
+            },
+        )
         .await;
     });
     Outcome::Submitted
@@ -151,6 +162,30 @@ pub(crate) fn submit(app: &tauri::AppHandle) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn delayed_first_device_rechecks_before_second() {
+        let p = Push::new().unwrap();
+        for endpoint in [
+            "https://fcm.googleapis.com/first",
+            "https://fcm.googleapis.com/second",
+        ] {
+            p.update(endpoint, "add").unwrap();
+        }
+        let valid = AtomicBool::new(true);
+        let allowed = AtomicBool::new(true);
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        tokio::runtime::Runtime::new().unwrap().block_on(p.send(
+            &valid,
+            || allowed.load(Ordering::Acquire),
+            |_, _| async {
+                calls.fetch_add(1, Ordering::Relaxed);
+                tokio::task::yield_now().await;
+                allowed.store(false, Ordering::Release);
+                Some(201)
+            },
+        ));
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+    }
     #[test]
     fn scoped_subscription() {
         let p = Push::new().unwrap();
@@ -169,25 +204,29 @@ mod tests {
         assert_eq!(p.subscriptions.lock().unwrap().len(), 1);
         let valid = AtomicBool::new(false);
         let rt = tokio::runtime::Runtime::new().unwrap();
-        rt.block_on(p.send(&valid, |_, _| async { panic!("disabled") }));
+        rt.block_on(p.send(&valid, || true, |_, _| async { panic!("disabled") }));
         valid.store(true, Ordering::Release);
         let public = p.key.public_key().as_ref();
-        rt.block_on(p.send(&valid, |_, auth| async move {
-            let token = auth
-                .strip_prefix("vapid t=")
-                .unwrap()
-                .split(',')
-                .next()
+        rt.block_on(p.send(
+            &valid,
+            || true,
+            |_, auth| async move {
+                let token = auth
+                    .strip_prefix("vapid t=")
+                    .unwrap()
+                    .split(',')
+                    .next()
+                    .unwrap();
+                let (input, sig) = token.rsplit_once('.').unwrap();
+                ring::signature::UnparsedPublicKey::new(
+                    &ring::signature::ECDSA_P256_SHA256_FIXED,
+                    public,
+                )
+                .verify(input.as_bytes(), &B64.decode(sig).unwrap())
                 .unwrap();
-            let (input, sig) = token.rsplit_once('.').unwrap();
-            ring::signature::UnparsedPublicKey::new(
-                &ring::signature::ECDSA_P256_SHA256_FIXED,
-                public,
-            )
-            .verify(input.as_bytes(), &B64.decode(sig).unwrap())
-            .unwrap();
-            Some(410)
-        }));
+                Some(410)
+            },
+        ));
         assert_eq!(p.update(url, "status"), Some(false));
         p.update(url, "add").unwrap();
         assert_eq!(p.update(url, "remove"), Some(false));
