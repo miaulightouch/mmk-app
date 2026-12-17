@@ -281,7 +281,7 @@ mod tests {
         };
         let run = |mode: &str| {
             let mut attempts = Vec::new();
-            let active = activate(tmp.path(), key.public_key().as_ref(), |dir| {
+            let active = activate(tmp.path(), key.public_key().as_ref(), false, |dir| {
                 let version = dir
                     .file_name()
                     .unwrap()

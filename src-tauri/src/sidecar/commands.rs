@@ -149,11 +149,18 @@ pub enum LaunchMode {
     Unknown,
 }
 
-pub fn launch_mode(stress: bool, recording: Option<&std::ffi::OsStr>) -> LaunchMode {
-    match (stress, recording) {
-        (false, None) => LaunchMode::Live,
-        (true, None) => LaunchMode::Stress,
-        (false, Some(flag)) if cfg!(debug_assertions) && flag == "1" => LaunchMode::Recording,
+pub fn launch_mode(
+    stress: bool,
+    recording_test: Option<&std::ffi::OsStr>,
+    recording_only: bool,
+) -> LaunchMode {
+    match (stress, recording_test, recording_only) {
+        (false, None, false) => LaunchMode::Live,
+        (false, None, true) => LaunchMode::Recording,
+        (true, None, false) => LaunchMode::Stress,
+        (false, Some(flag), false) if cfg!(debug_assertions) && flag == "1" => {
+            LaunchMode::Recording
+        }
         _ => LaunchMode::Unknown,
     }
 }
@@ -248,8 +255,20 @@ pub async fn core_request(
     .map_err(|_| "request failed".to_string())?
 }
 
+/// A recording's version cache must not replace the running client's cache.
+pub struct ReplayCache(pub Mutex<Option<tempfile::TempDir>>);
+
 #[tauri::command]
 pub fn core_data_dir(app: AppHandle) -> Result<String, String> {
+    if let Some(cache) = app.try_state::<ReplayCache>() {
+        return cache
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|dir| dir.path().to_string_lossy().into_owned())
+            .ok_or_else(|| "core is shutting down".to_string());
+    }
     let dir = app
         .path()
         .app_data_dir()
@@ -275,7 +294,13 @@ pub struct StressConfig {
 }
 
 /// The folder named by `MMK_STRESS`, if the app was started for a stress run.
-pub struct StressDir(pub Option<PathBuf>);
+pub struct StressDir(Option<PathBuf>);
+
+impl StressDir {
+    pub fn new(mode: LaunchMode, dir: Option<PathBuf>) -> Self {
+        Self(dir.filter(|_| mode == LaunchMode::Stress))
+    }
+}
 
 const LEVELS_FILE: &str = "levels.json";
 const RESULT_FILE: &str = "result.json";
@@ -364,17 +389,35 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
-    fn launch_modes_must_be_explicit_and_mutually_exclusive() {
-        let test = Some(std::ffi::OsStr::new("1"));
-        assert_eq!(launch_mode(false, None), LaunchMode::Live);
-        assert_eq!(launch_mode(true, None), LaunchMode::Stress);
+    fn recording_only_conflict_cannot_write_stress_results() {
+        let dir = Some(PathBuf::from("stress"));
+        let mode = launch_mode(true, None, true);
+        assert!(StressDir::new(mode, dir.clone()).0.is_none());
+        assert_eq!(StressDir::new(LaunchMode::Stress, dir.clone()).0, dir);
+    }
+
+    #[test]
+    fn recording_only_runs_without_debug_flags_or_automatic_live_capture() {
+        assert_eq!(launch_mode(false, None, true), LaunchMode::Recording);
+        assert_eq!(launch_mode(true, None, true), LaunchMode::Unknown);
         assert_eq!(
-            launch_mode(false, Some("invalid".as_ref())),
+            launch_mode(false, Some("1".as_ref()), true),
             LaunchMode::Unknown
         );
-        assert_eq!(launch_mode(true, test), LaunchMode::Unknown);
+    }
+
+    #[test]
+    fn launch_modes_must_be_explicit_and_mutually_exclusive() {
+        let test = Some(std::ffi::OsStr::new("1"));
+        assert_eq!(launch_mode(false, None, false), LaunchMode::Live);
+        assert_eq!(launch_mode(true, None, false), LaunchMode::Stress);
         assert_eq!(
-            launch_mode(false, test),
+            launch_mode(false, Some("invalid".as_ref()), false),
+            LaunchMode::Unknown
+        );
+        assert_eq!(launch_mode(true, test, false), LaunchMode::Unknown);
+        assert_eq!(
+            launch_mode(false, test, false),
             if cfg!(debug_assertions) {
                 LaunchMode::Recording
             } else {

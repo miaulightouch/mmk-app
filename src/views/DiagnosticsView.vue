@@ -185,7 +185,7 @@ function pongAge(ageMs: number | null) {
         <p v-if="core.devicesError" class="text-red-600">{{ diagnosticError(core.devicesError) }}</p>
         <ul v-else-if="core.devices">
           <li v-for="(d, i) in core.devices" :key="i">
-            <button type="button" @click="core.startLive(false, d.name)">{{ t.useDevice }}</button>
+            <button type="button" :disabled="!core.liveMode" @click="core.startLive(false, d.name)">{{ t.useDevice }}</button>
             {{ d.name }}{{ t.separator }}{{ d.description }}{{ d.loopback ? ' (loopback)' : '' }}
           </li>
           <li v-if="core.devices.length === 0">{{ t.noDevices }}</li>

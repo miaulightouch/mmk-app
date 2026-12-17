@@ -70,7 +70,8 @@ fn storage(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    if update::bootstrap() {
+    let recording_only = std::env::args_os().skip(1).any(|arg| arg == "--recording-only");
+    if update::bootstrap(recording_only) {
         return;
     }
     let context = tauri::generate_context!();
@@ -78,6 +79,7 @@ pub fn run() {
     let mode = commands::launch_mode(
         stress.is_some(),
         std::env::var_os("MMK_RECORDING_TEST").as_deref(),
+        recording_only,
     );
     let mut startup = option_env!("MMK_RELEASE_PUBKEY")
         .and_then(|_| update::health::Startup::from_launcher());
@@ -130,6 +132,9 @@ pub fn run() {
             commands::stress_finish,
         ]))
         .setup(move |app| {
+            if mode == LaunchMode::Recording {
+                app.manage(commands::ReplayCache(Mutex::new(Some(tempfile::tempdir()?))));
+            }
             let limit = CREDIT_BYTES;
             // A small recording can be smaller than the normal credit window.
             #[cfg(debug_assertions)]
@@ -207,7 +212,7 @@ pub fn run() {
             let slot: SupervisorSlot = Mutex::new(Some(sup));
             app.manage(slot);
             app.manage(mode); app.manage(remote::Service::default());
-            app.manage(StressDir(stress));
+            app.manage(StressDir::new(mode, stress));
             app.manage(credit);
             app.manage(subscriber);
             desktop::start(app.handle().clone(), instance, mode == LaunchMode::Live)?;
@@ -251,6 +256,11 @@ pub fn run() {
             }
             if let Some(worker) = handle.try_state::<history::Worker>() {
                 worker.shutdown();
+            }
+            // Tauri may terminate the process without dropping managed state.
+            // Wait for the sidecar to exit before releasing its private cache.
+            if let Some(cache) = handle.try_state::<commands::ReplayCache>() {
+                drop(cache.0.lock().unwrap_or_else(|e| e.into_inner()).take());
             }
         }
     });

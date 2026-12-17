@@ -26,6 +26,19 @@ function home() {
 }
 
 describe('HomeView', () => {
+  it('opens recordings without offering live capture or changing the live region', async () => {
+    localStorage.setItem('mmk.region', 'TW')
+    const core = useCoreStore()
+    const view = home()
+    core.mode = 'recording'
+    await flushPromises()
+    expect(view.get('div.sourcebar button').attributes('disabled')).toBeDefined()
+    expect(view.find('form.sourcebar input').exists()).toBe(true)
+    await view.get('div.sourcebar select').setValue('JP')
+    expect(core.region).toBe('JP')
+    expect(localStorage.getItem('mmk.region')).toBe('TW')
+  })
+
   it('shows the app name and links to diagnostics', () => {
     const view = home()
     expect(view.text()).toContain('MMK')

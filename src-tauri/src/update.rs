@@ -108,8 +108,14 @@ fn versions_at(path: &Path) -> Vec<u64> {
 fn activate(
     root: &Path,
     key: &[u8],
+    recording_only: bool,
     mut launch: impl FnMut(&Path) -> io::Result<bool>,
 ) -> io::Result<bool> {
+    // The signature does not attest support for --recording-only. A fallback
+    // ignoring the option would start live capture. Require a direct pair.
+    if recording_only {
+        return Ok(false);
+    }
     let versions = root.join("versions");
     let last = versions_at(&versions)
         .into_iter()
@@ -127,7 +133,7 @@ fn activate(
     Ok(false)
 }
 
-pub fn bootstrap() -> bool {
+pub fn bootstrap(recording_only: bool) -> bool {
     let Some(hex) = option_env!("MMK_RELEASE_PUBKEY") else {
         return false;
     };
@@ -148,7 +154,7 @@ pub fn bootstrap() -> bool {
         return !(exe.file_name() == Some(std::ffi::OsStr::new(PAIR[0]))
             && verify(root, &key, None).is_ok());
     }
-    let _ = activate(root, &key, |dir| {
+    let _ = activate(root, &key, recording_only, |dir| {
         let mut cmd = Command::new(dir.join(PAIR[0]));
         cmd.args(std::env::args_os().skip(1))
             .env_remove("MMK_CORE_PATH");
@@ -186,7 +192,7 @@ mod tests {
         };
         let launch = |fail: bool| {
             let mut started = None;
-            activate(root, key.public_key().as_ref(), |dir| {
+            activate(root, key.public_key().as_ref(), false, |dir| {
                 let version = dir
                     .file_name()
                     .unwrap()
@@ -213,6 +219,11 @@ mod tests {
         assert_eq!(launch(false), None);
         publish(1);
         assert_eq!(launch(false), Some(1));
+        // Even a valid signed fallback may predate recording-only support.
+        assert!(!activate(root, key.public_key().as_ref(), true, |_| {
+            panic!("recording-only must not delegate to an unknown version")
+        })
+        .unwrap());
         for file in [MANIFEST, PAIR[0], PAIR[1]] {
             publish(2);
             fs::write(feed.join(file), b"altered").unwrap();
@@ -254,7 +265,7 @@ mod tests {
         msg.extend(sig.as_ref());
         fs::write(feed.join(MANIFEST), msg).unwrap();
         assert!(
-            activate(root, key.public_key().as_ref(), |dir| {
+            activate(root, key.public_key().as_ref(), false, |dir| {
                 assert_eq!(
                     fs::read(dir.join(PAIR[0])).unwrap(),
                     fs::read(pair.join(PAIR[0])).unwrap()

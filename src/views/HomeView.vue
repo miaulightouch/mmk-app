@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {remote} from '../remote'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import CombatShell from '../combat/CombatShell.vue'
 import AnalysisView from './AnalysisView.vue'
@@ -17,6 +17,9 @@ const replay = ref(false), path = ref(''), root = ref('')
 const hitTab = ref(false)
 const personal = computed(() => !props.analysis && combat.personal)
 const core = useCoreStore()
+watch(() => core.mode, mode => {
+  if (mode === 'recording') replay.value = true
+}, { immediate: true })
 const timeline = ref<InstanceType<typeof Timeline>>()
 const text = computed(() => strings[combat.locale])
 const labels = computed(() => [
@@ -87,8 +90,8 @@ onMounted(() => void combat.refresh())
     </template>
     <div v-if="!remote" class="sourcebar">
       <strong>{{ text.observation }}</strong>
-      <select v-model="core.region" :aria-label="text.server"><option>TW</option><option>JP</option></select>
-      <button @click="core.startLive()">{{ text.startLive }}</button>
+      <select :disabled="!core.mode" v-model="core.region" :aria-label="text.server"><option>TW</option><option>JP</option></select>
+      <button :disabled="!core.liveMode" @click="core.startLive()">{{ text.startLive }}</button>
       <button @click="core.stop()">{{ text.stop }}</button>
       <button @click="replay = !replay">{{ text.recordingFile }} {{ replay ? '▴' : '▾' }}</button>
       <span>{{ core.status?.state === CaptureState.ERROR ? text.sourceError : core.captureEnded ? text.ended : core.state && text.states[core.state.kind] }} · {{ text.processEvents }} {{ core.factsReceived }}</span>
@@ -96,7 +99,7 @@ onMounted(() => void combat.refresh())
     <form v-if="replay" class="sourcebar" @submit.prevent="core.startRecording(path.trim(), 'FAST', root.trim())">
       <input required v-model="path" :placeholder="text.fileHint" :aria-label="text.filePath"/>
       <input v-model="root" :placeholder="text.clientHint" :aria-label="text.clientFolder"/>
-      <button>{{ text.play }}</button>
+      <button :disabled="!core.mode">{{ text.play }}</button>
     </form>
     <div v-if="reports" class="report bg-amber-950 text-amber-300" role="status">
       {{ reports }} <RouterLink v-if="!remote" to="/diagnostics">{{ text.diagnostics }} →</RouterLink>

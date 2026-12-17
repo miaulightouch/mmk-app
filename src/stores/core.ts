@@ -74,7 +74,9 @@ export const useCoreStore = defineStore('core', () => {
   const devices = shallowRef<Device[] | null>(null)
   const devicesError = ref('')
   const region = ref<RegionName>(storedRegion())
-  watch(region, (r) => localStorage.setItem(REGION_KEY, r), { flush: 'sync' })
+  watch(region, (r) => {
+    if (mode.value !== 'recording') localStorage.setItem(REGION_KEY, r)
+  }, { flush: 'sync' })
 
   const status = computed(() => (state.value?.kind === 'Running' ? state.value.status : null))
   const appDropped = computed(() => (state.value?.kind === 'Running' ? state.value.app_dropped : 0))
