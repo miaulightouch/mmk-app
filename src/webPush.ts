@@ -18,6 +18,11 @@ export async function changePush(enable:boolean){
   if (enable && await Notification.requestPermission() !== 'granted') throw Error()
   await navigator.serviceWorker.register('/sw.js')
   const {pushManager} = await navigator.serviceWorker.ready
+  const update = () => updateSubscription(pushManager, enable)
+  return navigator.locks ? navigator.locks.request('mmk-push', update) : update()
+}
+
+async function updateSubscription(pushManager: PushManager, enable: boolean) {
   const old = await pushManager.getSubscription()
   if (!enable) {
     if (old) {
@@ -26,15 +31,19 @@ export async function changePush(enable:boolean){
     }
     return false
   }
+  // A second tab or a lost response can leave an active subscription.
+  if (old && await invoke<boolean>('push_update',{op:'status',endpoint:old.endpoint})) return true
   const applicationServerKey = await invoke<string>('push_key')
-  if (old) await old.unsubscribe()
-  const subscription = await pushManager.subscribe({userVisibleOnly:true,applicationServerKey})
-  try {
-    return await invoke<boolean>('push_update',{op:'add',endpoint:subscription.endpoint})
-  } catch (error) {
-    await subscription.unsubscribe()
-    throw error
-  }
+  const previousKey = old?.options?.applicationServerKey
+  const encoded = previousKey && btoa(String.fromCharCode(...new Uint8Array(previousKey)))
+    .replaceAll('+','-').replaceAll('/','_').replace(/=+$/, '')
+  // Only a confirmed key change requires rotating the browser subscription.
+  const rotate = !!old && !!encoded && encoded !== applicationServerKey
+  if (rotate && !await old.unsubscribe()) throw Error()
+  const subscription = old && !rotate ? old :
+    await pushManager.subscribe({userVisibleOnly:true,applicationServerKey})
+  // An add timeout may mean the server committed. Keep the endpoint for retry.
+  return invoke<boolean>('push_update',{op:'add',endpoint:subscription.endpoint})
 }
 
 // A route change can unmount the control while the browser permission prompt is open.

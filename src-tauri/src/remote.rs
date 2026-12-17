@@ -105,7 +105,7 @@ async fn api(State(site): State<Site>, Json(args): Json<Value>) -> Result<Json<V
     let val = |key: &str| args[key].as_str().map(str::to_owned).ok_or(bad);
     let err = |_| Code::CONFLICT;
     let value = match val("cmd")?.as_str() {
-        "push_key" => json!(site.push.as_ref().ok_or(bad)?.public()),
+        "push_key" => json!(site.push.as_ref().filter(|p| p.has_room()).ok_or(bad)?.public()),
         "push_update" => json!(site.push.as_ref().ok_or(bad)?
             .update(&val("endpoint")?, &val("op")?).ok_or(bad)?),
         "snapshot" => {

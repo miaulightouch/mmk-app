@@ -49,6 +49,9 @@ impl Push {
             subscriptions: Mutex::default(),
         })
     }
+    pub(super) fn has_room(&self) -> bool {
+        self.subscriptions.lock().unwrap().len() < 16
+    }
     pub(super) fn public(&self) -> String {
         B64.encode(self.key.public_key().as_ref())
     }
@@ -90,6 +93,12 @@ impl Push {
             if !valid.load(Ordering::Acquire) {
                 break;
             }
+            let Some(auth) = self.authorization(&url) else {
+                continue;
+            };
+            if !allowed() || !valid.load(Ordering::Acquire) {
+                break;
+            }
             if !self
                 .subscriptions
                 .lock()
@@ -98,12 +107,6 @@ impl Push {
                 .any(|s| Arc::ptr_eq(s, &url))
             {
                 continue;
-            }
-            let Some(auth) = self.authorization(&url) else {
-                continue;
-            };
-            if !allowed() || !valid.load(Ordering::Acquire) {
-                break;
             }
             if matches!(post((*url).clone(), auth).await, Some(404 | 410)) {
                 self.subscriptions
@@ -185,6 +188,37 @@ mod tests {
             },
         ));
         assert_eq!(calls.load(Ordering::Relaxed), 1);
+    }
+    #[test]
+    fn readded_device_during_check_does_not_receive_old_batch() {
+        let p = Push::new().unwrap();
+        let url = "https://fcm.googleapis.com/reused";
+        p.update(url, "add").unwrap();
+        tokio::runtime::Runtime::new().unwrap().block_on(p.send(
+            &AtomicBool::new(true),
+            || {
+                p.update(url, "remove").unwrap();
+                p.update(url, "add").unwrap();
+                true
+            },
+            |_, _| async { panic!("stale device") },
+        ));
+        assert_eq!(p.update(url, "status"), Some(true));
+    }
+    #[test]
+    fn existing_device_is_idempotent_at_capacity() {
+        let p = Push::new().unwrap();
+        for i in 0..16 {
+            p.update(&format!("https://fcm.googleapis.com/{i}"), "add")
+                .unwrap();
+        }
+        assert!(!p.has_room());
+        assert_eq!(
+            p.update("https://fcm.googleapis.com/0", "status"),
+            Some(true)
+        );
+        assert_eq!(p.update("https://fcm.googleapis.com/0", "add"), Some(true));
+        assert_eq!(p.update("https://fcm.googleapis.com/16", "add"), None);
     }
     #[test]
     fn scoped_subscription() {
