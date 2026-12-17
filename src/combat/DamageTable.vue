@@ -77,6 +77,7 @@ function exact(value: string | null) {
       <h2>{{ title }}</h2>
       <small v-if="!skill">{{ rows.length }} {{ t.people }} {{ party ? '· ' + t.party : '' }}</small>
       <small v-if="analysis" class="help ml-auto">{{ t.filter }}</small>
+      <slot/>
       <template v-if="skill">
         <template v-if="filter">
           <span :style="{ color: store.aliases(filter).color }">{{ store.aliases(filter).name }}</span>

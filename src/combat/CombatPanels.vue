@@ -7,6 +7,7 @@ import { useCombatStore } from '../stores/combat'
 import Timeline from './Timeline.vue'
 import DamageTable from './DamageTable.vue'
 import CastTable from './CastTable.vue'
+import PlayerComparison from './PlayerComparison.vue'
 
 const props = defineProps<{ data: EncounterData; personal?: boolean; analysis?: boolean }>()
 defineEmits<{ inspect: [id: string] }>()
@@ -26,6 +27,7 @@ onUnmounted(() => observer?.disconnect())
 const count = ref(3)
 const step = ref(10)
 const filter = ref<string | null>(null)
+const pair = ref<[string, string] | null>(null)
 const hover = ref<string | null>(null)
 const chart = ref<InstanceType<typeof Timeline>>()
 const stats = computed(() => props.data.stats)
@@ -42,7 +44,7 @@ const skills = computed(() => stats.value.skills.filter(s =>
 const total = computed(() => actor.value ? stats.value.players.find(p => p.instanceId === actor.value)?.damage ?? null
   : stats.value.damage)
 const breakdown = computed(() => {
-  const id = actor.value
+  const id = pair.value ? null : actor.value
   if (props.personal && !id) return ""
   const rows = id ? ranking.value.filter(p => p.instanceId === id)
     : party.value ? ranking.value : [stats.value]
@@ -54,6 +56,7 @@ const breakdown = computed(() => {
     (!party.value || p.partyMember) && (!id || p.playerInstanceId === id)).length
   const hits = rows.reduce((sum, r) => sum + r.hits, 0)
   const parts = [t1.hit + ' ' + hits, t1.noSkill + ' ' + Math.max(0,hits - skillHits)]
+  if (pair.value) parts.unshift(t1.everyone)
   if (!id && !party.value && stats.value.unattributed?.hits)
     parts.push(t1.noPlayer + ' ' + stats.value.unattributed.hits)
   if (pets.length) {
@@ -70,10 +73,19 @@ const encounterKey = computed(() => {
   const { target, firstTsNs, firstIngestOrder } = props.data.encounter
   return [targetKey(target), firstTsNs, firstIngestOrder].join('/')
 })
+function compare() {
+  const left = filter.value ?? ranking.value[0]?.instanceId
+  const right = ranking.value.find(p => p.instanceId !== left)?.instanceId
+  if (left && right) {
+    pair.value = [left, right]
+    hover.value = null
+  }
+}
+watch(encounterKey, () => { pair.value = filter.value = hover.value = null })
 const first = computed(() => BigInt(props.data.encounter.firstTsNs))
 const stop = computed(() => BigInt(props.data.endNs ?? props.data.points.at(-1)?.tsNs ?? first.value))
 const activeRange = computed(() => store.selection || store.recent ? props.data.range : null)
-watch([() => props.personal, first], () => { filter.value = hover.value = null })
+watch(() => props.personal, () => { filter.value = hover.value = null })
 watch(ranking, rows => {
   if (!rows.some(p => p.instanceId === filter.value)) filter.value = null
 })
@@ -81,7 +93,9 @@ watch(ranking, rows => {
 const series = computed(() => {
   const data = props.data
   if (!data.durationNs || !data.endNs || BigInt(data.durationNs) <= 0n) return []
-  const people = props.personal ? (self.value ? [self.value] : []) : ranking.value.slice(0, count.value)
+  const people = props.personal ? (self.value ? [self.value] : [])
+    : pair.value ? ranking.value.filter(p => pair.value!.includes(p.instanceId))
+    : ranking.value.slice(0, count.value)
   const byId = new Map(people.map(p => [p.instanceId, [] as Strike[]]))
   for (const point of data.points) {
     if (point.kind !== 'hit' || !point.playerInstanceId || (party.value && !point.partyMember)) continue
@@ -135,7 +149,7 @@ const columns = computed(() => {
         <h2>DPS</h2>
         <button v-if="hasParty" data-testid="party-only" :aria-pressed="party"
                 @click="partyOnly = !partyOnly">{{ party ? t.everyone : t.party }}</button>
-        <select v-if="!personal" v-model.number="count" :aria-label="t.lineCount">
+        <select v-if="!personal && !pair" v-model.number="count" :aria-label="t.lineCount">
           <option v-for="n in 10" :key="n" :value="n">{{ t.top(n) }}</option>
         </select>
         <select v-if="analysis" v-model.number="step" :aria-label="t.interval">
@@ -155,12 +169,17 @@ const columns = computed(() => {
                 @select="store.select" @latest="store.latest" />
       <span v-if="!series.length" class="empty">{{ personal && !data.localInstanceId ? t.noSelf : '—' }}</span>
     </section>
-    <DamageTable v-if="!personal" :rows="ranking" :companions="stats.companions" :encounter-key="encounterKey" :analysis="analysis" :party="party" :total="party ? ranking.reduce((sum,r) => sum + BigInt(r.damage ?? 0), 0n).toString() : stats.damage"
-                 :highlight="hover" :filter="filter" @hover="hover = $event" @filter="filter = $event"/>
-    <CastTable v-if="analysis" :data="data" :filter="filter" :total="total" :skills="skills"
-               @reset="filter = null" @inspect="$emit('inspect', $event)"/>
-    <DamageTable v-else :encounter-key="encounterKey" :rows="skills" :total="total" :highlight="hover" :filter="filter" skill
-                 @hover="hover = $event" @filter="filter = $event"/>
+    <PlayerComparison v-if="pair" v-model="pair" :stats="stats" @close="pair = null"/>
+    <template v-else>
+      <DamageTable v-if="!personal" :rows="ranking" :companions="stats.companions" :encounter-key="encounterKey" :analysis="analysis" :party="party" :total="party ? ranking.reduce((sum,r) => sum + BigInt(r.damage ?? 0), 0n).toString() : stats.damage"
+                   :highlight="hover" :filter="filter" @hover="hover = $event" @filter="filter = $event">
+        <button v-if="analysis && ranking.length > 1" data-testid="compare" @click="compare">{{ t.compare }}</button>
+      </DamageTable>
+      <CastTable v-if="analysis" :data="data" :filter="filter" :total="total" :skills="skills"
+                 @reset="filter = null" @inspect="$emit('inspect', $event)"/>
+      <DamageTable v-else :encounter-key="encounterKey" :rows="skills" :total="total" :highlight="hover" :filter="filter" skill
+                   @hover="hover = $event" @filter="filter = $event"/>
+    </template>
   </div>
 </template>
 
