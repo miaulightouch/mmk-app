@@ -5,7 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import * as content from '../../core/content'
-import { ContentReplySchema, ContentStatus } from '../../proto/gen/mmk_pb'
+import { ContentReplySchema, ContentStatus, NameKind } from '../../proto/gen/mmk_pb'
 import { defaults } from '../../settings/client'
 import { useCoreStore } from '../../stores/core'
 import { useSettingsStore } from '../../stores/settings'
@@ -52,6 +52,20 @@ it('keeps schedule results while translating dates, status and accessible names'
   expect(view.get('[role=status]').text()).toContain('ローカル')
   expect(view.get('input').attributes('aria-label')).toBe('番号')
   expect(query).toHaveBeenCalledOnce()
+  query.mockResolvedValueOnce(create(ContentReplySchema, { status: ContentStatus.NOT_READY }))
+  await view.get('.tabs button').trigger('click')
+  await flushPromises()
+  expect(view.get('[role=status]').text()).toContain('データの準備中')
+  expect(view.text()).not.toContain('NOT_READY')
+  query.mockResolvedValueOnce(create(ContentReplySchema, {
+    status: ContentStatus.OK,
+    body: { case: 'names', value: { items: [{ text: 'Original', status: ContentStatus.UNTRANSLATED }] } },
+  })).mockRejectedValueOnce(new Error('missing icon'))
+  await view.get('select').setValue(NameKind.COMBAT_JOB)
+  await view.get('input').setValue('1')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(view.get('[role=status]').text()).toContain('Original · 未翻訳')
 })
 
 it('translates sharing controls and existing failures without showing native error details', async () => {

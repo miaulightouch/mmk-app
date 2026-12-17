@@ -169,6 +169,9 @@ it('reports a transient current summary failure without hiding history', async (
   await view.get('[aria-controls=recordings]').trigger('click')
   await flushPromises()
   expect(view.get('#recordings').text()).toContain('Read failed')
+  useCombatStore().locale = 'zh-TW'
+  await flushPromises()
+  expect(view.get('#recordings').text()).toContain('讀取失敗')
   expect(view.get('.saved .review').text()).toContain('120')
 })
 

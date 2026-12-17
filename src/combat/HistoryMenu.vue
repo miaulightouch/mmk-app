@@ -20,7 +20,7 @@ const chosen = shallowRef<Entry>()
 const confirming = ref(false)
 const busy = ref(false)
 const loading = ref(false)
-const notice = ref('')
+const notice = ref<'' | 'queryFailed' | 'historyError' | 'notExported' | 'recordChanged' | 'exported'>('')
 const session = computed(() => {
   const target = combat.live?.target
   return target && 'session' in target ? target.session : undefined
@@ -60,7 +60,7 @@ async function loadCurrent(ticket: number) {
     if (ticket === revision && data.analysis && data.stats)
       current.value = { durationNs: data.analysis.durationNs, damage: data.stats.damage, dps: data.stats.dps }
   } catch (error) {
-    if (ticket === revision && error !== 'stale') notice.value = t.value.queryFailed
+    if (ticket === revision && error !== 'stale') notice.value = 'queryFailed'
   }
 }
 
@@ -85,7 +85,7 @@ async function loadEntries(ticket: number) {
       combat.invalidateReview('stale')
     return rows
   } catch {
-    if (ticket === revision) notice.value = t.value.queryFailed
+    if (ticket === revision) notice.value = 'queryFailed'
   } finally {
     if (ticket === revision) loading.value = false
   }
@@ -143,13 +143,13 @@ async function manage(remove: boolean) {
       const rows = await loadEntries(ticket)
       if (!rows || ticket !== revision) return
       notice.value = rows.some(row => row.id === id && row.version === version)
-        ? (remove ? t.value.historyError : t.value.notExported) : t.value.recordChanged
+        ? (remove ? 'historyError' : 'notExported') : 'recordChanged'
     } else if (remove) {
       entries.value = entries.value.filter(row => row.id !== id)
       notice.value = ''
-    } else notice.value = t.value.exported
+    } else notice.value = 'exported'
   } catch {
-    if (ticket === revision) notice.value = t.value.historyError
+    if (ticket === revision) notice.value = 'historyError'
   } finally {
     if (ticket === revision) {
       busy.value = false
@@ -203,7 +203,7 @@ onUnmounted(() => {
       </section>
       <h2>{{ t.saved }} <span>{{ entries.length }}</span><small>{{ t.saveOrder }}</small></h2>
       <p v-if="combat.reviewError && !notice" role="status">{{ t[combat.reviewError] }}</p>
-      <p v-if="notice" role="status">{{ notice }}</p>
+      <p v-if="notice" role="status">{{ t[notice] }}</p>
       <p v-if="loading">{{ t.loading }}</p>
       <p v-else-if="!entries.length && !notice">{{ confirmed ? t.emptyHistory : t.sessionOnly }}</p>
       <section v-else-if="entries.length" class="saved">

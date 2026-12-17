@@ -136,7 +136,7 @@ const columns = computed(() => {
         <button v-if="hasParty" data-testid="party-only" :aria-pressed="party"
                 @click="partyOnly = !partyOnly">{{ party ? t.everyone : t.party }}</button>
         <select v-if="!personal" v-model.number="count" :aria-label="t.lineCount">
-          <option v-for="n in 10" :key="n" :value="n">Top {{ n }}</option>
+          <option v-for="n in 10" :key="n" :value="n">{{ t.top(n) }}</option>
         </select>
         <select v-if="analysis" v-model.number="step" :aria-label="t.interval">
           <option v-for="n in intervals" :key="n" :value="n">{{ n / 10 }} {{ t.seconds }}</option>

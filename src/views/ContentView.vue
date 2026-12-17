@@ -13,6 +13,15 @@ const t = computed(() => contentText[settings.locale])
 const separator = computed(() => settings.locale === 'en' ? ', ' : '、')
 type Message = (typeof contentText)['en']
 const status = ref<(s: Message) => string>(s => s.hint)
+const failures: Partial<Record<ContentStatus, keyof Message>> = {
+  [ContentStatus.MISSING]: 'noData',
+  [ContentStatus.UNTRANSLATED]: 'untranslated',
+  [ContentStatus.UNREADABLE]: 'unreadable',
+  [ContentStatus.NOT_READY]: 'notReady',
+  [ContentStatus.STALE]: 'stale',
+  [ContentStatus.TOO_LARGE]: 'tooLarge',
+  [ContentStatus.BUSY]: 'busy',
+}
 const kinds = [[NameKind.SKILL,'skill'],[NameKind.COMBAT_JOB,'job'],[NameKind.MONSTER,'monster'],[NameKind.COMPANION,'companion'],[NameKind.ZONE,'zone'],[NameKind.NPC,'npc']] as const
 const pages = [[PageKind.ABYSS_SCHEDULE,'abyss'],[PageKind.RAID_SCHEDULE,'raid'],[PageKind.CRAFTING_RECIPE,'crafting'],[PageKind.PROCESSING_RECIPE,'processing']] as const
 const kind=ref<NameKind>(NameKind.SKILL), key=ref(''), png=ref(''), rows=ref<ContentEntry[]>([]), next=ref(''), page=ref<PageKind>()
@@ -36,16 +45,24 @@ async function load(p?:PageKind,cursor=''){
  const r=await queryContent(create(ContentQuerySchema,{region,sourceGeneration,body:p?
  {case:'page',value:{kind:p,limit:25,cursor}}:{case:'names',value:{keys:[item]}}}),current)
  if(id!==serial)return
- if(r.status!==ContentStatus.OK){status.value=s=>r.status===ContentStatus.UNREADABLE?s.unreadable:s.unavailable+' · '+ContentStatus[r.status];return}
+ if (r.status !== ContentStatus.OK) {
+   const reason = failures[r.status] ?? 'unavailable'
+   status.value = s => s[reason]
+   return
+ }
  if(r.body.case==='page'){
  rows.value=r.body.value.items;next.value=r.body.value.nextCursor
  status.value=s=>rows.value.length+' '+s.summary
  }else if(r.body.case==='names'){
  const n=r.body.value.items[0]
- status.value=s=>n?.text || '#'+item.key+' · '+(n?.status===ContentStatus.UNTRANSLATED?s.untranslated:n?.status===ContentStatus.MISSING?s.missing:s.unknown)
+ status.value = s => {
+   if (n?.status === ContentStatus.OK && n.text) return n.text
+   const reason = n?.status === ContentStatus.MISSING ? 'missing' : n && failures[n.status]
+   return (n?.text || '#' + item.key) + ' · ' + s[reason ?? 'unknown']
+ }
  if(item.kind===NameKind.COMBAT_JOB){
- const icon=await queryContent(create(ContentQuerySchema,{region,sourceGeneration,body:{case:'icon',value:item}}),current)
- if(id===serial && icon.body.case==='png')png.value='data:image/png;base64,'+btoa(String.fromCharCode(...icon.body.value))
+ const icon=await queryContent(create(ContentQuerySchema,{region,sourceGeneration,body:{case:'icon',value:item}}),current).catch(() => null)
+ if(id===serial && icon?.body.case==='png')png.value='data:image/png;base64,'+btoa(String.fromCharCode(...icon.body.value))
  }
  }
  }catch{if(id===serial)status.value=s=>s.retry}
