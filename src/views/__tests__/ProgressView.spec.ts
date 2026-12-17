@@ -19,3 +19,12 @@ it('filters a snapshot by claim and key and resets filters on tab switch',async(
   await wrapper.findAll('button').find(b=>b.text().includes('商店'))!.trigger('click')
   expect(wrapper.get('tbody').text()).toContain('31')
 })
+
+it('anchors replay estimates to source time',async()=>{
+ const sourceMs=1700000000000n
+ const progress=create(PersonalProgressSchema,{work:[{key:4n,finishMs:sourceMs+62000n}]})
+ const wrapper=mount(ProgressView,{props:{progress,sourceMs}})
+ await wrapper.findAll('button').find(b=>b.text().includes('加工'))!.trigger('click')
+ expect(wrapper.get('tbody').text()).toContain('1分 2秒')
+ wrapper.unmount()
+})

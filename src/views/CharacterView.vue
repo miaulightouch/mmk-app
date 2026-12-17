@@ -82,7 +82,9 @@ const inventory = computed(() => {
             </dl>
           </template>
           <p v-else>{{ text.missing }}</p>
-          <ProgressView v-if="character.inventory?.progress" :progress="character.inventory.progress" /> <template v-if="character.inventory">
+          <details v-if="character.guildLines.length"><summary>本次公會聊天 · 最近 {{character.guildLines.length}} 則</summary>
+          <p v-for="(line,i) in character.guildLines" :key="i" style="overflow-wrap:anywhere">{{clock.format(Number(line.ms))}}　{{line.text}}</p></details>
+          <ProgressView :source-ms="character.sourceMs" :live="core.liveMode && core.combatFacts.sourceActive && !character.ended" v-if="character.inventory?.progress" :progress="character.inventory.progress" /> <template v-if="character.inventory">
             <b>{{ locale === 'ja' ? '所持品の記録' : locale === 'en' ? 'Inventory snapshot' : '物品快照' }}</b>
             <dl class="attributes">
               <div v-for="item in inventory" :key="item.label"><dt>{{item.label}}</dt><dd>{{item.value}}</dd></div>

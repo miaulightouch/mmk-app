@@ -113,3 +113,19 @@ it('keeps personal inventory scoped to the confirmed character and source', () =
   overview.reset()
   expect(overview.inventory).toBeUndefined()
 })
+
+it('updates only the affected facility or shop and clears session chat',()=>{
+ const {overview,send}=observe()
+ send({case:'entity',value:local})
+ const actor={instanceId:1n,characterId:'self'}
+ send({case:'inventory',value:{...actor,progress:{shops:[{key:5n,count:1n}],work:[{count:2n},{count:3n}]}}})
+ send({case:'inventory',value:{...actor,facilityUpdate:2n,progress:{work:[]}}})
+ send({case:'inventory',value:{...actor,shopUpdate:true,progress:{shops:[{key:5n,count:8n}]}}})
+ expect(overview.inventory?.progress?.work.map(r=>r.count)).toEqual([3n])
+ expect(overview.inventory?.progress?.shops.map(r=>r.count)).toEqual([8n])
+ send({case:'inventory',value:{...actor,guildLine:'test'}})
+ send({case:'inventory',value:{...actor,instanceId:2n,guildLine:'other'}})
+ expect(overview.guildLines).toHaveLength(1)
+ overview.invalidate()
+ expect(overview.guildLines).toHaveLength(0)
+})

@@ -1,7 +1,17 @@
 <script setup lang="ts">
-import {computed,ref} from 'vue'
+import {computed,ref,onUnmounted} from 'vue'
 import type { PersonalProgress, PersonalProgress_Entry } from '../proto/gen/mmk_pb'
-const props=defineProps<{progress:PersonalProgress}>()
+const props=defineProps<{progress:PersonalProgress,sourceMs?:bigint,live?:boolean}>()
+const now=ref(Date.now())
+const timer=setInterval(()=>{if(props.live)now.value=Date.now()},1000)
+onUnmounted(()=>clearInterval(timer))
+function eta(ms?:bigint){
+  const base=props.live?BigInt(now.value):props.sourceMs
+  if(!ms||!base||time(ms)==='—')return '—'
+  const sec=Number((ms-base+999n)/1000n)
+  if(sec<=0)return '預計已到時'
+  return Math.floor(sec/3600)+'時 '+Math.floor(sec%3600/60)+'分 '+sec%60+'秒'
+}
 const groups = [
   ['daily','每日','進度','','獎勵',''],
   ['weekly','每週','進度','','獎勵',''],
@@ -26,7 +36,7 @@ function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? 
 <template>
 <section>
   <h3>進度快照</h3>
-  <p>僅顯示本人快照當時的資料。時間按本機時區顯示，空白不代表已完成。</p>
+  <p>本人快照含已收到的商店及加工異動。時間按本機時區顯示，空白不代表已完成。</p>
   <p>次元洞剩餘次數　今日 {{progress.todayLeft ?? '—'}} ／ 合計 {{progress.totalLeft ?? '—'}}　·　公會名單 {{progress.guildSize ?? '—'}} 人</p>
   <p>下次重置　角色 {{time(progress.dailyReset)}}　帳號 {{time(progress.accountReset)}}　兼職週期 {{time(progress.jobReset)}}</p>
   <nav>
@@ -37,14 +47,15 @@ function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? 
     <label v-if="group[4]"><input type="checkbox" v-model="remaining"> 隱藏已領</label>
     <span>{{rows.length}} 筆</span>
   </div>
+  <p v-if="group[0]==='work'">按佇列順序累計工時估算，含前方其他角色工作。{{live?'依本機時鐘倒數':'依最後事件時間計算'}}，未計加速或取消。</p>
   <div class="scroll" :key="selected">
     <table v-if="rows.length">
-      <thead><tr><th>代號</th><template v-for="label in group.slice(2)" :key="label"><th v-if="label">{{label}}</th></template></tr></thead>
+      <thead><tr><th>代號</th><template v-for="label in group.slice(2)" :key="label"><th v-if="label">{{label}}</th></template><template v-if="group[0]==='work'"><th>預計完成</th><th>預計剩餘</th></template></tr></thead>
       <tbody><tr v-for="(x,i) in rows" :key="i">
         <td>{{x.key}}</td><td v-if="group[2]">{{x.count ?? '—'}}</td><td v-if="group[3]">{{x.other ?? '—'}}</td>
         <td v-if="group[4]">{{x.claimed==null?'—':x.claimed?'已領':'未領'}}</td>
         <td v-if="group[5]">{{time(x.timeRaw)}}</td>
-      </tr></tbody>
+      <template v-if="group[0]==='work'"><td>{{time(x.finishMs)}}</td><td>{{eta(x.finishMs)}}</td></template></tr></tbody>
     </table>
     <p v-else>沒有符合的紀錄</p>
   </div>

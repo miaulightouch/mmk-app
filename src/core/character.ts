@@ -16,6 +16,8 @@ export class CharacterOverview {
   region?: Region
   ended = false
   private account?: string
+  guildLines: {ms:bigint,text:string}[]=[]
+  sourceMs=0n
   private snapshot?: import("../proto/gen/mmk_pb").InventorySnapshot
   get inventory() {
     return this.characterId && this.snapshot?.characterId === this.characterId ? this.snapshot : undefined
@@ -49,6 +51,7 @@ export class CharacterOverview {
   }
 
   private clearPlayer() {
+    this.guildLines=[]
     this.account = undefined
     this.snapshot = undefined
     this.instanceId = undefined
@@ -69,9 +72,23 @@ export class CharacterOverview {
     if (this.ended || (region !== Region.TW && region !== Region.JP)) return
     if (this.region !== undefined && region !== this.region) return
     this.region ??= region
+    this.sourceMs=tsNs/1000000n
     switch (body.case) {
       case 'inventory':
-        if (this.confirmed && this.instanceId === body.value.instanceId && accountId === this.account && this.characterId === body.value.characterId) this.snapshot = body.value
+        if (this.confirmed && this.instanceId === body.value.instanceId && accountId === this.account && this.characterId === body.value.characterId) {
+          const v=body.value
+          if(v.guildLine!==undefined){
+            this.guildLines=[...this.guildLines.slice(-99),{ms:v.sourceMs,text:v.guildLine}]
+            break
+          }
+          if(v.shopUpdate||v.facilityUpdate!==undefined){
+            const old=this.snapshot,p=old?.progress,d=v.progress
+            if(!old||!p||!d||v.sourceMs<old.sourceMs) break
+            const shops=v.shopUpdate?[...d.shops,...p.shops.filter(row=>!d.shops.some(next=>next.key===row.key))]:p.shops
+            const work=v.facilityUpdate!==undefined?[...d.work,...p.work.filter(row=>row.count!==v.facilityUpdate)]:p.work
+            this.snapshot={...old,sourceMs:v.sourceMs,progress:{...p,shops,work}}
+          } else this.snapshot=v
+        }
         break
       case 'zone': {
         const { zoneGeneration, zoneId } = body.value
