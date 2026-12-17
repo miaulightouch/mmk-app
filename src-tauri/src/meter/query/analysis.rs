@@ -13,7 +13,29 @@ pub struct HitDetail {
     #[serde(with = "decimal")]
     pub version: u64,
     pub current: Row,
+    pub observation: Exposure,
     pub revisions: Vec<Row>,
+}
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Exposure {
+    pub attack: Option<String>,
+    pub damage_attack: Option<String>,
+    pub defence: Option<String>,
+    pub ratio: Option<f64>,
+    pub active: Vec<Layer>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Layer {
+    side: String,
+    effect: Option<String>,
+    caster: Option<String>,
+    pub count: Option<u32>,
+    pub previous: Option<u32>,
+    elapsed_ms: i64,
+    pub consumed_by: Option<String>,
 }
 
 impl CombatReader {
@@ -55,8 +77,83 @@ impl CombatReader {
             ingest_order: origin.ingest_order,
             body: revisions.last_key_value().unwrap().1.body.clone(),
         };
+        let Some(Body::Hit(hit)) = &current.body else {
+            return Err(ReadError::NotFound);
+        };
+        let mut observation = Exposure::default();
+        let mut active = BTreeMap::new();
+        let relevant =
+            |id| Some(id) == hit.attacker_instance_id || Some(id) == hit.target_instance_id;
+        let mut before: Vec<_> = session
+            .located()
+            .filter(|(order, event)| {
+                (event.ts_ns, *order) < (origin.ts_ns, origin.ingest_order)
+                    && match &event.body {
+                        Some(Body::Entity(e)) => relevant(e.instance_id),
+                        Some(Body::Effect(e)) => relevant(e.target_instance_id),
+                        _ => false,
+                    }
+            })
+            .collect();
+        before.sort_unstable_by_key(|(order, event)| (event.ts_ns, *order));
+        for (_, event) in before {
+            match event.body {
+                Some(Body::Entity(e)) => {
+                    if let Some(p) = e.appearance_power {
+                        if Some(e.instance_id) == hit.attacker_instance_id {
+                            observation.attack = Some(p.attack.to_string());
+                            observation.damage_attack = Some(p.damage_attack.to_string());
+                            observation.ratio = hit
+                                .damage
+                                .filter(|_| p.attack > 0)
+                                .map(|d| d as f64 / p.attack as f64);
+                        }
+                        if Some(e.instance_id) == hit.target_instance_id {
+                            observation.defence = Some(p.defence.to_string());
+                        }
+                    }
+                }
+                Some(Body::Effect(e)) => {
+                    let side = if Some(e.target_instance_id) == hit.attacker_instance_id {
+                        "attack"
+                    } else if Some(e.target_instance_id) == hit.target_instance_id {
+                        "target"
+                    } else {
+                        continue;
+                    };
+                    let key = (e.target_instance_id, e.instance_id);
+                    let prior: Option<Layer> = active.remove(&key);
+                    use mmk_proto::v1::EffectAction;
+                    if !matches!(e.action(), EffectAction::Apply | EffectAction::Update) {
+                        continue;
+                    }
+                    let prior = prior.filter(|_| e.action() == EffectAction::Update);
+                    active.insert(
+                        key,
+                        Layer {
+                            side: side.into(),
+                            effect: e
+                                .effect_id
+                                .map(|n| n.to_string())
+                                .or_else(|| prior.as_ref()?.effect.clone()),
+                            caster: e
+                                .caster_instance_id
+                                .map(|n| n.to_string())
+                                .or_else(|| prior.as_ref()?.caster.clone()),
+                            count: e.stacks,
+                            previous: prior.and_then(|p| p.count),
+                            elapsed_ms: origin.ts_ns.saturating_sub(event.ts_ns) / 1_000_000,
+                            consumed_by: None,
+                        },
+                    );
+                }
+                _ => {}
+            }
+        }
+        observation.active = active.into_values().collect();
         self.check_scope(scope)?;
         Ok(HitDetail {
+            observation,
             target,
             version,
             current,

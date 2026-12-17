@@ -1037,6 +1037,15 @@ fn paired_replay() {
     child.wait().unwrap();
     let key = m.current().unwrap();
     assert!(m.session(key).unwrap().scope().is_none());
+    let samples = m
+        .session(key)
+        .unwrap()
+        .located()
+        .filter_map(|(_, row)| match row.body {
+            Some(v1::fact::Body::Hit(h)) => Some(h.hit_id),
+            _ => None,
+        })
+        .collect::<std::collections::BTreeSet<_>>();
     let reader = query::CombatReader::new(Arc::new(Mutex::new(m)));
     let mut request = query::Query {
         target: query::ReadTarget::Session(key),
@@ -1054,6 +1063,22 @@ fn paired_replay() {
         page.battles.iter().map(|e| e.hits).collect::<Vec<_>>(),
         [31, 94, 56, 22, 39]
     );
+
+    assert_eq!(samples.len(), 242);
+    let (mut ratios, mut active, mut changed) = (0, 0, 0);
+    for sample in samples {
+        let detail = reader
+            .hit(request.target, sample, page.source.version)
+            .unwrap();
+        assert!(detail.observation.attack.is_some() && detail.observation.defence.is_some());
+        ratios += usize::from(detail.observation.ratio.is_some());
+        active += usize::from(!detail.observation.active.is_empty());
+        for layer in &detail.observation.active {
+            assert!(layer.consumed_by.is_none());
+            changed += usize::from(layer.previous.zip(layer.count).is_some_and(|(a, b)| a != b));
+        }
+    }
+    eprintln!("ratios {ratios} active {active} changed {changed}");
     let mut last = request.clone();
     last.encounter = Some(page.latest_encounter.unwrap());
     last.version = Some(page.source.version);

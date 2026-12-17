@@ -181,6 +181,10 @@ export interface Stats extends Metrics {
 }
 
 export interface HitDetail {
+  observation?: {
+    attack: string | null; damageAttack: string | null; defence: string | null; ratio: number | null
+    active: {side: string; effect: string | null; caster: string | null; previous: number | null; count: number | null; elapsedMs: number; consumedBy: string | null}[]
+  }
   /** Optional, independently evidenced by the producer. Never infer from nearby casts. */
   baseDamage?: string
   modifiers?: { name: string; damage: string }[]

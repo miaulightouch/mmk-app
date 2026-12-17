@@ -1973,6 +1973,40 @@ mod tests {
     }
 
     #[test]
+    fn hit_exposure_obeys_time_then_order() {
+        let (reader, q) = setup();
+        let effect = |action: v1::EffectAction, n| {
+            Body::Effect(v1::Effect {
+                instance_id: 7,
+                target_instance_id: 2,
+                action: action.into(),
+                stacks: Some(n),
+                ..Default::default()
+            })
+        };
+        use v1::EffectAction::*;
+        append(
+            &reader,
+            vec![
+                (T + 3, effect(End, 0)),
+                (T + 2, effect(Update, 2)),
+                (T + 2, hit(3, 1, 1, Some(5))),
+                (T + 2, effect(End, 0)),
+                (T, effect(Apply, 1)),
+                (T + 4, hit(3, 2, 2, Some(6))),
+            ],
+        );
+        let version = reader.query(q.clone()).unwrap().source.version;
+        let detail = reader.hit(q.target, 3, version).unwrap();
+        assert_eq!(detail.observation.active.len(), 1);
+        let layer = &detail.observation.active[0];
+        assert_eq!(
+            (layer.previous, layer.count, layer.consumed_by.as_ref()),
+            (Some(1), Some(2), None)
+        );
+    }
+
+    #[test]
     fn hit_detail_tracks_original_time_and_revision() {
         let (reader, q) = setup();
         let id = u64::MAX;
