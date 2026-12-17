@@ -16,6 +16,7 @@ pub enum Channel {
     App,
     Windows,
     Overlay,
+    Mobile,
 }
 
 #[derive(Serialize)]
@@ -24,6 +25,7 @@ pub struct Report {
     pub in_app: Outcome,
     pub windows: Outcome,
     pub on_overlay: Outcome,
+    pub mobile: Outcome,
 }
 
 pub(super) fn quiet(p: Desktop, now: u16) -> bool {
@@ -49,6 +51,7 @@ pub fn deliver(p: Desktop, now: u16, mut submit: impl FnMut(Channel) -> Outcome)
     Report {
         in_app: send(p.in_app, Channel::App),
         windows: send(p.windows, Channel::Windows),
+        mobile: send(p.mobile, Channel::Mobile),
         on_overlay: send(p.on_overlay, Channel::Overlay),
     }
 }

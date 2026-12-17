@@ -169,6 +169,7 @@ pub fn desktop_test(
         now.wHour * 60 + now.wMinute,
         |channel| match channel {
             _ if *mode != LaunchMode::Live || !reader.desktop_live() => Outcome::Unavailable,
+            Channel::Mobile => crate::remote::push::submit(&app),
             Channel::App if visible(&app, "main") => Outcome::Submitted,
             Channel::Windows if *mode == LaunchMode::Live => {
                 notification::toast(&app.config().identifier, native_locale(locale), false)
@@ -357,17 +358,19 @@ mod desktop_contract {
             in_app: true,
             windows: true,
             on_overlay: true,
+            mobile: true,
             ..Desktop::default()
         };
         for minute in [1320, 1439, 0, 419] {
             let result = deliver(prefs, minute, |_| panic!("quiet"));
             assert_eq!(result.windows, Outcome::Suppressed);
+            assert_eq!(result.mobile, Outcome::Suppressed);
         }
         for minute in [420, 1319] {
             let result = deliver(prefs, minute, |channel| match channel {
                 Channel::App => Outcome::Submitted,
                 Channel::Windows => Outcome::Failed,
-                Channel::Overlay => Outcome::Unavailable,
+                Channel::Overlay | Channel::Mobile => Outcome::Unavailable,
             });
             assert_eq!(result.in_app, Outcome::Submitted);
             assert_eq!(result.windows, Outcome::Failed);

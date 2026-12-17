@@ -25,7 +25,7 @@ export const sharingText = {
     cancelled: '已取消',
     failed: '無法變更分享設定，請檢查監聽位置與憑證',
     connecting: '正在連線，若已停止分享請重新取得連結',
-    awake: '常亮',
+    push:'推播', pushHint:'請用可信 HTTPS，允許通知，並在電腦設定開啟手機推播。重新分享後須再訂閱。', awake: '常亮',
     wakeFailed: '常亮已停止。請確認安全連線、瀏覽器支援與省電設定，再按常亮重試。',
   },
   ja: {
@@ -52,7 +52,7 @@ export const sharingText = {
     cancelled: 'キャンセルされました',
     failed: '共有設定を変更できません。アドレスと証明書を確認してください',
     connecting: '接続中です。共有が停止している場合は新しいリンクを取得してください',
-    awake: '画面を維持',
+    push:'通知', pushHint:'信頼済み HTTPS で通知を許可し、PC のスマホ通知を有効にしてください。再共有後は再登録が必要です。', awake: '画面を維持',
     wakeFailed: '画面維持が停止しました。安全な接続、ブラウザーの対応と省電力設定を確認して再試行してください。',
   },
   en: {
@@ -79,7 +79,7 @@ export const sharingText = {
     cancelled: 'Cancelled',
     failed: 'Could not change sharing settings. Check the address and certificate.',
     connecting: 'Connecting. If sharing has stopped, request a new link.',
-    awake: 'Stay awake',
+    push:'Push', pushHint:'Use trusted HTTPS, allow notifications and enable mobile push on PC. Subscribe again after restarting sharing.', awake: 'Stay awake',
     wakeFailed: 'Screen lock released. Check your secure connection, browser support and power settings, then try again.',
   },
 } satisfies Record<Locale, Record<string, string>>

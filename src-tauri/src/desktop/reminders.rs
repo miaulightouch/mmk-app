@@ -42,6 +42,7 @@ pub(super) fn tick(
     overlay: Availability,
 ) {
     let reminder = dispatch(reader, prefs, minute(), now_ms, |channel| match channel {
+        Channel::Mobile => crate::remote::push::submit(app),
         Channel::App if visible(app, "main") => Outcome::Submitted,
         Channel::Windows => {
             notification::toast(&app.config().identifier, native_locale(locale), true)

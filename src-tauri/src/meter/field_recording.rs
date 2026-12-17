@@ -71,6 +71,8 @@ pub struct Desktop {
     pub in_app: bool,
     pub windows: bool,
     pub on_overlay: bool,
+    #[serde(default)]
+    pub mobile: bool,
     pub quiet: bool,
     pub start: u16,
     pub end: u16,
@@ -85,6 +87,7 @@ impl Default for Desktop {
             in_app: false,
             windows: false,
             on_overlay: false,
+            mobile: false,
             quiet: false,
             start: 22 * 60,
             end: 7 * 60,

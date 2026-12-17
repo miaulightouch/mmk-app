@@ -3,15 +3,13 @@ import {remote,admin} from '../remote'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useCombatStore } from '../stores/combat'
-import { sharingText } from '../views/sharingText'
+import RemoteDevices from '../views/RemoteDevices.vue'
 import { characterText } from '../views/characterText'
 import { strings } from './i18n'
 import HistoryMenu from './HistoryMenu.vue'
 import Playback from './Playback.vue'
 
 defineProps<{ analysis?: boolean, settings?: boolean }>()
-import { screenWake } from '../screenWake'
-const { enabled, active, failed, toggle } = screenWake
 const combat = useCombatStore()
 const open = ref(false)
 const text = computed(() => strings[combat.locale])
@@ -40,12 +38,11 @@ const links = [
       <RouterLink to="/character" class="text-yellow-300" :aria-label="characterText[combat.locale].title">
         {{ text.character }}
       </RouterLink>
-      <button v-if="remote" class="awake" :aria-pressed="enabled" @click="toggle"><span aria-hidden="true">{{ active ? '✓' : enabled ? '…' : '' }}</span>{{ sharingText[combat.locale].awake }}</button>
+      <RemoteDevices v-if="remote" :locale="combat.locale" />
       <RouterLink to="/content" class="text-yellow-300">{{ text.lookup }}</RouterLink>
       <HistoryMenu v-if="!settings" @open="open = false" />
       <slot name="header" />
     </header>
-    <aside v-if="remote && failed" role="status" class="wake-error">{{ sharingText[combat.locale].wakeFailed }} <button type="button" @click="failed = false">×</button></aside>
     <button v-if="open" class="veil" :aria-label="text.sidebar" @click="open = false"/>
     <nav id="sidebar" class="bg-stone-900">
       <RouterLink v-for="[label, to, path] in links.filter(([name]) => !remote || (name !== 'diagnostics' && (name !== 'settings'|| admin)))"
@@ -76,10 +73,8 @@ const links = [
 .shell :deep(button:enabled:hover), nav a:hover { filter: brightness(1.25); background-color: var(--colors-stone-700) }
 header, nav { border: 0 solid var(--colors-stone-700) }
 header { position: relative; z-index: 4; grid-column: 1 / -1; display: flex; align-items: center; padding-right: var(--side); gap: var(--gap); border-bottom-width: 1px }
-.wake-error { position: absolute; top: 4rem; right: 1rem; z-index: 20; max-width: 80%; padding: .75rem; background: #352817; color: #ffd879 }
-header > .awake { width: auto; margin-right: 0 }
 @media(max-width:480px) {
-  header > a, header > .awake { font-size: var(--small); white-space: nowrap }
+  header > a { font-size: var(--small); white-space: nowrap }
   header > svg { display: none }
 }
 header > button { width: var(--top); height: 100%; display: grid; place-items: center; margin-right: calc(0px - var(--gap)) }

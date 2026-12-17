@@ -14,7 +14,7 @@ const t = computed(() => strings[settings.locale])
 const draft = ref<SettingsValues>({ desktop: { ...defaults }, locale: null, automatic: true, field: false })
 const prefs = computed(() => draft.value.desktop)
 const d = computed(() => desktopText[settings.locale])
-const channels = ['inApp', 'windows', 'onOverlay'] as const
+const channels = ['inApp', 'windows', 'onOverlay', 'mobile'] as const
 const actual = ref<DesktopStatus>()
 const testing = ref(false)
 const delivery = ref<Delivery>()

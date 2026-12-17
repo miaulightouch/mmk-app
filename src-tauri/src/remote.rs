@@ -1,3 +1,4 @@
+pub(crate) mod push;
 use crate::{combat, meter::query::CombatReader};
 use axum::{
     Json, Router,
@@ -34,6 +35,7 @@ struct Active {
 struct Site {
     app: AppHandle,
     key: String,
+    push: Option<Arc<push::Push>>,
     admin: bool,
     valid: Arc<AtomicBool>,
     url: String,
@@ -56,7 +58,7 @@ fn authorize(token: Option<&str>, expected: &str) -> bool {
 }
 async fn guard(State(site): State<Site>, req: Request, next: Next) -> Response {
     let path = req.uri().path();
-    let asset = path.starts_with("/assets/") && !path.contains("..") && !path.contains('%');
+    let asset = path == "/sw.js" || path.starts_with("/assets/") && !path.contains("..") && !path.contains('%');
     let token = req
         .uri()
         .query()
@@ -103,6 +105,9 @@ async fn api(State(site): State<Site>, Json(args): Json<Value>) -> Result<Json<V
     let val = |key: &str| args[key].as_str().map(str::to_owned).ok_or(bad);
     let err = |_| Code::CONFLICT;
     let value = match val("cmd")?.as_str() {
+        "push_key" => json!(site.push.as_ref().ok_or(bad)?.public()),
+        "push_update" => json!(site.push.as_ref().ok_or(bad)?
+            .update(&val("endpoint")?, &val("op")?).ok_or(bad)?),
         "snapshot" => {
             json!({"admin":site.admin,"character":app.state::<Service>().running.lock().unwrap().as_ref().filter(|s|Arc::ptr_eq(&s.site.valid,&site.valid)).and_then(|s|s.character.as_ref()).filter(|(time,_)|time.elapsed().as_secs()<5).map(|(_,data)|data)})
         }
@@ -203,6 +208,7 @@ fn remote_never_controls_capture() {
 fn routes(site: Site) -> Router {
     Router::new()
         .route("/", get(assets))
+        .route("/sw.js", get(assets))
         .route("/assets/{*path}", get(assets))
         .route("/api", post(api))
         .layer(middleware::from_fn_with_state(site.clone(), guard))
@@ -278,10 +284,10 @@ async fn configure(app: AppHandle, options: Option<Options>, ticket: u64) -> Res
     {
         return Err("invalidAddress".into());
     }
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let tls = if options.cert.is_empty() && options.key.is_empty() {
         None
     } else {
-        let _ = rustls::crypto::ring::default_provider().install_default();
         Some(
             RustlsConfig::from_pem_file(options.cert, options.key)
                 .await
@@ -300,6 +306,7 @@ async fn configure(app: AppHandle, options: Option<Options>, ticket: u64) -> Res
         app: app.clone(),
         key,
         admin: options.admin,
+        push: push::Push::new().map(Arc::new),
         valid: Arc::new(AtomicBool::new(true)),
         url,
     };

@@ -11,7 +11,7 @@ import { useCombatStore } from '../../stores/combat'
 import { useSettingsStore } from '../../stores/settings'
 import { useCoreStore } from '../../stores/core'
 
-const desktop = { tray: false, overlay: false, corner: 'topRight', inApp: false, windows: false, onOverlay: false, quiet: false, start: 1320, end: 420 } as const
+const desktop = { tray: false, overlay: false, corner: 'topRight', inApp: false, windows: false, onOverlay: false, mobile: false, quiet: false, start: 1320, end: 420 } as const
 const initial: SettingsRead = {
   values: { desktop, locale: null, automatic: true, field: false }, blocked: null, invalid: [],
 }
@@ -369,7 +369,7 @@ it('keeps desktop edits private, rejects an empty quiet interval and reports ind
   await flushPromises()
   expect(store.committed?.values.desktop.tray).toBe(true)
   expect(test().element.disabled).toBe(false)
-  vi.spyOn(settingsClient,'test').mockResolvedValue({ inApp:'submitted', windows:'failed', onOverlay:'unavailable' })
+  vi.spyOn(settingsClient,'test').mockResolvedValue({ inApp:'submitted', windows:'failed', onOverlay:'unavailable', mobile:'off' })
   await test().trigger('click')
   await flushPromises()
   expect(view.text()).toContain('測試通知')

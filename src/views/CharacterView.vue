@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { remote } from '../remote'
+import RemoteDevices from './RemoteDevices.vue'
 import PartyMap from './PartyMap.vue'
 import InventoryView from './InventoryView.vue'
 import ProgressView from './ProgressView.vue'
@@ -53,6 +55,7 @@ const inventory = computed(() => {
     <article>
       <header>
         <h1><RouterLink to="/" :aria-label="text.home">MMK</RouterLink> ／ {{ text.title }}</h1>
+        <RemoteDevices v-if="remote" :locale="locale" />
         <span>{{ region }} · {{ source }}</span>
       </header>
       <section>
