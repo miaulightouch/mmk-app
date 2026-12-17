@@ -442,7 +442,11 @@ impl Settlement {
     fn contains(&self, point: (i64, u64)) -> bool {
         match self.end {
             EncounterEnd::Idle { ts_ns } => point.0 < ts_ns,
-            EncounterEnd::Boss { ts_ns, ingest_order } | EncounterEnd::Zone {
+            EncounterEnd::Boss {
+                ts_ns,
+                ingest_order,
+            }
+            | EncounterEnd::Zone {
                 ts_ns,
                 ingest_order,
             } => point <= (ts_ns, ingest_order),
@@ -1500,6 +1504,195 @@ mod tests {
         assert_eq!(db.entry(&scope, id)?.unwrap().damage, 120);
         Ok(())
     }
+    fn companion(time: i64, kind: v1::EntityKind, owner: Option<u64>) -> v1::Fact {
+        fact(
+            time,
+            Body::Entity(v1::Entity {
+                instance_id: 7,
+                action: v1::EntityAction::Upsert as i32,
+                kind: kind as i32,
+                owner_instance_id: owner,
+                ..Default::default()
+            }),
+        )
+    }
+
+    fn owner(time: i64) -> v1::Fact {
+        fact(
+            time,
+            Body::Entity(v1::Entity {
+                instance_id: 8,
+                action: v1::EntityAction::Upsert as i32,
+                kind: v1::EntityKind::Player as i32,
+                ..Default::default()
+            }),
+        )
+    }
+
+    #[test]
+    fn reopened_encounter_preserves_precombat_companions() -> Result<(), HistoryError> {
+        for kind in [v1::EntityKind::Pet, v1::EntityKind::Companion] {
+            let dir = tempdir()?;
+            let mut m = Meter::default();
+            start(&mut m, 1, Tw, false);
+            append(
+                &mut m,
+                vec![
+                    owner(-2),
+                    companion(-1, kind, Some(8)),
+                    hit(0, 11, 1, 100),
+                    movement(15),
+                ],
+            );
+            let id = History::open(dir.path()).save(current(&m))?.unwrap();
+            let reader =
+                CombatReader::with_history(Arc::new(Mutex::new(m)), History::open(dir.path()));
+            let stats = reader
+                .query(query(ReadTarget::Saved(id)))
+                .unwrap()
+                .stats
+                .unwrap();
+            assert_eq!(stats.unattributed.hits, 0);
+            assert_eq!(stats.players[0].metrics.damage, Some(100));
+            assert_eq!(stats.companions[0].metrics.damage, Some(100));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn reopened_encounter_applies_only_its_late_owner_evidence() -> Result<(), HistoryError> {
+        let dir = tempdir()?;
+        let db = History::open(dir.path());
+        let mut m = Meter::default();
+        let worker = db.attach(&mut m)?;
+        start(&mut m, 1, Tw, false);
+        let kind = v1::EntityKind::Companion;
+        append(
+            &mut m,
+            vec![companion(-1, kind, None), hit(0, 11, 1, 100), movement(15)],
+        );
+        worker.flush();
+        let scope = current(&m).scope().unwrap();
+        let id = db.list(&scope)?[0].id;
+        append(
+            &mut m,
+            vec![
+                companion(16, kind, None),
+                owner(17),
+                hit(18, 22, 1, 50),
+                companion(19, kind, Some(8)),
+                movement(33),
+            ],
+        );
+        worker.shutdown();
+        assert_eq!(db.list(&scope)?.len(), 2);
+        let reader = CombatReader::with_history(Arc::new(Mutex::new(m)), History::open(dir.path()));
+        let mut q = query(ReadTarget::Saved(id));
+        let full = reader.query(q.clone()).unwrap();
+        let stats = full.stats.unwrap();
+        assert_eq!(full.encounters.len(), 1);
+        assert_eq!(stats.total.damage, Some(100));
+        assert_eq!(stats.unattributed.hits, 0);
+        assert_eq!(stats.players[0].metrics.damage, Some(100));
+        assert_eq!(stats.companions[0].owner_instance_id.as_deref(), Some("8"));
+        q.playback.playhead_ns = Some(T + 18 * S);
+        let before = reader.query(q).unwrap().stats.unwrap();
+        assert_eq!(before.unattributed.hits, 1);
+        assert_eq!(before.companions[0].owner_instance_id, None);
+        Ok(())
+    }
+
+    #[test]
+    fn owner_evidence_survives_later_revisions_and_out_of_order_retirement()
+    -> Result<(), HistoryError> {
+        for (revise, removal) in [(true, 17), (false, 17), (false, 14), (false, 10)] {
+            let dir = tempdir()?;
+            let mut m = Meter::default();
+            start(&mut m, 1, Tw, false);
+            let kind = v1::EntityKind::Pet;
+            let change = if revise {
+                let mut revision = hit(20, 11, 2, 150);
+                if let Some(Body::Hit(h)) = &mut revision.body {
+                    h.attacker_instance_id = Some(9);
+                }
+                revision
+            } else if removal == 10 {
+                fact(removal, Body::Zone(Default::default()))
+            } else {
+                fact(
+                    removal,
+                    Body::Entity(v1::Entity {
+                        instance_id: 7,
+                        action: v1::EntityAction::Remove as i32,
+                        ..Default::default()
+                    }),
+                )
+            };
+            append(
+                &mut m,
+                vec![
+                    companion(-1, kind, None),
+                    hit(0, 11, 1, 100),
+                    movement(15),
+                    owner(16),
+                    companion(18, kind, Some(8)),
+                    movement(19),
+                    owner(17),
+                    // A late zone revokes movement progress. Use a durable
+                    // event clock so the prefix ends before its receipt.
+                    fact(20, Body::SkillCast(Default::default())),
+                    change,
+                ],
+            );
+            let id = History::open(dir.path()).save(current(&m))?.unwrap();
+            let reader =
+                CombatReader::with_history(Arc::new(Mutex::new(m)), History::open(dir.path()));
+            let mut q = query(ReadTarget::Saved(id));
+            let full = reader.query(q.clone()).unwrap().stats.unwrap();
+            assert_eq!(full.unattributed.hits, 1);
+            q.playback.playhead_ns = Some(T + 18 * S);
+            let before = reader.query(q).unwrap().stats.unwrap();
+            assert_eq!(
+                before.unattributed.hits, 0,
+                "revise={revise}, removal={removal}"
+            );
+            assert_eq!(before.players[0].metrics.damage, Some(100));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn reused_attacker_cannot_extend_unrelated_history() -> Result<(), HistoryError> {
+        let dir = tempdir()?;
+        let mut m = Meter::default();
+        start(&mut m, 1, Tw, false);
+        let kind = v1::EntityKind::Companion;
+        append(
+            &mut m,
+            vec![
+                companion(-1, kind, None),
+                hit(0, 11, 1, 100),
+                fact(
+                    1,
+                    Body::Entity(v1::Entity {
+                        instance_id: 7,
+                        action: v1::EntityAction::Remove as i32,
+                        ..Default::default()
+                    }),
+                ),
+                companion(2, kind, None),
+                movement(15),
+                owner(17),
+                companion(19, kind, Some(8)),
+            ],
+        );
+        let db = History::open(dir.path());
+        let scope = current(&m).scope().unwrap();
+        let id = db.clone().save(current(&m))?.unwrap();
+        assert_eq!(db.entry(&scope, id)?.unwrap().through_ns, T + 15 * S);
+        Ok(())
+    }
+
     #[test]
     fn automatic_history_per_encounter() -> Result<(), HistoryError> {
         let dir = tempdir()?;

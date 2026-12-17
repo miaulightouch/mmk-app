@@ -66,7 +66,10 @@ impl LeadIn {
             }
             Some(Body::Entity(e)) => {
                 if e.instance_id != 0
-                    && e.kind() == v1::EntityKind::Player
+                    && matches!(
+                        e.kind(),
+                        v1::EntityKind::Player | v1::EntityKind::Pet | v1::EntityKind::Companion
+                    )
                     && e.action() == v1::EntityAction::Upsert
                 {
                     self.entities.insert(e.instance_id, row);
@@ -101,6 +104,129 @@ impl LeadIn {
     }
 }
 
+type Receipt = ((i64, u64), i64);
+
+#[derive(Default)]
+struct Lifecycles {
+    actors: BTreeMap<u64, Vec<Receipt>>,
+    out_of_order: BTreeSet<u64>,
+    zones: Vec<Receipt>,
+}
+
+impl Lifecycles {
+    // A later hit revision can replace the attacker. Keep the original
+    // confirmation and any late cancellation for every playback prefix.
+    fn append(
+        &self,
+        s: &Session,
+        span: &Settlement,
+        id: u64,
+        last_hit: (i64, u64),
+        facts: &mut Vec<(u64, i64)>,
+    ) {
+        let Some(rows) = self.actors.get(&id) else {
+            return;
+        };
+        let split = rows.partition_point(|&(p, _)| span.contains(p));
+        let future = &rows[split..];
+        if future.is_empty() {
+            return;
+        }
+        let ordered = !self.out_of_order.contains(&id);
+        let mut prior = match span.end {
+            EncounterEnd::Zone { ingest_order, .. } => ingest_order,
+            _ => u64::MAX,
+        };
+        // Only a receipt that was once the last known state at settlement
+        // can be a pending appearance. A late removal may now hide it.
+        for &((time, loc), _) in rows[..split].iter().rev() {
+            if Some((time, loc)) < span.context_start {
+                break;
+            }
+            if loc >= prior {
+                continue;
+            }
+            if let Some(Body::Entity(e)) = s.fact_at(loc).body
+                && matches!(e.kind(), v1::EntityKind::Pet | v1::EntityKind::Companion)
+                && e.action() == v1::EntityAction::Upsert
+                && e.owner_instance_id.is_none()
+            {
+                // Reuse of an instance after its last hit does not extend
+                // this encounter. Repeated unknown upserts are continuous.
+                if ordered && (time, loc) > last_hit {
+                    let at = rows.partition_point(|&(p, _)| p <= last_hit);
+                    if at == 0 || rows[at-1..split].iter().any(|&((_, order),_)| {
+                        !matches!(s.fact_at(order).body, Some(Body::Entity(state))
+                            if state.kind() == e.kind() && state.action() == v1::EntityAction::Upsert
+                                && state.owner_instance_id.is_none())
+                    }) { break; }
+                }
+                self.confirmations(s, span, future, &e, prior, facts);
+            }
+            if ordered {
+                break;
+            }
+            prior = loc;
+        }
+    }
+
+    fn confirmations(
+        &self,
+        s: &Session,
+        span: &Settlement,
+        future: &[Receipt],
+        before: &v1::Entity,
+        mut barrier: u64,
+        facts: &mut Vec<(u64, i64)>,
+    ) {
+        let id = before.instance_id;
+        let zones = &self.zones[self.zones.partition_point(|&(p, _)| span.contains(p))..];
+        let mut zone_count = 0;
+        for (i, &((ts, order), _)) in future.iter().enumerate() {
+            // Only receipts older than an intervening retirement could have
+            // confirmed this appearance before the retirement arrived.
+            while let Some(&((time, zone), _)) = zones.get(zone_count)
+                && (time, zone) < (ts, order)
+            {
+                barrier = barrier.min(zone);
+                zone_count += 1;
+            }
+            if order >= barrier {
+                if !self.out_of_order.contains(&id) {
+                    break;
+                }
+                continue;
+            }
+            let Some(Body::Entity(e)) = s.fact_at(order).body else {
+                continue;
+            };
+            if e.kind() != before.kind() || e.action() != v1::EntityAction::Upsert {
+                barrier = order;
+                continue;
+            }
+            let Some(owner) = e.owner_instance_id else {
+                continue;
+            };
+            barrier = order;
+            if owner == 0 || owner == id {
+                continue;
+            }
+            let Some(players) = self.actors.get(&owner) else {
+                continue;
+            };
+            let from = players.partition_point(|&(p, _)| span.contains(p));
+            let to = players.partition_point(|&(p, _)| p < (ts, order));
+            for &((_, loc), clock) in future[..=i]
+                .iter()
+                .chain(&zones[..zone_count])
+                .chain(&players[from..to])
+            {
+                facts.push((loc, clock));
+            }
+        }
+    }
+}
+
 /// Partition once per snapshot, not once per encounter. Keep only locators.
 /// A zone, entity or private roster update can supply earlier context for
 /// several encounters, so share the context index until publication.
@@ -108,7 +234,8 @@ pub(super) fn archives(
     s: &Session,
     spans: Vec<Settlement>,
 ) -> impl Iterator<Item = (Settlement, Archive)> {
-    let mut groups = vec![Vec::new(); spans.len()];
+    let mut groups = vec![(Vec::new(), BTreeMap::<u64, (i64, u64)>::new()); spans.len()];
+    let mut evidence = Lifecycles::default();
     let mut context = Vec::new();
     if !spans.is_empty() {
         let owners: BTreeMap<_, _> = spans
@@ -119,13 +246,31 @@ pub(super) fn archives(
         for (order, clock, f) in s.timed_facts() {
             let point = (f.ts_ns, order);
             let owner = match f.body {
-                Some(Body::Hit(h)) => owners.get(&h.hit_id).copied(),
+                Some(Body::Hit(h)) => {
+                    let i = owners.get(&h.hit_id).copied();
+                    if let (Some(i), Some(id)) = (i, h.attacker_instance_id) {
+                        let last = groups[i].1.entry(id).or_insert(point);
+                        *last = (*last).max(point);
+                    }
+                    i
+                }
                 body => {
-                    if matches!(
-                        body,
-                        Some(Body::Entity(_) | Body::PartyRoster(_) | Body::Zone(_))
-                    ) {
-                        context.push((point, clock));
+                    let row = (point, clock);
+                    match body {
+                        Some(Body::Entity(e)) => {
+                            let events = evidence.actors.entry(e.instance_id).or_default();
+                            if events.last().is_some_and(|&(last, _)| last > point) {
+                                evidence.out_of_order.insert(e.instance_id);
+                            }
+                            events.push(row);
+                            context.push(row);
+                        }
+                        Some(Body::Zone(_)) => {
+                            evidence.zones.push(row);
+                            context.push(row);
+                        }
+                        Some(Body::PartyRoster(_)) => context.push(row),
+                        _ => {}
                     }
                     spans
                         .partition_point(|span| span.first <= point)
@@ -134,13 +279,18 @@ pub(super) fn archives(
                 }
             };
             if let Some(i) = owner {
-                groups[i].push((order, clock));
+                groups[i].0.push((order, clock));
             }
         }
         context.sort_unstable();
+        evidence.zones.sort_unstable();
+        for id in &evidence.out_of_order {
+            evidence.actors.get_mut(id).unwrap().sort_unstable();
+        }
     }
     let mut lead = LeadIn::default();
-    spans.into_iter().zip(groups).map(move |(span, mut facts)| {
+    spans.into_iter().zip(groups).map(move |(span, group)| {
+        let (mut facts, attackers) = group;
         let from = context.partition_point(|&(p, _)| Some(p) < span.context_start);
         let to = context.partition_point(|&(p, _)| p < span.first);
         for &((_, order), clock) in &context[lead.consumed..to] {
@@ -158,7 +308,11 @@ pub(super) fn archives(
                     .map(|&((_, order), clock)| (order, clock)),
             );
         }
+        for (actor, last) in attackers {
+            evidence.append(s, &span, actor, last, &mut facts);
+        }
         facts.sort_unstable();
+        facts.dedup();
         // Only movement can regress when a late zone revokes its clock.
         // Cap earlier receipts at the corrected clock in this archive.
         // Fact progress never regresses, so this cannot precede event time
