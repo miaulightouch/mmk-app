@@ -402,8 +402,9 @@ impl Shared {
                 ) {
                     self.reset_meter_ping();
                 }
-                lock(&self.meter).observe(self.process_generation, &ev);
-                self.forward(&ev);
+                if lock(&self.meter).observe_for_forwarding(self.process_generation, &ev) {
+                    self.forward(&ev);
+                }
             }
             Some(envelope::Body::Response(resp)) => {
                 let Some(body) = resp.body else { return };

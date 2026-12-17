@@ -56,5 +56,20 @@ pub(crate) fn seed(meter: &mut Meter) {
         }
     }
     facts.push(fact(235, Body::CharacterPosition(Default::default())));
+    // The overlay test needs a distinct open encounter while reviewing a
+    // saved one. Keep the existing twelve settled fixtures unchanged.
+    if std::env::var("MMK_OVERLAY_TEST_MAIN").as_deref() == Ok("1") {
+        facts.push(fact(
+            240,
+            Body::Hit(v1::Hit {
+                hit_id: 13,
+                revision: 1,
+                attacker_instance_id: Some(7),
+                damage: Some(357),
+                countable: true,
+                ..Default::default()
+            }),
+        ));
+    }
     observe(Event::Facts(v1::FactBatch { facts }));
 }

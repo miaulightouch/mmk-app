@@ -6,11 +6,12 @@ import { strings } from './i18n'
 import HistoryMenu from './HistoryMenu.vue'
 import Playback from './Playback.vue'
 
-defineProps<{ analysis?: boolean }>()
+defineProps<{ analysis?: boolean, settings?: boolean }>()
 const combat = useCombatStore()
 const open = ref(false)
 const text = computed(() => strings[combat.locale])
 const links = [
+  ['settings', '/settings', 'M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6M9 15v6'],
   ['live', '/', 'M2 12h5l3-9 4 18 3-9h5'],
   ['analysis', '/analysis', 'M4 20V9h3v11zM11 20V4h3v16zM18 20v-7h3v7z'],
   ['diagnostics', '/diagnostics', 'M2 4h20v16H2zM6 9l3 3-3 3m6 0h5'],
@@ -33,14 +34,14 @@ const links = [
       </svg>
       <RouterLink to="/character" class="text-yellow-300">角色概況</RouterLink>
       <RouterLink to="/content" class="text-yellow-300">資料查詢</RouterLink>
-      <HistoryMenu @open="open = false" />
+      <HistoryMenu v-if="!settings" @open="open = false" />
       <slot name="header" />
     </header>
     <button v-if="open" class="veil" :aria-label="text.sidebar" @click="open = false"/>
     <nav id="sidebar" class="bg-stone-900">
       <RouterLink v-for="[label, to, path] in links"
                  :key="label" :to="to" :title="text[label]" :aria-label="text[label]"
-                 :class="{ active: label === (analysis ? 'analysis' : 'live') }" @click="open = false">
+                 exact-active-class="active" @click="open = false">
         <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
              stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path :d="path"/></svg>
         <span v-if="open">{{ text[label] }}</span>
@@ -48,7 +49,7 @@ const links = [
     </nav>
     <main>
       <div class="scroll" tabindex="0"><slot/></div>
-      <Playback />
+      <Playback v-if="!settings" />
     </main>
   </div>
 </template>

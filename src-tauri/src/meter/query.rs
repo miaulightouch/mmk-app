@@ -163,6 +163,8 @@ pub enum Completeness {
 
 #[derive(Serialize)]
 pub struct SourceSummary {
+    #[serde(rename = "protocolVersionState")]
+    pub protocol_version_state: super::ProtocolVersionState,
     #[serde(rename = "accountConfirmed")]
     pub account_confirmed: bool,
     #[serde(rename = "observedThroughNs")]
@@ -178,6 +180,7 @@ pub struct SourceSummary {
 impl From<&Session> for SourceSummary {
     fn from(s: &Session) -> Self {
         Self {
+            protocol_version_state: s.protocol_version_state,
             account_confirmed: s.scope().is_some(),
             observed_through_ns: s.observed_through().map(|time| time.to_string()),
             target: ReadTarget::Session(s.key),
@@ -1285,6 +1288,86 @@ impl CombatReader {
                 next
             }),
         })
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Damage {
+    #[serde(flatten)]
+    source: SourceSummary,
+    duration: Option<String>,
+    estimated: bool,
+    total: String,
+    rows: Vec<DamageRow>,
+    count: usize,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DamageRow {
+    instance_id: String,
+    damage: Option<String>,
+}
+
+impl CombatReader {
+    pub fn live_matches(&self, snapshot: &Damage) -> Result<bool, ReadError> {
+        Ok(self.current()?.is_some_and(|now| {
+            !now.ended
+                && now.target == snapshot.source.target
+                && now.version == snapshot.source.version
+        }))
+    }
+
+    /// Never accept a target or range from the renderer. The two small reads
+    /// share the live index, and neither decoding nor serialization holds ingest.
+    pub fn live_damage(&self) -> Result<Option<Damage>, ReadError> {
+        let Some(live) = self.current()?.filter(|s| !s.ended) else {
+            return Ok(None);
+        };
+        let mut request = Query {
+            target: live.target,
+            version: Some(live.version),
+            range: None,
+            through_playhead: false,
+            playback: Playback::default(),
+            encounter: None,
+            limit: Some(1),
+            cursor: None,
+            newest_first: true,
+        };
+        let Some(selector) = self.query(request.clone())?.latest_encounter else {
+            return Ok(None);
+        };
+        request.encounter = Some(selector);
+        let page = self.query(request)?;
+        let (Some(analysis), Some(stats)) = (page.analysis, page.stats) else {
+            return Ok(None);
+        };
+        let Some(total) = stats.total.damage else {
+            return Ok(None);
+        };
+        if analysis.end.is_some() {
+            return Ok(None);
+        }
+        let ranking = stats.players;
+        let count = ranking.len();
+        let snapshot = Damage {
+            source: page.source,
+            duration: analysis.duration_ns,
+            estimated: stats.total.estimated_damage.is_some(),
+            total: total.to_string(),
+            count,
+            rows: ranking
+                .into_iter()
+                .take(5)
+                .map(|row| DamageRow {
+                    instance_id: row.instance_id.to_string(),
+                    damage: row.metrics.damage.map(|n| n.to_string()),
+                })
+                .collect(),
+        };
+        Ok(self.live_matches(&snapshot)?.then_some(snapshot))
     }
 }
 

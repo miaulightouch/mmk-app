@@ -1,4 +1,4 @@
-use crate::meter::field_recording::{FieldRecording, SettingError};
+use crate::meter::field_recording::{FieldRecording, SettingError, SettingsRead, SettingsValues};
 use crate::meter::query::{
     CombatReader, HitDetail, Page, Query, ReadError, ReadTarget, SourceSummary,
 };
@@ -8,6 +8,35 @@ use crate::{
 };
 use std::sync::Arc;
 use tauri::{Manager, State};
+
+#[tauri::command]
+pub async fn settings_read(
+    settings: State<'_, Arc<FieldRecording>>,
+) -> Result<SettingsRead, SettingError> {
+    let settings = Arc::clone(&settings);
+    tauri::async_runtime::spawn_blocking(move || settings.read_settings())
+        .await
+        .map_err(|_| SettingError::Unavailable)
+}
+
+#[tauri::command]
+pub async fn settings_apply(
+    life: State<'_, crate::desktop::Lifecycle>,
+    settings: State<'_, Arc<FieldRecording>>,
+    values: serde_json::Value,
+    baseline: serde_json::Value,
+) -> Result<SettingsRead, SettingError> {
+    // Keep details of invalid input out of IPC errors.
+    let values = SettingsValues::try_from(values)?;
+    let settings = Arc::clone(&settings);
+    let write = life.begin().ok_or(SettingError::Unavailable)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _write = write;
+        settings.apply_settings(values, baseline)
+    })
+    .await
+    .map_err(|_| SettingError::Unavailable)?
+}
 
 #[tauri::command]
 pub async fn combat_get_automatic_history(

@@ -48,6 +48,9 @@ importers:
       '@unocss/preset-attributify':
         specifier: ^66.14.0
         version: 66.14.0
+      '@unocss/preset-rem-to-px':
+        specifier: ^66.14.0
+        version: 66.14.0
       '@vitejs/plugin-vue':
         specifier: ^6.1.1
         version: 6.1.1(vite@8.4.3(@types/node@26.6.12)(jiti@2.7.0))(vue@3.5.47(typescript@6.0.3))
@@ -989,6 +992,9 @@ packages:
 
   '@unocss/preset-mini@66.14.0':
     resolution: {integrity: sha512-dT8lgApJq7bdpwomDAEN9jyGHR8CtVM70yjdPTiEbHn6NuUCOU2vmnAHjBY+V7jKy/CgNq8vPMyWQXICgRzzFQ==}
+
+  '@unocss/preset-rem-to-px@66.14.0':
+    resolution: {integrity: sha512-6JGvMQbZXH0xTQ5FzB9Wl3s5vUoaEFNJ6NlvFfYdwvkD9gpqcPlAdFdyJdYZc+3+tg7FW4JwwDeAPDZJeCCX6Q==}
 
   '@unocss/preset-tagify@66.14.0':
     resolution: {integrity: sha512-mEflFPjsd+xxS4dokdNUaaz8SwxMSiv4cOVm7gFPnSua+keywGcfSbBHZjHthGvmYOznQBymEBYh8mqYK4gAbg==}
@@ -3334,6 +3340,10 @@ snapshots:
       '@unocss/core': 66.14.0
       '@unocss/extractor-arbitrary-variants': 66.14.0
       '@unocss/rule-utils': 66.14.0
+
+  '@unocss/preset-rem-to-px@66.14.0':
+    dependencies:
+      '@unocss/core': 66.14.0
 
   '@unocss/preset-tagify@66.14.0':
     dependencies:

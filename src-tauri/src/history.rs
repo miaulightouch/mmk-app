@@ -113,6 +113,8 @@ pub struct Entry {
     pub through_ns: i64,
     pub damage: u128,
     pub complete: bool,
+    #[serde(default)]
+    pub protocol_version_state: crate::meter::ProtocolVersionState,
     pub version: u64,
     pub(crate) source: SourceKey,
     pub(crate) eof: bool,
@@ -129,6 +131,7 @@ pub(crate) struct Summary {
     damage: String,
     dps: Option<f64>,
     complete: bool,
+    protocol_version_state: crate::meter::ProtocolVersionState,
     version: String,
 }
 
@@ -146,6 +149,7 @@ impl From<Entry> for Summary {
                 Some(entry.end_ns.abs_diff(entry.first_ns)),
             ),
             complete: entry.complete,
+            protocol_version_state: entry.protocol_version_state,
             version: entry.version.to_string(),
         }
     }
@@ -438,11 +442,7 @@ impl Settlement {
     fn contains(&self, point: (i64, u64)) -> bool {
         match self.end {
             EncounterEnd::Idle { ts_ns } => point.0 < ts_ns,
-            EncounterEnd::Boss {
-                ts_ns,
-                ingest_order,
-            }
-            | EncounterEnd::Zone {
+            EncounterEnd::Boss { ts_ns, ingest_order } | EncounterEnd::Zone {
                 ts_ns,
                 ingest_order,
             } => point <= (ts_ns, ingest_order),
@@ -764,6 +764,61 @@ mod tests {
     }
 
     #[test]
+    fn decode_version_survives_reopen_and_replay_with_reused_source_key() -> Result<(), HistoryError>
+    {
+        let dir = tempdir()?;
+        let session = |state: v1::VersionState| {
+            let mut m = Meter::default();
+            start(&mut m, 1, Tw, false);
+            event(
+                &mut m,
+                Event::Version(v1::VersionStatus {
+                    source_generation: 1,
+                    state: state.into(),
+                    ..Default::default()
+                }),
+            );
+            append(&mut m, vec![actor(), hit(0, 11, 1, 100), movement(15)]);
+            m
+        };
+        let old = session(v1::VersionState::Compatible);
+        let id = History::open(dir.path()).save(current(&old))?.unwrap();
+        let live = session(v1::VersionState::Verified);
+        let db = History::open(dir.path());
+        let reader = CombatReader::with_history(Arc::new(Mutex::new(live)), db.clone());
+        let auth = reader.scope().unwrap();
+        let list = db.entries(&reader, &auth)?;
+        let mut json = serde_json::to_value(db.list(&auth.1)?.remove(0)).unwrap();
+        json.as_object_mut()
+            .unwrap()
+            .remove("protocol_version_state")
+            .unwrap();
+        let missing = serde_json::from_value::<Entry>(json).unwrap();
+        assert_eq!(
+            missing.protocol_version_state,
+            crate::meter::ProtocolVersionState::Unknown
+        );
+        let state = |row: serde_json::Value| row["protocolVersionState"].clone();
+        assert_eq!(state(serde_json::to_value(&list[0]).unwrap()), "compatible");
+        assert_eq!(
+            state(serde_json::to_value(reader.current().unwrap().unwrap()).unwrap()),
+            "verified"
+        );
+        let mut q = query(ReadTarget::Saved(id));
+        let replay = reader.query(q.clone()).unwrap();
+        assert_eq!(
+            state(serde_json::to_value(replay.source).unwrap()),
+            "compatible"
+        );
+        q.playback.through_order = Some(replay.rows[0].ingest_order);
+        assert_eq!(
+            state(serde_json::to_value(reader.query(q).unwrap().source).unwrap()),
+            "compatible"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn reopen_and_replay() -> Result<(), HistoryError> {
         let dir = tempdir()?;
         let m = fixture(Some(ACCOUNT), Tw);
@@ -823,6 +878,85 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(debug_assertions)]
+    #[test]
+    fn settings_modes_are_isolated() -> std::io::Result<()> {
+        use crate::meter::field_recording::SettingError;
+        use crate::sidecar::commands::LaunchMode::*;
+        let root = tempdir()?;
+        let config = root.path().join("config");
+        let local = root.path().join("data");
+        let storage = |mode, id, fixture| {
+            crate::storage(
+                mode,
+                Some(config.clone()),
+                Some(local.clone()),
+                root.path(),
+                id,
+                fixture,
+            )
+        };
+        let live = storage(Live, None, false)?;
+        live.settings.set_automatic(false).unwrap();
+        let history = live.history.unwrap();
+        assert_eq!(history.directory, local.join("history"));
+        assert!(Arc::ptr_eq(&live.settings, &history.settings));
+        assert!(config.join("settings.json").is_file());
+        let id = "0123456789abcdef0123456789abcdef";
+        let recording = storage(Recording, Some(id), false)?;
+        let folder = root.path().join(format!("mmk-history-{id}"));
+        assert_eq!(recording.history.unwrap().directory, folder);
+        recording.settings.set(true).unwrap();
+        let fixture = storage(Recording, Some(id), true)?;
+        let db = fixture.history.unwrap();
+        assert!(fixture.fixture);
+        assert_eq!(db.directory, folder.join("fixture"));
+        assert!(db.directory.is_dir());
+        assert!(Arc::ptr_eq(&fixture.settings, &db.settings));
+        assert_eq!(db.settings.enabled(), Ok(true));
+        assert_eq!(db.settings.automatic(), Ok(true));
+        assert!(storage(Recording, Some(id), true).is_err());
+        for id in [
+            None,
+            Some("../bad"),
+            Some("x123456789abcdef0123456789abcdef"),
+        ] {
+            let isolated = storage(Recording, id, false)?;
+            let db = isolated.history.unwrap();
+            assert!(Arc::ptr_eq(&isolated.settings, &db.settings));
+            assert_eq!(db.settings.automatic(), Ok(true));
+            assert_eq!(db.settings.enabled(), Ok(false));
+            isolated.settings.set(true).unwrap();
+            assert!(db.directory.join("settings.json").is_file());
+            drop(isolated.temporary);
+            assert!(!db.directory.exists());
+        }
+        for mode in [Stress, Unknown] {
+            let disabled = storage(mode, Some(id), true)?;
+            assert!(disabled.history.is_none());
+            assert_eq!(disabled.settings.set(true), Err(SettingError::Unavailable));
+        }
+        let live = storage(Live, None, false)?;
+        assert_eq!(live.settings.automatic(), Ok(false));
+        assert_eq!(live.settings.enabled(), Ok(false));
+        Ok(())
+    }
+
+    fn apply_preferences(settings: &FieldRecording, automatic: bool, field: bool) {
+        use crate::meter::field_recording::{Locale, SettingsValues};
+        settings
+            .apply_settings(
+                SettingsValues {
+                    desktop: Default::default(),
+                    locale: Some(Locale::Japanese),
+                    automatic,
+                    field,
+                },
+                serde_json::json!(settings.read_settings()),
+            )
+            .unwrap();
+    }
+
     #[test]
     fn master_and_field_preferences() -> Result<(), HistoryError> {
         use crate::meter::encounters::{Encounter, Kind};
@@ -835,6 +969,8 @@ mod tests {
                 load().set_automatic(enabled).unwrap();
                 load().set(include_field).unwrap();
                 let settings = load();
+                let grouped = FieldRecording::load(Some(dir.path().join("grouped")));
+                apply_preferences(&grouped, enabled, include_field);
                 for kind in [None, Some(Kind::Boss), Some(Kind::Field)] {
                     let confirmed_field = kind == Some(Kind::Field);
                     let e = Encounter {
@@ -845,6 +981,7 @@ mod tests {
                         kind,
                     };
                     let allowed = settings.allows_history(&e).unwrap();
+                    assert_eq!(grouped.allows_history(&e), Ok(allowed));
                     assert_eq!(allowed, enabled && (!confirmed_field || include_field));
                 }
             }
@@ -867,9 +1004,9 @@ mod tests {
         // must neither wait on the writer nor inherit a later preference.
         let busy = db.writer.lock().unwrap();
         append(&mut m, vec![hit(0, 1, 1, 10), movement(15)]);
-        db.settings.set_automatic(false).unwrap();
+        apply_preferences(&db.settings, false, true);
         append(&mut m, vec![hit(20, 2, 1, 20), movement(35)]);
-        db.settings.set_automatic(true).unwrap();
+        apply_preferences(&db.settings, true, false);
         append(&mut m, vec![hit(40, 3, 1, 30), movement(55)]);
         drop(busy);
         worker.flush();
@@ -1537,7 +1674,7 @@ mod tests {
                 worker.flush();
             }
             std::fs::rename(&path, dir.path().join("blocker"))?;
-            db.settings.set_automatic(automatic).unwrap();
+            apply_preferences(&db.settings, automatic, false);
             append(&mut m, vec![movement(17)]);
             worker.flush();
             assert_eq!(current(&m).version, version);

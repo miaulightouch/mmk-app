@@ -182,6 +182,7 @@ function pongAge(ageMs: number | null) {
         <p v-if="core.devicesError" class="text-red-600">{{ core.devicesError }}</p>
         <ul v-else-if="core.devices">
           <li v-for="(d, i) in core.devices" :key="i">
+            <button type="button" @click="core.startLive(false, d.name)">使用此網卡</button>
             {{ d.name }}：{{ d.description }}{{ d.loopback ? '（loopback）' : '' }}
           </li>
           <li v-if="core.devices.length === 0">（沒有裝置）</li>

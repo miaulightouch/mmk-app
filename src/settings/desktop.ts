@@ -1,0 +1,45 @@
+import type { Locale } from '../combat/i18n'
+import type { Desktop } from './client'
+
+export const desktopText = {
+  'zh-TW': {
+    desktop: '桌面', tray: '關閉主視窗時縮到系統匣', overlay: '即時傷害覆蓋層', corner: '顯示位置',
+    topLeft: '左上', topRight: '右上', bottomLeft: '左下', bottomRight: '右下',
+    local: '本機通知', inApp: '應用程式內', windows: 'Windows', onOverlay: '覆蓋層',
+    quiet: '勿擾時段', start: '開始', end: '結束', different: '請選擇不同的起訖時間。',
+    test: '試送通知', notice: '測試通知', suppressed: '勿擾中，未傳送', submitted: '已提交',
+    failed: '失敗', unavailable: '無法使用', off: '關', ready: '運作中', waiting: '等待遊戲視窗', paused: '暫時隱藏',
+    actual: '目前狀態', accepted: 'Windows 接受請求後，仍可能依系統設定隱藏通知。', review: '請核對上方桌面和通知設定',
+  },
+  ja: {
+    desktop: 'デスクトップ', tray: '閉じるときにシステムトレイに格納', overlay: 'リアルタイムダメージ表示', corner: '表示位置',
+    topLeft: '左上', topRight: '右上', bottomLeft: '左下', bottomRight: '右下',
+    local: 'ローカル通知', inApp: 'アプリ内', windows: 'Windows', onOverlay: 'オーバーレイ',
+    quiet: '通知しない時間帯', start: '開始', end: '終了', different: '開始と終了には異なる時刻を指定してください。',
+    test: 'テスト送信', notice: 'テスト通知', suppressed: '通知停止中のため未送信', submitted: '送信済み',
+    failed: '失敗', unavailable: '利用不可', off: 'オフ', ready: '動作中', waiting: 'ゲーム画面待ち', paused: '一時非表示',
+    actual: '現在の状態', accepted: 'Windows が受け付けても、システム設定によって通知が表示されない場合があります。', review: '上記のデスクトップと通知の設定を確認',
+  },
+  en: {
+    desktop: 'Desktop', tray: 'Minimize to tray on close', overlay: 'Live damage overlay', corner: 'Position',
+    topLeft: 'Top left', topRight: 'Top right', bottomLeft: 'Bottom left', bottomRight: 'Bottom right',
+    local: 'Local notifications', inApp: 'In app', windows: 'Windows', onOverlay: 'Overlay',
+    quiet: 'Do not disturb', start: 'Start', end: 'End', different: 'Choose different start and end times.',
+    test: 'Send test', notice: 'Test notification', suppressed: 'Do not disturb, skipped', submitted: 'Submitted',
+    failed: 'Failed', unavailable: 'Unavailable', off: 'Off', ready: 'Active', waiting: 'Waiting for game window', paused: 'Temporarily hidden',
+    actual: 'Current status', accepted: 'Windows may hide accepted notifications depending on system settings.', review: 'Review the desktop and notification settings above',
+  },
+} satisfies Record<Locale, Record<string, string>>
+
+export function time(minutes: number) {
+  return minutes < 0 ? '' : [Math.floor(minutes / 60), minutes % 60].map(n => String(n).padStart(2, '0')).join(':')
+}
+
+export function rebaseDesktop(previous: Desktop, edits: Desktop, next: Desktop) {
+  const merged = { ...next }
+  function merge<K extends keyof Desktop>(key: K) {
+    if (previous[key] !== edits[key]) merged[key] = edits[key]
+  }
+  for (const key of Object.keys(previous) as (keyof Desktop)[]) merge(key)
+  return merged
+}

@@ -8,6 +8,7 @@ import UnoCSS from 'unocss/vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [vue(), vueDevTools(), UnoCSS()],
+  build: { rolldownOptions: { input: ['index.html', 'overlay.html'] } },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

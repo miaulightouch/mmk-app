@@ -1,25 +1,94 @@
 mod combat;
+mod desktop;
 pub mod history;
 pub mod meter;
 pub mod sidecar;
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use tauri::{Manager, RunEvent};
 
-use sidecar::commands::{self, StressDir, Subscriber, SupervisorSlot};
+use meter::field_recording::FieldRecording;
+use sidecar::commands::{self, LaunchMode, StressDir, Subscriber, SupervisorSlot};
 use sidecar::credit::{CREDIT_BYTES, Credit};
 use sidecar::supervisor::{self, Timeouts};
 
+struct Storage {
+    settings: Arc<FieldRecording>,
+    history: Option<history::History>,
+    #[cfg(debug_assertions)]
+    fixture: bool,
+    #[cfg(debug_assertions)]
+    temporary: Option<tempfile::TempDir>,
+}
+
+fn storage(
+    mode: LaunchMode,
+    config: Option<PathBuf>,
+    local: Option<PathBuf>,
+    #[cfg(debug_assertions)] temp: &std::path::Path,
+    #[cfg(debug_assertions)] id: Option<&str>,
+    #[cfg(debug_assertions)] fixture: bool,
+) -> std::io::Result<Storage> {
+    let directory = history::production_directory(mode, local);
+    let config = config.filter(|_| mode == LaunchMode::Live);
+    #[cfg(debug_assertions)]
+    let (config, directory, fixture, temporary) = if mode == LaunchMode::Recording {
+        let (root, temporary) =
+            match id.filter(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())) {
+                Some(id) => (temp.join(format!("mmk-history-{id}")), None),
+                None => {
+                    let dir = tempfile::tempdir_in(temp)?;
+                    (dir.path().to_owned(), Some(dir))
+                }
+            };
+        let directory = if fixture {
+            let fresh = root.join("fixture");
+            std::fs::create_dir(&fresh)?;
+            fresh
+        } else {
+            root.clone()
+        };
+        (Some(root), Some(directory), fixture, temporary)
+    } else {
+        (config, directory, false, None)
+    };
+    let settings = Arc::new(FieldRecording::load(config));
+    let history = directory.map(|dir| history::History::new(dir, settings.clone()));
+    Ok(Storage {
+        settings,
+        history,
+        #[cfg(debug_assertions)]
+        fixture,
+        #[cfg(debug_assertions)]
+        temporary,
+    })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    let stress = std::env::var_os("MMK_STRESS").map(PathBuf::from);
+    let mode = commands::launch_mode(
+        stress.is_some(),
+        std::env::var_os("MMK_RECORDING_TEST").as_deref(),
+    );
+    let Ok(Some(instance)) = desktop::enter(mode, &context.config().identifier) else {
+        return;
+    };
     let app = tauri::Builder::default()
         .plugin(
             tauri_plugin_log::Builder::default()
                 .level(log::LevelFilter::Info)
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(desktop::restrict(tauri::generate_handler![
+            desktop::overlay_snapshot,
+            desktop::desktop_test,
+            desktop::desktop_status,
+            combat::settings_read,
+            combat::settings_apply,
             combat::combat_get_automatic_history,
             combat::combat_set_automatic_history,
             combat::combat_get_field_recording,
@@ -36,17 +105,14 @@ pub fn run() {
             commands::core_ack,
             #[cfg(debug_assertions)]
             commands::recording_waits,
+            #[cfg(debug_assertions)]
+            desktop::recording_close,
             commands::core_request,
             commands::core_data_dir,
             commands::stress_config,
             commands::stress_finish,
-        ])
-        .setup(|app| {
-            let stress = std::env::var_os("MMK_STRESS").map(std::path::PathBuf::from);
-            let mode = commands::launch_mode(
-                stress.is_some(),
-                std::env::var_os("MMK_RECORDING_TEST").as_deref(),
-            );
+        ]))
+        .setup(move |app| {
             let limit = CREDIT_BYTES;
             // A small recording can be smaller than the normal credit window.
             #[cfg(debug_assertions)]
@@ -68,50 +134,32 @@ pub fn run() {
             let path = sidecar::core_path(std::env::var_os("MMK_CORE_PATH"), &exe_dir);
             let mut meter = meter::Meter::default();
             meter.observed = true;
-            let settings = Arc::new(meter::field_recording::FieldRecording::load(
+            let storage = storage(
+                mode,
                 app.path().app_config_dir().ok(),
-            ));
+                app.path().app_local_data_dir().ok(),
+                #[cfg(debug_assertions)]
+                &std::env::temp_dir(),
+                #[cfg(debug_assertions)]
+                std::env::var("MMK_HISTORY_TEST_ID").ok().as_deref(),
+                #[cfg(debug_assertions)]
+                matches!(std::env::var("MMK_HISTORY_FIXTURE").as_deref(), Ok("1")),
+            )?;
+            #[cfg(debug_assertions)]
+            if let Some(temporary) = storage.temporary {
+                app.manage(temporary);
+            }
+            #[cfg(debug_assertions)]
+            if storage.fixture {
+                app.manage(history::fixture::Fixture);
+            }
+            let settings = storage.settings;
             if settings.enabled().is_err() || settings.automatic().is_err() {
                 log::warn!("Could not load history preferences");
             }
-            app.manage(settings.clone());
-            let directory =
-                history::production_directory(mode, app.path().app_local_data_dir().ok());
-            #[cfg(debug_assertions)]
-            let directory = directory.or_else(|| {
-                if mode != commands::LaunchMode::Recording {
-                    return None;
-                }
-                let id = std::env::var("MMK_HISTORY_TEST_ID").ok()?;
-                if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
-                    return None;
-                }
-                Some(std::env::temp_dir().join(format!("mmk-history-{id}")))
-            });
-            #[cfg(debug_assertions)]
-            let directory = if mode == commands::LaunchMode::Recording
-                && std::env::var("MMK_HISTORY_FIXTURE").as_deref() == Ok("1")
-                && let Some(root) = &directory
-            {
-                // Require an unused child of the per-test temporary directory.
-                // Never attach the fixture to the production database or settings.
-                let fresh = root.join("fixture");
-                std::fs::create_dir(&fresh)?;
-                app.manage(history::fixture::Fixture);
-                Some(fresh)
-            } else {
-                directory
-            };
-            let history = directory.map(|dir| {
-                #[cfg(debug_assertions)]
-                let settings = if mode == commands::LaunchMode::Recording {
-                    Arc::new(meter::field_recording::FieldRecording::load(Some(
-                        dir.clone(),
-                    )))
-                } else {
-                    settings
-                };
-                let db = history::History::new(dir, settings);
+            app.manage(settings);
+            let history = storage.history;
+            if let Some(db) = &history {
                 app.manage(db.clone());
                 match db.attach(&mut meter) {
                     Ok(worker) => {
@@ -119,8 +167,7 @@ pub fn run() {
                     }
                     Err(e) => log::warn!("Could not start history worker ({e:?})"),
                 }
-                db
-            });
+            }
             let meter = Arc::new(Mutex::new(meter));
             #[cfg(debug_assertions)]
             if app.try_state::<history::fixture::Fixture>().is_some() {
@@ -146,12 +193,24 @@ pub fn run() {
             app.manage(StressDir(stress));
             app.manage(credit);
             app.manage(subscriber);
+            desktop::start(app.handle().clone(), instance, mode == LaunchMode::Live)?;
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application");
 
     app.run(|handle, event| {
+        if let RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::CloseRequested { api, .. },
+            ..
+        } = &event
+            && label == "main"
+            && handle.try_state::<desktop::Lifecycle>().is_some()
+        {
+            api.prevent_close();
+            desktop::close(handle);
+        }
         if let RunEvent::Exit = event {
             // Shutdown, wait for the core to exit (bounded), then kill it.
             // `try_state`: the hook may run when setup never finished.

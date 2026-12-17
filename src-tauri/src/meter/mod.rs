@@ -119,10 +119,26 @@ impl ReplayFacts {
     }
 }
 
+/// Verification of the version used to decode this source, independent of
+/// capture completeness and of the recording's original client.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum ProtocolVersionState {
+    #[default]
+    Unknown,
+    Verified,
+    Compatible,
+    ProtocolDisabled,
+}
+
 #[derive(Clone)]
 pub struct Session {
     pub key: SourceKey,
     pub region: i32,
+    pub protocol_version_state: ProtocolVersionState,
+    awaiting_version: bool,
     pub version: u64,
     pub ended: bool,
     pub incomplete: bool,
@@ -158,6 +174,8 @@ impl Session {
         Self {
             key: entry.source,
             region,
+            protocol_version_state: entry.protocol_version_state,
+            awaiting_version: false,
             version: entry.version,
             ended,
             incomplete: false,
@@ -459,6 +477,8 @@ impl Meter {
         self.sessions.push_back(Session {
             key,
             region: self.region,
+            protocol_version_state: ProtocolVersionState::Unknown,
+            awaiting_version: self.formal,
             version: 1,
             ended: false,
             incomplete: false,
@@ -480,14 +500,36 @@ impl Meter {
     }
 
     pub fn observe(&mut self, process: u64, ev: &v1::Event) {
+        self.observe_for_forwarding(process, ev);
+    }
+
+    /// Return false for stale version reports so diagnostics cannot forward them.
+    pub(crate) fn observe_for_forwarding(&mut self, process: u64, ev: &v1::Event) -> bool {
         if process <= self.closed_through {
-            return;
+            return false;
         }
         match &ev.body {
             Some(event::Body::SourceStarted(start)) => self.start(SourceKey {
                 process,
                 source: start.source_generation,
             }),
+            Some(event::Body::Version(status)) => {
+                let key = SourceKey {
+                    process,
+                    source: status.source_generation,
+                };
+                let Some(s) = self.active(key).filter(|s| s.awaiting_version) else {
+                    return false;
+                };
+                s.protocol_version_state = match status.state() {
+                    v1::VersionState::Verified => ProtocolVersionState::Verified,
+                    v1::VersionState::Compatible => ProtocolVersionState::Compatible,
+                    v1::VersionState::ProtocolDisabled => ProtocolVersionState::ProtocolDisabled,
+                    v1::VersionState::Unspecified => return false,
+                };
+                s.awaiting_version = false;
+                s.version += 1;
+            }
             Some(event::Body::CaptureEnded(end)) => {
                 let key = SourceKey {
                     process,
@@ -508,16 +550,17 @@ impl Meter {
             }
             Some(event::Body::Facts(batch)) => {
                 let Some(key) = self.current.filter(|k| k.process == process) else {
-                    return;
+                    return true;
                 };
                 let self_observed = self.observed;
                 let budget = self.budget;
-                let Some(s) = self.active(key) else { return };
+                let Some(s) = self.active(key) else { return true };
                 let mut changed = false;
                 for fact in &batch.facts {
                     if fact.source_generation != key.source {
                         continue;
                     }
+                    s.awaiting_version = false;
                     let projected;
                     let fact = if self_observed {
                         projected = s.observations.project(fact);
@@ -561,6 +604,7 @@ impl Meter {
         if matches!(ev.body, Some(event::Body::Facts(_))) {
             self.notify();
         }
+        true
     }
 
     fn notify(&self) {
@@ -706,6 +750,72 @@ mod tests {
         assert!(s.incomplete);
         assert!(s.facts().all(|f| f.account_id.as_deref() == Some("other")));
         assert!(s.scope().is_none());
+    }
+
+    #[test]
+    fn decode_version_only_applies_to_its_open_formal_source_before_facts() {
+        use v1::VersionState::*;
+        let mut m = Meter::default();
+        let config = v1::Configure {
+            source: Some(v1::configure::Source::Live(Default::default())),
+            ..Default::default()
+        };
+        let report = |source_generation, state: v1::VersionState| {
+            event(Body::Version(v1::VersionStatus {
+                source_generation,
+                state: state.into(),
+                ..Default::default()
+            }))
+        };
+        let summary = |m: &Meter| {
+            let session = m.session(m.current().unwrap()).unwrap();
+            let row = serde_json::to_value(query::SourceSummary::from(session)).unwrap();
+            (
+                row["protocolVersionState"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+                session.version,
+            )
+        };
+        m.configured(1, &config);
+        m.observe(1, &start(1));
+        m.observe(1, &report(1, Verified));
+        assert_eq!(summary(&m), ("verified".into(), 2));
+        m.observe(1, &start(2));
+        for old in [0, 1, 3] {
+            m.observe(1, &report(old, Verified));
+        }
+        m.observe(1, &report(2, Unspecified));
+        m.observe(1, &facts(&[1], 42));
+        assert_eq!(summary(&m), ("unknown".into(), 1));
+        m.observe(1, &report(2, Compatible));
+        m.observe(1, &report(2, Verified));
+        assert_eq!(summary(&m), ("compatible".into(), 2));
+        m.observe(1, &start(3));
+        m.observe(1, &end(3));
+        m.observe(1, &report(3, Verified));
+        assert_eq!(summary(&m).0, "unknown");
+        m.observe(1, &start(4));
+        m.observe(1, &facts(&[4], 44));
+        m.observe(1, &report(4, Verified));
+        assert_eq!(summary(&m).0, "unknown");
+        m.process_ended(1);
+        m.configured(2, &config);
+        m.observe(2, &start(1));
+        m.observe(1, &report(1, Verified));
+        m.observe(2, &report(1, ProtocolDisabled));
+        assert_eq!(summary(&m), ("protocolDisabled".into(), 2));
+        m.configured(
+            2,
+            &v1::Configure {
+                source: Some(v1::configure::Source::Synthetic(Default::default())),
+                ..Default::default()
+            },
+        );
+        m.observe(2, &start(2));
+        m.observe(2, &report(2, Verified));
+        assert_eq!(summary(&m).0, "unknown");
     }
 
     #[test]

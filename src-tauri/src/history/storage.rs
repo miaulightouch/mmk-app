@@ -173,6 +173,7 @@ pub(super) fn archives(
         let mut digest = DefaultHasher::new();
         (
             s.complete(),
+            s.protocol_version_state,
             span.first,
             span.stop(),
             matches!(span.end, EncounterEnd::RecordingEof { .. }),
@@ -246,6 +247,7 @@ impl History {
             through_ns: archive.through,
             damage: span.damage,
             complete: s.complete(),
+            protocol_version_state: s.protocol_version_state,
             source: s.key,
             version: s.version,
             eof: matches!(span.end, EncounterEnd::RecordingEof { .. }),

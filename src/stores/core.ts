@@ -368,8 +368,8 @@ export const useCoreStore = defineStore('core', () => {
     await send({ case: 'configure', value }, initialLive)
   }
 
-  function startLive(initial = false) {
-    return configure({ case: 'live', value: { device: '' } }, initial)
+  function startLive(initial = false, device = '') {
+    return configure({ case: 'live', value: { device } }, initial)
   }
 
   function startRecording(path: string, pace: PaceName, root = '') {

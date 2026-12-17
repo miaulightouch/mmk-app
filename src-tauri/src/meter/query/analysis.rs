@@ -168,8 +168,8 @@ pub struct Analysis {
     #[serde(with = "decimal")]
     start_ns: i64,
     end_ns: Option<String>,
-    duration_ns: Option<String>,
-    end: Option<EncounterEnd>,
+    pub(super) duration_ns: Option<String>,
+    pub(super) end: Option<EncounterEnd>,
     local_instance_id: Option<String>,
     points: Vec<EncounterPoint>,
 }

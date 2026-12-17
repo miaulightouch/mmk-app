@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { combatClient, targetKey, type Entry, type Cursor, type EncounterSummary, type EncounterData, type HitDetail, type Page, type ReadTarget, type SourceSummary, type TimeRange } from '../combat/client'
 import { createAliases } from '../combat/trends'
-import type { Locale } from '../combat/i18n'
+import { useSettingsStore } from './settings'
 import { useCoreStore } from './core'
 
 const pageSize = 256
@@ -18,8 +18,9 @@ function sameSource(a: ReadTarget | undefined, b: ReadTarget | undefined) {
 
 export const useCombatStore = defineStore('combat', () => {
   const core = useCoreStore()
-  const language = navigator.language.split('-')[0]
-  const locale = ref<Locale>(language === 'ja' || language === 'en' ? language : 'zh-TW')
+  const settings = useSettingsStore()
+  const locale = ref(settings.locale)
+  watch(() => settings.locale, next => { locale.value = next }, { flush: 'sync' })
   const live = shallowRef<SourceSummary | null>(null)
   const saved = shallowRef<Entry | null>(null)
   const source = shallowRef<SourceSummary | null>(null)
