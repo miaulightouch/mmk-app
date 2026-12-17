@@ -402,3 +402,38 @@ it('lets users opt into the minimap only when the overlay is enabled', async () 
   await flushPromises()
   expect(useSettingsStore().committed?.values.desktop.minimap).toBe(true)
 })
+
+it('switches language in a recording without reloading data or applying settings', async () => {
+  vi.mocked(settingsClient.read).mockRejectedValueOnce('unavailable')
+  const { view, router, language } = await open('/')
+  const core = useCoreStore()
+  expect(view.find('#language').exists()).toBe(false)
+  core.mode = 'recording'
+  await flushPromises()
+  const page = useCombatStore().page
+  expect(page).toBeTruthy()
+  vi.mocked(combatClient.query).mockClear()
+  const path = view.get<HTMLInputElement>('form.sourcebar input')
+  await path.setValue('demo.pcap')
+  for (const [locale, play] of [['ja', '再生'], ['en', 'Play'], ['zh-TW', '播放']] as const) {
+    await language().setValue(locale)
+    expect(document.documentElement.lang).toBe(locale)
+    expect(view.get('form.sourcebar button').text()).toBe(play)
+    expect(view.get('form.sourcebar input').element).toBe(path.element)
+    expect(path.element.value).toBe('demo.pcap')
+    expect(useCombatStore().page).toBe(page)
+  }
+  expect(combatClient.query).not.toHaveBeenCalled()
+  await router.push('/settings')
+  await language().setValue('en')
+  expect(view.find('button[type=submit]').exists()).toBe(false)
+  await router.push('/')
+  expect(language().element.value).toBe('en')
+  expect(view.get('form.sourcebar button').text()).toBe('Play')
+  expect(settingsClient.apply).not.toHaveBeenCalled()
+  expect(useSettingsStore().committed).toBeNull()
+  core.mode = 'live'
+  await flushPromises()
+  expect(view.find('#language').exists()).toBe(false)
+  expect(document.documentElement.lang).toBe('zh-TW')
+})

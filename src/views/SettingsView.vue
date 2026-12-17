@@ -3,12 +3,15 @@ import Sharing from './Sharing.vue'
 import {remote} from '../remote'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
+import RecordingLanguage from '../settings/RecordingLanguage.vue'
+import { useCoreStore } from '../stores/core'
 import CombatShell from '../combat/CombatShell.vue'
 import { strings, type Locale } from '../combat/i18n'
 import { desktopText, rebaseDesktop, time } from '../settings/desktop'
 import { settingsClient, defaults, type Delivery, type DesktopStatus, type SettingsValues } from '../settings/client'
 import { sameValues, useSettingsStore } from '../stores/settings'
 
+const core = useCoreStore()
 const settings = useSettingsStore()
 const t = computed(() => strings[settings.locale])
 const draft = ref<SettingsValues>({ desktop: { ...defaults }, locale: null, automatic: true, field: false })
@@ -162,6 +165,11 @@ function decide(leave: boolean) {
 <template>
   <CombatShell settings>
     <template #header><h1>{{ t.settings }}</h1></template>
+    <section v-if="core.mode === 'recording'">
+      <h2>{{ t.interface }}</h2>
+      <RecordingLanguage />
+    </section>
+    <template v-else>
     <Sharing v-if="!remote"/><form @submit.prevent="apply">
       <div v-if="message" class="notice">
         <p role="alert">{{ message }}</p>
@@ -267,6 +275,7 @@ function decide(leave: boolean) {
         <button class="discard" @click="decide(true)">{{ t.discard }}</button>
       </div>
     </dialog>
+    </template>
   </CombatShell>
 </template>
 

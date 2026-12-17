@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 import { settingsClient, type SettingsRead, type SettingsValues } from '../settings/client'
+import { useCoreStore } from './core'
 import type { Locale } from '../combat/i18n'
 
 type SettingsError = SettingsRead['blocked'] | 'writeFailed' | 'invalid' | 'conflict'
@@ -28,7 +29,11 @@ export const useSettingsStore = defineStore('settings', () => {
   const language = navigator.language.split('-')[0]?.toLowerCase()
   const fallback: Locale = language === 'ja' || language === 'en' ? language : 'zh-TW'
   const committed = shallowRef<SettingsRead | null>(null)
-  const locale = computed(() => committed.value?.values.locale ?? fallback)
+  const core = useCoreStore()
+  const recordingLocale = ref<Locale | null>(null)
+  const locale = computed(() => core.mode === 'recording'
+    ? recordingLocale.value ?? fallback
+    : committed.value?.values.locale ?? fallback)
   const reading = ref(false)
   const writing = ref(false)
   const error = ref<SettingsError>(null)
@@ -117,5 +122,5 @@ export const useSettingsStore = defineStore('settings', () => {
     }
   }
 
-  return { committed, locale, reading, writing, error, blocked, pending, init, reload, apply }
+  return { committed, locale, recordingLocale, reading, writing, error, blocked, pending, init, reload, apply }
 })

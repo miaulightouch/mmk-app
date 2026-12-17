@@ -2,6 +2,7 @@
 import {remote} from '../remote'
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+import RecordingLanguage from '../settings/RecordingLanguage.vue'
 import CombatShell from '../combat/CombatShell.vue'
 import AnalysisView from './AnalysisView.vue'
 import CombatPanels from '../combat/CombatPanels.vue'
@@ -91,6 +92,7 @@ onMounted(() => void combat.refresh())
     <div v-if="!remote" class="sourcebar">
       <strong>{{ text.observation }}</strong>
       <select :disabled="!core.mode" v-model="core.region" :aria-label="text.server"><option>TW</option><option>JP</option></select>
+      <RecordingLanguage v-if="core.mode === 'recording'" />
       <button :disabled="!core.liveMode" @click="core.startLive()">{{ text.startLive }}</button>
       <button @click="core.stop()">{{ text.stop }}</button>
       <button @click="replay = !replay">{{ text.recordingFile }} {{ replay ? '▴' : '▾' }}</button>
@@ -217,4 +219,8 @@ h2 { font-size: 1.1em; font-weight: 700 }
 .sourcebar input,.sourcebar select,.sourcebar button{padding:4px 9px;background:#181512;color:#fff1c7;border-radius:5px;border:1px solid #62533a}
 .sourcebar input{flex:1;min-width:145px}
 .sourcebar span{font-size:12px;color:#c4b8a3}
+@media (max-width: 1100px) {
+  .sourcebar:has(#language) { gap:4px; padding:3px 5px; font-size:var(--small) }
+  .sourcebar:has(#language) :is(select, button) { padding-inline:5px }
+}
 </style>
