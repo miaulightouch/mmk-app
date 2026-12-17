@@ -95,6 +95,7 @@ it('separates storage and searches equipment, rune and gem names for the confirm
           rune: 42, runeLevel: 2, socketCount: 2, sockets: [{ position: 1, sheet: 79 }],
           dyes: [{ position: 2, rgb: 0x123456 }] },
         { location: Location.BAG, kind: NameKind.ITEM, sheet: 17, quantity: 901n },
+        { location: Location.BAG, kind: NameKind.ITEM, sheet: 17, quantity: 9007199254740993n },
         { location: Location.SHARED, kind: NameKind.SOCKETABLE, sheet: 77, quantity: 45n },
         { location: Location.PERSONAL, kind: NameKind.EQUIPMENT, sheet: 19, quantity: 1n },
       ] },
@@ -114,6 +115,8 @@ it('separates storage and searches equipment, rune and gem names for the confirm
   await places[1]!.trigger('click')
   expect(inventory.text()).toContain('15 / 40')
   expect(inventory.text()).toContain('× 901')
+  expect(inventory.findAll('li')).toHaveLength(2)
+  expect(inventory.text()).toContain('× 9,007,199,254,740,993')
   await places[2]!.trigger('click')
   expect(inventory.text()).toContain('名稱19')
   expect(inventory.text()).not.toContain('名稱77')
