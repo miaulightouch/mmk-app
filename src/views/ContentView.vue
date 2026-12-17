@@ -2,7 +2,7 @@
 import {create} from '@bufbuild/protobuf'
 import { useSettingsStore } from '../stores/settings'
 import { contentText } from './contentText'
-import {computed,ref,watch} from 'vue'
+import {computed,onBeforeUnmount,ref,watch} from 'vue'
 import CombatShell from '../combat/CombatShell.vue'
 import {useCoreStore} from '../stores/core'
 import {queryContent} from '../core/content'
@@ -27,30 +27,38 @@ const pages = [[PageKind.ABYSS_SCHEDULE,'abyss'],[PageKind.RAID_SCHEDULE,'raid']
 const kind=ref<NameKind>(NameKind.SKILL), key=ref(''), png=ref(''), rows=ref<ContentEntry[]>([]), next=ref(''), page=ref<PageKind>()
 const current=()=>[core.combatFacts.processGeneration,core.status?.state!==CaptureState.IDLE && core.combatFacts.acceptsProcess(core.combatFacts.processGeneration)?core.combatFacts.sourceGeneration:0n] as const
 let serial=0
+let refresh: ReturnType<typeof setTimeout> | undefined
 function clear(){
+  clearTimeout(refresh)
   serial++;status.value=s=>s.hint;rows.value=[];png.value='';next.value='';page.value=undefined
 }
+onBeforeUnmount(clear)
 watch([()=>current()[0],()=>current()[1],()=>core.region,kind,key],clear)
 const describe=(v:RecipeItem)=>'#'+v.key+' × '+(v.quantity ?? '—')
 const date=(s:bigint)=>new Date(Number(s)*1000).toLocaleString(settings.locale)
-async function load(p?:PageKind,cursor=''){
- clear()
+async function load(p?:PageKind,cursor='',background=false){
+ if(!background) clear()
+ let shouldRefresh = background
  const id=serial
  page.value=p
  const region=Region[core.region], sourceGeneration=current()[1]
  if(!sourceGeneration){status.value=s=>s.noSource;return}
  const item={kind:kind.value,key:key.value.trim()}
- status.value=s=>s.loading
+ if(!background) status.value=s=>s.loading
  try{
  const r=await queryContent(create(ContentQuerySchema,{region,sourceGeneration,body:p?
  {case:'page',value:{kind:p,limit:25,cursor}}:{case:'names',value:{keys:[item]}}}),current)
  if(id!==serial)return
  if (r.status !== ContentStatus.OK) {
+   if (background && r.status === ContentStatus.BUSY) return
+   shouldRefresh = r.status === ContentStatus.NOT_READY
+   rows.value=[];next.value=''
    const reason = failures[r.status] ?? 'unavailable'
    status.value = s => s[reason]
    return
  }
  if(r.body.case==='page'){
+ shouldRefresh = true
  rows.value=r.body.value.items;next.value=r.body.value.nextCursor
  status.value=s=>rows.value.length+' '+s.summary
  }else if(r.body.case==='names'){
@@ -66,6 +74,11 @@ async function load(p?:PageKind,cursor=''){
  }
  }
  }catch{if(id===serial)status.value=s=>s.retry}
+ finally {
+   if (id === serial && p !== undefined && shouldRefresh) {
+     refresh = setTimeout(() => void load(p, cursor, true), 30_000)
+   }
+ }
 }
 </script>
 <template>
@@ -78,7 +91,7 @@ async function load(p?:PageKind,cursor=''){
 <button>{{ t.lookup }}</button>
 </form>
 <div class="tabs"><button v-for="[p,label] in pages" :key="p" :aria-pressed="page===p" @click="load(p)">{{t[label]}}</button></div>
-<p role="status"><img v-if="png" :src="png" :alt="t.icon">{{ status(t) }}</p>
+<p role="status"><img v-if="png" :src="png" :alt="t.icon">{{ current()[1] ? status(t) : t.noSource }}</p>
 <article v-for="({body}, i) in rows" :key="i">
 <template v-if="body.case==='abyssSchedule'||body.case==='raidSchedule'">
 <b>#{{body.value.key}}</b> {{date(body.value.startUnixSeconds)}} – {{date(body.value.endUnixSeconds)}} · {{ t.group }} {{body.value.groupKeys.join(separator)}}
