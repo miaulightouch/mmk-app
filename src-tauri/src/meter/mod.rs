@@ -1014,6 +1014,27 @@ fn paired_replay() {
         newest_first: false,
     };
     let page = reader.query(request.clone()).unwrap();
+    let mut last = request.clone();
+    last.encounter = Some(page.latest_encounter.unwrap());
+    last.version = Some(page.source.version);
+    last.limit = Some(1);
+    let end = reader.query(last).unwrap();
+    let rows = end.stats.unwrap();
+    eprintln!(
+        "last players {} party {:?} skills {} names {} analysis {}",
+        rows.players.len(),
+        rows.ranking.as_ref().map(Vec::len),
+        rows.skills.len(),
+        rows.skills
+            .iter()
+            .filter(|s| s.skill_name.is_some())
+            .count(),
+        end.analysis.is_some()
+    );
+    assert_eq!(rows.players.len(), 1);
+    assert_eq!(rows.players[0].metrics.hits, 38);
+    assert_eq!(rows.skills.len(), 5);
+    assert!(end.analysis.is_some());
     let mut counts = std::collections::BTreeMap::new();
     let mut add = |p: &query::Page| {
         for encounter in &p.encounters {

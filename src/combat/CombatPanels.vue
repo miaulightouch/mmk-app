@@ -31,7 +31,10 @@ const chart = ref<InstanceType<typeof Timeline>>()
 const stats = computed(() => props.data.stats)
 const self = computed(() => stats.value.players.find(p => p.instanceId === props.data.localInstanceId))
 const summary = computed(() => props.personal ? self.value : stats.value)
-const party = computed(() => !props.analysis && !props.personal && stats.value.ranking !== null)
+const partyOnly = ref(false)
+const hasParty = computed(() => !props.analysis && !props.personal && !!stats.value.ranking?.length)
+const party = computed(() => hasParty.value && partyOnly.value)
+watch(hasParty, available => { if (!available) partyOnly.value = false })
 const ranking = computed(() => party.value ? stats.value.ranking! : stats.value.players)
 const actor = computed(() => props.personal ? props.data.localInstanceId : filter.value)
 const skills = computed(() => stats.value.skills.filter(s =>
@@ -105,6 +108,8 @@ const columns = computed(() => {
     <section class="card chart">
       <div class="heading">
         <h2>DPS</h2>
+        <button v-if="hasParty" data-testid="party-only" :aria-pressed="party"
+                @click="partyOnly = !partyOnly">{{ party ? t.everyone : t.party }}</button>
         <select v-if="!personal" v-model.number="count" :aria-label="t.lineCount">
           <option v-for="n in 10" :key="n" :value="n">Top {{ n }}</option>
         </select>
@@ -124,7 +129,7 @@ const columns = computed(() => {
                 @select="store.select" @latest="store.latest" />
       <span v-if="!series.length" class="empty">{{ personal && !data.localInstanceId ? t.noSelf : '—' }}</span>
     </section>
-    <DamageTable v-if="!personal" :rows="ranking" :analysis="analysis" :party="party" :total="stats.damage"
+    <DamageTable v-if="!personal" :rows="ranking" :analysis="analysis" :party="party" :total="party ? ranking.reduce((sum,r) => sum + BigInt(r.damage ?? 0), 0n).toString() : stats.damage"
                  :highlight="hover" :filter="filter" @hover="hover = $event" @filter="filter = $event"/>
     <CastTable v-if="analysis" :data="data" :filter="filter" :total="total" :skills="skills"
                @reset="filter = null" @inspect="$emit('inspect', $event)"/>

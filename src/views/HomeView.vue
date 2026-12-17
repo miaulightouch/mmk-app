@@ -6,7 +6,7 @@ import AnalysisView from './AnalysisView.vue'
 import CombatPanels from '../combat/CombatPanels.vue'
 import Timeline from '../combat/Timeline.vue'
 import { clock, formatSummary, strings } from '../combat/i18n'
-import { DiagnosticKind, VersionState } from '../proto/gen/mmk_pb'
+import { CaptureState, DiagnosticKind, VersionState } from '../proto/gen/mmk_pb'
 import { useCombatStore } from '../stores/combat'
 import { useCoreStore } from '../stores/core'
 
@@ -36,7 +36,8 @@ const reports = computed(() => {
     combat.encounter?.end?.reason === 'recordingEof' && text.value.recordingEof,
     combat.source?.completeness === 'incomplete' && text.value.incomplete,
     combat.failed && text.value.queryFailed,
-    (core.captureError || core.resendError) && text.value.commandFailed,
+    (core.captureError || core.resendError || core.status?.state === CaptureState.ERROR) && text.value.commandFailed,
+    core.status?.state === CaptureState.NO_NPCAP && '即時擷取需要 Npcap',
     (protocol || model) && text.value.process + ' · ' + (protocol ? text.value.protocol : text.value.disabled),
   ].filter(Boolean).join(' · ')
 })
@@ -89,7 +90,7 @@ onMounted(() => void combat.refresh())
       <button @click="core.startLive()">即時</button>
       <button @click="core.stop()">停止</button>
       <button @click="replay = !replay">錄檔 {{ replay ? '▴' : '▾' }}</button>
-      <span>{{ core.captureEnded ? '已結束' : core.state?.kind }} · {{ core.factsReceived }} 筆</span>
+      <span>{{ core.status?.state === CaptureState.ERROR ? '來源錯誤' : core.captureEnded ? '已結束' : core.state?.kind }} · 行程累計事件 {{ core.factsReceived }}</span>
     </div>
     <form v-if="replay" class="sourcebar" @submit.prevent="core.startRecording(path.trim(), 'FAST', root.trim())">
       <input required v-model="path" placeholder="PCAP 或 PCAPNG 完整路徑" aria-label="錄檔路徑"/>

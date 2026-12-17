@@ -67,6 +67,8 @@ it('restricts live ranking and lines to confirmed membership at each hit, while 
   page.analysis!.points.push({ ...page.analysis!.points[1]!, partyMember: false, tsNs: at(3), ingestOrder: '7' })
   vi.mocked(combatClient.query).mockResolvedValue(page)
   const view = await open(false)
+  expect(view.findAll('.ranking [data-player]')).toHaveLength(4)
+  await view.get('[data-testid="party-only"]').trigger('click')
   await vi.waitFor(() => expect(view.findAll('[data-testid="dps-line"]')).toHaveLength(1))
   expect(view.get('.ranking [data-player]').attributes('data-player')).toBe('2')
   expect(view.get('.ranking').text()).toContain('隊伍')
@@ -435,4 +437,13 @@ it.each([false,true])('drops a missing actor on revision or encounter change (ne
   expect(view.get<HTMLSelectElement>('.graph select').element.value).toBe('')
   expect(view.findAll('[data-hit]')).toHaveLength(2)
   expect(view.find('.breakdown').exists()).toBe(true)
+})
+
+it('shows all observed players when the confirmed party is empty', async () => {
+  const page = fight()
+  page.stats!.ranking = []
+  vi.mocked(combatClient.query).mockResolvedValue(page)
+  const view = await open(false)
+  expect(view.findAll('.ranking [data-player]')).toHaveLength(4)
+  expect(view.find('[data-testid="party-only"]').exists()).toBe(false)
 })
