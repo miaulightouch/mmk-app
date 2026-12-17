@@ -5,7 +5,11 @@ import { nextTick } from 'vue'
 import { RouterView } from 'vue-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import router from '../../router'
-import { EntityAction, EntityKind, FactSchema, Region } from '../../proto/gen/mmk_pb'
+import * as content from '../../core/content'
+import {
+  ContentReplySchema, ContentStatus, EntityAction, EntityKind, FactSchema,
+  InventoryDetails_Location as Location, NameKind, Region,
+} from '../../proto/gen/mmk_pb'
 import { useCoreStore } from '../../stores/core'
 
 afterEach(() => vi.restoreAllMocks())
@@ -60,5 +64,66 @@ it.each([
   expect(view.text()).toContain('Y -2.5')
   expect(view.get('time').attributes('datetime')).toBe('1970-01-01T00:00:00.000Z')
   expect(view.html()).not.toMatch(/private-key|891234567|923456789/)
+  view.unmount()
+})
+
+it('separates storage and searches equipment, rune and gem names for the confirmed player', async () => {
+  vi.spyOn(navigator, 'language', 'get').mockReturnValue('zh-TW')
+  const lookup = vi.spyOn(content, 'queryContent').mockImplementation(async query => {
+    if (query.body.case !== 'names') throw new Error('wrong query')
+    const items = query.body.value.keys.map(({ key }) => ({
+      status: ContentStatus.OK, text: '名稱' + key,
+    }))
+    return create(ContentReplySchema, {
+      status: ContentStatus.OK, body: { case: 'names', value: { items } },
+    })
+  })
+  const pinia = createPinia()
+  const core = useCoreStore(pinia)
+  core.combatFacts.acceptProcess(1n)
+  core.combatFacts.acceptSourceStarted(1n, 1n)
+  await router.push('/character')
+  const view = mount(RouterView, { global: { plugins: [pinia, router] } })
+  const source = { region: Region.TW, sourceGeneration: 1n }
+  const who = { instanceId: 554n, characterId: 'private-key' }
+  const entity = { ...who, action: EntityAction.UPSERT, kind: EntityKind.PLAYER, isLocal: true }
+  core.character.apply(create(FactSchema, { ...source, body: { case: 'entity', value: entity } }))
+  core.character.apply(create(FactSchema, {
+    ...source, body: { case: 'inventory', value: {
+      ...who, details: { weight: 15, maxWeight: 40, rows: [
+        { location: Location.WORN, slot: 101, kind: NameKind.EQUIPMENT, sheet: 11, durability: 0, enhancement: 3,
+          rune: 42, runeLevel: 2, socketCount: 2, sockets: [{ position: 1, sheet: 79 }],
+          dyes: [{ position: 2, rgb: 0x123456 }] },
+        { location: Location.BAG, kind: NameKind.ITEM, sheet: 17, quantity: 901n },
+        { location: Location.SHARED, kind: NameKind.SOCKETABLE, sheet: 77, quantity: 45n },
+        { location: Location.PERSONAL, kind: NameKind.EQUIPMENT, sheet: 19, quantity: 1n },
+      ] },
+    } },
+  }))
+  await vi.waitFor(() => expect(view.text()).toContain('名稱11'))
+  expect(lookup).toHaveBeenCalledOnce()
+  const inventory = view.get('.inventory')
+  expect(inventory.text()).toContain('名稱rune:42')
+  expect(inventory.text()).toContain('#123456')
+  expect(inventory.text()).toContain('耐久 0')
+  expect(inventory.text()).not.toContain('名稱19')
+  await inventory.get('input').setValue('名稱79')
+  expect(inventory.text()).toContain('名稱11')
+  await inventory.get('input').setValue('')
+  const places = inventory.findAll('button')
+  await places[1]!.trigger('click')
+  expect(inventory.text()).toContain('15 / 40')
+  expect(inventory.text()).toContain('× 901')
+  await places[2]!.trigger('click')
+  expect(inventory.text()).toContain('名稱19')
+  expect(inventory.text()).not.toContain('名稱77')
+  await places[3]!.trigger('click')
+  expect(inventory.text()).toContain('名稱77')
+  expect(inventory.text()).not.toContain('private-key')
+  core.character.apply(create(FactSchema, {
+    ...source, body: { case: 'entity', value: { ...entity, characterId: 'next' } },
+  }))
+  await nextTick()
+  expect(view.find('.inventory').exists()).toBe(false)
   view.unmount()
 })

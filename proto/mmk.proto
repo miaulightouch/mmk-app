@@ -122,7 +122,45 @@ message PersonalProgress {
   repeated Entry guild_missions = 15;
   repeated Entry seasons = 16;
 }
+// Shared sheet keys only. No unique item or stack identifiers.
+message InventoryDetails {
+  enum Location {
+    LOCATION_UNSPECIFIED = 0;
+    LOCATION_WORN = 1;
+    LOCATION_BAG = 2;
+    LOCATION_PERSONAL = 3;
+    LOCATION_SHARED = 4;
+  }
+  message Socket {
+    uint32 position = 1;
+    uint32 sheet = 2;
+  }
+  message Dye {
+    uint32 position = 1;
+    fixed32 rgb = 2;
+  }
+  message Row {
+    Location location = 1;
+    NameKind kind = 2;
+    uint32 sheet = 3;
+    int64 quantity = 4;
+    optional uint32 slot = 5;
+    optional int32 enhancement = 6;
+    optional int32 durability = 7;
+    optional uint32 rune = 8;
+    optional int32 rune_level = 9;
+    optional uint32 socket_count = 10;
+    repeated Socket sockets = 11;
+    repeated Dye dyes = 12;
+  }
+  repeated Row rows = 1;
+  optional float weight = 2;
+  optional float max_weight = 3;
+  optional float personal_weight = 4;
+  optional float shared_weight = 5;
+}
 message InventorySnapshot {
+  InventoryDetails details = 16;
   PersonalProgress progress = 10;
   optional int64 facility_update = 11;
   bool shop_update = 12;
@@ -348,6 +386,7 @@ enum NameKind {
   NAME_KIND_JEWEL_OR_RUNE = 10;
   NAME_KIND_TITLE = 11;
   NAME_KIND_NPC = 12;
+  NAME_KIND_SOCKETABLE = 13;
 }
 message ContentKey { NameKind kind = 1; string key = 2; }
 message NameBatch { repeated ContentKey keys = 1; }

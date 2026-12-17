@@ -18,6 +18,7 @@ export class CharacterOverview {
   private account?: string
   guildLines: {ms:bigint,text:string}[]=[]
   sourceMs=0n
+  inventoryMs?: bigint
   private snapshot?: import("../proto/gen/mmk_pb").InventorySnapshot
   get inventory() {
     return this.characterId && this.snapshot?.characterId === this.characterId ? this.snapshot : undefined
@@ -52,6 +53,7 @@ export class CharacterOverview {
   }
 
   private clearPlayer() {
+    this.inventoryMs = undefined
     this.guildLines=[]
     this.account = undefined
     this.snapshot = undefined
@@ -88,7 +90,11 @@ export class CharacterOverview {
             const shops=v.shopUpdate?[...d.shops,...p.shops.filter(row=>!d.shops.some(next=>next.key===row.key))]:p.shops
             const work=v.facilityUpdate!==undefined?[...d.work,...p.work.filter(row=>row.count!==v.facilityUpdate)]:p.work
             this.snapshot={...old,sourceMs:v.sourceMs,progress:{...p,shops,work}}
-          } else this.snapshot=v
+          } else {
+            this.snapshot = v
+            // Progress deltas advance sourceMs without refreshing the inventory.
+            this.inventoryMs = v.sourceMs
+          }
         }
         break
       case 'zone': {

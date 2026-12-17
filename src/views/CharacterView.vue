@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InventoryView from './InventoryView.vue'
 import ProgressView from './ProgressView.vue'
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -89,6 +90,8 @@ const inventory = computed(() => {
             <dl class="attributes">
               <div v-for="item in inventory" :key="item.label"><dt>{{item.label}}</dt><dd>{{item.value}}</dd></div>
             </dl>
+            <p v-if="character.inventoryMs">{{ clock.format(Number(character.inventoryMs)) }}</p>
+            <InventoryView v-if="character.inventory.details" :details="character.inventory.details" />
           </template>
         </template>
         <template v-else>
