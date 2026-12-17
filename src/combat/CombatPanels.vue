@@ -41,6 +41,20 @@ const skills = computed(() => stats.value.skills.filter(s =>
   (!props.personal && actor.value === null) || s.instanceId === actor.value))
 const total = computed(() => actor.value ? stats.value.players.find(p => p.instanceId === actor.value)?.damage ?? null
   : stats.value.damage)
+const breakdown = computed(() => {
+  const id = actor.value
+  const m = id ? stats.value.players.find(p => p.instanceId === id) : stats.value
+  if (!m) return ''
+  const t1 = t.value
+  const pets = (stats.value.companions ?? []).filter(p => !id || p.instanceId === id)
+  const skillHits = skills.value.reduce((n, s) => n + s.hits, 0)
+  const parts = [t1.hit + ' ' + m.hits, t1.noSkill + ' ' + Math.max(0,m.hits - skillHits)]
+  if (!id && stats.value.unattributed?.hits) parts.push(t1.noPlayer + ' ' + stats.value.unattributed.hits)
+  if (pets.length) parts.push(t1.petShare + ' ' + pets.reduce((n,p) => n + BigInt(p.damage ?? 0),0n).toLocaleString())
+  if (m.shieldAbsorbed != null) parts.push(t1.shield + ' ' + BigInt(m.shieldAbsorbed).toLocaleString())
+  if (m.estimatedDamage != null) parts.push(t1.includedEstimate + ' ' + BigInt(m.estimatedDamage).toLocaleString())
+  return parts.join(' · ')
+})
 const encounterKey = computed(() => {
   const { target, firstTsNs, firstIngestOrder } = props.data.encounter
   return [targetKey(target), firstTsNs, firstIngestOrder].join('/')
@@ -116,6 +130,7 @@ const columns = computed(() => {
         <select v-if="analysis" v-model.number="step" :aria-label="t.interval">
           <option v-for="n in intervals" :key="n" :value="n">{{ n / 10 }} {{ t.seconds }}</option>
         </select>
+        <small class="attribution" :title="breakdown">{{ breakdown }}</small>
         <div class="tools">
           <button v-if="store.position !== null || chart?.plot.following === false" @click="chart?.latest()">{{ t.latest }}</button>
           <button v-else :aria-pressed="!activeRange" @click="store.select(null)">{{ t.all }}</button>
@@ -139,6 +154,7 @@ const columns = computed(() => {
 </template>
 
 <style>
+.attribution { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--colors-yellow-200); min-width:0 }
 .battle {
   --col:6px; --row:32px; --th:24px; --title:30px; --font:11px;
   display:grid; flex:1 0 auto; gap:var(--gap); grid-template-columns:minmax(0,1fr);

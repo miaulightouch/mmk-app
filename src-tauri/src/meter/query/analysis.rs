@@ -120,7 +120,7 @@ pub(super) struct Evidence {
     start_ns: i64,
     stop_ns: Option<i64>,
     end: Option<EncounterEnd>,
-    players: Vec<bool>,
+    players: Vec<Option<NonZeroU64>>,
     members: Vec<Option<bool>>,
     locals: Vec<Option<NonZeroU64>>,
     stable_local: Option<NonZeroU64>,
@@ -170,14 +170,18 @@ impl Evidence {
         } else if self.stable_local != local {
             self.stable_local = None;
         }
-        let player = actor.filter(|&id| actors.player(id));
-        self.players.push(player.is_some());
+        let player = if matches!(body, Some(Body::Hit(_))) {
+            actor.and_then(|id| actors.credit(id))
+        } else {
+            actor.filter(|&id| actors.player(id))
+        };
+        self.players.push(player.and_then(NonZeroU64::new));
         self.members.push(player.and_then(|id| actors.member(id)));
         self.locals.push(local);
     }
 
     fn point(&self, row: &Row, i: usize) -> Option<EncounterPoint> {
-        let (actor, action) = match row.body.as_ref()? {
+        let (_actor, action) = match row.body.as_ref()? {
             Body::Hit(h) => (
                 h.attacker_instance_id,
                 Action::Hit {
@@ -201,7 +205,7 @@ impl Evidence {
         Some(EncounterPoint {
             ts_ns: row.ts_ns,
             ingest_order: row.ingest_order,
-            player_instance_id: actor.filter(|_| self.players[i]).map(|id| id.to_string()),
+            player_instance_id: self.players[i].map(|id| id.to_string()),
             party_member: self.members[i],
             local_instance_id: self.locals[i].map(|id| id.to_string()),
             action,

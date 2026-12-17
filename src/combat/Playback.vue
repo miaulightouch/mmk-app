@@ -16,6 +16,19 @@ const canPlay = computed(() => duration.value > 0n)
 const running = computed(() => combat.playing || (active.value && combat.position === null))
 const steps = 1_000_000n
 
+const battles = computed(() => combat.saved ? [] : combat.page?.battles ?? [])
+const activeBattle = computed(() => battles.value.findIndex(b =>
+  b.firstIngestOrder === combat.encounter?.encounter.firstIngestOrder))
+function jump(event: Event) {
+  const battle = battles.value[Number((event.target as HTMLSelectElement).value)]
+  if (!battle) return
+  combat.selection = null
+  combat.recent = false
+  const end = battle.end
+  const time = end ? BigInt(end.tsNs) - (end.reason === 'zone' || end.reason === 'boss' ? 1n : 0n) : combat.last
+  void combat.seek(time < BigInt(battle.lastTsNs) ? BigInt(battle.lastTsNs) : time)
+}
+
 function scrub(event: Event) {
   const fraction = BigInt((event.target as HTMLInputElement).value)
   void combat.seek(combat.first + duration.value * fraction / steps)
@@ -59,6 +72,12 @@ onUnmounted(() => {
 
 <template>
   <div class="transport bg-stone-900 border-stone-700">
+    <select v-if="battles.length > 1" class="bg-stone-800" :aria-label="text.thisSession" :value="activeBattle" @change="jump">
+      <option disabled value="-1">{{ text.thisSession }}</option>
+      <option v-for="(battle,i) in battles" :key="battle.firstIngestOrder" :value="i">
+        #{{ i + 1 }} · {{ clock(BigInt(battle.firstTsNs) - combat.first) }} · {{ text.hit }} {{ battle.hits }}
+      </option>
+    </select>
     <button class="play bg-yellow-400 text-stone-950" :aria-label="running ? text.pause : text.play"
             :disabled="!canPlay" @click="toggle">{{ running ? 'Ⅱ' : '▶' }}</button>
     <button :disabled="!canPlay" :aria-label="text.back" @click="combat.seek(combat.head - 10_000_000_000n)">↶ 10 {{ text.seconds }}</button>

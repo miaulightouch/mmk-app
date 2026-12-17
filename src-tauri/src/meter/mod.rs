@@ -411,6 +411,13 @@ impl Meter {
         self.shared_interval = false;
     }
 
+    // History fixtures require a saveable live scope plus a deterministic end clock.
+    #[cfg(test)]
+    pub(crate) fn allow_fixture_eof(&mut self, process: u64) {
+        assert!(!self.recording);
+        self.pending_recording = Some(process);
+    }
+
     pub(crate) fn configured(&mut self, process: u64, cfg: &v1::Configure) {
         if let Some(key) = self.current.take() {
             self.stop(key);
@@ -464,10 +471,7 @@ impl Meter {
             pending_idle_ns: None,
             bytes: 0,
             chunks: VecDeque::new(),
-            identity: Identity::new(
-                self.formal && !(self.observed && self.recording),
-                self.region,
-            ),
+            identity: Identity::new(self.formal && !self.recording, self.region),
             timed: self.formal,
             observations: Default::default(),
             has_hit: false,
@@ -642,6 +646,38 @@ mod tests {
                 })
                 .collect(),
         }))
+    }
+
+    #[test]
+    fn recording_is_not_a_history_source() {
+        let mut meter = Meter::default();
+        meter.configured(
+            1,
+            &v1::Configure {
+                source: Some(v1::configure::Source::Recording(Default::default())),
+                ..Default::default()
+            },
+        );
+        meter.observe(1, &start(1));
+        let mut fact = v1::Fact {
+            source_generation: 1,
+            region: 1,
+            account_id: Some("fixture".into()),
+            ..Default::default()
+        };
+        fact.body = Some(v1::fact::Body::Entity(Default::default()));
+        meter
+            .active(meter.current().unwrap())
+            .unwrap()
+            .identity
+            .observe(&fact);
+        assert!(
+            meter
+                .session(meter.current().unwrap())
+                .unwrap()
+                .scope()
+                .is_none()
+        );
     }
 
     #[test]
@@ -1014,6 +1050,10 @@ fn paired_replay() {
         newest_first: false,
     };
     let page = reader.query(request.clone()).unwrap();
+    assert_eq!(
+        page.battles.iter().map(|e| e.hits).collect::<Vec<_>>(),
+        [31, 94, 56, 22, 39]
+    );
     let mut last = request.clone();
     last.encounter = Some(page.latest_encounter.unwrap());
     last.version = Some(page.source.version);

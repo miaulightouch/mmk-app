@@ -68,6 +68,7 @@ pub struct Stats {
     #[serde(flatten)]
     pub total: Metrics,
     pub unattributed: Metrics,
+    pub companions: Vec<PlayerStats>,
     pub players: Vec<PlayerStats>,
     pub skills: Vec<SkillStats>,
     pub ranking: Option<Vec<PlayerStats>>,
@@ -204,6 +205,7 @@ pub(super) struct Accumulator {
     names: BTreeMap<u64, String>,
     total: Counts,
     unattributed: Counts,
+    companions: BTreeMap<u64, Counts>,
     players: BTreeMap<u64, Counts>,
     party: Option<BTreeMap<u64, Counts>>,
     skills: BTreeMap<(u64, u64), Counts>,
@@ -271,7 +273,16 @@ impl Accumulator {
         };
         match body {
             Some(Body::Hit(hit)) => {
-                let actor = hit.attacker_instance_id.filter(|&id| context.player(id));
+                let actor = hit.attacker_instance_id.and_then(|id| context.credit(id));
+                if let Some(owner) = actor
+                    && Some(owner) != hit.attacker_instance_id
+                    && let Some(damage) = super::hits::counted_damage(hit)
+                {
+                    self.companions
+                        .entry(owner)
+                        .or_default()
+                        .record(damage, hit, hit.into());
+                }
                 self.hit(hit, actor, actor.and_then(member), hit.into());
             }
             Some(Body::SkillCast(c)) => {
@@ -331,6 +342,7 @@ impl Accumulator {
         Stats {
             total: self.total.metrics(total, duration),
             unattributed: self.unattributed.metrics(total, duration),
+            companions: by_player(self.companions, total),
             players: by_player(self.players, total),
             skills,
             ranking: self.party.map(|counts| {
@@ -349,6 +361,7 @@ struct Roster {
 
 #[derive(Default)]
 pub(crate) struct Context {
+    owners: BTreeMap<u64, u64>,
     players: BTreeMap<u64, Option<String>>,
     appearances: BTreeMap<String, usize>,
     pub(super) local: HashSet<u64>,
@@ -359,6 +372,16 @@ pub(crate) struct Context {
 impl Context {
     pub(super) fn player(&self, id: u64) -> bool {
         self.players.contains_key(&id)
+    }
+
+    pub(super) fn credit(&self, id: u64) -> Option<u64> {
+        if self.player(id) {
+            return Some(id);
+        }
+        self.owners
+            .get(&id)
+            .copied()
+            .filter(|owner| self.player(*owner))
     }
 
     fn character(&self, id: u64) -> Option<&str> {
@@ -433,6 +456,13 @@ impl Context {
             Some(Body::PartyRoster(r)) if scoped => self.roster_change(r),
             Some(Body::Entity(e)) if e.instance_id != 0 => {
                 let id = e.instance_id;
+                self.owners.remove(&id);
+                if e.action() == EntityAction::Upsert
+                    && matches!(e.kind(), EntityKind::Pet | EntityKind::Companion)
+                    && let Some(owner) = e.owner_instance_id.filter(|&v| v != id && v != 0)
+                {
+                    self.owners.insert(id, owner);
+                }
                 let was_local = self.local.remove(&id);
                 if let Some(Some(key)) = self.players.remove(&id) {
                     let n = self.appearances.get_mut(&key).unwrap();
@@ -516,6 +546,31 @@ mod tests {
             source_id: Some(9),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn companion_is_a_subset_of_owner_damage() {
+        let companion = row(Body::Entity(v1::Entity {
+            action: EntityAction::Upsert as i32,
+            kind: EntityKind::Pet as i32,
+            instance_id: 2,
+            owner_instance_id: Some(1),
+            ..Default::default()
+        }));
+        let stats = summarize(
+            &[
+                actor(1),
+                companion,
+                row(Body::Hit(hit(1, 100))),
+                row(Body::Hit(hit(2, 20))),
+            ],
+            Some(&[1]),
+            Some(1),
+        );
+        assert_eq!(stats.players[0].metrics.damage, Some(120));
+        assert_eq!(stats.companions[0].metrics.damage, Some(20));
+        assert_eq!(stats.ranking.unwrap()[0].metrics.damage, Some(120));
+        assert_eq!(stats.total.damage, Some(120));
     }
 
     #[test]

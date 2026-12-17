@@ -109,6 +109,8 @@ function exact(value: string | null) {
             <span :style="{ color: r.actor.color }">{{ r.owner }}</span>
             <span>{{ t.amount }} {{ exact(r.damage) }}</span>
             <span v-if="r.estimatedDamage != null">{{ t.includedEstimate }} {{ exact(r.estimatedDamage) }}</span>
+            <span>{{ t.hit }} {{ r.hits }}</span>
+            <span v-if="r.shieldAbsorbed != null">{{ t.shield }} {{ exact(r.shieldAbsorbed) }}</span>
             <span>{{ t.strong }} {{ percent(r.strong) }}</span>
           </div>
         </div>

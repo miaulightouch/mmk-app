@@ -173,6 +173,7 @@ export interface PlayerStats extends Metrics {
 }
 
 export interface Stats extends Metrics {
+  companions?: PlayerStats[]
   unattributed: Metrics
   players: PlayerStats[]
   skills: (PlayerStats & { skillId: string; skillName?: string; skillIcon?: string; slot?: number })[]
@@ -235,6 +236,7 @@ export interface Page extends SourceSummary {
   encounter?: EncounterSelector
   /** Full spans overlapping this page. Adjacent pages can share an encounter. */
   encounters?: EncounterSummary[]
+  battles?: EncounterSummary[]
   overview: EventMarks
   selectedMarks: EventMarks | null
   range: TimeRange | null

@@ -351,6 +351,8 @@ pub struct Page {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stats: Option<Stats>,
     /// Whole encounter spans intersecting these rows, in page order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub battles: Vec<EncounterSummary>,
     pub encounters: Vec<EncounterSummary>,
     pub rows: Vec<Row>,
     pub next_cursor: Option<Cursor>,
@@ -1230,6 +1232,15 @@ impl CombatReader {
         source.target = target;
         source.observed_through_ns = progress.map(|t| t.to_string());
         Ok(Page {
+            battles: if encounter.is_none() && cursor.is_none() {
+                overview
+                    .encounters
+                    .iter()
+                    .map(|e| Overview::summary(&index.ordered, e))
+                    .collect()
+            } else {
+                Vec::new()
+            },
             latest_encounter: overview.latest(&index.ordered, &source, range),
             analysis,
             encounter,
@@ -1321,10 +1332,11 @@ mod tests {
         reader.meter.lock().unwrap().configured(
             PROCESS,
             &v1::Configure {
-                source: Some(v1::configure::Source::Recording(Default::default())),
+                source: Some(v1::configure::Source::Live(Default::default())),
                 ..Default::default()
             },
         );
+        reader.meter.lock().unwrap().allow_fixture_eof(PROCESS);
         reader.meter.lock().unwrap().observe(
             PROCESS,
             &v1::Event {

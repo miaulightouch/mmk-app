@@ -13,7 +13,10 @@ impl Observations {
         let mut row = f.clone();
         match f.body.as_ref()? {
             Body::DamageFloaterObserved(d) => {
-                if d.damage <= 0 {
+                if d.damage <= 0
+                    || d.attacker_instance_id.unwrap_or(0) == 0
+                    || d.target_instance_id.unwrap_or(0) == 0
+                {
                     return None;
                 }
                 row.body = Some(Body::Hit(v1::Hit {
@@ -66,9 +69,27 @@ fn candidate_replaces_original() {
         ..Default::default()
     };
     let mut o = Observations::default();
+    for (attacker_instance_id, target_instance_id) in
+        [(None, Some(2)), (Some(1), None), (Some(0), Some(2))]
+    {
+        assert!(
+            o.project(&fact(Body::DamageFloaterObserved(
+                v1::DamageFloaterObserved {
+                    observation_id: 1,
+                    damage: 55,
+                    attacker_instance_id,
+                    target_instance_id,
+                    ..Default::default()
+                }
+            )))
+            .is_none()
+        );
+    }
     let f = fact(Body::DamageFloaterObserved(v1::DamageFloaterObserved {
         observation_id: 1,
         damage: 55,
+        attacker_instance_id: Some(1),
+        target_instance_id: Some(2),
         ..Default::default()
     }));
     let p = fact(Body::HitPresentationObserved(v1::HitPresentationObserved {

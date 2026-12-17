@@ -491,7 +491,7 @@ mod tests {
                 source: Some(if demo {
                     Source::Synthetic(Default::default())
                 } else {
-                    Source::Recording(Default::default())
+                    Source::Live(Default::default())
                 }),
                 client: Some(v1::Client {
                     region: region as i32,
@@ -500,6 +500,9 @@ mod tests {
                 ..Default::default()
             },
         );
+        if !demo {
+            m.allow_fixture_eof(1);
+        }
         event(
             m,
             Event::SourceStarted(v1::SourceStarted {
