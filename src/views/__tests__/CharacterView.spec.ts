@@ -107,7 +107,7 @@ it('separates storage and searches equipment, rune and gem names for the confirm
         gold: { paid: 0n, free: 117n }, deca: { free: 400n },
         silverCoins: 9007199254740993n, guildCoins: 0n, raids: [{ code: 7, amount: 5n }],
       }, weight: 15, maxWeight: 40, rows: [
-        { location: Location.WORN, slot: 101, kind: NameKind.EQUIPMENT, sheet: 11, durability: 0, enhancement: 3,
+        { location: Location.WORN, rowKey: 53n, slot: 101, kind: NameKind.EQUIPMENT, sheet: 11, durability: 0, enhancement: 3,
           rune: 42, runeLevel: 2, socketCount: 2, sockets: [{ position: 1, sheet: 79 }],
           dyes: [{ position: 2, rgb: 0x123456 }] },
         { location: Location.BAG, kind: NameKind.ITEM, sheet: 17, quantity: 901n, rowKey: 49n },
@@ -154,6 +154,19 @@ it('separates storage and searches equipment, rune and gem names for the confirm
   await filter.setValue(true)
   expect(inventory.findAll('li')).toHaveLength(1)
   expect(inventory.text()).toContain('× 888')
+  await places[0]!.trigger('click')
+  expect(inventory.findAll('li')).toHaveLength(0)
+  core.character.apply(create(FactSchema, {
+    ...source, body: { case: 'inventory', value: {
+      ...who, sourceMs: 2n, itemUpdate: { change: { case: 'enhancement', value: { slot: 101, count: 4 } } },
+    } },
+  }))
+  await nextTick()
+  expect(inventory.findAll('li')).toHaveLength(1)
+  expect(inventory.get('li').text()).toContain('欄位強化 +4')
+  expect(inventory.get('li').text()).toContain('快照後更新')
+  expect(inventory.get('li').text()).toContain('名稱rune:42')
+  await places[1]!.trigger('click')
   await filter.setValue(false)
   expect(inventory.findAll('li')).toHaveLength(2)
   expect(inventory.text()).toContain('× 9,007,199,254,740,993')

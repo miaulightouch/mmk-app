@@ -144,6 +144,18 @@ export class CharacterOverview {
     const old = this.snapshot, details = old?.details
     const change = v.itemUpdate?.change
     if (!old || !details || v.sourceMs < old.sourceMs || !change?.case) return
+    if (change.case === 'enhancement') {
+      const { slot, count } = change.value
+      const enhancements = [...details.enhancements.filter(e => e.slot !== slot), change.value]
+      const rows = details.rows.map(row => {
+        if (row.location !== Location.WORN || row.slot !== slot) return row
+        this.updatedItems = new Set(this.updatedItems).add(row.rowKey)
+        return { ...row, enhancement: count }
+      })
+      this.snapshot = { ...old, sourceMs: v.sourceMs, details: { ...details, enhancements, rows } }
+      this.itemUpdateMs = v.sourceMs
+      return
+    }
     if (change.case !== 'row' && change.case !== 'remove') {
       if (Number.isFinite(change.value) && change.value >= 0) {
         this.snapshot = { ...old, sourceMs: v.sourceMs, details: { ...details, [change.case]: change.value } }
@@ -151,7 +163,10 @@ export class CharacterOverview {
       }
       return
     }
-    const row = change.case === 'row' ? change.value : undefined
+    const incoming = change.case === 'row' ? change.value : undefined
+    const row = incoming?.location === Location.WORN
+      ? { ...incoming, enhancement: details.enhancements.find(e => e.slot === incoming.slot)?.count }
+      : incoming
     const key = change.case === 'row' ? change.value.rowKey : change.value
     if (!key) return
     const rows = details.rows.slice()
@@ -179,6 +194,7 @@ export class CharacterOverview {
       stacks: count(NameKind.ITEM, Location.BAG),
       sharedStacks: count(NameKind.ITEM, Location.SHARED),
       personalStacks: count(NameKind.ITEM, Location.PERSONAL),
+      equipped: count(NameKind.EQUIPMENT, Location.WORN),
       equipment: count(NameKind.EQUIPMENT, Location.BAG),
       stored: count(NameKind.EQUIPMENT, Location.SHARED) + count(NameKind.EQUIPMENT, Location.PERSONAL),
     }

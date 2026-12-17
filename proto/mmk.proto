@@ -162,7 +162,7 @@ message InventoryDetails {
     optional uint32 socket_count = 10;
     repeated Socket sockets = 11;
     repeated Dye dyes = 12;
-    // Opaque for one source. Worn slots have no inventory key.
+    // Opaque for one source. Worn rows use slot identity across item swaps.
     fixed64 row_key = 13;
   }
   repeated Row rows = 1;
@@ -171,6 +171,12 @@ message InventoryDetails {
   optional float personal_weight = 4;
   optional float shared_weight = 5;
   Wallet wallet = 6;
+  // Includes slots with no item equipped.
+  message Enhancement {
+    uint32 slot = 1;
+    int32 count = 2;
+  }
+  repeated Enhancement enhancements = 7;
 }
 
 message Wallet {
@@ -209,6 +215,7 @@ message ItemUpdate {
     float max_weight = 4;
     float personal_weight = 5;
     float shared_weight = 6;
+    InventoryDetails.Enhancement enhancement = 7;
   }
 }
 
