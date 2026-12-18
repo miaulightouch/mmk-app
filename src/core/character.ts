@@ -1,12 +1,6 @@
-import { InventoryDetails_Location as Location, NameKind, type InventorySnapshot, type Wallet, MapSighting_Kind, type MapSighting, type PersonalProgress_Entry, EntityAction, EntityKind, type Fact, type PartyRoster, Region } from '../proto/gen/mmk_pb'
+import { InventoryDetails_Location as Location, NameKind, type InventorySnapshot, type Wallet, MapSighting_Kind, type MapSighting, EntityAction, EntityKind, type Fact, type PartyRoster, Region } from '../proto/gen/mmk_pb'
 
-// Mission counts and reward flags are absolute. Preserve row order and allow resets.
-function mergeMissions(rows: PersonalProgress_Entry[], changes: PersonalProgress_Entry[]) {
-  if (!changes.length) return rows
-  const byKey = new Map(rows.map(row => [row.key, row]))
-  for (const row of changes) byKey.set(row.key, row)
-  return [...byKey.values()]
-}
+import { missionSnapshot, updateMissions, type MissionCycles } from './missionCycles'
 
 function mergeBalances(current: Wallet, update: Wallet): Wallet {
   const next = { ...current }
@@ -54,10 +48,18 @@ export class CharacterOverview {
   guildVisit?: bigint
   guildLines: { ms: bigint, text: string }[] = []
   sourceMs=0n
+  private lastFactMs = 0n
+  get missionSourceMs() {
+    // A recording's EOF may predate a fact already seen on this source.
+    const source = this.lastFactMs > this.sourceMs ? this.lastFactMs : this.sourceMs
+    const snapshot = this.snapshot?.sourceMs ?? 0n
+    return snapshot > source ? snapshot : source
+  }
   inventoryMs?: bigint
   itemUpdateMs?: bigint
   walletUpdateMs?: bigint
   updatedItems = new Set<bigint>()
+  missionCycles?: MissionCycles
   updatedMissions = new Set<string>()
   private snapshot?: InventorySnapshot
   get inventory() {
@@ -139,6 +141,7 @@ export class CharacterOverview {
   // A reset or loss can retire observations without reopening an ended source.
   invalidate() {
     this.sourceMs=0n
+    this.lastFactMs = 0n
     this.region = undefined
     this.snapshot = undefined
     this.players.clear()
@@ -156,6 +159,7 @@ export class CharacterOverview {
     this.itemUpdateMs = undefined
     this.walletUpdateMs = undefined
     this.updatedItems = new Set()
+    this.missionCycles = undefined
     this.updatedMissions = new Set()
     this.guildSession++
     this.guildVisit = undefined
@@ -258,6 +262,7 @@ export class CharacterOverview {
         body.case !== 'inventory' && accountId !== this.account)) this.guildVisit = undefined
     this.region ??= region
     if(tsNs/1000000n>this.sourceMs)this.sourceMs=tsNs/1000000n
+    this.lastFactMs = this.sourceMs
     switch (body.case) {
       case 'inventory':
         if (this.confirmed && this.instanceId === body.value.instanceId && accountId === this.account && this.characterId === body.value.characterId) {
@@ -294,21 +299,12 @@ export class CharacterOverview {
             this.snapshot = { ...old, sourceMs: v.sourceMs, progress: { ...progress, quests } }
           } else if (v.missionUpdate) {
             const old = this.snapshot, progress = old?.progress, change = v.progress
-            if (!old || !progress || !change || v.sourceMs < old.sourceMs) break
+            if (!old || !progress || !this.missionCycles || !change || v.sourceMs < old.sourceMs) break
             const updated = new Set(this.updatedMissions)
-            for (const period of ['daily', 'weekly'] as const)
-              for (const row of change[period]) updated.add(period + '/' + row.key)
+            const next = updateMissions(progress, this.missionCycles, v.sourceMs, change, updated)
+            this.missionCycles = next.cycles
             this.updatedMissions = updated
-            this.snapshot = {
-              ...old, sourceMs: v.sourceMs,
-              progress: {
-                ...progress,
-                daily: mergeMissions(progress.daily, change.daily),
-                weekly: mergeMissions(progress.weekly, change.weekly),
-                dailyReset: change.dailyReset ?? progress.dailyReset,
-                accountReset: change.accountReset ?? progress.accountReset,
-              },
-            }
+            this.snapshot = { ...old, sourceMs: v.sourceMs, progress: next.progress }
           } else if(v.shopUpdate||v.facilityUpdate!==undefined){
             const old=this.snapshot,p=old?.progress,d=v.progress
             if(!old||!p||!d||v.sourceMs<old.sourceMs) break
@@ -318,6 +314,7 @@ export class CharacterOverview {
           } else {
             if (this.snapshot && v.sourceMs < this.snapshot.sourceMs) break
             this.snapshot = v
+            this.missionCycles = v.progress && missionSnapshot(v.sourceMs, v.progress)
             this.itemUpdateMs = undefined
             this.walletUpdateMs = undefined
             this.updatedItems = new Set()

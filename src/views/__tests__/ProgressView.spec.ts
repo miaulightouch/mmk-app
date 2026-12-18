@@ -1,4 +1,5 @@
-import { create } from '@bufbuild/protobuf'
+import { serialize, deserialize } from '../../remote'
+import { create, type MessageInitShape } from '@bufbuild/protobuf'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
@@ -8,7 +9,7 @@ import { it, expect, beforeEach, vi, afterEach } from 'vitest'
 import ProgressView from '../ProgressView.vue'
 import { useCoreStore } from '../../stores/core'
 import * as content from '../../core/content'
-import { ContentReplySchema, ContentStatus, FactSchema, Region, PersonalProgressSchema } from '../../proto/gen/mmk_pb'
+import { ContentReplySchema, ContentStatus, FactSchema, EntityAction, EntityKind, Region, PersonalProgressSchema } from '../../proto/gen/mmk_pb'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -202,4 +203,78 @@ it('searches the static job board separately from personal counts and keeps the 
   expect(view.text()).not.toContain('Test_A')
   expect(view.text()).toContain('Retry')
   view.unmount()
+})
+
+it('uses replay time, marks expired and incomplete cycles in three locales, and shares only confirmed rows', async () => {
+  const { character } = useCoreStore()
+  const reset = 1700000000000n
+  const row = { key: 11n, count: 4n, claimed: true }
+  const identity = { instanceId: 1n, characterId: 'self' }
+  character.apply(create(FactSchema, { region: Region.TW, body: { case: 'entity', value: {
+    ...identity, isLocal: true, action: EntityAction.UPSERT, kind: EntityKind.PLAYER,
+  } } }))
+  function send(sourceMs: bigint, progress: MessageInitShape<typeof PersonalProgressSchema>, missionUpdate = true) {
+    character.apply(create(FactSchema, { region: Region.TW, tsNs: sourceMs * 1000000n, body: {
+      case: 'inventory', value: { ...identity, sourceMs, missionUpdate, progress },
+    } }))
+  }
+  send(reset - 1n, { dailyReset: reset, daily: [row], weekly: [row] }, false)
+  const props = () => ({ progress: character.inventory!.progress!, sourceMs: character.sourceMs,
+    updatedMissions: character.updatedMissions, cycles: character.missionCycles })
+  const view = mount(ProgressView, { props: props() })
+  const status = () => view.get('[data-mission-state]')
+  expect(status().attributes('data-mission-state')).toBe('full')
+  expect(view.get('tbody').text()).toContain('#11')
+  await view.setProps({ sourceMs: reset })
+  expect(status().attributes('data-mission-state')).toBe('expired')
+  expect(view.find('tbody').exists()).toBe(false)
+  expect(view.text()).not.toContain('沒有符合')
+  expect(view.get('nav button').text()).toContain('—')
+  await view.findAll('nav button')[1]!.trigger('click')
+  expect(status().attributes('data-mission-state')).toBe('unknown')
+  expect(view.get('tbody').text()).toContain('#11')
+  await view.findAll('nav button')[0]!.trigger('click')
+  send(reset + 1n, { dailyReset: reset + 86400000n })
+  await view.setProps(props())
+  expect(status().attributes('data-mission-state')).toBe('waiting')
+  expect(view.text()).not.toContain('沒有符合')
+  send(reset + 1n, { daily: [{ ...row, key: 21n }] })
+  const shared = serialize(character)
+  character.reset()
+  Object.assign(character, deserialize(shared))
+  await view.setProps(props())
+  expect(status().attributes('data-mission-state')).toBe('partial')
+  expect(view.get('tbody').text()).toContain('#21')
+  expect(view.get('tbody').text()).not.toContain('#11')
+  expect(view.find('.updated').exists()).toBe(true)
+  const settings = useSettingsStore()
+  for (const [locale, label] of [['zh-TW', '僅顯示'], ['ja', '受信'], ['en', 'received']] as const) {
+    settings.committed = { ...settings.committed!, values: { ...settings.committed!.values, locale } }
+    await nextTick()
+    expect(status().text()).toContain(label)
+  }
+  send(reset + 2n, { dailyReset: reset + 86400000n }, false)
+  await view.setProps(props())
+  expect(status().attributes('data-mission-state')).toBe('full')
+  expect(view.text()).toContain('No matching records')
+  view.unmount()
+})
+
+it('expires live rows without further events, even if the wall clock then moves backwards', async () => {
+  vi.useFakeTimers()
+  const sourceMs = 1700000000000n
+  vi.setSystemTime(Number(sourceMs))
+  const progress = create(PersonalProgressSchema, { dailyReset: sourceMs + 1000n, daily: [{ key: 1n }] })
+  const view = mount(ProgressView, { props: { progress, sourceMs, live: true } })
+  try {
+    expect(view.find('tbody').exists()).toBe(true)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(view.find('tbody').exists()).toBe(false)
+    vi.setSystemTime(Number(sourceMs - 3000n))
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(view.find('tbody').exists()).toBe(false)
+  } finally {
+    view.unmount()
+    vi.useRealTimers()
+  }
 })

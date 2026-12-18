@@ -1,19 +1,28 @@
 <script setup lang="ts">
-import {computed,ref,onUnmounted} from 'vue'
+import {computed,ref,onUnmounted,watch} from 'vue'
 import ProductTracking from './ProductTracking.vue'
 import PartTimeBoard from './PartTimeBoard.vue'
 import { useCoreStore } from '../stores/core'
 import { useProgressCatalog } from './useProgressCatalog'
 import type { PersonalProgress, ShopProduct } from '../proto/gen/mmk_pb'
 import { useSettingsStore } from '../stores/settings'
+import { missionSnapshot, type MissionCycles } from '../core/missionCycles'
 import { progressText } from './progressText'
 
 const core = useCoreStore()
 const settings = useSettingsStore()
 const t = computed(() => progressText[settings.locale])
-const props=defineProps<{progress:PersonalProgress,updatedMissions?:ReadonlySet<string>,sourceMs?:bigint,live?:boolean}>()
+const props=defineProps<{progress:PersonalProgress,cycles?:MissionCycles,missionSourceMs?:bigint,updatedMissions?:ReadonlySet<string>,sourceMs?:bigint,live?:boolean}>()
 const now=ref(Date.now())
-const timer=setInterval(()=>{if(props.live)now.value=Date.now()},1000)
+const missionWall = ref(0)
+const liveMissions = computed(() => props.live || core.character.inventory?.liveCapture)
+watch([liveMissions, () => core.character.guildSession, () => core.combatFacts.sourceGeneration], () => {
+  missionWall.value = liveMissions.value ? Date.now() : 0
+}, { immediate: true })
+const timer=setInterval(()=>{
+  if(props.live) now.value=Date.now()
+  if(liveMissions.value) missionWall.value = Math.max(missionWall.value, Date.now())
+},1000)
 onUnmounted(()=>clearInterval(timer))
 function eta(ms?:bigint){
   const base=props.live?BigInt(now.value):props.sourceMs
@@ -62,10 +71,32 @@ function cycle(product?: ShopProduct) {
     default: return '—'
   }
 }
-const missionTab = computed(() => group.value[0] === 'daily' || group.value[0] === 'weekly')
+const cycles = computed(() => props.cycles ?? missionSnapshot(props.sourceMs ?? 0n, props.progress))
+function state(period: 'daily' | 'weekly') {
+  const { state, deadline } = cycles.value[period]
+  if (deadline !== undefined && (deadline <= (props.missionSourceMs ?? props.sourceMs ?? 0n) || deadline <= BigInt(missionWall.value)))
+    return 'expired'
+  return state
+}
+function unavailable(period: string) {
+  if (period !== 'daily' && period !== 'weekly') return false
+  const status = state(period)
+  return status === 'expired' || status === 'waiting' || (status === 'unknown' && !props.progress[period].length)
+}
+function resetTime(period: 'daily' | 'weekly', at?: bigint) {
+  const status = state(period)
+  if (status === 'unknown') return '—'
+  return status === 'expired' ? time(at) + ' (' + t.value.expired + ')' : time(at)
+}
+const missionTab = computed(() => {
+  const period = group.value[0]
+  return period === 'daily' || period === 'weekly' ? state(period) : undefined
+})
+const waiting = computed(() => unavailable(group.value[0]))
 const excludeMembers = ref(false)
-const incomplete = computed(() => missionTab.value && props.progress[group.value[0]].some(x => !mission(x.key)))
+const incomplete = computed(() => missionTab.value && !waiting.value && props.progress[group.value[0]].some(x => !mission(x.key)))
 const rows = computed(() => {
+  if (waiting.value) return []
   const search = filter.value.trim().toLocaleLowerCase()
   return props.progress[group.value[0]].flatMap(x => {
     if (!shopTab.value && group.value[4] && remaining.value && x.claimed) return []
@@ -86,20 +117,21 @@ function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? 
   <h3>{{ t.title }}</h3>
   <p>{{ t.note }}</p>
   <p>{{ t.rift }} · {{ t.today }} {{progress.todayLeft ?? '—'}} / {{ t.total }} {{progress.totalLeft ?? '—'}} · {{ t.guildSize }} {{progress.guildSize ?? '—'}}</p>
-  <p>{{ t.reset }} · {{ t.character }} {{time(progress.dailyReset)}}　{{ t.account }} {{time(progress.accountReset)}}　{{ t.job }} {{time(progress.jobReset)}}</p>
+  <p>{{ t.reset }} · {{ t.character }} {{resetTime('daily', progress.dailyReset)}}　{{ t.account }} {{resetTime('weekly', progress.accountReset)}}　{{ t.job }} {{time(progress.jobReset)}}</p>
   <nav>
-    <button v-for="(g,i) in groups" :key="g[0]" :aria-pressed="selected===i" @click="selected=i; filter=''; remaining=false">{{g[1]}} {{progress[g[0]].length}}</button>
+    <button v-for="(g,i) in groups" :key="g[0]" :aria-pressed="selected===i" @click="selected=i; filter=''; remaining=false">{{g[1]}} {{ unavailable(g[0]) ? '—' : progress[g[0]].length }}</button>
     <button data-tracking :aria-pressed="selected==='tracking'" @click="selected='tracking'">{{ t.tracking }}</button>
     <button data-jobs :aria-pressed="showJobs" @click="selected='jobs'">{{ t.jobs }}</button>
   </nav>
   <ProductTracking v-if="selected==='tracking'" :key="core.character.guildSession" />
   <PartTimeBoard v-else-if="showJobs" :region="core.character.region" :source="core.combatFacts.sourceGeneration" />
   <template v-else>
+  <p v-if="missionTab" :data-mission-state="missionTab" role="status">{{ t[`mission_${missionTab}`] }}</p>
   <div class="filters">
     <input v-model="filter" type="search" :aria-label="placeholder" :placeholder="placeholder">
     <label v-if="!shopTab && group[4]"><input type="checkbox" v-model="remaining"> {{ t.hide }}</label>
     <label v-if="missionTab"><input type="checkbox" v-model="excludeMembers"> {{ t.excludeMembers }}</label>
-    <span>{{ t.rows }} {{ rows.length }}</span>
+    <span v-if="!waiting">{{ t.rows }} {{ rows.length }}</span>
   </div>
   <p v-if="group[0]==='work'">{{ t.estimate }} {{ live ? t.live : t.recorded }}</p>
   <p v-if="questTab">{{ progress.questsReady ? t.questNote : t.noQuestData }} {{ live ? t.live : t.recorded }}</p>
@@ -136,7 +168,7 @@ function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? 
         <td v-if="group[5]">{{time(x.timeRaw)}}</td>
       <template v-if="group[0]==='work'"><td>{{time(x.finishMs)}}</td></template><td v-if="questTab || group[0]==='work'">{{ eta(questTab ? x.timeRaw : x.finishMs) }}</td></tr></tbody>
     </table>
-    <p v-else>{{ t.empty }}</p>
+    <p v-else-if="!waiting">{{ t.empty }}</p>
   </div>
   </template>
 </section>

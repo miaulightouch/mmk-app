@@ -1,7 +1,7 @@
 import { serialize, deserialize } from '../../remote'
 import { create, type MessageInitShape } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
-import { InventoryDetails_Location as Location, NameKind, EntityAction, EntityKind, FactSchema, Region, PartyRosterSchema } from '../../proto/gen/mmk_pb'
+import { InventoryDetails_Location as Location, NameKind, EntityAction, EntityKind, FactSchema, Region, PartyRosterSchema, PersonalProgressSchema } from '../../proto/gen/mmk_pb'
 import { CharacterOverview } from '../character'
 
 type Body = MessageInitShape<typeof FactSchema>['body']
@@ -530,4 +530,107 @@ it('accepts absolute shop changes only after the local snapshot and discards sta
   expect(overview.inventory?.progress?.shops[0]).toMatchObject({ key: -1n, count: 4n, timeRaw: 500n })
   send({ case: 'entity', value: { ...local, instanceId: 2n } })
   expect(overview.inventory).toBeUndefined()
+})
+
+describe('mission cycles', () => {
+  const reset = 1700000000000n
+  const day = 86400000n
+  const old = { key: 1n, count: 9n, claimed: true }
+  const fresh = { key: 2n, count: 1n, claimed: false }
+  function start(deadline?: bigint) {
+    const { overview, send } = observe()
+    const apply = (sourceMs: bigint, progress: MessageInitShape<typeof PersonalProgressSchema>, missionUpdate = true) =>
+      send({ case: 'inventory', value: { instanceId: 1n, characterId: 'self', sourceMs, progress, missionUpdate } },
+        Region.TW, sourceMs * 1000000n)
+    send({ case: 'entity', value: local })
+    apply(reset - 10n, { dailyReset: deadline, accountReset: reset, daily: [old], weekly: [old] }, false)
+    return { apply, overview, send }
+  }
+
+  it('keeps both new lists arriving in order in the same millisecond as their deadlines', () => {
+    const { apply, overview } = start(reset)
+    apply(reset, { daily: [fresh], weekly: [fresh] })
+    apply(reset + 1n, { dailyReset: reset + day })
+    const changed = { key: 1n, count: 0n, claimed: false }
+    apply(reset + 1n, { daily: [changed] })
+    apply(reset + 1n, { accountReset: reset + 7n * day })
+    apply(reset + 1n, { weekly: [changed] })
+    expect(overview.inventory?.progress).toMatchObject({ daily: [changed], weekly: [changed] })
+    expect([...overview.updatedMissions]).toEqual(['daily/1', 'weekly/1'])
+  })
+
+  it('never adopts a repeated backward deadline or restores older rows after it', () => {
+    const { apply, overview } = start(reset)
+    apply(reset - 5n, { dailyReset: reset + 100n })
+    for (let i = 0; i < 2; i++) apply(reset - 4n, { dailyReset: reset, daily: [old] })
+    expect(overview.inventory?.progress?.daily).toEqual([])
+    apply(reset - 3n, { dailyReset: reset + 100n, daily: [fresh] })
+    expect(overview.inventory?.progress?.daily).toMatchObject([fresh])
+  })
+
+  it('retires counts, claims and markers on an early new deadline only for that cycle', () => {
+    const { apply, overview } = start(reset)
+    apply(reset - 4n, { daily: [fresh], weekly: [fresh] })
+    apply(reset - 3n, { dailyReset: reset + 100n })
+    expect(overview.inventory?.progress?.daily).toEqual([])
+    expect(overview.inventory?.progress?.weekly).toMatchObject([old, fresh])
+    expect([...overview.updatedMissions]).toEqual(['weekly/2'])
+  })
+
+  it.each([['daily', 'dailyReset', day], ['weekly', 'accountReset', 7n * day]] as const)(
+    'confirms only %s rows strictly after a known prior boundary on the next consecutive reset',
+    (period, time, span) => {
+      const { apply, overview } = start(reset)
+      apply(reset, { [period]: [old] })
+      apply(reset + 1n, { [period]: [fresh] })
+      expect(overview.inventory?.progress?.[period]).toEqual([])
+      expect(overview.updatedMissions.size).toBe(0)
+      const shared = serialize(overview)
+      expect(shared).not.toContain('pendingMissions')
+      expect(shared).not.toContain('"key":{"$big":"2"}')
+      apply(reset + 1n, { [period]: [{ ...fresh, claimed: true }] })
+      apply(reset + 1n, { [time]: reset + span })
+      expect(overview.inventory?.progress?.[period]).toMatchObject([{ ...fresh, claimed: true }])
+      apply(reset + 1n, { [time]: reset + span, [period]: [fresh, old] })
+      apply(reset, { [period]: [{ ...fresh, count: 8n }] })
+      expect(overview.inventory?.progress?.[period]).toMatchObject([fresh, old])
+      expect([...overview.updatedMissions]).toEqual([period + '/2', period + '/1'])
+      apply(reset + 1n, { [time]: reset + span, [period]: [old] }, false)
+      expect(overview.inventory?.progress?.[period]).toMatchObject([old])
+      expect(overview.updatedMissions.size).toBe(0)
+    })
+
+  it.each([undefined, reset - 10n, reset + day, 0n])(
+    'does not grant an unverified previous deadline %s a new cycle', deadline => {
+      const { apply, overview } = start(deadline)
+      apply(reset + 1n, { daily: [fresh] })
+      apply(reset + 2n, { dailyReset: reset + day })
+      expect(overview.inventory?.progress?.daily).toEqual([])
+      expect(overview.updatedMissions.size).toBe(0)
+    })
+
+  it('discards prior rows after contradictory deadlines, gaps, new snapshots or loss of self', () => {
+    for (const reason of ['rollback', 'expired', 'gap', 'nonconsecutive', 'snapshot', 'loss', 'region']) {
+      const { apply, overview, send } = start(reset)
+      if (reason === 'rollback') apply(reset - 4n, { dailyReset: reset - 2n })
+      apply(reset + 1n, { daily: [fresh] })
+      if (reason === 'expired') apply(reset + 1n, { dailyReset: reset })
+      if (reason === 'snapshot') apply(reset + 1n, { daily: [old] }, false)
+      if (reason === 'loss' || reason === 'region') {
+        if (reason === 'loss') send({ case: 'entity', value: { ...local, action: EntityAction.REMOVE } })
+        else overview.reset()
+        send({ case: 'entity', value: local })
+        apply(reset + 1n, { daily: [fresh] })
+        expect(overview.inventory).toBeUndefined()
+        apply(reset + 1n, {}, false)
+      }
+      const at = reason === 'gap' ? reset + day : reset + 2n
+      const next = reason === 'gap' ? reset + 2n * day : reason === 'nonconsecutive' ? reset + 99n : reset + day
+      apply(at, { dailyReset: next })
+      expect(overview.inventory?.progress?.daily, reason).toEqual([])
+      expect(overview.updatedMissions.size).toBe(0)
+      apply(at, { daily: [old] })
+      expect(overview.inventory?.progress?.daily).toMatchObject([old])
+    }
+  })
 })

@@ -759,3 +759,20 @@ it('revokes guild history on a capture error without a drop or end, including qu
   expect(store.character.guildLines).toHaveLength(1)
   store.dispose()
 })
+
+it.each([[-1n, 0n], [5n, 5n]])('uses replay EOF for missions without going back across a reset (%s)', async (offset, advance) => {
+  const store = await listening()
+  const now = 1700000000000n
+  const event = create(FactSchema, {
+    region: Region.TW, sourceGeneration: 1n, tsNs: now * 1000000n,
+    body: { case: 'zone', value: { zoneGeneration: 1n } },
+  })
+  await deliver(started(1n, 1n), facts(1n, event), sourceEvent(1n, { body: {
+    case: 'captureEnded', value: { sourceGeneration: 1n, recordingEofNs: (now + offset) * 1000000n },
+  } }))
+  expect(store.character.missionSourceMs).toBe(now + advance)
+  expect(store.character.sourceMs).toBe(now + offset)
+  await deliver(started(1n, 2n), facts(1n, event))
+  expect(store.character.missionSourceMs).toBe(0n)
+  store.dispose()
+})
