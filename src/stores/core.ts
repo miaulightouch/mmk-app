@@ -202,7 +202,24 @@ export const useCoreStore = defineStore('core', () => {
     captureEnded.value = false
   }
 
+  // These four totals span sources within one process. The displayed
+  // sample may be hidden, superseded or stale without resetting a total.
+  const noLoss = { app: 0, facts: 0, pending: 0, pcap: 0 }
+  let loss = noLoss
+  function observeLoss(next: Extract<SupervisorState, { kind: 'Running' }>) {
+    const before = loss
+    loss = {
+      app: Math.max(before.app, next.app_dropped),
+      facts: Math.max(before.facts, next.status?.facts_dropped ?? 0),
+      pending: Math.max(before.pending, next.status?.pending_dropped ?? 0),
+      pcap: Math.max(before.pcap, next.status?.pcap_dropped ?? 0),
+    }
+    return loss.app > before.app || loss.facts > before.facts ||
+      loss.pending > before.pending || loss.pcap > before.pcap
+  }
+
   function resetSession() {
+    loss = noLoss
     failedSource.value = 0n
     character.reset()
     previousPong = -1
@@ -226,12 +243,23 @@ export const useCoreStore = defineStore('core', () => {
     character.guildLines = lines
   }
 
-  function setState(next: SupervisorState) {
+  function setState(next: SupervisorState, drainForLoss?: () => void) {
     if (next.kind === 'Running') {
       const generation = BigInt(next.process_generation)
       if (combatFacts.acceptProcess(generation)) resetSession()
       if (!combatFacts.acceptsProcess(generation)) return
-      observeFailure(next.status)
+      const lost = observeLoss(next)
+      const failed = failedGeneration(next.status)
+      if (failed) {
+        // Count a late source's drops, but never overwrite the new state
+        // or drain a queued newer source for the same loss.
+        if (failed < combatFacts.sourceGeneration) return
+        observeFailure(next.status)
+      } else if (lost && drainForLoss) {
+        drainForLoss()
+        if (!combatFacts.acceptsProcess(generation)) return
+        character.invalidate()
+      }
       if (next.pongs <= previousPong) next = { ...next, status: null }
     } else if (next.kind === 'Restarting' || next.kind === 'Stopped' || next.kind === 'Incompatible') {
       const generation = BigInt(next.process_generation)
@@ -545,9 +573,8 @@ export const useCoreStore = defineStore('core', () => {
 
     // Loss notifications arrive outside the frame queue. Drain older events
     // first so they cannot restore a baseline after it was invalidated.
-    const invalidateCharacter = (process?: bigint) => {
+    const invalidateCharacter = () => {
       flush()
-      if (process !== undefined && process !== combatFacts.processGeneration) return
       character.invalidate()
     }
     // A hidden window gets no animation frames, so events are applied from the
@@ -598,33 +625,11 @@ export const useCoreStore = defineStore('core', () => {
         },
       )
       if (stale()) return
-      const updateState = (next: SupervisorState) => {
-        if (next.kind === 'Running' && BigInt(next.process_generation) >= combatFacts.processGeneration) {
-          const failed = failedGeneration(next.status)
-          // A scoped failure already invalidates the player. Draining for a
-          // concurrent loss first could clear a newer queued source instead.
-          if (failed) {
-            if (BigInt(next.process_generation) > combatFacts.processGeneration ||
-                failed >= combatFacts.sourceGeneration) setState(next)
-            return
-          }
-          const previous = state.value
-          const same = previous?.kind === 'Running' && previous.process_generation === next.process_generation
-          const before = same ? previous.status : null
-          if (next.app_dropped > (same ? previous.app_dropped : 0) ||
-              (next.status?.facts_dropped ?? 0) > (before?.facts_dropped ?? 0) ||
-              (next.status?.pending_dropped ?? 0) > (before?.pending_dropped ?? 0) ||
-              (next.status?.pcap_dropped ?? 0) > (before?.pcap_dropped ?? 0)) {
-            invalidateCharacter(BigInt(next.process_generation))
-          }
-        }
-        setState(next)
-      }
       let sawEvent = false
       const off = await client.onState((s) => {
         if (stale()) return
         sawEvent = true
-        updateState(s)
+        setState(s, flush)
       })
       if (stale()) {
         off()
@@ -634,9 +639,14 @@ export const useCoreStore = defineStore('core', () => {
       const current = await client.state()
       if (stale()) return
       if (!sawEvent) setState(current)
-      else if (current.kind === 'Running' && combatFacts.acceptsProcess(BigInt(current.process_generation))) {
-        // A terminal boundary remains valid even when the live state wins the race.
-        observeFailure(current.status)
+      else if (current.kind === 'Running' && failedGeneration(current.status)) {
+        const generation = BigInt(current.process_generation)
+        if (generation > combatFacts.processGeneration) setState(current)
+        else if (combatFacts.acceptsProcess(generation)) {
+          // Keep the live state but retain the snapshot's terminal boundary.
+          observeLoss(current)
+          observeFailure(current.status)
+        }
       }
       const launch = await client.launchMode()
       if (stale()) return

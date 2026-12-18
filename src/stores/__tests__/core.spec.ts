@@ -960,3 +960,75 @@ it('does not lose a terminal snapshot when another state arrives during subscrip
   expect(store.character.confirmed).toBe(false)
   store.dispose()
 })
+
+it('accepts a terminal snapshot for the next process even after an older state event', async () => {
+  client.state.mockImplementationOnce(async () => {
+    emitState(sample('app_dropped', 0, '0', '1'))
+    return fault('1')
+  })
+  const store = await listening()
+  expect(store.combatFacts.processGeneration).toBe(2n)
+  await deliver(started(2n, 1n), personal(1n))
+  expect(store.sourceFailed).toBe(true)
+  expect(store.character.confirmed).toBe(false)
+  await deliver(started(2n, 2n), personal(2n))
+  expect(store.sourceFailed).toBe(false)
+  expect(store.character.confirmed).toBe(true)
+  store.dispose()
+})
+
+type Counter = 'app_dropped' | 'facts_dropped' | 'pending_dropped' | 'pcap_dropped'
+
+function sample(counter: Counter, count: number, failed = '0', process = '2') {
+  const state = fault(failed, failed === '0' ? CaptureState.RUNNING : CaptureState.ERROR, process)
+  if (state.kind !== 'Running' || !state.status) throw new Error('expected sample')
+  if (counter === 'app_dropped') state.app_dropped = count
+  else state.status[counter] = count
+  return state
+}
+
+it.each(['app_dropped', 'facts_dropped', 'pending_dropped', 'pcap_dropped'] as const)(
+  'keeps monotonic loss counts across late failures and null samples (%s)', async counter => {
+    const store = await listening()
+    emitState(sample(counter, 0))
+    await deliver(started(2n, 2n), personal(2n))
+    const healthy = store.state
+    emitState(sample(counter, 3, '1'))
+    expect(store.state).toBe(healthy)
+    expect(store.character.confirmed).toBe(true)
+    emitState(sample(counter, 3))
+    expect(store.character.confirmed).toBe(true)
+    emitState(running())
+    emitState(sample(counter, 1, '1'))
+    emitState(sample(counter, 3))
+    expect(store.character.confirmed).toBe(true)
+    emitState(sample(counter, 4))
+    expect(store.character.confirmed).toBe(false)
+    store.dispose()
+  },
+)
+
+it('excludes previous process counters before and after a restart', async () => {
+  const store = await listening()
+  emitState(sample('app_dropped', 9, '1', '1'))
+  await deliver(started(2n, 1n), personal(1n))
+  emitState(sample('app_dropped', 10, '1', '1'))
+  expect(store.character.confirmed).toBe(true)
+  emitState(sample('app_dropped', 1))
+  expect(store.character.confirmed).toBe(false)
+  store.dispose()
+})
+
+it('absorbs loss in a same-process terminal snapshot without overwriting a newer event', async () => {
+  const newest = sample('app_dropped', 0)
+  client.state.mockImplementationOnce(async () => {
+    emitState(newest)
+    return sample('app_dropped', 1, '1')
+  })
+  const store = await listening()
+  expect(store.state).toEqual(newest)
+  await deliver(started(2n, 2n), personal(2n))
+  emitState(sample('app_dropped', 1))
+  expect(store.character.confirmed).toBe(true)
+  store.dispose()
+})
