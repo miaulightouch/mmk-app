@@ -3,7 +3,10 @@ import type { Locale } from '../combat/i18n'
 export const sharingText = {
   'zh-TW': {
     title: '遠端檢視 · 本次啟動',
-    warning: '輸入此電腦的區網或 Tailscale IPv4 與埠號。127.0.0.1 僅限本機。持有連結者可查看戰鬥、角色及聊天。HTTP 明文傳輸，請僅在可信任網路使用。',
+    addressHint: '輸入此電腦的區網或 Tailscale IPv4 與埠號。127.0.0.1 僅限本機。',
+    warning: '任何持有連結的人都能查看角色資訊，以及所有帳號的戰鬥與公會聊天歷史。網址可能留在瀏覽紀錄，請勿轉傳。',
+    playback: '切換到錄檔播放後仍會繼續分享。請停止分享，讓原連結失效。',
+    httpWarning: 'HTTP 以明文傳輸，金鑰和內容可能遭截取。請僅在可信任網路使用，建議使用 HTTPS。',
     address: '監聽位置',
     host: '連結主機名（可省略）',
     https: 'HTTPS 憑證',
@@ -30,7 +33,10 @@ export const sharingText = {
   },
   ja: {
     title: 'リモート表示 · 今回の起動中のみ',
-    warning: 'この PC の LAN または Tailscale の IPv4 アドレスとポート番号を入力してください。127.0.0.1 はこの PC 専用です。リンクを持つ人は戦闘、キャラクター、チャットを閲覧できます。HTTP は暗号化されないため、信頼できるネットワークでのみ使用してください。',
+    addressHint: 'この PC の LAN または Tailscale の IPv4 アドレスとポート番号を入力してください。127.0.0.1 はこの PC 専用です。',
+    warning: 'リンクを持つ人は誰でも、キャラクター情報と全アカウントの戦闘履歴・ギルドチャット履歴を閲覧できます。URL は閲覧履歴に残ることがあります。リンクを転送しないでください。',
+    playback: '記録ファイルの再生に切り替えても共有は続きます。リンクを無効にするには共有を停止してください。',
+    httpWarning: 'HTTP では通信が暗号化されず、鍵や内容が傍受されるおそれがあります。信頼できるネットワークでのみ使用してください。HTTPS を推奨します。',
     address: '待ち受けアドレス',
     host: 'リンク用ホスト名（任意）',
     https: 'HTTPS 証明書',
@@ -57,7 +63,10 @@ export const sharingText = {
   },
   en: {
     title: 'Remote viewing · This session',
-    warning: 'Enter this computer’s LAN or Tailscale IPv4 address and port. 127.0.0.1 only works on this computer. Anyone with the link can view combat, character details and chat. HTTP traffic is unencrypted. Use only on trusted networks.',
+    addressHint: 'Enter this computer’s LAN or Tailscale IPv4 address and port. 127.0.0.1 only works on this computer.',
+    warning: 'Anyone with the link can view character details and the combat and guild chat history of all accounts. The URL may remain in browser history. Do not forward the link.',
+    playback: 'When you switch to a recording, sharing continues. Stop sharing to revoke the link.',
+    httpWarning: 'HTTP is unencrypted. The key and content could be intercepted. Use HTTP only on trusted networks. We recommend HTTPS.',
     address: 'Listen address',
     host: 'Link hostname (optional)',
     https: 'HTTPS certificate',

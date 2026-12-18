@@ -14,7 +14,10 @@ import Sharing from '../Sharing.vue'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 enableAutoUnmount(afterEach)
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
 beforeEach(() => {
   setActivePinia(createPinia())
   useSettingsStore().committed = {
@@ -81,4 +84,57 @@ it('translates sharing controls and existing failures without showing native err
   await switchToJapanese()
   expect(view.get('[role=alert]').text()).toContain('証明書')
   expect(view.find('[aria-label="秘密鍵の PEM パス"]').exists()).toBe(true)
+})
+
+it.each([
+  ['zh-TW', /所有帳號.*戰鬥.*公會聊天歷史/, /瀏覽紀錄.*勿轉傳/, /錄檔.*繼續分享.*停止分享.*失效/, /金鑰.*內容.*截取.*可信任網路.*建議使用 HTTPS/],
+  ['ja', /全アカウント.*戦闘.*ギルドチャット履歴/, /閲覧履歴.*転送しない/, /記録ファイル.*共有は続.*無効.*共有を停止/, /鍵.*内容.*傍受.*信頼できるネットワーク.*HTTPS を推奨/],
+  ['en', /Anyone.*combat.*guild chat history.*all accounts/, /browser history.*do not forward/i, /recording.*sharing continues.*stop sharing.*revoke/i, /key.*content.*intercepted.*trusted networks.*recommend HTTPS/i],
+] as const)('shows link risks and follows the active protocol over the draft in %s', async (locale, access, history, playback, interception) => {
+  const settings = useSettingsStore()
+  settings.committed = { ...settings.committed!, values: { ...settings.committed!.values, locale } }
+  vi.useFakeTimers()
+  let scheme: 'http' | 'https' | null = null
+  vi.mocked(invoke).mockImplementation(async cmd => {
+    if (cmd !== 'remote_info' || !scheme) return null
+    return { url: scheme + '://example.invalid/?token=mock-only', qr: '<svg/>', admin: false, host: 'example.invalid' }
+  })
+  const view = mount(Sharing)
+  function checkWarnings(http: boolean) {
+    const text = view.findAll('p').filter(p => p.isVisible()).map(p => p.text()).join(' ')
+    expect(text).toMatch(access)
+    expect(text).toMatch(history)
+    expect(text).toMatch(playback)
+    expect(text).not.toMatch(/mock-only|example\.invalid/)
+    if (http) expect(text).toMatch(interception)
+    else expect(text).not.toMatch(/\bHTTP\b/)
+  }
+
+  await vi.advanceTimersByTimeAsync(0)
+  checkWarnings(true)
+  await view.get('details input').setValue('cert.pem')
+  checkWarnings(false)
+  await view.get('details input:last-child').setValue('key.pem')
+
+  scheme = 'http'
+  await vi.advanceTimersByTimeAsync(4000)
+  checkWarnings(true)
+  await view.findAll('button')[1]!.trigger('click')
+  expect(view.get('input[readonly]').isVisible()).toBe(true)
+  checkWarnings(true)
+
+  scheme = null
+  await vi.advanceTimersByTimeAsync(4000)
+  checkWarnings(false)
+  await view.get('details input').setValue('')
+  checkWarnings(false)
+  await view.get('details input:last-child').setValue('')
+  checkWarnings(true)
+
+  scheme = 'https'
+  await vi.advanceTimersByTimeAsync(4000)
+  checkWarnings(false)
+  await view.findAll('button')[1]!.trigger('click')
+  expect(view.get('input[readonly]').isVisible()).toBe(true)
+  checkWarnings(false)
 })
