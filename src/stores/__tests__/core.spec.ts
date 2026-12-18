@@ -760,6 +760,30 @@ it('revokes guild history on a capture error without a drop or end, including qu
   store.dispose()
 })
 
+it('scopes the full snapshot timestamp to the current account and source', async () => {
+  const store = await listening()
+  const sourceMs = 1700000000000n
+  const actor = { instanceId: 1n, characterId: 'self' }
+  const scope = (sourceGeneration: bigint, region: Region, accountId: string, offset: bigint, gold: bigint) => {
+    const context = { sourceGeneration, region, accountId, tsNs: sourceMs * 1000000n + offset }
+    return facts(1n,
+      create(FactSchema, { ...context, body: { case: 'entity', value: {
+        ...actor, isLocal: true, action: EntityAction.UPSERT, kind: EntityKind.PLAYER,
+      } } }),
+      create(FactSchema, { ...context, body: { case: 'inventory', value: {
+        ...actor, sourceMs, gold, progress: {},
+      } } }))
+  }
+  const gold = () => store.character.inventory?.gold
+  await deliver(started(1n, 1n), scope(1n, Region.TW, 'a', 4n, 4n), scope(1n, Region.TW, 'a', 2n, 2n))
+  expect(gold()).toBe(4n)
+  await deliver(scope(1n, Region.TW, 'b', 2n, 6n))
+  expect(gold()).toBe(6n)
+  await deliver(started(1n, 2n), scope(2n, Region.JP, 'b', 1n, 7n), scope(1n, Region.TW, 'a', 5n, 8n))
+  expect(gold()).toBe(7n)
+  store.dispose()
+})
+
 it('isolates the personal job reset by source, visit, account and EOF', async () => {
   const store = await listening()
   const now = 1700000000000n

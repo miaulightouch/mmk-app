@@ -349,6 +349,38 @@ describe('weekly job reset', () => {
   const full = { ...actor, sourceMs: now, gold: 2n, progress: {
     jobReset: old, questsReady: true, quests: [quest], dailyReset: old, weekly: [{ key: 5n }],
   } }
+  it.each([true, false])('orders full snapshots within a millisecond independently of job reset presence (%s)', known => {
+    const { overview, send } = observe()
+    const t = now * 1000000n
+    const jobReset = known ? old : undefined
+    const snapshot = (offset: bigint, gold: bigint, reset?: bigint) => {
+      send({ case: 'inventory', value: { ...full, gold, details: { weight: Number(gold) },
+        progress: { ...full.progress, jobReset: reset, daily: [{ key: gold }] },
+      } }, Region.TW, t + offset)
+    }
+    send({ case: 'entity', value: local }, Region.TW, t)
+    snapshot(1n, 1n, old)
+    snapshot(4n, 4n, jobReset)
+    send({ case: 'inventory', value: { ...actor, sourceMs: now, questUpdate: {
+      change: { case: 'update', value: { ...quest, claimed: true } },
+    } } }, Region.TW, t + 4n)
+    snapshot(2n, 2n, old + 1n)
+    expect(overview.inventory?.progress?.jobReset).toBe(jobReset)
+    expect(overview.inventory).toMatchObject({ gold: 4n, details: { weight: 4 }, progress: {
+      daily: [{ key: 4n }], quests: [{ ...quest, claimed: true }],
+    } })
+    expect([...overview.updatedMissions]).toEqual(['quests/4'])
+    expect(serialize(overview)).not.toContain(String(t + 4n))
+    snapshot(4n, 5n, old + 2n)
+    expect(overview.inventory).toMatchObject({ gold: 5n, details: { weight: 5 }, progress: {
+      daily: [{ key: 5n }], jobReset: old + 2n, quests: [quest],
+    } })
+    expect(overview.updatedMissions.size).toBe(0)
+    send({ case: 'entity', value: { ...local, action: EntityAction.REMOVE } }, Region.TW, t + 5n)
+    send({ case: 'entity', value: local }, Region.TW, t + 6n)
+    snapshot(1n, 7n, old)
+    expect(overview.inventory?.gold).toBe(7n)
+  })
   it.each([1n, 1000000n])('orders full snapshots and weekly announcements separately from other fields (%s ns)', step => {
     const { overview, send } = observe()
     const t = 1700000000000000000n + 10n * step

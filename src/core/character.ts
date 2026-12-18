@@ -71,6 +71,7 @@ export class CharacterOverview {
   updatedItems = new Set<bigint>()
   missionCycles?: MissionCycles
   updatedMissions = new Set<string>()
+  private inventoryNs?: bigint
   private jobResetNs?: bigint
   private snapshot?: InventorySnapshot
   get inventory() {
@@ -166,6 +167,7 @@ export class CharacterOverview {
   private clearPlayer() {
     this.sightings = []
     this.pins = []
+    this.inventoryNs = undefined
     this.jobResetNs = undefined
     this.inventoryMs = undefined
     this.itemUpdateMs = undefined
@@ -336,6 +338,9 @@ export class CharacterOverview {
             const work=v.facilityUpdate!==undefined?[...d.work,...p.work.filter(row=>row.count!==v.facilityUpdate)]:p.work
             this.snapshot={...old,sourceMs:v.sourceMs,progress:{...p,shops,work}}
           } else {
+            // Only full snapshots advance this cursor. A later job announcement
+            // cannot disqualify an otherwise fresh inventory snapshot.
+            if (this.inventoryNs !== undefined && tsNs < this.inventoryNs) break
             // A full snapshot can be newer for one domain and older for the
             // other. Only compare the schedule against its own observations.
             const old = this.snapshot
@@ -360,6 +365,7 @@ export class CharacterOverview {
             this.updatedMissions = new Set()
             // Progress deltas advance sourceMs without refreshing the inventory.
             this.inventoryMs = v.sourceMs
+            this.inventoryNs = tsNs
           }
         }
         break
