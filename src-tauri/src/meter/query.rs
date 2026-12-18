@@ -1057,6 +1057,32 @@ impl CombatReader {
         }
     }
 
+    pub(crate) fn guild_history(
+        &self,
+        request: crate::history::guild::Request,
+    ) -> Result<crate::history::guild::Page, ReadError> {
+        let source = request.source;
+        let visit = request.visit.parse().map_err(|_| ReadError::Unavailable)?;
+        let authorized = || {
+            self.meter
+                .lock()
+                .map_err(|_| ReadError::Unavailable)?
+                .guild_scope(source, visit)
+                .ok_or(ReadError::NotFound)
+        };
+        let scope = authorized()?;
+        let page = self
+            .history
+            .as_ref()
+            .ok_or(ReadError::Unavailable)?
+            .guild_page(&scope, request)
+            .map_err(|_| ReadError::Unavailable)?;
+        if authorized()? != scope {
+            return Err(ReadError::Stale);
+        }
+        Ok(page)
+    }
+
     pub(crate) fn scope(&self) -> Result<(SourceKey, Scope), ReadError> {
         let meter = self.meter.lock().map_err(|_| ReadError::Unavailable)?;
         let key = meter.current().ok_or(ReadError::NotFound)?;

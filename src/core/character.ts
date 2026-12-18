@@ -51,6 +51,7 @@ export class CharacterOverview {
   ended = false
   private account?: string
   guildSession = 0
+  guildVisit?: bigint
   guildLines: { ms: bigint, text: string }[] = []
   sourceMs=0n
   inventoryMs?: bigint
@@ -157,6 +158,7 @@ export class CharacterOverview {
     this.updatedItems = new Set()
     this.updatedMissions = new Set()
     this.guildSession++
+    this.guildVisit = undefined
     this.guildLines = []
     this.account = undefined
     this.snapshot = undefined
@@ -248,7 +250,12 @@ export class CharacterOverview {
 
   apply({ body, region, tsNs, accountId, sourceZone }: Fact) {
     if (this.ended || (region !== Region.TW && region !== Region.JP)) return
-    if (this.region !== undefined && region !== this.region) return
+    if (this.region !== undefined && region !== this.region) {
+      this.guildVisit = undefined
+      return
+    }
+    if (body.case === 'zone' || (this.guildVisit !== undefined && this.guildVisit === sourceZone &&
+        body.case !== 'inventory' && accountId !== this.account)) this.guildVisit = undefined
     this.region ??= region
     if(tsNs/1000000n>this.sourceMs)this.sourceMs=tsNs/1000000n
     switch (body.case) {
@@ -369,6 +376,7 @@ export class CharacterOverview {
         this.power = body.value.appearancePower
         this.account = accountId
         this.accountKnown = !!accountId
+        this.guildVisit = this.accountKnown && sourceZone === this.latestZone ? sourceZone : undefined
         break
       }
       case 'characterPosition': {

@@ -363,6 +363,7 @@ impl Session {
 pub struct Meter {
     minimap: minimap::Map,
     work: work::Work,
+    guild: Identity,
     pub observed: bool,
     pub(crate) history: Option<Notifier>,
     formal: bool,
@@ -373,6 +374,7 @@ pub struct Meter {
     current: Option<SourceKey>,
     region: i32,
     counts: [u64; 2],
+    pcap_dropped: u64,
     counts_process: u64,
     waiting_for_start: bool,
     // Only the first tagged source after an acknowledged recording configure
@@ -388,6 +390,7 @@ impl Default for Meter {
             observed: false,
             minimap: Default::default(),
             work: Default::default(),
+            guild: Default::default(),
             history: None,
             formal: false,
             recording: false,
@@ -399,6 +402,7 @@ impl Default for Meter {
             current: None,
             region: 0,
             counts: [0; 2],
+            pcap_dropped: 0,
             counts_process: 0,
             waiting_for_start: false,
             pending_recording: None,
@@ -408,6 +412,13 @@ impl Default for Meter {
 }
 
 impl Meter {
+    pub(crate) fn guild_scope(&self, key: SourceKey, visit: u64) -> Option<Scope> {
+        if self.current != Some(key) || self.session(key)?.ended {
+            return None;
+        }
+        self.guild.guild_scope(visit)
+    }
+
     pub fn current(&self) -> Option<SourceKey> {
         self.current
     }
@@ -440,6 +451,7 @@ impl Meter {
     pub fn lost(&mut self, key: SourceKey) {
         if let Some(s) = self.active(key) {
             s.mark_loss();
+            self.guild.invalidate_guild();
             self.work.invalidate();
             self.minimap = Default::default();
         }
@@ -497,8 +509,10 @@ impl Meter {
         if self.counts_process != key.process {
             self.counts_process = key.process;
             self.counts = [0; 2];
+            self.pcap_dropped = 0;
         }
         self.current = Some(key);
+        self.guild = Identity::new(self.formal && !self.recording, self.region);
         self.work.start((self.formal && !self.recording).then_some(key));
         if self.sessions.len() == MAX_SESSIONS {
             self.sessions.pop_front();
@@ -577,6 +591,7 @@ impl Meter {
                     && let Some(s) = self.active(key)
                 {
                     s.accepts_recording_eof = false;
+                    self.guild.invalidate_guild();
                     self.work.invalidate();
                     self.minimap = Default::default();
                 }
@@ -597,6 +612,11 @@ impl Meter {
                     }
                     s.awaiting_version = false;
                     if s.protocol_version_state != ProtocolVersionState::ProtocolDisabled {
+                        if let Some(message) = self.guild.observe_guild(fact)
+                            && let Some(writer) = &self.history
+                        {
+                            writer.guild(message);
+                        }
                         self.work.observe(fact, s.region);
                         if self.formal && !self.recording {
                             self.minimap.observe(fact, s.region);
@@ -676,6 +696,7 @@ impl Meter {
             // Establish a baseline even for idle or generation-zero traffic.
             self.counts_process = process;
             self.counts = [status.facts_dropped, status.pending_dropped];
+            self.pcap_dropped = status.pcap_dropped;
             return;
         }
         let s = self.sessions.back_mut().unwrap();
@@ -687,7 +708,13 @@ impl Meter {
             s.recording_eof_ns = None;
         }
         let next = [status.facts_dropped, status.pending_dropped];
-        if failed || status.state() != v1::CaptureState::Running || self.counts != next {
+        let interrupted = failed || status.state() != v1::CaptureState::Running || self.counts != next;
+        // Match the character view's loss boundary, including capture-side drops.
+        if interrupted || self.pcap_dropped != status.pcap_dropped {
+            self.guild.invalidate_guild();
+        }
+        self.pcap_dropped = status.pcap_dropped;
+        if interrupted {
             self.work.invalidate();
             self.minimap = Default::default();
         }

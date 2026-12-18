@@ -167,6 +167,17 @@ async fn with_history<T: Send + Default + 'static>(
 }
 
 #[tauri::command]
+pub async fn guild_history(
+    reader: State<'_, Arc<CombatReader>>,
+    request: crate::history::guild::Request,
+) -> Result<crate::history::guild::Page, ReadError> {
+    let reader = reader.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || reader.guild_history(request))
+        .await
+        .map_err(|_| ReadError::Unavailable)?
+}
+
+#[tauri::command]
 pub async fn history_list(
     app: tauri::AppHandle,
     reader: State<'_, Arc<CombatReader>>,

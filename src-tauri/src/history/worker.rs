@@ -14,6 +14,9 @@ use std::{
 #[derive(Default)]
 struct Pending {
     sources: VecDeque<(Session, Preferences)>,
+    guild: Vec<super::guild::Message>,
+    guild_bytes: usize,
+    guild_overflow: bool,
     busy: bool,
     stopping: bool,
     rejected: Option<crate::meter::SourceKey>,
@@ -42,6 +45,22 @@ pub(crate) struct Worker {
 }
 
 impl Notifier {
+    pub(crate) fn guild(&self, message: super::guild::Message) {
+        let (lock, cv) = &*self.state;
+        let Ok(mut queue) = lock.lock() else { return };
+        if queue.stopping {
+            return;
+        }
+        let bytes = message.line.text.len() + message.scope.account_id.len();
+        if queue.guild.len() >= 4096 || queue.guild_bytes + bytes > 4 * 1024 * 1024 {
+            queue.guild_overflow = true;
+        } else {
+            queue.guild.push(message);
+            queue.guild_bytes += bytes;
+        }
+        cv.notify_all();
+    }
+
     pub(crate) fn schedule(&self, s: &Session) {
         let (lock, cv) = &*self.state;
         let prefs = self.settings.snapshot();
@@ -84,29 +103,43 @@ impl History {
                 let (lock, cv) = &*state;
                 let mut retry = None;
                 loop {
-                    let (next, overflow) = {
+                    let (next, overflow, guild, guild_overflow) = {
                         let mut pending = lock.lock().unwrap();
                         pending.busy = false;
                         cv.notify_all();
-                        while pending.sources.is_empty() && !pending.stopping {
+                        while pending.sources.is_empty()
+                            && pending.guild.is_empty()
+                            && !pending.stopping
+                        {
                             pending = cv.wait(pending).unwrap();
                         }
-                        let Some(s) = pending.sources.pop_front() else {
+                        if pending.sources.is_empty() && pending.guild.is_empty() {
                             return;
-                        };
+                        }
                         // A coalesced position may have arrived before the
                         // previous snapshot's deadline was known.
-                        if pending.unchanged(&s.0) {
-                            continue;
-                        }
+                        let next = pending
+                            .sources
+                            .pop_front()
+                            .filter(|s| !pending.unchanged(&s.0));
                         pending.busy = true;
-                        (s, std::mem::take(&mut pending.overflow))
+                        pending.guild_bytes = 0;
+                        (
+                            next,
+                            std::mem::take(&mut pending.overflow),
+                            std::mem::take(&mut pending.guild),
+                            std::mem::take(&mut pending.guild_overflow),
+                        )
                     };
+                    if db.append_guild(&guild).is_err() || guild_overflow {
+                        log::warn!("Some guild messages could not be saved");
+                    }
                     if overflow {
                         log::warn!(
                             "History queue full, automatic saving stopped for the affected source"
                         );
                     }
+                    let Some(next) = next else { continue };
                     let spans = super::settlements(&next.0);
                     let deadline = (next.0.key, next.0.version, spans.pending_idle_ns);
                     lock.lock().unwrap().deadline = Some(deadline);
@@ -153,8 +186,10 @@ impl Worker {
     pub(super) fn flush(&self) {
         let (lock, cv) = &*self.state;
         drop(
-            cv.wait_while(lock.lock().unwrap(), |p| p.busy || !p.sources.is_empty())
-                .unwrap(),
+            cv.wait_while(lock.lock().unwrap(), |p| {
+                p.busy || !p.sources.is_empty() || !p.guild.is_empty()
+            })
+            .unwrap(),
         );
     }
 }

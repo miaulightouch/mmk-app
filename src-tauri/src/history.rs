@@ -18,6 +18,7 @@ use std::{
 
 #[cfg(debug_assertions)]
 pub(crate) mod fixture;
+pub(crate) mod guild;
 mod storage;
 mod worker;
 pub(crate) use worker::{Notifier, Worker};
@@ -2698,3 +2699,6 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod guild_tests;

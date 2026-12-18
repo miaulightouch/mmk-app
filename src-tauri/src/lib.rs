@@ -112,6 +112,7 @@ pub fn run() {
             combat::combat_set_automatic_history,
             combat::combat_get_field_recording,
             combat::combat_set_field_recording,
+            combat::guild_history,
             combat::history_list,
             combat::history_remove,
             combat::history_export,
