@@ -142,6 +142,63 @@ it('preserves plans across navigation only for the same source and player', asyn
   view.unmount()
 })
 
+it('commits a draft after an item update and keeps it through snapshot and navigation', async () => {
+  const view = await open()
+  await view.get('input[type=search]').setValue('梨')
+  await view.get('[data-track]').trigger('click')
+  const count = view.get<HTMLInputElement>('[data-count]')
+  await count.setValue('7')
+  count.element.value = '9'
+  await count.trigger('input')
+  useCoreStore().character.apply(create(FactSchema, {
+    region: Region.TW, accountId: 'one', body: { case: 'inventory', value: {
+      instanceId: 1n, characterId: 'local', itemUpdate: { change: { case: 'row', value: stack(1n, 4n) } },
+    } },
+  }))
+  await nextTick()
+  expect(view.get('[data-count]').element).toBe(count.element)
+  expect(count.element.value).toBe('9')
+  await count.trigger('change')
+  identify()
+  await nextTick()
+  view.unmount()
+  const reopened = await open()
+  expect(reopened.get<HTMLInputElement>('[data-count]').element.value).toBe('9')
+  expect(reopened.findAll('[data-totals] td')[1]!.text()).toBe('27')
+  reopened.unmount()
+})
+
+it.each(['account', 'round trip', 'source'])('ignores a delayed count change after switching (%s)', async change => {
+  const core = useCoreStore()
+  const view = await open()
+  await view.get('input[type=search]').setValue('梨')
+  await view.get('[data-track]').trigger('click')
+  const count = view.get<HTMLInputElement>('[data-count]')
+  await count.setValue('7')
+  count.element.value = '9'
+  await count.trigger('input')
+  identify()
+  await nextTick()
+  expect(view.get<HTMLInputElement>('[data-count]').element.value).toBe('9')
+  expect(core.trackedProducts.get('2')).toBe(7n)
+  if (change === 'source') core.combatFacts.acceptSourceStarted(1n, 2n)
+  else {
+    identify('two')
+    if (change === 'round trip') identify()
+  }
+  await flushPromises()
+  // A focused WebView input can fire change during removal, after the plan has been cleared.
+  await count.trigger('change')
+  expect(view.find('[data-count]').exists()).toBe(false)
+  expect(view.find('[data-totals]').exists()).toBe(false)
+  expect(view.get<HTMLInputElement>('input[type=search]').element.value).toBe('')
+  await view.get('input[type=search]').setValue('梨')
+  await view.get('[data-track]').trigger('click')
+  await count.trigger('change')
+  expect(view.get<HTMLInputElement>('[data-count]').element.value).toBe('1')
+  view.unmount()
+})
+
 it('ignores a late catalog after changing account and allows retry after failure', async () => {
   let resolve!: (reply: typeof page) => void
   vi.mocked(content.queryContent).mockResolvedValueOnce(missing)

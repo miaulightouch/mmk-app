@@ -9,6 +9,7 @@ import { progressText } from './progressText'
 import { useProgressCatalog } from './useProgressCatalog'
 
 const core = useCoreStore()
+const session = core.playerSession
 const settings = useSettingsStore()
 const t = computed(() => progressText[settings.locale])
 const inventory = computed(() => core.character.inventory?.details)
@@ -32,6 +33,8 @@ const tracked = computed(() => [...core.trackedProducts].flatMap(([key, count]) 
 const draft = ref<{ key: string, text: string }>()
 const invalid = ref(false)
 function changeCount(event: Event, product: ShopProduct, previous: bigint) {
+  // WebView can commit a focused input while removing the previous player's panel.
+  if (session !== core.playerSession || !core.trackedProducts.has(product.key)) return
   draft.value = undefined
   const input = event.target as HTMLInputElement
   invalid.value = !/^[1-9]\d{0,19}$/.test(input.value)

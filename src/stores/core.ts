@@ -61,21 +61,19 @@ export const useCoreStore = defineStore('core', () => {
   const factsReceived = ref(0)
   const character = shallowReactive(new CharacterOverview())
   const combatFacts = shallowReactive(new CombatFacts())
+  // Compare the final scope after a frame, including remote reset + assignment.
+  // guildSession advances on every player invalidation, even on same-tick reentry.
+  const playerSession = computed(() => [
+    combatFacts.processGeneration, combatFacts.sourceGeneration, character.region, character.guildSession,
+  ].join('/'))
+
   // Wall time belongs to this window. Keep it across route changes, outside shared snapshots.
-  // Batch reset + assignment so a refresh of the same remote player preserves the clock.
   const missionWallMs = ref(0)
-  watch([
-    () => combatFacts.processGeneration, () => combatFacts.sourceGeneration,
-    () => character.region, () => character.guildSession,
-  ], () => { missionWallMs.value = 0 })
+  watch(playerSession, () => { missionWallMs.value = 0 })
 
   // Window-local plans survive navigation but never enter the shared snapshot.
-  // guildSession advances on every player invalidation, including same-tick reentry.
   const trackedProducts = ref(new Map<string, bigint>())
-  watch([
-    () => combatFacts.processGeneration, () => combatFacts.sourceGeneration,
-    () => character.region, () => character.guildSession, () => !!character.inventory?.details,
-  ], () => trackedProducts.value.clear())
+  watch([playerSession, () => !!character.inventory?.details], () => trackedProducts.value.clear())
   // A runtime disablement can outlive its entry in the bounded history.
   const disabledModelSource = ref<bigint | null>(null)
   const modelDisabled = computed(() => !!version.value?.disabledModels.length ||
@@ -603,6 +601,7 @@ export const useCoreStore = defineStore('core', () => {
     factsReceived,
     combatFacts,
     character,
+    playerSession,
     missionWallMs,
     trackedProducts,
     captureEnded,

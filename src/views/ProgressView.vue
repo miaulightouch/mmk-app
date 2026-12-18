@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,ref,onUnmounted,watch} from 'vue'
 import ProductTracking from './ProductTracking.vue'
+import PlayerSearch from './PlayerSearch.vue'
 import PersonalJobs from './PersonalJobs.vue'
 import PartTimeBoard from './PartTimeBoard.vue'
 import { useCoreStore } from '../stores/core'
@@ -52,6 +53,7 @@ const selected=ref<number | 'jobs' | 'tracking' | 'personal'>(0)
 const showJobs = computed(() => selected.value === 'jobs')
 const remaining=ref(false)
 const filter=ref('')
+watch(() => core.playerSession, () => { filter.value = '' })
 const group=computed(()=>groups.value[typeof selected.value === 'number' ? selected.value : 0] ?? groups.value[0])
 const { lookup: mission, loading, retry } = useProgressCatalog('dailyMission', () => true)
 const questTab = computed(() => group.value[0] === 'quests')
@@ -144,15 +146,15 @@ function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? 
     <button data-my-jobs :aria-pressed="personal" @click="selected='personal'">{{ t.myJobs }}</button>
     <button data-jobs :aria-pressed="showJobs" @click="selected='jobs'">{{ t.jobs }}</button>
   </nav>
-  <ProductTracking v-if="selected==='tracking'" :key="core.character.guildSession" />
-  <PersonalJobs v-else-if="personal" :key="core.character.guildSession"
+  <ProductTracking v-if="selected==='tracking'" :key="core.playerSession" />
+  <PersonalJobs v-else-if="personal" :key="core.playerSession"
     :progress="progress" :job-for="jobFor" :loading="jobsLoading" :available="jobs.size > 0"
     :time="time" :eta="eta" :updated="updatedMissions" @retry="retryJobs++" />
   <PartTimeBoard v-else-if="showJobs" :region="core.character.region" :source="core.combatFacts.sourceGeneration" />
   <template v-else>
   <p v-if="missionTab" :data-mission-state="missionTab" role="status">{{ t[`mission_${missionTab}`] }}</p>
   <div class="filters">
-    <input v-model="filter" type="search" :aria-label="placeholder" :placeholder="placeholder">
+    <PlayerSearch :key="core.playerSession" v-model="filter" :label="placeholder" />
     <label v-if="!shopTab && group[4]"><input type="checkbox" v-model="remaining"> {{ t.hide }}</label>
     <label v-if="missionTab"><input type="checkbox" v-model="excludeMembers"> {{ t.excludeMembers }}</label>
     <span v-if="!waiting">{{ t.rows }} {{ rows.length }}</span>

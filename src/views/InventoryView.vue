@@ -8,6 +8,7 @@ import {
   type InventoryDetails, type InventoryDetails_Row as Row,
 } from '../proto/gen/mmk_pb'
 import { useSettingsStore } from '../stores/settings'
+import PlayerSearch from './PlayerSearch.vue'
 import WalletView from './WalletView.vue'
 
 const props = defineProps<{ details: InventoryDetails, updatedItems?: ReadonlySet<bigint> }>()
@@ -133,13 +134,17 @@ const groups = computed(() => {
 })
 const rows = computed(() => groups.value[locations.indexOf(selected.value)] ?? [])
 watch(() => props.updatedItems?.size, n => { if (!n) onlyUpdated.value = false })
-watch([search, selected, onlyUpdated, () => core.combatFacts.sourceGeneration], () => { limit.value = 40 })
+watch(() => core.playerSession, () => {
+  search.value = ''
+  onlyUpdated.value = false
+})
+watch([search, selected, onlyUpdated, () => core.playerSession], () => { limit.value = 40 })
 </script>
 
 <template>
   <div class="inventory">
     <WalletView v-if="details.wallet" :wallet="details.wallet" />
-    <input v-model="search" type="search" :placeholder="labels.search" :aria-label="labels.search" />
+    <PlayerSearch :key="core.playerSession" v-model="search" :label="labels.search" />
     <label v-if="updatedItems?.size"><input v-model="onlyUpdated" type="checkbox" /> {{ labels.only }}</label>
     <div class="places">
       <button v-for="(place, i) in locations" :key="place" :aria-pressed="selected === place"
