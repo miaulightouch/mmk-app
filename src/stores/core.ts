@@ -96,6 +96,12 @@ export const useCoreStore = defineStore('core', () => {
     clearPlan()
     restock.reset()
   }, { flush: remote ? 'pre' : 'sync' })
+  // A new visit revokes consent immediately, even for an unchanged plan
+  // and before a replacement inventory or native witness arrives.
+  watch(() => character.personalVisit, () => {
+    if (restock.visit) trackingSession.value++
+    restock.reset()
+  }, { flush: 'sync' })
   watch(() => character.ended, ended => { if (ended) restock.reset() }, { flush: 'sync' })
   // A runtime disablement can outlive its entry in the bounded history.
   const disabledModelSource = ref<bigint | null>(null)
@@ -429,17 +435,13 @@ export const useCoreStore = defineStore('core', () => {
               seqs.push(fact.body.value.seq)
             } else {
               if (!sourceFailed.value && combatFacts.acceptsSource(meta.processGeneration, fact.sourceGeneration)) {
-                character.apply(fact)
-                if (fact.body.case === 'inventory') {
-                  const row = fact.body.value
-                  // The display must actually accept this full baseline.
-                  if (row.details && row.details === character.inventory?.details) {
-                    if (meta.restock?.index === index && meta.connection && meta.restock.visit &&
-                      row.liveCapture && character.sourceLive !== false && row.progress) {
-                      if (restock.witness(meta)) trackingSession.value++
-                    } else if (!meta.restock || meta.restock.index <= index) {
-                      restock.reset()
-                    }
+                const baseline = character.apply(fact)
+                if (baseline?.details) {
+                  if (meta.restock?.index === index && meta.connection && meta.restock.visit &&
+                    baseline.liveCapture && character.sourceLive !== false && baseline.progress) {
+                    if (restock.witness(meta)) trackingSession.value++
+                  } else if (!meta.restock || meta.restock.index <= index) {
+                    restock.reset()
                   }
                 }
               }

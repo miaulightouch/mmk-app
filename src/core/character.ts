@@ -1,4 +1,4 @@
-import { InventoryDetails_Location as Location, NameKind, type InventorySnapshot, type Wallet, MapSighting_Kind, type MapSighting, EntityAction, EntityKind, type Fact, type PartyRoster, Region } from '../proto/gen/mmk_pb'
+import { InventoryDetails_Location as Location, NameKind, type InventorySnapshot, type Wallet, MapSighting_Kind, type MapSighting, EntityAction, EntityKind, type Entity, type Fact, type PartyRoster, Region } from '../proto/gen/mmk_pb'
 
 import { replaceShop, validClock, verifyShop, withShop } from './shop'
 import { missionSnapshot, updateMissions, type MissionCycles } from './missionCycles'
@@ -35,6 +35,15 @@ function jobDeadline(source: bigint, at?: bigint, previous?: bigint) {
   // within one display minute of the boundary. This is not a clock correction.
   if (at === previous || at <= source + week ||
       (previous !== undefined && previous - source < 60000n && at === previous + week)) return at
+}
+
+function pairedCharacter(id?: string) {
+  return !!id && /^[1-9][0-9]{0,18}$/.test(id) && BigInt(id) <= 9223372036854775807n
+}
+
+function fullInventory(row: InventorySnapshot) {
+  return row.guildLine === undefined && !row.jobResetUpdate && !row.shopUpdate &&
+    !row.itemUpdate && !row.questUpdate && !row.missionUpdate && row.facilityUpdate === undefined
 }
 
 interface Observation {
@@ -91,6 +100,11 @@ export class CharacterOverview {
   partySize?: number
 
   private readonly players = new Map<bigint, { id: string, generation?: bigint }>()
+  // Source-local lower bound only. Maps, guild history and estimates still
+  // require a real Zone. Losing facts cannot rewind a known visit.
+  personalVisit?: bigint
+  private inferredVisit = false
+  private stampedPlayer = false
   private latestZone?: bigint
   // The local instance may be replaced before its next position arrives.
   private lastLocalZone?: bigint
@@ -152,6 +166,9 @@ export class CharacterOverview {
   }
 
   reset() {
+    this.personalVisit = undefined
+    this.inferredVisit = false
+    this.stampedPlayer = false
     this.sourceLive = undefined
     this.ended = false
     this.invalidate()
@@ -161,11 +178,11 @@ export class CharacterOverview {
   invalidate() {
     this.sourceMs=0n
     this.lastFactMs = 0n
-    this.region = undefined
+    if (!this.personalVisit) this.region = undefined
     this.snapshot = undefined
     this.players.clear()
     this.latestZone = undefined
-    this.shopScopeRequired = false
+    this.shopScopeRequired = !!this.personalVisit
     this.lastLocalZone = undefined
     this.places.clear()
     this.zones.clear()
@@ -276,21 +293,76 @@ export class CharacterOverview {
     this.partySize = undefined
   }
 
-  apply({ body, region, tsNs, accountId, sourceZone, personalZone }: Fact) {
+  private enterVisit(visit: bigint, inferred: boolean) {
+    this.inferredVisit = inferred
+    if (visit === this.personalVisit) return
+    this.guildVisit = undefined
+    if (this.personalVisit || this.confirmed || inferred) {
+      // Keep ordinary inventory for the same player, but never carry
+      // purchase estimates or snapshot order across separate visits.
+      this.shopScopeRequired = true
+      this.shopIdentityZone = undefined
+      this.shopNs = undefined
+      this.jobResetNs = undefined
+      this.inventoryNs = undefined
+      const old = this.snapshot
+      if (old?.progress) this.snapshot = { ...old, progress: {
+        ...old.progress, purchasesComplete: false, manualTabsComplete: false,
+      } }
+    }
+    this.personalVisit = visit
+  }
+
+  private acceptEntity(e: Entity, visit: bigint | undefined, personal: boolean, source: bigint) {
+    if (e.instanceId <= 0n || (visit && visit < (this.personalVisit ?? 0n))) return false
+    if (!e.isLocal || e.kind !== EntityKind.PLAYER || e.action !== EntityAction.UPSERT) {
+      // Retirements can have only the unique source-local instance.
+      return !visit || !this.personalVisit || visit === this.personalVisit
+    }
+    if (!visit) return !this.stampedPlayer
+    // A source-only legacy confirmation without a Zone can enrich an
+    // anonymous player but does not prove a visit boundary on its own.
+    if (!this.personalVisit && !personal) return true
+    if (this.inferredVisit || visit !== this.personalVisit) {
+      const id = e.characterId
+      if (source <= 0n || !pairedCharacter(id)) {
+        // Preserve opaque synthetic IDs only as untrusted ordinary input.
+        return !this.personalVisit && !!id?.trim() && !/^[+-]?\d+$/.test(id.trim())
+      }
+      this.enterVisit(visit, true)
+    }
+    this.stampedPlayer = true
+    return true
+  }
+
+  /** Returns a full inventory only when it replaced the visible baseline. */
+  apply({ body, region, tsNs, accountId, sourceZone, personalZone, sourceGeneration }: Fact) {
     if (this.ended || (region !== Region.TW && region !== Region.JP)) return
     if (this.region !== undefined && region !== this.region) {
       this.guildVisit = undefined
       return
     }
     const visit = personalZone ?? sourceZone
-    const foreign = (personalZone !== undefined && sourceZone !== undefined && personalZone !== sourceZone) ||
-      (visit !== undefined && this.latestZone !== undefined && visit !== this.latestZone)
-    // Without a Zone, only a matching identity stamp can admit ordinary
-    // inventory. Reject foreign observations before they advance any clock.
-    if (body.case === 'inventory' && visit !== undefined &&
-        (foreign || visit !== (this.latestZone ?? this.shopIdentityZone))) return
-    if (body.case === 'zone' || (this.guildVisit !== undefined && this.guildVisit === sourceZone &&
-        body.case !== 'inventory' && accountId !== this.account)) this.guildVisit = undefined
+    if (body.case === 'zone') {
+      const zone = body.value.zoneGeneration
+      if (zone <= 0n || zone < (this.personalVisit ?? 0n) || zone === this.latestZone) return
+      this.enterVisit(zone, false)
+    }
+    if (body.case === 'entity' || body.case === 'inventory') {
+      if (visit !== undefined && visit <= 0n) return
+      if (personalZone !== undefined && sourceZone !== undefined && personalZone !== sourceZone) return
+      if (body.case === 'entity') {
+        if (!this.acceptEntity(body.value, visit, personalZone !== undefined, sourceGeneration)) return
+      } else {
+        // Reject foreign shop observations before they advance any clock.
+        const row = body.value
+        if (visit && (visit !== this.shopIdentityZone || this.instanceId !== row.instanceId ||
+          this.characterId !== row.characterId || this.account !== accountId)) return
+        if (!visit && this.stampedPlayer && fullInventory(row)) return
+      }
+    }
+    if (this.guildVisit !== undefined && this.guildVisit === sourceZone &&
+        body.case !== 'inventory' && accountId !== this.account) this.guildVisit = undefined
     this.region ??= region
     if(tsNs/1000000n>this.sourceMs)this.sourceMs=tsNs/1000000n
     this.lastFactMs = this.sourceMs
@@ -320,7 +392,7 @@ export class CharacterOverview {
             const old = this.snapshot, progress = old?.progress
             if (!old || !progress || v.liveCapture !== old.liveCapture ||
                 this.inventoryMs === undefined || v.sourceMs < this.inventoryMs ||
-                (sourceZone !== undefined && sourceZone !== this.latestZone) ||
+                (sourceZone !== undefined && sourceZone !== this.personalVisit) ||
                 (this.jobResetNs !== undefined && tsNs < this.jobResetNs)) break
             const at = jobDeadline(v.sourceMs, v.progress?.jobReset, progress.jobReset)
             if (at === undefined || (progress.jobReset !== undefined && at < progress.jobReset)) break
@@ -383,7 +455,7 @@ export class CharacterOverview {
               ? jobDeadline(v.sourceMs, v.progress?.jobReset) : old?.progress?.jobReset
             const currentShop = this.shopNs === undefined || shopTime >= this.shopNs
             let progress = v.progress && verifyShop(v.progress, currentShop && timed && !!v.details)
-            if (old && v.sourceMs < old.sourceMs) {
+            if (old && this.inventoryNs !== undefined && v.sourceMs < old.sourceMs) {
               if (!old.progress || !progress || old.liveCapture !== v.liveCapture) break
               if (currentJob) this.jobResetNs = tsNs
               if (currentShop) this.shopNs = shopTime
@@ -404,6 +476,7 @@ export class CharacterOverview {
             // Progress deltas advance sourceMs without refreshing the inventory.
             this.inventoryMs = v.sourceMs
             this.inventoryNs = tsNs
+            return v
           }
         }
         break
@@ -416,18 +489,6 @@ export class CharacterOverview {
         break
       case 'zone': {
         const { zoneGeneration, zoneId } = body.value
-        if (zoneGeneration <= (this.latestZone ?? 0n)) return
-        if (this.latestZone !== undefined || this.confirmed) {
-          // Another connection can enter first. Keep ordinary inventory and
-          // history, but require scoped identity and a full new baseline.
-          this.shopScopeRequired = true
-          this.shopIdentityZone = undefined
-          this.shopNs = undefined
-          const old = this.snapshot
-          if (old?.progress) this.snapshot = { ...old, progress: {
-            ...old.progress, purchasesComplete: false, manualTabsComplete: false,
-          } }
-        }
         this.latestZone = zoneGeneration
         this.zones.set(zoneGeneration, zoneId)
         if (this.zones.size > MAX_ZONES) {
@@ -441,7 +502,6 @@ export class CharacterOverview {
       }
       case 'entity': {
         const { action, instanceId, characterId, kind, isLocal } = body.value
-        if (instanceId === 0n) return
         if (action !== EntityAction.UPSERT || kind !== EntityKind.PLAYER || isLocal !== true) {
           if (instanceId === this.instanceId) this.clearPlayer()
           this.players.delete(instanceId)
@@ -458,8 +518,8 @@ export class CharacterOverview {
           }
           return
         }
-        if (foreign) return
-        const refresh = sourceZone !== undefined && !this.account && !!accountId
+        const refresh = sourceZone !== undefined && !this.account && !!accountId &&
+          (!this.personalVisit || this.shopIdentityZone === visit)
         if (this.instanceId !== instanceId || this.characterId !== characterId || (!refresh && this.account !== accountId)) this.clearPlayer()
         if (this.snapshot?.characterId !== characterId) this.snapshot = undefined
         this.players.delete(instanceId)

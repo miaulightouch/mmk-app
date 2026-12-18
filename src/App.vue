@@ -30,6 +30,9 @@ function clearRestock() {
   clearTimeout(expiry)
   reminders.value = reminders.value.filter(kind => kind !== 'restock')
 }
+// Invalidate both phases of a poll when the underlying player or visit
+// changes. A restock-only preference or selection still affects just that row.
+watch([() => core.playerSession, () => core.character.personalVisit], clearReminders, { flush: 'sync' })
 watch(() => core.restock.sequence, clearRestock, { flush: 'sync' })
 // A native check may have completed before the save. Even a brief change
 // invalidates that result. The next check uses the current native settings.
