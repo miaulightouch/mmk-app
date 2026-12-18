@@ -359,6 +359,33 @@ describe('core store', () => {
     store.dispose()
   })
 
+  it('tests a device independently and keeps local and one-off choices for live retries', async () => {
+    const store = await listening()
+    expect(await store.testDevice('eth0')).toBe(false)
+    expect(client.request).not.toHaveBeenCalled()
+    store.mode = 'resume'
+    emitState(running())
+    expect(await store.testDevice('eth0')).toBe(true)
+    expect(client.request.mock.calls[0]![0]).toMatchObject({ case: 'testDevice', value: { name: 'eth0' } })
+    expect(store.sourceCommands).toBe(0)
+    expect(store.applyDevice('eth0')).toBe(true)
+    expect(client.request).toHaveBeenCalledTimes(1)
+    const configured = (device: string) => expect(client.request.mock.calls.at(-1)![0].value.source)
+      .toMatchObject({ case: 'live', value: { device } })
+    await store.startLive(true)
+    configured('eth0')
+    await store.startLive(false, 'eth1')
+    store.lastError = 'failed'
+    await store.retry()
+    configured('eth1')
+    expect(store.preferredDevice).toBe('eth0')
+    store.applyDevice('')
+    store.lastError = 'failed'
+    await store.retry()
+    configured('')
+    store.dispose()
+  })
+
   it('lists the devices the core reports', async () => {
     client.request.mockResolvedValue({
       case: 'devices',

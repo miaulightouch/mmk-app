@@ -8,12 +8,14 @@ message Envelope { oneof body { Request request = 1; Response response = 2; Even
 
 message Request {
   uint64 id = 1;
-  oneof body { Ping ping = 2; Configure configure = 3; Stop stop = 4; Shutdown shutdown = 5; ListDevices list_devices = 6; ContentQuery content = 7; }
+  oneof body { Ping ping = 2; Configure configure = 3; Stop stop = 4; Shutdown shutdown = 5; ListDevices list_devices = 6; ContentQuery content = 7; TestDevice test_device = 8; }
 }
 message Ping {}
 message Stop {}
 message Shutdown {}
 message ListDevices {}
+// Opens and closes a listed local adapter without reading packets or changing the source.
+message TestDevice { string name = 1; }
 
 message Configure {
   oneof source { LiveSource live = 1; RecordingSource recording = 2; SyntheticSource synthetic = 3; }

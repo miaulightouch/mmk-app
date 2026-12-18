@@ -186,6 +186,8 @@ fn remote_never_controls_capture() {
     for body in [
         Body::Stop(Default::default()),
         Body::Configure(Default::default()),
+        Body::ListDevices(Default::default()),
+        Body::TestDevice(Default::default()),
     ] {
         assert_eq!(
             content_request(

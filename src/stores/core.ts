@@ -15,6 +15,7 @@ import {
   type Device,
   type Event,
   ListDevicesSchema,
+  TestDeviceSchema,
   Pace,
   Region,
   StopSchema,
@@ -38,6 +39,7 @@ const MAX_DIAGNOSTICS = 100
 const perfMs = () => performance.now()
 
 const REGION_KEY = 'mmk.region'
+const DEVICE_KEY = 'mmk.device'
 
 function storedRegion(): RegionName {
   return localStorage.getItem(REGION_KEY) === 'JP' ? 'JP' : 'TW'
@@ -73,6 +75,9 @@ export const useCoreStore = defineStore('core', () => {
     (state.value?.kind === 'Running' ? state.value.live_error : null))
   const devices = shallowRef<Device[] | null>(null)
   const devicesError = ref('')
+  const preferredDevice = ref('')
+  let retryDevice: string | undefined
+  let listing = 0
   const region = ref<RegionName>(storedRegion())
   watch(region, (r) => {
     if (mode.value !== 'recording') localStorage.setItem(REGION_KEY, r)
@@ -173,7 +178,7 @@ export const useCoreStore = defineStore('core', () => {
     const mine = session
     starting.value = true
     try {
-      await startLive(initial)
+      await startLive(initial, initial ? undefined : retryDevice)
     } catch (e) {
       if (mine === session) lastError.value = String(e)
     } finally {
@@ -340,11 +345,14 @@ export const useCoreStore = defineStore('core', () => {
 
   /** Asks the core for the capture devices. */
   async function listDevices() {
+    const id = ++listing
     const { out, error } = await ask({ case: 'listDevices', value: create(ListDevicesSchema) })
+    if (id !== listing) return
     if (out?.case === 'devices') {
       devices.value = out.value.devices
       devicesError.value = ''
     } else {
+      devices.value = null
       devicesError.value = error || 'unexpected answer'
     }
   }
@@ -370,7 +378,26 @@ export const useCoreStore = defineStore('core', () => {
     await send({ case: 'configure', value }, initialLive)
   }
 
-  function startLive(initial = false, device = '') {
+  async function testDevice(name: string) {
+    if (!liveMode.value || !name) return false
+    const { out } = await ask({ case: 'testDevice', value: create(TestDeviceSchema, { name }) })
+    return out?.case === 'ok'
+  }
+
+  function applyDevice(name: string) {
+    if (!liveMode.value) return false
+    try {
+      localStorage.setItem(DEVICE_KEY, name)
+    } catch {
+      return false
+    }
+    preferredDevice.value = name
+    retryDevice = undefined
+    return true
+  }
+
+  function startLive(initial = false, device = preferredDevice.value) {
+    retryDevice = device
     return configure({ case: 'live', value: { device } }, initial)
   }
 
@@ -494,6 +521,9 @@ export const useCoreStore = defineStore('core', () => {
       if (!['live', 'stress', 'recording', 'resume', 'retry'].includes(launch)) {
         throw new Error('unknownMode')
       }
+      if (launch === 'live' || launch === 'resume' || launch === 'retry') {
+        preferredDevice.value = localStorage.getItem(DEVICE_KEY) ?? ''
+      }
       mode.value = launch
       maybeStart()
     } catch (e) {
@@ -545,6 +575,9 @@ export const useCoreStore = defineStore('core', () => {
     lastError,
     devices,
     devicesError,
+    preferredDevice,
+    testDevice,
+    applyDevice,
     startLive,
     startRecording,
     startSynthetic,

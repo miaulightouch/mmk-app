@@ -462,7 +462,8 @@ fn main() {
                 send(&out, &response(id, RespBody::Ok(v1::Ok {}))).expect("send ok");
                 std::process::exit(0);
             }
-            Some(ReqBody::ListDevices(_) | ReqBody::Content(_)) | None => {
+            Some(ReqBody::ListDevices(_) | ReqBody::TestDevice(_) | ReqBody::Content(_))
+            | None => {
                 if let Some(generation) = announce_after_configure.take() {
                     source_started(&out, generation);
                 }

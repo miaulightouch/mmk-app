@@ -180,7 +180,7 @@ function pongAge(ageMs: number | null) {
         </label>
         <button v-if="core.canRetry" type="button" @click="core.retry()">{{ t.retry }}</button>
       </div>
-      <div class="space-y-1">
+      <div v-if="core.liveMode" class="space-y-1">
         <button type="button" @click="core.listDevices()">{{ t.listDevices }}</button>
         <p v-if="core.devicesError" class="text-red-600">{{ diagnosticError(core.devicesError) }}</p>
         <ul v-else-if="core.devices">

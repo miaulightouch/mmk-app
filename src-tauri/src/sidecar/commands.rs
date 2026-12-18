@@ -241,7 +241,11 @@ pub async fn core_request(
         round_trip(&request, |body| {
             let live = matches!(&body, v1::request::Body::Configure(cfg)
                 if matches!(cfg.source, Some(v1::configure::Source::Live(_))));
-            if live && !normal {
+            let device_query = matches!(
+                &body,
+                v1::request::Body::TestDevice(_) | v1::request::Body::ListDevices(_)
+            );
+            if !normal && (live || device_query) {
                 return Err(RequestError::NotRunning);
             }
             if live && initial_live == Some(true) {

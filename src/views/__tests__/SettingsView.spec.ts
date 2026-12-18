@@ -1,4 +1,6 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { create } from '@bufbuild/protobuf'
+import { DeviceSchema } from '../../proto/gen/mmk_pb'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -388,6 +390,104 @@ it('rebases only edited desktop fields after a concurrent change', async () => {
   await flushPromises()
   expect(view.get('.tray').attributes('aria-checked')).toBe('true')
   expect(view.get('.overlay').attributes('aria-checked')).toBe('true')
+})
+
+it('tests only the adapter draft, then applies it locally without starting capture', async () => {
+  const { view, submit, router } = await open()
+  const core = useCoreStore()
+  core.mode = 'recording'
+  await flushPromises()
+  expect(view.find('#adapter').exists()).toBe(false)
+  core.mode = 'resume'
+  const list = vi.spyOn(core, 'listDevices').mockImplementation(async () => {
+    core.devices = [create(DeviceSchema, { name: 'eth0', description: 'Ethernet' })]
+  })
+  const probe = vi.spyOn(core, 'testDevice').mockResolvedValue(true)
+  await flushPromises()
+  expect(list).toHaveBeenCalledOnce()
+  await view.get('#adapter').setValue('eth0')
+  await view.get('#test-adapter').trigger('click')
+  await flushPromises()
+  expect(probe).toHaveBeenCalledWith('eth0')
+  expect(view.text()).toContain('可開啟')
+  expect(core.preferredDevice).toBe('')
+  expect(submit().element.disabled).toBe(false)
+  const leave = router.push('/')
+  await flushPromises()
+  await view.get('dialog .stay').trigger('click')
+  await leave
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(core.preferredDevice).toBe('eth0')
+  expect(core.sourceCommands).toBe(0)
+  expect(settingsClient.apply).not.toHaveBeenCalled()
+  await view.get('#adapter').setValue('')
+  expect(view.text()).not.toContain('可開啟')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(core.preferredDevice).toBe('')
+})
+
+it('never saves a discarded adapter when a late read verifies other preferences', async () => {
+  const { view, router, language } = await open()
+  const core = useCoreStore()
+  vi.spyOn(core, 'listDevices').mockImplementation(async () => {
+    core.devices = [create(DeviceSchema, { name: 'eth0' })]
+  })
+  const save = vi.spyOn(core, 'applyDevice').mockReturnValue(true)
+  core.mode = 'resume'
+  await flushPromises()
+  await view.get('#adapter').setValue('eth0')
+  await language().setValue('ja')
+  vi.mocked(settingsClient.apply).mockRejectedValueOnce('unknown')
+  vi.mocked(settingsClient.read).mockRejectedValueOnce('unknown')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  const read = Promise.withResolvers<SettingsRead>()
+  vi.mocked(settingsClient.read).mockReturnValueOnce(read.promise)
+  await view.get('.notice .reload').trigger('click')
+  const leave = router.push('/')
+  await flushPromises()
+  await view.get('dialog .discard').trigger('click')
+  await leave
+  read.resolve({ ...initial, values: { ...initial.values, locale: 'ja' } })
+  await flushPromises()
+  expect(save).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['ja', '利用を確認できません', 'この端末に保存できません'],
+  ['en', 'Could not verify', 'Could not save'],
+] as const)('handles adapter failures and local write retries in %s', async (locale, failed, write) => {
+  vi.mocked(settingsClient.read).mockResolvedValueOnce({ ...initial, values: { ...initial.values, locale } })
+  const { view, submit } = await open()
+  const core = useCoreStore()
+  core.mode = 'resume'
+  vi.spyOn(core, 'listDevices').mockImplementationOnce(async () => {
+    core.devicesError = 'private detail'
+  }).mockImplementation(async () => {
+    core.devicesError = ''
+    core.devices = [create(DeviceSchema, { name: 'eth0' })]
+  })
+  vi.spyOn(core, 'testDevice').mockResolvedValue(false)
+  await flushPromises()
+  expect(view.text()).toContain(failed)
+  expect(view.text()).not.toContain('private detail')
+  await view.get('.adapter .reload').trigger('click')
+  await flushPromises()
+  await view.get('#adapter').setValue('eth0')
+  await view.get('#test-adapter').trigger('click')
+  await flushPromises()
+  expect(view.text()).toContain(failed)
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new Error('no space') })
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(view.text()).toContain(write)
+  expect(core.preferredDevice).toBe('')
+  expect(submit().element.disabled).toBe(false)
+  await view.get('form').trigger('submit')
+  expect(core.preferredDevice).toBe('eth0')
+  localStorage.removeItem('mmk.device')
 })
 
 it('lets users opt into the minimap only when the overlay is enabled', async () => {

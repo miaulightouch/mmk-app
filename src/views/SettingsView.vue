@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { adapterText } from '../settings/adapter'
 import Sharing from './Sharing.vue'
 import {remote} from '../remote'
 import { computed, onUnmounted, ref, watch } from 'vue'
@@ -17,6 +18,39 @@ const t = computed(() => strings[settings.locale])
 const draft = ref<SettingsValues>({ desktop: { ...defaults }, locale: null, automatic: true, field: false })
 const prefs = computed(() => draft.value.desktop)
 const d = computed(() => desktopText[settings.locale])
+const a = computed(() => adapterText[settings.locale])
+const localLive = computed(() => !remote && core.liveMode)
+const adapter = ref('')
+const adapterBusy = ref<'loading' | 'testing'>()
+const adapterResult = ref<'opened' | 'failed'>()
+const adapterWriteError = ref(false)
+const adapterDirty = computed(() => localLive.value && adapter.value !== core.preferredDevice)
+const listed = computed(() => core.devices?.some(d => d.name === adapter.value))
+let adapterRequest = 0
+
+async function queryAdapter(test = false) {
+  if (!localLive.value || adapterBusy.value || (test && !listed.value)) return
+  const id = ++adapterRequest
+  adapterResult.value = undefined
+  adapterBusy.value = test ? 'testing' : 'loading'
+  try {
+    if (!test) await core.listDevices()
+    else {
+      const opened = await core.testDevice(adapter.value)
+      if (id === adapterRequest) adapterResult.value = opened ? 'opened' : 'failed'
+    }
+  } finally {
+    if (id === adapterRequest) adapterBusy.value = undefined
+  }
+}
+
+watch(localLive, enabled => {
+  ++adapterRequest
+  adapterBusy.value = undefined
+  adapter.value = enabled ? core.preferredDevice : ''
+  if (enabled) void queryAdapter()
+}, { immediate: true })
+
 const channels = ['inApp', 'windows', 'onOverlay', 'mobile'] as const
 const actual = ref<DesktopStatus>()
 const testing = ref(false)
@@ -65,11 +99,13 @@ function editTime(key: 'start' | 'end', event: Event) {
 const confirmed = ref<(keyof SettingsValues)[]>([])
 const applied = ref(false)
 const invalid = computed(() => settings.committed?.invalid ?? [])
-const dirty = computed(() => confirmed.value.length > 0 ||
+const dirty = computed(() => adapterDirty.value || settingsDirty.value)
+const settingsDirty = computed(() => confirmed.value.length > 0 ||
   !!settings.committed && !sameValues(draft.value, settings.committed.values))
 const busy = computed(() => settings.reading || settings.writing)
 const locked = computed(() => testing.value || busy.value || settings.blocked || !!settings.pending)
 const canApply = computed(() => !locked.value && !badTime.value && dirty.value &&
+  (!adapterDirty.value || !adapter.value || (listed.value && !adapterBusy.value)) &&
   invalid.value.every(key => confirmed.value.includes(key)))
 const status = computed(() => {
   if (settings.writing) return t.value.applying
@@ -104,7 +140,11 @@ watch(() => settings.committed, (current, previous) => {
 function clearWriteFailure() {
   if (settings.error === 'writeFailed' || settings.error === 'conflict') settings.error = null
 }
-onUnmounted(clearWriteFailure)
+let activePage = true
+onUnmounted(() => {
+  activePage = false
+  clearWriteFailure()
+})
 void settings.init()
 
 function changed(key: keyof SettingsValues) {
@@ -125,15 +165,22 @@ const language = computed({
 })
 
 function finishVerification() {
+  // A manual verification can finish after the draft was discarded.
+  if (!activePage || resolveLeave) return
   // Only the merged draft tells us whether there's anything left to retry.
   if (settings.error === 'writeFailed' && !dirty.value) settings.error = 'conflict'
   applied.value = !settings.error && !settings.pending
-  if (applied.value) reset()
+  if (applied.value) {
+    reset()
+    adapterWriteError.value = adapterDirty.value && !core.applyDevice(adapter.value)
+    if (adapterWriteError.value) applied.value = false
+  }
 }
 
 async function apply() {
   if (!canApply.value) return
-  await settings.apply(draft.value)
+  if (settingsDirty.value) await settings.apply(draft.value)
+  else clearWriteFailure()
   finishVerification()
 }
 
@@ -156,6 +203,7 @@ onBeforeRouteLeave(() => {
   })
 })
 function decide(leave: boolean) {
+  if (leave) adapter.value = core.preferredDevice
   dialog.value?.close()
   resolveLeave?.(leave)
   resolveLeave = undefined
@@ -196,6 +244,32 @@ function decide(leave: boolean) {
           <span class="state" aria-hidden="true">{{ draft[key] ? t.on : t.off }}<i/></span>
         </button>
         <p class="hint">{{ t.recordHint }}</p>
+      </section>
+      <section v-if="localLive" class="adapter">
+        <h2><label for="adapter">{{ a.title }}</label></h2>
+        <div class="row">
+          <select id="adapter" v-model="adapter" :disabled="locked || !!adapterBusy"
+                  @change="adapterResult = undefined; adapterWriteError = false; applied = false">
+            <option value="">{{ a.auto }}</option>
+            <option v-if="adapter && !listed" :value="adapter" disabled>{{ adapter }}</option>
+            <option v-for="device in core.devices" :key="device.name" :value="device.name">
+              {{ device.description || device.name }}{{ device.description ? ' · ' + device.name : '' }}
+            </option>
+          </select>
+          <button type="button" class="reload" :disabled="locked || !!adapterBusy" @click="queryAdapter()">
+            {{ adapterBusy === 'loading' ? t.loading : a.refresh }}
+          </button>
+          <button id="test-adapter" type="button" class="reload" :disabled="locked || !!adapterBusy || !adapter || !listed"
+                  @click="queryAdapter(true)">{{ adapterBusy === 'testing' ? a.testing : a.test }}</button>
+        </div>
+        <div aria-live="polite">
+          <p v-if="adapterWriteError" role="alert">{{ a.write }}</p>
+          <p v-if="adapterResult">{{ a[adapterResult] }}</p>
+          <p v-else-if="!adapterBusy && core.devicesError">{{ a.failed }}</p>
+          <p v-else-if="!adapterBusy && adapter && !listed">{{ a.missing }}</p>
+          <p v-else-if="!adapterBusy && !core.devices?.length">{{ a.empty }}</p>
+        </div>
+        <p class="hint">{{ a.hint }}</p>
       </section>
       <section>
         <h2>{{ d.desktop }}</h2>
@@ -315,6 +389,9 @@ select, .actions button, .reload {
   border-radius: 6px; background: var(--colors-stone-800); color: inherit;
 }
 select { width: min(100%, 11em) }
+.adapter select { width: 100%; min-width: 0; flex: 1 1 16em; text-overflow: ellipsis }
+.adapter .row { justify-content: flex-start }
+@media (max-width: 520px) { .adapter select { flex: none } }
 .actions button { font-weight: 600; min-width: 7em }
 .actions button[type=submit] { margin-left: auto }
 .actions button[type=submit]:enabled, .actions button.stay {

@@ -360,6 +360,19 @@ describe('DiagnosticsView', () => {
     expect(wrapper.find('input[type=number]').exists()).toBe(false)
   })
 
+  it('loads the local adapter before the first live request', async () => {
+    localStorage.setItem('mmk.device', 'eth0')
+    const { core } = await launch()
+    await flushPromises()
+    expect(core.preferredDevice).toBe('eth0')
+    expect(client.request).toHaveBeenCalledWith(expect.objectContaining({
+      case: 'configure',
+      value: expect.objectContaining({
+        source: expect.objectContaining({ case: 'live', value: expect.objectContaining({ device: 'eth0' }) }),
+      }),
+    }), true)
+  })
+
   it('lists devices when asked, and shows a failure once', async () => {
     const { wrapper } = await view(running())
     const button = wrapper.findAll('button').find((b) => b.text() === '列出裝置')!
