@@ -7,7 +7,7 @@ import GuildView from '../GuildView.vue'
 import App from '../../App.vue'
 import * as client from '../../core/client'
 import * as ipc from '../../remote'
-import { CaptureState, EntityAction, EntityKind, EventSchema, FactSchema, Region, type Fact } from '../../proto/gen/mmk_pb'
+import { CaptureState, EntityAction, EntityKind, EventSchema, FactSchema, PersonalProgress_EntrySchema, Region, type Fact } from '../../proto/gen/mmk_pb'
 import { useCoreStore } from '../../stores/core'
 import { useSettingsStore } from '../../stores/settings'
 
@@ -169,7 +169,7 @@ it('rejects untrusted or unpaired observations without advancing the player or s
   expect(core.character.inventory?.characterId).toBe('102')
   send([local(2n, { ...b, characterId: 'opaque' }), local(3n, a, { sourceZone: 2n })])
   expect(core.character.inventory?.characterId).toBe('102')
-  send([zone(2n), local(2n, b), full(2n, b)], 10n)
+  send([zone(2n), local(2n, b), full(2n, b, now, { tsNs: now * 1000000n + 1n })], 10n)
   expect(core.character.inventory?.progress?.purchasesComplete).toBe(true)
   expect(core.character.guildVisit).toBe(2n)
   send([zone(1n), local(1n), full(1n)].map(f => ({ ...f, sourceGeneration: 5n })), 11n, 5n)
@@ -310,4 +310,98 @@ it('refuses malformed numeric identities before an initial marker, without block
   }
   send([local(2n, b), full(2n, b)], 10n)
   expect(core.character.inventory?.characterId).toBe('102')
+})
+
+it('retires the old player while another connection has only sent its Zone', async () => {
+  const { core, send, select } = await listen()
+  send([zone(1n), local(1n), full(1n)], 9n)
+  await select()
+  send([zone(2n)])
+  expect(core.trackedProducts.get('3')).toBe(7n)
+  const remove = local(1n, a, { personalZone: undefined, accountId: undefined })
+  if (remove.body.case === 'entity') remove.body.value.action = EntityAction.REMOVE
+  send([remove])
+  expect(core.character.confirmed).toBe(false)
+  expect(core.character.inventory).toBeUndefined()
+  expect(core.trackedProducts.size).toBe(0)
+})
+
+it('keeps the new visit when the same instance has a delayed title or retirement', async () => {
+  const { core, send, select } = await listen()
+  const title = (sourceZone: bigint, key: string) => create(FactSchema, {
+    ...source, sourceZone, accountId: a.accountId,
+    body: { case: 'visibleTitles', value: { instanceId: a.instanceId, keys: [key] } },
+  })
+  send([zone(1n), local(1n), full(1n)], 9n)
+  send([local(2n), title(2n, 'new'), full(2n)], 10n)
+  await select()
+  const remove = local(1n, a, { personalZone: undefined, accountId: undefined })
+  if (remove.body.case === 'entity') remove.body.value.action = EntityAction.REMOVE
+  send([title(1n, 'old'), remove])
+  expect(core.character.titleKeys).toEqual(['new'])
+  expect(core.character.inventory?.gold).toBe(2n)
+  expect(core.restock.enabled).toBe(true)
+})
+
+it.each(['identical', 'same timestamp', 'normal'])(
+  'requires fresh shop evidence only across a delayed Zone (%s)', async kind => {
+    const { core, send, select } = await listen()
+    const ns = now * 1000000n + 10n
+    const inventory = (offset: bigint, count: bigint) => {
+      const f = full(2n, b, now, { tsNs: ns + offset })
+      if (f.body.case === 'inventory' && f.body.value.progress) {
+        f.body.value.progress.shops.push(create(PersonalProgress_EntrySchema, { key: 3n, count, timeRaw: now }))
+      }
+      return f
+    }
+    send([zone(1n), local(1n), full(1n)], 9n)
+    const normal = kind === 'normal'
+    send([...(normal ? [zone(2n)] : []), local(2n, b), inventory(0n, 2n)], 10n)
+    await select()
+    const count = kind === 'identical' ? 2n : 3n
+    send([zone(2n), inventory(-1n, 6n), inventory(0n, count)], 10n)
+    expect(core.character.inventory?.progress).toMatchObject({
+      purchasesComplete: normal, manualTabsComplete: normal, shops: [{ count }],
+    })
+    const shared = JSON.parse(ipc.serialize(core.sharedCharacter())).character
+    expect(shared.snapshot.progress.purchasesComplete).toBe(normal)
+    expect(shared).not.toHaveProperty('ownerVisit')
+    expect(shared).not.toHaveProperty('shopBeforeZoneNs')
+    expect(core.character.guildVisit).toBe(normal ? 2n : undefined)
+    expect(core.restock.enabled).toBe(true)
+    send([inventory(1n, 4n)], 10n)
+    expect(core.character.inventory?.progress).toMatchObject({
+      purchasesComplete: true, manualTabsComplete: true, shops: [{ count: 4n }],
+    })
+    expect(core.restock.enabled).toBe(true)
+  },
+)
+
+it('keeps the shop cutoff on account enrichment but releases it for a different player or visit', async () => {
+  const { core, send } = await listen()
+  const anonymous = { accountId: undefined }
+  send([local(2n, b, anonymous), full(2n, b, now, anonymous)], 9n)
+  send([zone(2n), local(2n, b), full(2n, b)], 9n)
+  expect(core.character.accountKnown).toBe(true)
+  expect(core.character.inventory?.progress?.purchasesComplete).toBe(false)
+  send([local(2n, a), full(2n, a, now - 1n)], 10n)
+  expect(core.character.inventory?.progress?.purchasesComplete).toBe(true)
+  send([local(3n, a), full(3n, a), zone(3n)], 11n)
+  expect(core.character.inventory?.progress?.purchasesComplete).toBe(false)
+  send([zone(4n), local(4n, a), full(4n, a, now - 1n)], 12n)
+  expect(core.character.inventory?.progress?.purchasesComplete).toBe(true)
+})
+
+it('requires a new identity and full evidence after losing an inferred player', async () => {
+  const { core, send, drop } = await listen()
+  send([local(2n, b), full(2n, b)], 9n)
+  drop()
+  send([zone(1n), local(1n), full(1n), zone(2n), full(2n, b)], 10n)
+  expect(core.character.confirmed).toBe(false)
+  expect(core.restock.visit).toBeUndefined()
+  send([local(2n, b)])
+  expect(core.character.inventory).toBeUndefined()
+  send([full(2n, b, now + 1n)], 11n)
+  expect(core.character.inventory?.progress?.purchasesComplete).toBe(true)
+  expect(core.restock.visit?.visit).toBe('11')
 })

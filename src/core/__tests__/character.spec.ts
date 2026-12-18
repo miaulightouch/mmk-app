@@ -286,6 +286,29 @@ it('keeps the active party when other connections fill the zone cache', () => {
   expect(overview.members[0]?.x).toBe(7)
 })
 
+it('tracks the visible party across stamped arrivals and retirements on an earlier connection', () => {
+  const { overview, send, position, snapshot } = observe()
+  const entity = (instanceId: bigint, characterId: string, action = EntityAction.UPSERT) =>
+    overview.apply(create(FactSchema, { region: Region.TW, sourceGeneration: 1n, sourceZone: 5n, body: {
+      case: 'entity', value: { ...player, action, instanceId, characterId, isLocal: instanceId === 1n },
+    } }))
+  const teammate = (instanceId: bigint) => send({ case: 'characterPosition', value: {
+    instanceId, zoneGeneration: 5n, isTeammate: true, x: Number(instanceId),
+  } })
+  send({ case: 'zone', value: { zoneGeneration: 5n } })
+  entity(1n, 'self')
+  position(5n)
+  snapshot('self', 'first', 'second')
+  entity(2n, 'first')
+  teammate(2n)
+  expect(overview.members[0]?.x).toBe(2)
+  send({ case: 'zone', value: { zoneGeneration: 6n } })
+  entity(2n, 'first', EntityAction.REMOVE)
+  entity(3n, 'second')
+  teammate(3n)
+  expect(overview.members.map(m => m?.x)).toEqual([undefined, 3])
+})
+
 it('drops a stale marker when the same instance reports another generation', () => {
   const { overview, send, position, snapshot } = observe()
   send({ case: 'entity', value: local })

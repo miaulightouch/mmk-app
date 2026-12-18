@@ -28,7 +28,8 @@ export async function invoke<T>(cmd:string,args?:Record<string,unknown>):Promise
 // The receiving CharacterOverview owns these indexes and clears them on every refresh.
 const localOnly = new Set([
   'account', 'roster', 'zones', 'players', 'seen', 'places', 'pendingMissions', 'jobResetNs', 'inventoryNs',
-  'shopNs', 'shopIdentityZone', 'shopScopeRequired', 'personalVisit', 'inferredVisit', 'stampedPlayer',
+  'shopNs', 'shopIdentityZone', 'shopScopeRequired', 'shopBeforeZoneNs',
+  'personalVisit', 'inferredVisit', 'stampedPlayer', 'ownerVisit',
 ])
 const updateMarkers = new Set(['updatedItems', 'updatedMissions'])
 
