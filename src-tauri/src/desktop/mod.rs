@@ -38,6 +38,7 @@ pub fn restrict(
 
 #[derive(Default)]
 struct Gate {
+    reader: Option<Arc<CombatReader>>,
     closing: bool,
     writes: usize,
     exited: bool,
@@ -62,6 +63,12 @@ enum Action {
 }
 
 impl Lifecycle {
+    pub(crate) fn new(reader: Arc<CombatReader>) -> Self {
+        Self(Arc::new(Mutex::new(Gate {
+            reader: Some(reader),
+            ..Default::default()
+        })))
+    }
     pub fn begin(&self) -> Option<Write> {
         let mut gate = self.0.lock().unwrap();
         if gate.closing {
@@ -69,6 +76,10 @@ impl Lifecycle {
         }
         gate.writes += 1;
         Some(Write(self.clone()))
+    }
+
+    pub(crate) fn quit(&self) {
+        self.close(false, false);
     }
 
     fn close(&self, resident: bool, icon: bool) -> Action {
@@ -80,6 +91,9 @@ impl Lifecycle {
             return Action::Hide;
         }
         gate.closing = true;
+        if let Some(reader) = &gate.reader {
+            reader.work(|w| Some(w.restock_exit()));
+        }
         Action::Exit
     }
 
@@ -268,7 +282,7 @@ fn restore(app: &AppHandle) {
 }
 
 fn quit(app: &AppHandle) {
-    app.state::<Lifecycle>().close(false, false);
+    app.state::<Lifecycle>().quit();
 }
 
 pub fn close(app: &AppHandle) {
@@ -284,7 +298,9 @@ pub fn close(app: &AppHandle) {
 
 pub fn start(app: AppHandle, instance: instance::Instance, live: bool) -> std::io::Result<()> {
     app.manage(Runtime::default());
-    app.manage(Lifecycle::default());
+    app.manage(Lifecycle::new(
+        app.state::<Arc<CombatReader>>().inner().clone(),
+    ));
     app.manage(instance);
     tray::register(&app);
     std::thread::Builder::new()
@@ -409,6 +425,26 @@ mod desktop_contract {
         assert!(life.exit_ready());
         assert!(!life.exit_ready());
         assert_eq!(Lifecycle::default().close(false, true), Action::Exit);
+    }
+
+    #[test]
+    fn restock_exit_invalidates_subscription_before_settings_write_finishes() {
+        let reader = Arc::new(CombatReader::new(Arc::new(Mutex::new(
+            crate::meter::Meter::default(),
+        ))));
+        let life = Lifecycle::new(reader.clone());
+        reader.work(|w| {
+            let page = w.restock_page();
+            assert!(w.restock_bind(page, 1));
+            Some(())
+        });
+        let _write = life.begin().unwrap();
+        assert_eq!(life.close(true, true), Action::Hide);
+        assert_eq!(reader.work(|w| Some(w.connected(1, 1))), Some(true));
+        assert_eq!(life.close(false, false), Action::Exit);
+        assert!(!life.exit_ready());
+        assert_eq!(reader.work(|w| Some(w.connected(1, 1))), Some(false));
+        assert_eq!(reader.work(|w| Some(w.restock_bind(1, 2))), Some(false));
     }
 
     #[test]

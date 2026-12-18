@@ -95,6 +95,15 @@ pub(crate) struct Ticket {
     jobs: Vec<Job>,
 }
 
+impl Ticket {
+    pub(crate) fn restock_deadline(&self) -> Option<i64> {
+        self.jobs
+            .iter()
+            .find(|j| j.kind == Kind::Restock)
+            .map(|j| j.finish)
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Claim {
     batch: Option<u64>,

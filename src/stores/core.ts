@@ -436,7 +436,7 @@ export const useCoreStore = defineStore('core', () => {
                   if (row.details && row.details === character.inventory?.details) {
                     if (meta.restock?.index === index && meta.connection && meta.restock.visit &&
                       row.liveCapture && character.sourceLive !== false && row.progress) {
-                      if (restock.witness(meta)) clearPlan()
+                      if (restock.witness(meta)) trackingSession.value++
                     } else if (!meta.restock || meta.restock.index <= index) {
                       restock.reset()
                     }

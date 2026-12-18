@@ -16,6 +16,12 @@ pub(crate) struct Intent {
     visit: String,
     revision: String,
     sequence: u64,
+    #[serde(default)]
+    policy: u64,
+    // At most the outstanding selections, oldest first. A skipped sequence
+    // without proof of continuity cannot keep an old ticket alive.
+    #[serde(default)]
+    preceding: Vec<Vec<String>>,
     products: Vec<String>,
 }
 
@@ -25,6 +31,8 @@ struct Page {
     subscription: u64,
     sequence: u64,
     connected: bool,
+    closing: bool,
+    policy: u64,
 }
 
 #[derive(Default)]
@@ -34,6 +42,7 @@ pub(super) struct Restock {
     zone: Option<u64>,
     identity_zone: Option<u64>,
     identified: bool,
+    full_ns: Option<i64>,
     visit: u64,
     witnessed: bool,
     index: Option<u32>,
@@ -97,7 +106,7 @@ impl Probe {
             && r.revision == self.revision
     }
     fn catalog(self, r: &v1::ContentReply) -> Option<BTreeSet<String>> {
-        if !self.matches(r) || r.status() != v1::ContentStatus::Ok {
+        if !self.matches(r) || r.status() != v1::ContentStatus::Ok || r.stale_cursor == Some(true) {
             return None;
         }
         let v1::content_reply::Body::Page(page) = r.body.as_ref()? else {
@@ -177,6 +186,10 @@ impl Work {
         self.withdraw();
     }
     pub(crate) fn restock_lost(&mut self) {
+        self.restock.full_ns = None;
+        self.restock_visit_lost();
+    }
+    fn restock_visit_lost(&mut self) {
         self.restock.identified = false;
         self.restock.identity_zone = None;
         self.restock.reset();
@@ -198,8 +211,9 @@ impl Work {
             || zone.zip(r.zone).is_some_and(|(a, b)| a != b);
         match &f.body {
             Some(Body::Zone(z)) if z.zone_generation > r.zone.unwrap_or(0) => {
+                // CharacterOverview retains ordinary inventory across zones.
                 r.zone = Some(z.zone_generation);
-                self.restock_lost();
+                self.restock_visit_lost();
             }
             Some(Body::Entity(e)) if e.is_local == Some(true) && e.instance_id != 0 => {
                 if foreign || self.owner.is_none() {
@@ -210,8 +224,7 @@ impl Work {
                 r.identity_zone = zone;
             }
             Some(Body::Inventory(i))
-                if r.identified
-                    && i.guild_line.is_none()
+                if i.guild_line.is_none()
                     && !i.job_reset_update
                     && !i.shop_update
                     && i.item_update.is_none()
@@ -225,9 +238,23 @@ impl Work {
                 let Some((id, owner)) = &self.owner else {
                     return;
                 };
+                // As in CharacterOverview, only full inventory observations
+                // advance this cursor. An earlier queued first snapshot is valid.
+                if r.full_ns.is_some_and(|last| f.ts_ns < last) {
+                    return;
+                }
                 if i.instance_id != *id
                     || i.character_id != owner.character
                     || f.account_id != owner.account
+                {
+                    r.reset();
+                    self.withdraw();
+                    return;
+                }
+                // Missing details also replace the UI's inventory and must
+                // prevent an older full in the same millisecond being tagged.
+                r.full_ns = Some(f.ts_ns);
+                if !r.identified
                     || !i.live_capture
                     || i.details.is_none()
                     || i.progress.is_none()
@@ -256,6 +283,8 @@ impl Work {
         let page = self.restock.page.generation + 1;
         self.restock.page = Page {
             generation: page,
+            closing: self.restock.page.closing,
+            policy: self.restock.page.policy,
             ..Default::default()
         };
         page
@@ -264,7 +293,11 @@ impl Work {
         self.restock.page.generation
     }
     pub(crate) fn restock_bind(&mut self, page: u64, subscription: u64) -> bool {
-        if page == 0 || page != self.page() || subscription <= self.restock.page.subscription {
+        if self.restock.page.closing
+            || page == 0
+            || page != self.page()
+            || subscription <= self.restock.page.subscription
+        {
             return false;
         }
         self.restock.reset();
@@ -274,6 +307,8 @@ impl Work {
             subscription,
             connected: true,
             sequence: 0,
+            policy: self.restock.page.policy,
+            closing: false,
         };
         true
     }
@@ -288,6 +323,21 @@ impl Work {
             self.withdraw();
         }
     }
+    pub(crate) fn restock_exit(&mut self) {
+        self.restock.page.closing = true;
+        self.restock.page.connected = false;
+        self.restock_lost();
+    }
+
+    pub(crate) fn remote_delivery_changed(&mut self) {
+        self.restock.page.policy += 1;
+        self.clear_selection();
+    }
+
+    pub(crate) fn policy(&self) -> u64 {
+        self.restock.page.policy
+    }
+
     pub(crate) fn restock_revision(&mut self, process: u64, reply: &v1::ContentReply) {
         let r = &mut self.restock;
         if self.source
@@ -301,8 +351,10 @@ impl Work {
         }
         // The service can retire outstanding replies with the old revision
         // before the first result from the next installation arrives.
-        if reply.status() == v1::ContentStatus::Stale && reply.revision >= r.revision {
-            r.retired = reply.revision;
+        let bad_cursor = reply.stale_cursor == Some(true) && reply.body.is_none();
+        if reply.status() == v1::ContentStatus::Stale && !bad_cursor && reply.revision >= r.revision
+        {
+            r.retired = r.retired.max(reply.revision);
             self.clear_selection();
         } else if reply.revision > r.revision {
             r.revision = reply.revision;
@@ -323,6 +375,7 @@ impl Work {
         {
             return false;
         }
+        let skipped = intent.sequence - r.page.sequence - 1;
         self.restock.page.sequence = intent.sequence;
         if intent.products.is_empty() {
             self.clear_selection();
@@ -330,7 +383,8 @@ impl Work {
         }
         let r = &mut self.restock;
         let count = intent.products.len();
-        if r.revision <= r.retired
+        if intent.policy != r.page.policy
+            || r.revision <= r.retired
             || intent.revision != r.revision.to_string()
             || count > 2048
             || !intent.products.iter().all(|k| canonical(k))
@@ -344,16 +398,35 @@ impl Work {
             return false;
         }
         r.renewed = Some(Instant::now());
-        if selected != r.selected || r.pending.is_some() {
-            r.selected = selected;
-            r.pending = None;
-            if r.window
-                .as_ref()
-                .is_none_or(|w| w.verified.is_disjoint(&r.selected))
-            {
-                r.window = None;
+        r.selected = selected;
+        r.pending = None;
+        if let Some(window) = &r.window
+            && !window.verified.is_disjoint(&r.selected)
+        {
+            let finish = window.finish;
+            let continuous = skipped == 0
+                || (skipped <= 8
+                    && skipped <= intent.preceding.len() as u64
+                    && intent
+                        .preceding
+                        .iter()
+                        .rev()
+                        .take(skipped as usize)
+                        .all(|keys| {
+                            keys.len() <= 2048 && keys.iter().any(|k| window.verified.contains(k))
+                        }));
+            if !continuous {
                 self.withdraw();
             }
+            // The page may have been verified for weekly products only.
+            // Recompute the intersection even if no job existed until now.
+            self.jobs.insert(Job {
+                finish,
+                kind: Kind::Restock,
+            });
+        } else {
+            r.window = None;
+            self.withdraw();
         }
         true
     }
@@ -361,7 +434,10 @@ impl Work {
         if !self.connected(page, subscription) || self.restock.page.sequence != sequence {
             return false;
         }
-        if self.restock.renewed.is_some_and(|i| i.elapsed() < LEASE) {
+        let Some(renewed) = self.restock.renewed else {
+            return false;
+        };
+        if renewed.elapsed() < LEASE {
             self.restock.renewed = Some(Instant::now());
             return true;
         }

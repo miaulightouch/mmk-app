@@ -26,13 +26,26 @@ pub async fn settings_apply(
     values: serde_json::Value,
     baseline: serde_json::Value,
 ) -> Result<SettingsRead, SettingError> {
+    apply_settings(life, settings, values, baseline, None).await
+}
+
+pub(crate) async fn apply_settings(
+    life: State<'_, crate::desktop::Lifecycle>,
+    settings: State<'_, Arc<FieldRecording>>,
+    values: serde_json::Value,
+    baseline: serde_json::Value,
+    remote: Option<Arc<CombatReader>>,
+) -> Result<SettingsRead, SettingError> {
     // Keep details of invalid input out of IPC errors.
     let values = SettingsValues::try_from(values)?;
     let settings = Arc::clone(&settings);
     let write = life.begin().ok_or(SettingError::Unavailable)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _write = write;
-        settings.apply_settings(values, baseline)
+        match remote {
+            Some(reader) => settings.apply_remote(values, baseline, &reader),
+            None => settings.apply_settings(values, baseline),
+        }
     })
     .await
     .map_err(|_| SettingError::Unavailable)?

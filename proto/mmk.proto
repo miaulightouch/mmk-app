@@ -478,6 +478,9 @@ message ContentReply {
   uint64 source_generation = 2;
   uint64 revision = 3;
   ContentStatus status = 4;
+  // Only set for STALE caused by a page cursor rejected by a still-current
+  // catalog. A retired source or revision never carries this distinction.
+  optional bool stale_cursor = 9;
   oneof body {
     NameResults names = 5;
     ContentPage page = 6;

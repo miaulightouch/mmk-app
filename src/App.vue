@@ -24,10 +24,22 @@ watch(() => core.mode, mode => {
 })
 const reminders = ref<Reminder[]>([])
 let visibility = 0
-function clearReminders() { visibility++; reminders.value = [] }
-watch(() => core.restock.sequence, () => {
+let expiry: number | undefined
+function clearReminders() { visibility++; clearTimeout(expiry); reminders.value = [] }
+function clearRestock() {
+  clearTimeout(expiry)
   reminders.value = reminders.value.filter(kind => kind !== 'restock')
-}, { flush: 'sync' })
+}
+watch(() => core.restock.sequence, clearRestock, { flush: 'sync' })
+// Let the player review current channels after a remote change. The settings
+// store rebases local edits and must finish any in-flight write first.
+let reviewedPolicy = 0
+watch([() => core.restock.policy, () => settings.writing], ([policy, writing]) => {
+  if (!writing && policy > reviewedPolicy) {
+    reviewedPolicy = policy
+    void settings.reload()
+  }
+})
 let poll:number
 let stopped=false
 async function sync(){
@@ -43,9 +55,18 @@ async function sync(){
     const visible = visibility
     const sequence = core.restock.sequence
     const notices = await invoke<Reminder[]>('active_reminders').catch((): Reminder[] => [])
-    const current = await core.restock.check(sequence)
     if (!stopped && visible === visibility && !document.hidden) {
-      reminders.value = notices.filter(kind => kind !== 'restock' || (current && sequence === core.restock.sequence))
+      // Do not hold up the other categories while a shop check is in flight.
+      const retained = reminders.value.includes('restock')
+      reminders.value = notices.filter(kind => kind !== 'restock' || retained)
+    }
+    const until = await core.restock.check(sequence)
+    if (!stopped && visible === visibility && !document.hidden) {
+      const left = (until ?? 0) - Date.now()
+      const active = left > 0 && left <= 10000 && sequence === core.restock.sequence
+      clearTimeout(expiry)
+      reminders.value = notices.filter(kind => kind !== 'restock' || active)
+      if (active) expiry = window.setTimeout(clearRestock, left)
     }
     const generation=await invoke<number>('remote_active')
     if (generation) await invoke('remote_publish',{generation,character:serialize(core.sharedCharacter())})
@@ -66,6 +87,7 @@ onUnmounted(() => {
   if (remote) screenWake.stop()
   stopped = true
   clearTimeout(poll)
+  clearTimeout(expiry)
   document.removeEventListener('visibilitychange', clearReminders)
   if (!remote) core.dispose()
 })

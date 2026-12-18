@@ -44,6 +44,8 @@ const ready = computed(() => core.liveMode && core.restock.visit && revision.val
 const status = computed(() => {
   const l = labels.value
   if (core.restock.pending) return l.restockPending
+  if (core.restock.uncertain) return l.restockUncertain
+  if (core.restock.changed) return l.restockChanged
   if (core.restock.failed) return l.restockFailed
   if (core.restock.enabled) return l.restockOn
   if (!scheduled.value.length) return l.restockNone
@@ -126,7 +128,8 @@ const payments = computed(() => new Map(totals.value.map(([id, item]) => [id, it
         {{ labels.restockTitle }} · <span role="status">{{ status }}</span>
       </label>
       <small>{{ labels.restockNote }}</small>
-      <button v-if="core.restock.failed" @click="retry++">{{ t.retry }}</button>
+      <button v-if="core.restock.uncertain" @click="current() && core.restock.replace([])">{{ t.retry }}</button>
+      <button v-else-if="core.restock.failed" @click="retry++">{{ t.retry }}</button>
     </div>
     <p v-if="!inventory" role="status">{{ t.noInventory }}</p>
     <p v-else-if="loading" role="status">{{ t.shopLoading }}</p>

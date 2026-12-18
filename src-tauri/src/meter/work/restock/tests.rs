@@ -77,6 +77,7 @@ fn page(region: v1::Region) -> v1::ContentReply {
         region: region as i32,
         source_generation: 2,
         revision: 7,
+        stale_cursor: None,
         status: v1::ContentStatus::Ok as i32,
         body: Some(v1::content_reply::Body::Page(v1::ContentPage {
             items: items.into(),
@@ -121,6 +122,8 @@ fn intent(visit: u64, sequence: u64, products: &[&str]) -> Intent {
         visit: visit.to_string(),
         revision: "7".into(),
         sequence,
+        policy: 0,
+        preceding: vec![],
         products: products.iter().map(|k| k.to_string()).collect(),
     }
 }
@@ -332,6 +335,263 @@ fn quiet_disabled_and_unavailable_channels_consume_restock_without_retry() {
     }
 }
 
+#[test]
+fn add_a_daily_product_after_weekly_only_was_checked_on_tuesday() {
+    let now = MON + DAY - 30000;
+    let mut m = ready();
+    let w = &mut m.work;
+    let visit = enable(w, &["4294967295"]);
+    pump(w, &page(Tw), now);
+    assert!(w.take_due(now).is_none());
+    assert!(w.restock_apply(intent(visit, 2, &["4294967295", "1"])));
+    assert_eq!(notices(w, now + 1000), r#"["restock"]"#);
+    assert_eq!(notices(w, now + 1001), "[]");
+}
+#[test]
+fn jumping_over_an_unseen_clear_retires_only_the_old_shop_ticket() {
+    let mut m = ready();
+    let v = enable(&mut m.work, &["1"]);
+    send(&mut m, Tw, vec![full(MON - 100, true, true)]);
+    let w = &mut m.work;
+    pump(w, &page(Tw), MON - 100);
+    let t = w.take_due(MON - 100).unwrap();
+    assert_eq!(w.notices(&t, MON - 100).len(), 2);
+    assert!(w.restock_apply(intent(v, 3, &["1"])));
+    assert!(!w.restock_apply(intent(v, 2, &[])));
+    assert_eq!(w.notices(&t, MON - 100), BTreeSet::from([Notice::Work]));
+    assert!(w.take_due(MON - 100).is_none());
+}
+#[test]
+fn full_reordered_inside_a_millisecond_cannot_be_the_witness() {
+    let mut m = ready();
+    let mut fresh = local(Tw, full(MON - 100, true, false));
+    fresh.ts_ns = (MON - 100) * 1000000 + 2;
+    let mut stale = fresh.clone();
+    stale.ts_ns -= 1;
+    event(
+        &mut m,
+        Event::Facts(v1::FactBatch {
+            facts: vec![fresh, stale],
+        }),
+    );
+    assert_eq!(m.work.witness().unwrap().1, 0);
+}
+#[test]
+fn full_without_details_still_advances_the_personal_inventory_cursor() {
+    let mut m = ready();
+    let mut invalid = local(Tw, full(MON - 100, false, false));
+    invalid.ts_ns = (MON - 100) * 1000000 + 2;
+    let mut stale = local(Tw, full(MON - 100, true, false));
+    stale.ts_ns = invalid.ts_ns - 1;
+    event(
+        &mut m,
+        Event::Facts(v1::FactBatch {
+            facts: vec![invalid, stale],
+        }),
+    );
+    assert!(m.work.witness().is_none());
+}
+
+#[test]
+fn stale_cursor_on_current_catalog_preserves_consent_and_true_retirement_does_not() {
+    let mut m = ready();
+    let w = &mut m.work;
+    let v = enable(w, &["1"]);
+    pump(w, &page(Tw), MON - 1);
+    let ticket = w.take_due(MON - 1).unwrap();
+    let mut stale = v1::ContentReply {
+        status: v1::ContentStatus::Stale as i32,
+        stale_cursor: Some(true),
+        body: None,
+        ..page(Tw)
+    };
+    // The original request (including its cursor) may already have timed out.
+    let meter = Mutex::new(m);
+    let late = |reply: v1::ContentReply| {
+        use prost::Message;
+        let bytes = v1::Response {
+            id: 91,
+            body: Some(v1::response::Body::Content(reply)),
+        }
+        .encode_to_vec();
+        let body = v1::Response::decode(bytes.as_slice())
+            .unwrap()
+            .body
+            .unwrap();
+        crate::sidecar::session::observe_content(&meter, 1, &body);
+    };
+    late(stale.clone());
+    assert!(meter.lock().unwrap().work.valid(&ticket, MON - 1));
+    stale.stale_cursor = None;
+    late(stale);
+    late(page(Tw));
+    let w = &mut meter.lock().unwrap().work;
+    assert!(!w.valid(&ticket, MON - 1));
+    assert!(!w.restock_apply(intent(v, 2, &["1"])));
+}
+
+#[test]
+fn restock_deadline_requires_a_current_visible_in_app_delivery() {
+    use crate::desktop::reminders::restock_until;
+    let mut m = ready();
+    let visit = enable(&mut m.work, &["1"]);
+    pump(&mut m.work, &page(Tw), MON - 100);
+    let reader = CombatReader::new(Arc::new(Mutex::new(m)));
+    let prefs = Desktop {
+        in_app: true,
+        ..Default::default()
+    };
+    let active = [dispatch(&reader, prefs, 0, || MON - 100, |_| Outcome::Submitted).unwrap()];
+    reader.work(|w| {
+        assert_eq!(restock_until(w, &active, prefs, 0, MON - 100), Some(MON));
+        assert_eq!(
+            restock_until(w, &active, Desktop::default(), 0, MON - 100),
+            None
+        );
+        assert_eq!(
+            restock_until(
+                w,
+                &active,
+                Desktop {
+                    quiet: true,
+                    ..prefs
+                },
+                0,
+                MON - 100
+            ),
+            None
+        );
+        assert_eq!(restock_until(w, &active, prefs, 0, MON), None);
+        assert!(w.restock_apply(intent(visit, 2, &[])));
+        assert_eq!(restock_until(w, &active, prefs, 0, MON - 100), None);
+        Some(())
+    });
+}
+
+#[test]
+fn restock_quit_rejects_probe_while_write_is_still_pending() {
+    let mut m = ready();
+    enable(&mut m.work, &["1"]);
+    send(&mut m, Tw, vec![full(MON - 200, true, true)]);
+    let pending = m.work.restock_query(MON - 100).unwrap();
+    let reader = Arc::new(CombatReader::new(Arc::new(Mutex::new(m))));
+    let life = crate::desktop::Lifecycle::new(reader.clone());
+    let _write = life.begin().unwrap();
+    life.quit();
+    reader.work(|w| {
+        w.restock_complete(pending, Some(&page(Tw)), MON - 90);
+        assert_eq!(notices(w, MON - 80), r#"["work"]"#);
+        Some(())
+    });
+}
+
+#[test]
+fn restock_remote_change_retires_current_and_inflight_opt_in_without_muting_work() {
+    use crate::meter::field_recording::{FieldRecording, SettingsValues};
+    let off = Desktop::default();
+    let windows = Desktop {
+        windows: true,
+        ..off
+    };
+    let overlay = Desktop {
+        on_overlay: true,
+        ..off
+    };
+    let quiet = Desktop {
+        quiet: true,
+        ..windows
+    };
+    for (before, target) in [
+        (off, windows),
+        (
+            overlay,
+            Desktop {
+                overlay: true,
+                ..overlay
+            },
+        ),
+        (
+            windows,
+            Desktop {
+                mobile: true,
+                ..windows
+            },
+        ),
+        (quiet, Desktop { end: 320, ..quiet }),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = FieldRecording::load(Some(dir.path().to_owned()));
+        let mut m = ready();
+        let v = enable(&mut m.work, &["1"]);
+        send(&mut m, Tw, vec![full(MON - 200, true, true)]);
+        let pending = m.work.restock_query(MON - 100).unwrap();
+        let reader = CombatReader::new(Arc::new(Mutex::new(m)));
+        let values = SettingsValues {
+            desktop: target,
+            locale: None,
+            field: false,
+            automatic: true,
+        };
+        let baseline = || serde_json::to_value(settings.read_settings()).unwrap();
+        settings
+            .apply_settings(
+                SettingsValues {
+                    desktop: before,
+                    ..values
+                },
+                baseline(),
+            )
+            .unwrap();
+        assert_eq!(reader.work(|w| Some(w.policy())), Some(0));
+        settings.apply_remote(values, baseline(), &reader).unwrap();
+        settings
+            .apply_settings(
+                SettingsValues {
+                    desktop: Desktop {
+                        tray: true,
+                        ..target
+                    },
+                    ..values
+                },
+                baseline(),
+            )
+            .unwrap();
+        assert_eq!(reader.work(|w| Some(w.policy())), Some(1));
+        reader.work(|w| {
+            w.restock_complete(pending, Some(&page(Tw)), MON - 90);
+            assert_eq!(notices(w, MON - 80), r#"["work"]"#);
+            assert!(!w.restock_apply(intent(v, 2, &["1"])));
+            assert!(w.restock_apply(Intent {
+                policy: w.policy(),
+                ..intent(v, 3, &["1"])
+            }));
+            pump(w, &page(Tw), MON - 70);
+            assert_eq!(notices(w, MON - 70), r#"["restock"]"#);
+            Some(())
+        });
+    }
+}
+
+#[test]
+fn continuous_eligible_selection_preserves_ticket_despite_reordering() {
+    let mut m = ready();
+    let w = &mut m.work;
+    let v = enable(w, &["1"]);
+    pump(w, &page(Tw), MON - 100);
+    let t = w.take_due(MON - 100).unwrap();
+    assert!(w.restock_apply(Intent {
+        preceding: vec![vec!["1".to_owned(), "4294967295".to_owned()]],
+        ..intent(v, 3, &["4294967295"])
+    }));
+    assert!(w.valid(&t, MON - 100));
+    assert!(w.restock_apply(Intent {
+        preceding: vec![vec![]],
+        ..intent(v, 5, &["4294967295"])
+    }));
+    assert!(!w.valid(&t, MON - 100));
+    assert!(w.take_due(MON - 100).is_none());
+}
+
 fn ready() -> Meter {
     setup(Tw, Some(true), MON - 70000)
 }
@@ -420,7 +680,7 @@ fn only_the_last_minute_in_the_verified_region_and_weekday() {
 
 #[test]
 fn stale_or_invalid_catalogs_cannot_supply_the_deadline() {
-    for fault in 0..13 {
+    for fault in 0..14 {
         let mut m = ready();
         enable(&mut m.work, &["1"]);
         let mut reply = page(Tw);
@@ -442,6 +702,7 @@ fn stale_or_invalid_catalogs_cannot_supply_the_deadline() {
             8 => row.restock_utc_offset_minutes = Some(540),
             9 => row.restock_cycle = "None".into(),
             10 => row.key = "01".into(),
+            12 => reply.stale_cursor = Some(true),
             11 => {
                 p.items.remove(0);
             }

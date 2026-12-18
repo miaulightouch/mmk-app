@@ -275,11 +275,12 @@ async fn api(State(site): State<Site>, Json(args): Json<Value>) -> Result<Json<V
         }
         "settings_read" => json!(combat::settings_read(app.state()).await.map_err(|_| bad)?),
         "settings_apply" if site.admin => json!(
-            combat::settings_apply(
+            combat::apply_settings(
                 app.state(),
                 app.state(),
                 args["values"].clone(),
-                args["baseline"].clone()
+                args["baseline"].clone(),
+                Some(reader.inner().clone())
             )
             .await
             .map_err(|_| bad)?

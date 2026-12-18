@@ -174,6 +174,7 @@ mod tests {
                     region: v1::Region::Tw as i32,
                     source_generation,
                     revision: u64::MAX,
+                    stale_cursor: None,
                     status: v1::ContentStatus::Ok as i32,
                     body: Some(reply),
                 })),

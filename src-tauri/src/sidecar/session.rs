@@ -225,6 +225,14 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+// Observe before looking up the request. A caller timeout discards the
+// original query but cannot make a late revision change safe to ignore.
+pub(crate) fn observe_content(meter: &Mutex<Meter>, process: u64, body: &response::Body) {
+    if let response::Body::Content(reply) = body {
+        lock(meter).reminders().restock_revision(process, reply);
+    }
+}
+
 impl Shared {
     fn send_request(&self, id: u64, body: request::Body) -> io::Result<()> {
         let env = v1::Envelope {
@@ -433,11 +441,7 @@ impl Shared {
                 {
                     lock(&self.meter).pong(self.process_generation, status);
                 }
-                if let response::Body::Content(reply) = &body {
-                    lock(&self.meter)
-                        .reminders()
-                        .restock_revision(self.process_generation, reply);
-                }
+                observe_content(&self.meter, self.process_generation, &body);
                 let pending = lock(&self.pending).remove(&resp.id);
                 if let Some(pending) = pending {
                     // Apply the acknowledgement before reading another frame.

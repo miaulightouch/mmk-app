@@ -8,6 +8,12 @@ interface Visit extends Connection {
   source: string
 }
 
+interface RestockStatus {
+  enabled: boolean
+  policy: number
+  until: number | null
+}
+
 // Keep this state outside CharacterOverview. The shared snapshot never
 // carries the local page, the visit proof, the selection or the consent.
 export function useRestockReminders() {
@@ -15,37 +21,58 @@ export function useRestockReminders() {
   const enabled = ref(false)
   const pending = ref(false)
   const failed = ref(false)
+  const uncertain = ref(false)
+  const changed = ref(false)
   const sequence = ref(0)
   let selected: string[] = []
   let revision: bigint | undefined
+  const policy = ref(0)
+  let outstanding: string[][] = []
 
   function replace(keys: string[], version?: bigint) {
     const scope = visit.value
-    if (remote || !scope) return
-    if (keys.length && !version) return
+    if (remote || !scope || (keys.length && !version)) return
     if (enabled.value && version !== revision) keys = []
-    if (keys.length === selected.length && keys.every((k, i) => k === selected[i])) return
-    const mine = ++sequence.value
+    if (!uncertain.value && keys.length === selected.length && keys.every((k, i) => k === selected[i])) return
     selected = keys
     revision = version
     enabled.value = !!keys.length
-    failed.value = false
+    failed.value = uncertain.value = false
+    if (enabled.value) changed.value = false
     pending.value = true
-    const intent = { ...scope, sequence: mine, products: keys, revision: String(version ?? 0n) }
-    void invoke<boolean>('restock_apply', { intent }).catch(() => false).then(ok => {
-      if (mine !== sequence.value || visit.value !== scope) return
+    void send(scope, keys, String(version ?? 0n))
+  }
+
+  async function send(scope: Visit, products: string[], revision: string) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const mine = ++sequence.value
+      // Allow native code to verify the continuity of every intervening
+      // selection even if the newest command arrives first.
+      const intent = { ...scope, sequence: mine, products, revision,
+        ...(policy.value && { policy: policy.value }), ...(outstanding.length && { preceding: outstanding }) }
+      outstanding = [...outstanding, products].slice(-8)
+      const ok = await invoke<boolean>('restock_apply', { intent }).catch(() => false)
+      if (mine !== sequence.value) return
+      if (ok) outstanding = []
+      // Retry only a revoke, never an opt-in. A new user action supersedes
+      // both the pending result and the right to retry.
+      if (!ok && !products.length && !attempt) continue
+      if (visit.value !== scope) return
       pending.value = false
       if (!ok) {
-        if (keys.length) replace([])
+        if (products.length) replace([])
+        else uncertain.value = true
         failed.value = true
       }
-    })
+      return
+    }
   }
 
   function reset() {
     replace([])
     visit.value = undefined
-    failed.value = pending.value = false
+    outstanding = []
+    failed.value = uncertain.value = pending.value = false
   }
 
   function witness(meta: EventMeta) {
@@ -65,17 +92,25 @@ export function useRestockReminders() {
     return !!prior
   }
 
-  async function check(mine: number) {
+  async function check(mine: number): Promise<number | null> {
     const scope = visit.value
-    if (!scope || !enabled.value || mine !== sequence.value || pending.value) return false
+    if (!scope || mine !== sequence.value || pending.value || uncertain.value) return null
     const { page, subscription } = scope
-    const ok = await invoke<boolean>('restock_check', { page, subscription, sequence: mine }).catch(() => false)
-    if (mine !== sequence.value || scope !== visit.value) return false
-    if (!ok) {
+    const status = await invoke<RestockStatus>('restock_check', { page, subscription, sequence: mine }).catch(() => null)
+    if (mine !== sequence.value || scope !== visit.value) return null
+    if (status && status.policy > policy.value) {
+      policy.value = status.policy
+      changed.value = true
+      if (enabled.value) replace([])
+      return null
+    }
+    if (!enabled.value) return null
+    if (!status?.enabled || status.policy !== policy.value) {
       replace([])
       failed.value = true
+      return null
     }
-    return ok
+    return status.until
   }
-  return reactive({ visit, enabled, pending, failed, sequence, replace, reset, witness, check })
+  return reactive({ visit, policy, enabled, pending, failed, changed, uncertain, sequence, replace, reset, witness, check })
 }

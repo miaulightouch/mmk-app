@@ -7,7 +7,7 @@ use crate::meter::work::restock::{Intent, TIMEOUT};
 use crate::meter::{
     field_recording::{Desktop, FieldRecording, Locale},
     query::CombatReader,
-    work::{Notice, Ticket},
+    work::{Notice, Ticket, Work},
 };
 use crate::sidecar::commands::{LaunchMode, SupervisorSlot};
 use std::{
@@ -182,16 +182,67 @@ pub(crate) fn restock_apply(
             .unwrap_or(false)
 }
 
+#[derive(Default, serde::Serialize)]
+pub(crate) struct RestockStatus {
+    enabled: bool,
+    policy: u64,
+    until: Option<i64>,
+}
+
+// Re-read the actual submitted App ticket after the asynchronous notice pull.
+// Bound display by both the native retention period and the scheduled instant.
+pub(crate) fn restock_until(
+    w: &mut Work,
+    active: &[Reminder],
+    prefs: Desktop,
+    minute: u16,
+    now: i64,
+) -> Option<i64> {
+    if !prefs.in_app || notification::quiet(prefs, minute) {
+        return None;
+    }
+    active
+        .iter()
+        .filter_map(|r| {
+            if !r.in_app || !w.notices(&r.ticket, now).contains(&Notice::Restock) {
+                return None;
+            }
+            let remaining = r.until.checked_duration_since(Instant::now())?.as_millis() as i64;
+            Some(r.ticket.restock_deadline()?.min(now + remaining))
+        })
+        .max()
+}
+
 #[tauri::command]
 pub(crate) fn restock_check(
+    app: AppHandle,
     reader: State<'_, Arc<CombatReader>>,
+    runtime: State<'_, Runtime>,
+    settings: State<'_, Arc<FieldRecording>>,
     page: u64,
     subscription: u64,
     sequence: u64,
-) -> bool {
+) -> RestockStatus {
+    let visible = visible(&app, "main");
+    let active = runtime.reminders.lock().unwrap();
+    let prefs = settings.desktop().0;
     reader
-        .work(|w| Some(w.restock_check(page, subscription, sequence)))
-        .unwrap_or(false)
+        .work(|w| {
+            if !w.connected(page, subscription) {
+                return None;
+            }
+            let enabled = w.restock_check(page, subscription, sequence);
+            Some(RestockStatus {
+                enabled,
+                policy: w.policy(),
+                until: if enabled && visible {
+                    restock_until(w, &active, prefs, minute(), now_ms())
+                } else {
+                    None
+                },
+            })
+        })
+        .unwrap_or_default()
 }
 
 #[tauri::command]

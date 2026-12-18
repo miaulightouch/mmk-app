@@ -310,6 +310,35 @@ impl FieldRecording {
         self.update(Change::All { values, baseline }, persist)
     }
 
+    pub(crate) fn apply_remote(
+        &self,
+        values: SettingsValues,
+        baseline: serde_json::Value,
+        reader: &super::query::CombatReader,
+    ) -> Result<SettingsRead, SettingError> {
+        self.update(Change::All { values, baseline }, |tmp, path| {
+            persist(tmp, path)?;
+            // The writer still owns publication. No reader can see the new
+            // channels before outstanding shop grants and clicks are retired.
+            let delivery = |d: Desktop| {
+                (
+                    d.in_app,
+                    d.windows,
+                    d.mobile,
+                    d.overlay,
+                    d.on_overlay,
+                    d.quiet,
+                    d.start,
+                    d.end,
+                )
+            };
+            if delivery(self.desktop().0) != delivery(values.desktop) {
+                reader.work(|w| Some(w.remote_delivery_changed()));
+            }
+            Ok(())
+        })
+    }
+
     fn update(
         &self,
         change: Change,
