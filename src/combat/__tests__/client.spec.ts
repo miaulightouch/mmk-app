@@ -134,3 +134,18 @@ it('rejects partial encounters if a page changes source, clock, scope or version
     await expect(combatClient.encounter(selector)).rejects.toBe('stale')
   }
 })
+
+it('keeps ordered effect evidence across encounter pages, with targets only for direct hits', async () => {
+  const event = { kind: 'effect', instanceId: '5', effectId: '73', casterInstanceId: '7', targetInstanceId: '9',
+    tsNs: startNs, action: 1, stacks: 0, ingestOrder: '10' } as const
+  const end = { ...event, tsNs: endNs, ingestOrder: '12', action: 3, stacks: null }
+  const hit = { ...current, ingestOrder: '8', attackerInstanceId: '7', targetInstanceId: '9' }
+  const point = { ...first.analysis!.points[0]!, playerInstanceId: '7' }
+  vi.mocked(invoke)
+    .mockResolvedValueOnce({ ...first, rows: [hit, event], analysis: { ...first.analysis, points: [point] } })
+    .mockResolvedValueOnce({ ...second, rows: [{ ...hit, ingestOrder: '11', attackerInstanceId: '5' }, end],
+      analysis: { ...second.analysis, points: [{ ...point, ingestOrder: '11' }] } })
+  const result = await combatClient.encounter(selector)
+  expect(result.effects).toEqual([event, end])
+  expect(result.points).toMatchObject([{ directTargetInstanceId: '9' }, { directTargetInstanceId: null }])
+})

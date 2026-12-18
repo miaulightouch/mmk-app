@@ -9,7 +9,7 @@ import { at, first, syntheticFight } from './fixture'
 enableAutoUnmount(afterEach)
 afterEach(() => vi.restoreAllMocks())
 
-async function open() {
+async function open(onlySecondInRange = false) {
   setActivePinia(createPinia())
   const store = useCombatStore()
   store.locale = 'zh-TW'
@@ -20,7 +20,9 @@ async function open() {
   vi.spyOn(combatClient, 'current').mockResolvedValue(snapshot)
   vi.spyOn(combatClient, 'query').mockImplementation(async q => ({
     ...snapshot, encounter: q.encounter, range: q.range ?? null,
-    stats: { ...snapshot.stats!, skills: snapshot.stats!.skills.map(row => q.range
+    stats: { ...snapshot.stats!,
+      players: q.range && onlySecondInRange ? snapshot.stats!.players.slice(1) : snapshot.stats!.players,
+      skills: snapshot.stats!.skills.map(row => q.range
       ? { ...row, enhancementLevel: undefined, damage: '30', strong: 0, estimatedDamage: null } : { ...row }) },
   }))
   const view = mount(HomeView, { global: { stubs: { RouterLink: RouterLinkStub } } })
@@ -143,4 +145,59 @@ it('collapses when leaving the live table between locales', async () => {
     await view.setProps({ analysis: true })
     await view.setProps({ analysis: false })
   }
+})
+
+it('shows only observed changes related to the chosen player and selection', async () => {
+  const { view, store, snapshot } = await open(true)
+  snapshot.stats!.players[1]!.playerName = '橙'
+  const event = { kind: 'effect', instanceId: '10', targetInstanceId: '1', effectId: '70',
+    casterInstanceId: '2', action: 1, stacks: 0, tsNs: at(0), ingestOrder: '4' } as const
+  Object.assign(snapshot.rows[0]!, { targetInstanceId: '9' })
+  snapshot.rows.push(
+    event,
+    { ...event, action: 2, stacks: 2, ingestOrder: '5' },
+    { ...event, action: 3, stacks: null, ingestOrder: '6', tsNs: at(1) },
+    { ...event, targetInstanceId: '9', effectId: '71', casterInstanceId: null, instanceId: '11', ingestOrder: '7', tsNs: at(1) },
+    { ...event, targetInstanceId: '8', effectId: '72', casterInstanceId: '1', instanceId: '12', ingestOrder: '8', tsNs: at(1) },
+    { ...event, targetInstanceId: '2', effectId: '73', casterInstanceId: null, instanceId: '13', ingestOrder: '9', tsNs: at(1) },
+  )
+  snapshot.version = '2'
+  snapshot.latestEncounter = { ...snapshot.latestEncounter!, version: '2' }
+  await store.refresh()
+  await view.get('.ranking [data-player="1"] .name').trigger('click')
+  await view.get('[data-testid="show-effects"]').trigger('click')
+  const rows = () => view.findAll('.effects tbody tr').map(row => row.findAll('td').map(cell => cell.text()))
+  expect(rows().map(row => row.slice(1))).toEqual([
+    ['#70', '附加', '0', '#1', '#2 橙'],
+    ['#70', '更新', '0 → 2', '#1', '#2 橙'],
+    ['#70', '結束', '—', '#1', '#2 橙'],
+    ['#71', '附加', '0', 'ID 9', '—'],
+    ['#72', '附加', '0', 'ID 8', '#1'],
+  ])
+  await store.select({ startNs: at(1), endNs: at(2) })
+  expect(view.find('.ranking [data-player="1"]').exists()).toBe(false)
+  expect(rows().map(row => row[1])).toEqual(['#70', '#72'])
+  await view.get('.ranking [data-player="2"] .name').trigger('click')
+  expect(rows().map(row => row[1])).toEqual(['#70', '#73'])
+  await view.get('.effects .reset').trigger('click')
+  expect(view.find('.effects').exists()).toBe(false)
+  expect(view.find(firstButton).exists()).toBe(true)
+})
+
+it('keeps a player on the effects panel for a hitless range and releases the filter on return', async () => {
+  const { view, store, snapshot } = await open(true)
+  snapshot.rows.push({ kind: 'effect', instanceId: '10', targetInstanceId: '1', effectId: null,
+    casterInstanceId: null, action: 3, stacks: null, tsNs: at(1), ingestOrder: '4' })
+  snapshot.version = '2'
+  snapshot.latestEncounter = { ...snapshot.latestEncounter!, version: '2' }
+  await store.refresh()
+  await view.setProps({ analysis: true })
+  await view.get('.ranking [data-player="1"] .name').trigger('click')
+  await view.get('.casting [data-testid="show-effects"]').trigger('click')
+  await store.select({ startNs: at(1), endNs: at(2) })
+  expect(view.findAll('.effects tbody tr')).toHaveLength(1)
+  expect(view.get('.effects tbody tr').findAll('td').slice(1).map(cell => cell.text())).toEqual(['—', '結束', '—', '#1', '—'])
+  await view.get('.effects .ml-auto').trigger('click')
+  expect(view.find('.effects').exists()).toBe(false)
+  expect(view.get('.casting').text()).not.toContain('重設')
 })

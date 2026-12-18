@@ -7,6 +7,7 @@ import { useCombatStore } from '../stores/combat'
 import Timeline from './Timeline.vue'
 import DamageTable from './DamageTable.vue'
 import CastTable from './CastTable.vue'
+import PlayerEffects from './PlayerEffects.vue'
 import PlayerComparison from './PlayerComparison.vue'
 
 const props = defineProps<{ data: EncounterData; personal?: boolean; analysis?: boolean }>()
@@ -39,6 +40,8 @@ const party = computed(() => hasParty.value && partyOnly.value)
 watch(hasParty, available => { if (!available) partyOnly.value = false })
 const ranking = computed(() => party.value ? stats.value.ranking! : stats.value.players)
 const actor = computed(() => props.personal ? props.data.localInstanceId : filter.value)
+const effects = ref(false)
+watch(actor, id => { if (!id) effects.value = false })
 const skills = computed(() => stats.value.skills.filter(s =>
   (!props.personal && actor.value === null) || s.instanceId === actor.value))
 const total = computed(() => actor.value ? stats.value.players.find(p => p.instanceId === actor.value)?.damage ?? null
@@ -74,19 +77,21 @@ const encounterKey = computed(() => {
   return [targetKey(target), firstTsNs, firstIngestOrder].join('/')
 })
 function compare() {
-  const left = filter.value ?? ranking.value[0]?.instanceId
+  const left = ranking.value.find(p => p.instanceId === filter.value)?.instanceId ?? ranking.value[0]?.instanceId
   const right = ranking.value.find(p => p.instanceId !== left)?.instanceId
   if (left && right) {
     pair.value = [left, right]
     hover.value = null
   }
 }
-watch(encounterKey, () => { pair.value = filter.value = hover.value = null })
+watch(encounterKey, () => { effects.value = false; pair.value = filter.value = hover.value = null })
 const first = computed(() => BigInt(props.data.encounter.firstTsNs))
 const stop = computed(() => BigInt(props.data.endNs ?? props.data.points.at(-1)?.tsNs ?? first.value))
 const activeRange = computed(() => store.selection || store.recent ? props.data.range : null)
 watch(() => props.personal, () => { filter.value = hover.value = null })
-watch(ranking, rows => {
+watch([ranking, effects, party], ([rows, open, partyOnly]) => {
+  // A range can have effects on the selected player without a hit to rank.
+  if (open && !partyOnly && props.data.range) return
   if (!rows.some(p => p.instanceId === filter.value)) filter.value = null
 })
 
@@ -181,10 +186,16 @@ const columns = computed(() => {
                    :highlight="hover" :filter="filter" @hover="hover = $event" @filter="filter = $event">
         <button v-if="analysis && ranking.length > 1" data-testid="compare" @click="compare">{{ t.compare }}</button>
       </DamageTable>
-      <CastTable v-if="analysis" :data="data" :filter="filter" :total="total" :skills="skills"
-                 @reset="filter = null" @inspect="$emit('inspect', $event)"/>
+      <PlayerEffects v-if="actor && effects" :data="data" :actor="actor" :analysis="analysis"
+                     @close="effects = false" @reset="filter = null"/>
+      <CastTable v-else-if="analysis" :data="data" :filter="filter" :total="total" :skills="skills"
+                 @reset="filter = null" @inspect="$emit('inspect', $event)">
+        <button v-if="actor" data-testid="show-effects" @click="effects = true">{{ t.effectChanges }}</button>
+      </CastTable>
       <DamageTable v-else :encounter-key="encounterKey" :rows="skills" :total="total" :highlight="hover" :filter="filter" skill
-                   @hover="hover = $event" @filter="filter = $event"/>
+                   @hover="hover = $event" @filter="filter = $event">
+        <button v-if="actor" data-testid="show-effects" @click="effects = true">{{ t.effectChanges }}</button>
+      </DamageTable>
     </template>
   </div>
 </template>
@@ -199,6 +210,7 @@ const columns = computed(() => {
 .battle .card { display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--colors-stone-900); border-radius:7px; border:1px solid var(--colors-stone-700) }
 .battle .heading { display:flex; flex:none; align-items:center; gap:var(--gap); height:var(--title); padding-inline:var(--pad); white-space:nowrap; font-size:var(--small) }
 .battle .heading h2 { font-weight:700; font-size:1.1em }
+.battle :is(.casting,.skills) .heading :is(h2,small,a) { overflow:hidden; text-overflow:ellipsis }
 .battle .heading small { color:var(--colors-stone-400); font-size:1em }
 .battle .heading button, .battle select { color:var(--colors-yellow-400); padding:1px 3px; border-radius:4px; background:var(--colors-stone-800) }
 .battle .tools { margin-left:auto; display:flex; gap:2px }

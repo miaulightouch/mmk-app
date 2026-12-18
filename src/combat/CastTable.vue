@@ -49,6 +49,7 @@ const count = computed(() => rows.value.reduce((sum,r) => sum + r.casts.length,0
         <span :style="{color:store.aliases(filter).color}">{{ store.aliases(filter).name }}</span>
         <button @click="$emit('reset')">{{ t.restore }}</button>
       </template>
+      <slot/>
       <small class="ml-auto">{{ t.skillCast }} {{ count }}</small>
     </div>
     <div class="list" tabindex="0" :aria-label="t.castTrack">

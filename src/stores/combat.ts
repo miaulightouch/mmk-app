@@ -140,10 +140,11 @@ export const useCombatStore = defineStore('combat', () => {
     const right = throughPlayhead ? visibleEnd + 1n : requestedEnd
     if (left >= right || full.completeness === 'incomplete') return null
     const slice = await summary({ startNs: String(left), endNs: String(right) }, throughPlayhead)
-    return { ...slice, axisEndNs, end: null, points: full.points.filter(p => {
+    const visible = (p: { tsNs: string }) => {
       const time = BigInt(p.tsNs)
       return time >= left && time < right
-    }) }
+    }
+    return { ...slice, axisEndNs, end: null, points: full.points.filter(visible), effects: full.effects.filter(visible) }
   }
 
   // Source timestamps stay as integers throughout. The playhead itself is

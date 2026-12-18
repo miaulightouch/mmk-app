@@ -219,7 +219,7 @@ export type EncounterPoint = {
   partyMember?: boolean | null
   localInstanceId: string | null
 } & (
-  | { kind: 'hit'; hitId: string; damage: string; skillId: string | null }
+  | { kind: 'hit'; hitId: string; damage: string; skillId: string | null; directTargetInstanceId?: string | null }
   | { kind: 'skillCast'; casterInstanceId: string; skillId: string }
 )
 
@@ -236,6 +236,7 @@ interface Analysis {
 }
 
 export interface EncounterData extends Analysis, SourceSummary {
+  effects: Extract<Row, { kind: 'effect' }>[]
   playheadNs?: string
   /** Visible encounter extent before applying a narrower selection. */
   axisEndNs?: string
@@ -336,10 +337,24 @@ export const combatClient: CombatClient = {
         const { observedThroughNs, region, ended, completeness, synthetic, stats } = page
         result = {
           target, version, observedThroughNs, region, ended, completeness, synthetic,
-          encounter, range, stats, playheadNs, ...page.analysis, points: [],
+          encounter, range, stats, playheadNs, ...page.analysis, points: [], effects: [],
         }
       }
-      result.points.push(...page.analysis.points)
+      // Rows and points share the original order even when a hit was revised.
+      const hits = new Map<string, HitDetail['current']>()
+      for (const row of page.rows) {
+        if (row.kind === 'effect') result.effects.push(row)
+        if (row.kind === 'hit') hits.set(row.ingestOrder, row)
+      }
+      for (const point of page.analysis.points) {
+        if (point.kind === 'skillCast') {
+          result.points.push(point)
+          continue
+        }
+        const hit = hits.get(point.ingestOrder)
+        const direct = point.playerInstanceId && hit?.attackerInstanceId === point.playerInstanceId
+        result.points.push({ ...point, directTargetInstanceId: direct ? hit.targetInstanceId : null })
+      }
       cursor = page.nextCursor
     } while (cursor)
     return result
