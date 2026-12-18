@@ -1,7 +1,7 @@
 //! Ephemeral personal timers. Never included in a combat session or archive.
 use super::SourceKey;
 use mmk_proto::v1::{self, fact::Body};
-use std::collections::{BTreeMap, BTreeSet, btree_map};
+use std::collections::{BTreeMap, BTreeSet};
 use v1::personal_progress::Entry;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, serde::Serialize)]
@@ -160,7 +160,9 @@ impl Work {
             let through = self.through.entry(owner.clone()).or_default();
             *through = (*through).max(ms);
             let cutoff = *through;
-            self.jobs.retain(|job| job.finish > cutoff);
+            // Only the current visit can discard candidates. Historical
+            // anonymous progress may belong to a different account.
+            self.jobs.retain(|job| job.finish > ms);
             self.expire(cutoff);
         }
     }
@@ -358,21 +360,43 @@ impl Work {
                 continue;
             }
             claim.expired |= job.finish <= now;
-            if claim.expired {
-                self.jobs.remove(job);
-            }
-            if !self.jobs.contains(job) {
+            if claim.expired || !self.jobs.contains(job) {
                 claim.batch = None;
             }
         }
     }
 
+    // With no account yet, any history for this character in this region
+    // could be ours. Re-evaluate on confirmation without restoring removed
+    // jobs or copying another account's progress into this visit.
+    fn eligible(&self, owner: &Owner, job: Job) -> bool {
+        let possible_owner = |prior: &Owner| {
+            prior.region == owner.region
+                && prior.character == owner.character
+                && (owner.account.is_none() || prior.account == owner.account)
+        };
+        if self
+            .through
+            .iter()
+            .any(|(prior, ms)| job.finish <= *ms && possible_owner(prior))
+        {
+            return false;
+        }
+        // Keys sort by job first, then by owner with no account before
+        // named accounts. A current live claim still shows its countdown.
+        !self
+            .warned
+            .range((job, owner.clone())..)
+            .take_while(|((key, _), _)| *key == job)
+            .any(|((_, prior), claim)| possible_owner(prior) && (prior != owner || claim.expired))
+    }
+
     pub(crate) fn seconds(&mut self, now: i64) -> Option<i64> {
         self.expire(now);
-        let next = self
-            .jobs
-            .iter()
-            .find(|j| j.finish > now && matches!(j.kind, Kind::Processing { .. }))?;
+        let (_, owner) = self.owner.as_ref()?;
+        let next = self.jobs.iter().find(|&&j| {
+            j.finish > now && matches!(j.kind, Kind::Processing { .. }) && self.eligible(owner, j)
+        })?;
         Some((next.finish - now + 999) / 1000)
     }
 
@@ -390,16 +414,24 @@ impl Work {
         let batch = self.batch + 1;
         // All jobs already in the lead window share the same quiet-hours
         // decision and one notification, even at the minute boundary.
-        let mut jobs = Vec::new();
-        for &job in self.jobs.iter().take_while(|j| j.finish - now <= LEAD_MS) {
-            if let btree_map::Entry::Vacant(slot) = self.warned.entry((job, owner.clone())) {
-                slot.insert(Claim {
+        let jobs: Vec<_> = self
+            .jobs
+            .iter()
+            .copied()
+            .take_while(|j| j.finish - now <= LEAD_MS)
+            .filter(|&job| {
+                !self.warned.contains_key(&(job, owner.clone())) && self.eligible(owner, job)
+            })
+            .collect();
+        for &job in &jobs {
+            self.warned.insert(
+                (job, owner.clone()),
+                Claim {
                     batch: Some(batch),
                     epoch: self.epoch,
                     expired: false,
-                });
-                jobs.push(job);
-            }
+                },
+            );
         }
         if jobs.is_empty() {
             return None;
@@ -1804,6 +1836,176 @@ mod tests {
             assert_eq!(m.work.take_due(now).is_some(), expected);
             assert!(!m.work.valid(&old, now));
         }
+    }
+
+    fn same_deadline(id: u64) -> v1::InventorySnapshot {
+        let mut snapshot = all_due();
+        snapshot.instance_id = id;
+        snapshot.source_ms = NOW + 2;
+        let p = snapshot.progress.as_mut().unwrap();
+        p.work.truncate(1);
+        p.account_reset = p.daily_reset;
+        snapshot
+    }
+
+    fn lose_capture(m: &mut Meter) {
+        m.pong(
+            1,
+            &v1::Status {
+                state: v1::CaptureState::Running as i32,
+                pcap_dropped: 1,
+                ..Default::default()
+            },
+        );
+    }
+
+    fn after_anonymous_progress() -> Meter {
+        let mut m = meter(true);
+        send(&mut m, 1, actor(1));
+        send(
+            &mut m,
+            1,
+            Body::Inventory(v1::InventorySnapshot {
+                source_ms: NOW + 61_000,
+                ..full()
+            }),
+        );
+        identified(&mut m, "first", actor(1));
+        lose_capture(&mut m);
+        m
+    }
+
+    #[test]
+    fn anonymous_candidates_are_rechecked_under_the_confirmed_account() {
+        use super::Notice::{Daily, Quest, Weekly, Work};
+        let now = NOW + 1_000;
+        for id in [1, 2] {
+            for (account, expected) in [("first", false), ("second", true)] {
+                let mut m = after_anonymous_progress();
+                send(&mut m, 1, actor(id));
+                send(&mut m, 1, Body::Inventory(same_deadline(id)));
+                assert_eq!(m.work.seconds(now), None);
+                assert!(m.work.take_due(now).is_none());
+                identified(&mut m, account, actor(id));
+                assert_eq!(m.work.seconds(now), expected.then_some(60));
+                let ticket = m.work.take_due(now);
+                assert_eq!(ticket.is_some(), expected);
+                if let Some(ticket) = ticket {
+                    assert_eq!(
+                        m.work.notices(&ticket, now),
+                        [Work, Daily, Weekly, Quest].into()
+                    );
+                }
+                assert!(m.work.take_due(now).is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn known_claims_cannot_repeat_during_anonymous_reconfirmation() {
+        use super::Notice::{Daily, Quest, Weekly, Work};
+        let now = NOW + 2_000;
+        for advance in [false, true] {
+            for id in [1, 2] {
+                for (account, fresh) in [("first", false), ("second", true)] {
+                    let mut m = meter(true);
+                    identified(&mut m, "first", actor(1));
+                    identified(&mut m, "first", Body::Inventory(same_deadline(1)));
+                    let old = m.work.take_due(now).unwrap();
+                    if advance {
+                        identified(
+                            &mut m,
+                            "first",
+                            Body::Inventory(v1::InventorySnapshot {
+                                source_ms: NOW + 61_000,
+                                ..full()
+                            }),
+                        );
+                        assert!(m.work.take_due(now).is_none());
+                    }
+                    lose_capture(&mut m);
+                    send(&mut m, 1, actor(id));
+                    let mut snapshot = same_deadline(id);
+                    snapshot.progress.as_mut().unwrap().work.push(Entry {
+                        key: 99,
+                        count: Some(2),
+                        finish_ms: Some(NOW + 62_000),
+                        ..Default::default()
+                    });
+                    send(&mut m, 1, Body::Inventory(snapshot));
+                    let unique = m.work.take_due(now).unwrap();
+                    assert_eq!(unique.jobs.len(), 1);
+                    assert_eq!(m.work.notices(&unique, now), [Work].into());
+                    assert!(!m.work.valid(&old, now));
+                    assert!(m.work.take_due(now).is_none());
+                    identified(&mut m, account, actor(id));
+                    assert!(m.work.valid(&unique, now));
+                    assert!(!m.work.valid(&old, now));
+                    let next = m.work.take_due(now);
+                    assert_eq!(next.is_some(), fresh);
+                    if let Some(next) = next {
+                        assert_eq!(
+                            m.work.notices(&next, now),
+                            [Work, Daily, Weekly, Quest].into()
+                        );
+                    }
+                    assert!(m.work.take_due(now).is_none());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn anonymous_deltas_replace_or_cancel_candidates_before_confirmation() {
+        use super::Notice::{Weekly, Work};
+        let now = NOW + 1_000;
+        for advance in [false, true] {
+            let mut m = after_anonymous_progress();
+            send(&mut m, 1, actor(1));
+            send(&mut m, 1, Body::Inventory(same_deadline(1)));
+            let mut change = same_deadline(1);
+            change.facility_update = Some(2);
+            change.progress.as_mut().unwrap().work[0].finish_ms = Some(NOW + 60_999);
+            send(&mut m, 1, Body::Inventory(change));
+            let mut missions = same_deadline(1);
+            missions.mission_update = true;
+            missions.progress.as_mut().unwrap().daily[0].claimed = Some(true);
+            send(&mut m, 1, Body::Inventory(missions));
+            let mut remove = delta(v1::quest_update::Change::Remove(9));
+            remove.source_ms = if advance { NOW + 61_000 } else { NOW + 3 };
+            send(&mut m, 1, Body::Inventory(remove));
+            assert!(m.work.take_due(now).is_none());
+            identified(&mut m, "second", actor(1));
+            let ticket = m.work.take_due(now);
+            assert_eq!(ticket.is_some(), !advance);
+            if let Some(ticket) = ticket {
+                assert_eq!(m.work.notices(&ticket, now), [Work, Weekly].into());
+                assert_eq!(m.work.seconds(now + 999), Some(59));
+            }
+        }
+    }
+
+    #[test]
+    fn expired_anonymous_claim_does_not_consume_another_accounts_candidates() {
+        let now = NOW + 1_000;
+        let mut m = meter(true);
+        send(&mut m, 1, actor(1));
+        send(&mut m, 1, Body::Inventory(same_deadline(1)));
+        let old = m.work.take_due(now).unwrap();
+        assert_eq!(m.work.seconds(NOW + 61_000), None);
+        identified(&mut m, "first", actor(1));
+        lose_capture(&mut m);
+        send(&mut m, 1, actor(2));
+        send(&mut m, 1, Body::Inventory(same_deadline(2)));
+        assert_eq!(m.work.seconds(now), None);
+        assert!(m.work.take_due(now).is_none());
+        identified(&mut m, "second", actor(2));
+        assert_eq!(m.work.seconds(now), Some(60));
+        let fresh = m.work.take_due(now).unwrap();
+        assert_eq!(fresh.jobs.len(), 4);
+        assert!(!m.work.valid(&old, now));
+        assert!(m.work.valid(&fresh, now));
+        assert!(m.work.take_due(now).is_none());
     }
 
     #[test]
