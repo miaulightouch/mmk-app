@@ -3,6 +3,8 @@ import { computed, ref } from 'vue'
 import { InventoryDetails_Location as Location, NameKind, type ShopProduct } from '../proto/gen/mmk_pb'
 import { useCoreStore } from '../stores/core'
 import { useSettingsStore } from '../stores/settings'
+import RecipeShortages from './RecipeShortages.vue'
+import { itemKey } from './recipePlan'
 import { progressText } from './progressText'
 import { useProgressCatalog } from './useProgressCatalog'
 
@@ -10,9 +12,9 @@ const core = useCoreStore()
 const settings = useSettingsStore()
 const t = computed(() => progressText[settings.locale])
 const inventory = computed(() => core.character.inventory?.details)
-const { definitions, loading, retry } = useProgressCatalog('shopProduct', () => !!inventory.value)
+const { definitions, loading, retry, revision } = useProgressCatalog('shopProduct', () => !!inventory.value)
 const products = computed(() => new Map([...definitions.value].filter(([key, p]) =>
-  /^[1-9]\d{0,9}$/.test(key) && Number(key) <= 0xffff_ffff && p.paymentItem > 0 && p.basePrice > 0)))
+  itemKey(key) && p.paymentItem > 0 && p.basePrice > 0)))
 
 const filter = ref('')
 const matches = computed(() => {
@@ -37,13 +39,23 @@ function changeCount(event: Event, product: ShopProduct, previous: bigint) {
   else core.trackedProducts.set(product.key, BigInt(input.value))
 }
 
+const bag = computed(() => {
+  const quantities = new Map<number, bigint>()
+  for (const { kind, sheet, location, quantity } of inventory.value?.rows ?? []) {
+    if (kind === NameKind.ITEM && location === Location.BAG && quantity > 0n) {
+      quantities.set(sheet, (quantities.get(sheet) ?? 0n) + quantity)
+    }
+  }
+  return quantities
+})
+
 const totals = computed(() => {
   const rows = inventory.value?.rows
   if (!rows) return []
   const items = new Map<number, { name: string, needed: bigint, bag: bigint, personal: bigint, shared: bigint }>()
   for (const { product, count } of tracked.value) {
     const { paymentItem, paymentName, basePrice } = product
-    const item = items.get(paymentItem) ?? { name: paymentName, needed: 0n, bag: 0n, personal: 0n, shared: 0n }
+    const item = items.get(paymentItem) ?? { name: paymentName, needed: 0n, bag: bag.value.get(paymentItem) ?? 0n, personal: 0n, shared: 0n }
     item.needed += BigInt(basePrice) * count
     items.set(paymentItem, item)
   }
@@ -51,12 +63,13 @@ const totals = computed(() => {
     if (kind !== NameKind.ITEM || quantity <= 0n) continue
     const item = items.get(sheet)
     if (!item) continue
-    if (location === Location.BAG) item.bag += quantity
     if (location === Location.PERSONAL) item.personal += quantity
     if (location === Location.SHARED) item.shared += quantity
   }
   return [...items]
 })
+const paymentNames = computed(() => new Map(totals.value.map(([id, item]) => [id, item.name])))
+const payments = computed(() => new Map(totals.value.map(([id, item]) => [id, item.needed])))
 </script>
 
 <template>
@@ -97,6 +110,8 @@ const totals = computed(() => {
         </div>
         <p v-if="invalid" role="alert">{{ t.invalidCount }}</p>
       </template>
+      <RecipeShortages :payments="payments" :payment-names="paymentNames" :stock="bag"
+        :revision="revision" @refresh="retry++" />
       <label class="search">
         <input v-model="filter" type="search" :placeholder="t.shopFilter" :aria-label="t.shopFilter">
         {{ t.rows }} {{ matches.length }} / {{ products.size }}

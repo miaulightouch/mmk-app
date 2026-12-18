@@ -9,7 +9,7 @@ import { useCoreStore } from '../../stores/core'
 import * as content from '../../core/content'
 import {
   ContentReplySchema, ContentStatus, EntityAction, EntityKind, FactSchema,
-  InventoryDetails_Location as Location, NameKind, PageKind, PersonalProgressSchema, Region,
+  InventoryDetails_Location as Location, NameKind, PageKind, PersonalProgressSchema, RecipeItemKind, Region,
 } from '../../proto/gen/mmk_pb'
 import ProgressView from '../ProgressView.vue'
 
@@ -39,7 +39,8 @@ const product = (key: string, rewardName: string, basePrice: number, paymentItem
     key, rewardName, rewardParameter: 'Code' + key, rewardAmountInput: 17,
     basePrice, paymentItem, paymentName: '代幣',
   } } })
-const page = create(ContentReplySchema, { status: ContentStatus.OK, body: { case: 'page', value: {
+const identity = { status: ContentStatus.OK, region: Region.TW, sourceGeneration: 1n, revision: 7n }
+const page = create(ContentReplySchema, { ...identity, body: { case: 'page', value: {
   items: [product('4294967294', '蘋果', 4), product('2', '梨子', 3), product('3', '免費', 0), product('4', '未知', 2, 0)],
 } } })
 const missing = create(ContentReplySchema, { status: ContentStatus.UNREADABLE })
@@ -155,5 +156,153 @@ it('ignores a late catalog after changing account and allows retry after failure
   await view.get('[data-retry]').trigger('click')
   await flushPromises()
   expect(view.findAll('[data-track]')).toHaveLength(2)
+  view.unmount()
+})
+const ordinary = (key: string, quantity: number) => ({ key, quantity, kind: RecipeItemKind.ITEM })
+const craft = (key: string, output = '4294967295', input = '20') => ({
+  body: { case: 'craftingRecipe' as const, value: { key, products: [ordinary(output, 2)], materials: [ordinary(input, 3)] } },
+})
+function craftPage(nextCursor = '', key = '1', output = '4294967295') {
+  return create(ContentReplySchema, { ...identity, body: { case: 'page', value: {
+    nextCursor, items: [craft(key, output)],
+  } } })
+}
+const processing = create(ContentReplySchema, { ...identity, body: { case: 'page', value: {
+  items: [{ body: { case: 'processingRecipe', value: {
+    key: '1', product: ordinary('20', 1), materials: [ordinary('30', 5)],
+  } } }],
+} } })
+function recipes(read: (cursor: string) => Promise<typeof page>) {
+  vi.mocked(content.queryContent).mockImplementation(async ({ body }) => {
+    if (body.case === 'names') return create(ContentReplySchema, { ...identity, body: { case: 'names', value: {
+      items: body.value.keys.map(k => ({ status: ContentStatus.OK, text: '材料' + k.key })),
+    } } })
+    if (body.case !== 'page') return missing
+    if (body.value.kind === PageKind.SHOP_PRODUCT) return page
+    if (body.value.kind === PageKind.PROCESSING_RECIPE) return processing
+    return body.value.kind === PageKind.CRAFTING_RECIPE ? read(body.value.cursor) : missing
+  })
+}
+
+async function trackPair() {
+  const view = await open()
+  await view.get('[data-track]').trigger('click')
+  await view.get('[data-track]').trigger('click')
+  await flushPromises()
+  return view
+}
+
+it('combines both complete pages with processing, resolving names once across count, locale and bag changes', async () => {
+  const reads: string[] = []
+  recipes(async cursor => {
+    reads.push(cursor)
+    return cursor ? craftPage('', '2') : craftPage('next', '1', '99')
+  })
+  const view = await trackPair()
+  expect(view.get('[data-materials]').text()).toContain('材料30')
+  expect(view.get('[data-materials] tbody tr').attributes('data-shortage')).toBe('15')
+  expect(view.findAll('[data-steps] tbody tr').map(row => row.attributes('data-batches'))).toEqual(['1', '3'])
+  await view.get('[data-count]').setValue('2')
+  expect(view.get('[data-materials] tbody tr').attributes('data-shortage')).toBe('45')
+  const settings = useSettingsStore()
+  for (const [locale, label] of [['zh-TW', '底層缺料'], ['ja', '不足する基礎素材'], ['en', 'Base material shortages']] as const) {
+    settings.committed = { ...settings.committed!, values: { ...settings.committed!.values, locale } }
+    await nextTick()
+    expect(view.get('[data-recipes]').text()).toContain(label)
+  }
+  for (const [id, amount, location, kind] of [
+    [8n, 1n, Location.BAG, NameKind.ITEM], [9n, 3n, Location.BAG, NameKind.ITEM],
+    [10n, 8n, Location.PERSONAL, NameKind.ITEM], [11n, 8n, Location.SHARED, NameKind.ITEM],
+    [12n, 8n, Location.BAG, NameKind.EQUIPMENT],
+  ] as const) {
+    useCoreStore().character.apply(create(FactSchema, {
+      region: Region.TW, accountId: 'one', body: { case: 'inventory', value: {
+        instanceId: 1n, characterId: 'local', sourceMs: id,
+        itemUpdate: { change: { case: 'row', value: { ...stack(id, amount, location, kind), sheet: 30 } } },
+      } },
+    }))
+  }
+  await flushPromises()
+  expect(view.get('[data-materials] tbody tr').attributes('data-shortage')).toBe('41')
+  expect(reads).toEqual(['', 'next'])
+  useCoreStore().character.invalidate()
+  await nextTick()
+  expect(view.find('[data-recipes]').exists()).toBe(false)
+  view.unmount()
+})
+
+it.each(['duplicate', 'repeated cursor', 'unreadable', 'empty', 'mixed revision', 'shop mismatch', 'unknown output', 'wrong type'])(
+  'retains payments and retries after %s without publishing partial results', async problem => {
+    recipes(async cursor => {
+      if (problem === 'shop mismatch') return { ...craftPage(), revision: 8n }
+      if (!cursor) return craftPage('next')
+      switch (problem) {
+        case 'duplicate': return craftPage()
+        case 'repeated cursor': return craftPage('next', '2')
+        case 'empty': return create(ContentReplySchema, { ...identity, body: { case: 'page', value: {} } })
+        case 'mixed revision': return { ...craftPage('', '2'), revision: 8n }
+        case 'unknown output': return create(ContentReplySchema, { ...identity, body: { case: 'page', value: {
+          items: [{ body: { case: 'craftingRecipe', value: { key: '2', products: [], materials: [ordinary('1', 1)] } } }],
+        } } })
+        case 'wrong type': return processing
+        default: return missing
+      }
+    })
+    const view = await trackPair()
+    expect(view.get('[data-totals]').text()).toContain('代幣')
+    expect(view.find('[data-recipes]').exists()).toBe(false)
+    recipes(async cursor => cursor ? craftPage('', '2') : craftPage('next'))
+    await view.get('[data-retry-recipes]').trigger('click')
+    await flushPromises()
+    expect(view.get('[data-unresolved] tbody tr').attributes('data-reason')).toBe('multiple')
+    expect(view.get('[data-unresolved] tbody tr').attributes('data-shortage')).toBe('2')
+    expect(view.find('[data-materials] tbody tr').exists()).toBe(false)
+    view.unmount()
+  })
+
+it('keeps the known payment name for a leaf and clears results when tracking ends', async () => {
+  recipes(async () => craftPage('', '2', '99'))
+  const view = await trackPair()
+  expect(view.get('[data-materials]').text()).toContain('代幣')
+  expect(view.get('[data-materials] tbody tr').attributes('data-shortage')).toBe('2')
+  await view.get('[data-remove]').trigger('click')
+  await view.get('[data-remove]').trigger('click')
+  expect(view.find('[data-recipes]').exists()).toBe(false)
+  view.unmount()
+})
+
+it('explains cycle and unavailable states across locales and clears on source change', async () => {
+  const circular = create(ContentReplySchema, { ...identity, body: { case: 'page', value: {
+    items: [craft('1', '4294967295', '4294967295')],
+  } } })
+  recipes(async () => circular)
+  const view = await trackPair()
+  const settings = useSettingsStore()
+  for (const [locale, reason] of [['zh-TW', '循環配方'], ['ja', 'レシピが循環'], ['en', 'Recipe cycle']] as const) {
+    settings.committed = { ...settings.committed!, values: { ...settings.committed!.values, locale } }
+    await nextTick()
+    expect(view.get('[data-unresolved]').text()).toContain(reason)
+    expect(view.get('[data-unresolved] tbody tr').attributes('data-shortage')).toBe('2')
+  }
+  useCoreStore().combatFacts.acceptSourceStarted(1n, 2n)
+  await flushPromises()
+  expect(view.find('[data-recipes]').exists()).toBe(false)
+  view.unmount()
+})
+
+it('rejects a late response after an account change', async () => {
+  let resolve!: (reply: typeof page) => void
+  recipes(() => new Promise(done => { resolve = done }))
+  const view = await trackPair()
+  expect(view.text()).toContain('讀取同版配方')
+  expect(view.get('[data-totals]').text()).toContain('代幣')
+  recipes(async () => missing)
+  identify('two')
+  await flushPromises()
+  await view.get('[data-track]').trigger('click')
+  resolve(craftPage())
+  await flushPromises()
+  expect(view.find('[data-recipes]').exists()).toBe(false)
+  expect(view.find('[data-retry-recipes]').exists()).toBe(true)
   view.unmount()
 })
