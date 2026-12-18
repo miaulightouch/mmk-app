@@ -233,16 +233,30 @@ fn bootstrap_signed(hex: &str, recording_only: bool) -> Result<bool, Failure> {
         .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
         .collect();
     let exe = std::env::current_exe().map_err(|_| Failure::Launcher)?;
+    bootstrap_at(
+        &exe,
+        &key,
+        recording_only,
+        health::Startup::from_launcher().is_some(),
+    )
+}
+
+fn bootstrap_at(
+    exe: &Path,
+    key: &[u8],
+    recording_only: bool,
+    child: bool,
+) -> Result<bool, Failure> {
     let root = exe.parent().ok_or(Failure::Launcher)?;
-    if root.join(MANIFEST).is_file() || health::Startup::from_launcher().is_some() {
+    if root.join(MANIFEST).is_file() || child {
         if exe.file_name() != Some(std::ffi::OsStr::new(PAIR[0]))
-            || verify(root, &key, None).is_err()
+            || verify(root, key, None).is_err()
         {
             return Err(Failure::DirectPair);
         }
         return Ok(false);
     }
-    signed_start(root, &key, recording_only, |dir| {
+    signed_start(root, key, recording_only, |dir| {
         let mut cmd = Command::new(dir.join(PAIR[0]));
         cmd.args(std::env::args_os().skip(1))
             .env_remove("MMK_CORE_PATH");
@@ -276,6 +290,33 @@ pub fn bootstrap(recording_only: bool) -> bool {
 mod tests {
     use super::*;
     use ring::signature::{Ed25519KeyPair, KeyPair};
+    #[test]
+    fn recovery_matches_the_failed_layout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let exe = tmp.path().join(PAIR[0]);
+        let key = [0; 32];
+        assert_eq!(
+            bootstrap_at(&exe, &key, false, false),
+            Err(Failure::Package)
+        );
+        assert!(Failure::Package.message().contains("update"));
+        // Even if the manifest disappeared after launch, do not delegate again.
+        assert_eq!(
+            bootstrap_at(&exe, &key, false, true),
+            Err(Failure::DirectPair)
+        );
+        fs::write(tmp.path().join(MANIFEST), b"invalid").unwrap();
+        assert_eq!(
+            bootstrap_at(&exe, &key, false, false),
+            Err(Failure::DirectPair)
+        );
+        let message = Failure::DirectPair.message();
+        assert!(!message.contains("update"));
+        for name in [PAIR[0], PAIR[1], MANIFEST] {
+            assert!(message.contains(name));
+        }
+    }
+
     #[test]
     fn tampered_package_keeps_previous_and_empty_root_gets_both() {
         let tmp = tempfile::tempdir().unwrap();
@@ -335,6 +376,10 @@ mod tests {
         };
         assert_eq!(start(Ok(true)), Err(Failure::Package));
         publish(1);
+        assert_eq!(
+            bootstrap_at(&feed.join(PAIR[0]), key.public_key().as_ref(), true, false),
+            Ok(false)
+        );
         assert_eq!(start(Ok(false)), Err(Failure::Startup));
         assert_eq!(
             start(Err(io::ErrorKind::Other.into())),
