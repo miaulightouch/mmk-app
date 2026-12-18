@@ -563,6 +563,7 @@ struct Index {
     key: SourceKey,
     version: u64,
     ordered: Vec<Entry>,
+    prior_boss: Option<Entry>,
     replacements: BTreeMap<u64, u64>,
     rosters: Vec<Entry>,
     confirmations: BTreeMap<u64, super::stats::Confirmation>,
@@ -586,6 +587,8 @@ impl Index {
         let mut rosters = Vec::new();
         let mut lifecycle = Vec::new();
         let mut has_owner = false;
+        let mut prior_boss = None;
+        let mut seen_prior = std::collections::HashSet::new();
         for (loc, f) in session.located() {
             // Keep foreign hits as vetoes. A foreign boss/zone or clock
             // must not close the current visit or supply its context.
@@ -594,6 +597,17 @@ impl Index {
                 && (Some(f.ts_ns) > session.history_through()
                     || (!matches!(f.body, Some(Body::Hit(_))) && !session.history_allows(&f)))
             {
+                // Keep only a same-visit classification marker. This event cannot
+                // split a mixed encounter, advance the clock or enter an archive.
+                if session.identity.field_channel
+                    && f.source_zone == session.identity_visit()
+                    && f.account_id.is_none()
+                    && Some(f.ts_ns) <= session.history_through()
+                    && super::encounters::boss_instance(f.body.as_ref())
+                        .is_some_and(|id| seen_prior.insert(id))
+                {
+                    prior_boss = prior_boss.max(Some((f.ts_ns, loc)));
+                }
                 continue;
             }
             match f.body {
@@ -636,6 +650,7 @@ impl Index {
             key: session.key,
             version: session.version,
             ordered,
+            prior_boss,
             replacements,
             rosters,
             confirmations,
@@ -914,6 +929,9 @@ pub(crate) fn settlements(s: &Session) -> Settlements {
     let index = Index::index(s, true);
     let ordered = &index.ordered;
     let mut builder = OverviewBuilder::new(ordered);
+    // The visit's Zone precedes account confirmation and is never archived.
+    // Only carry its filter bit. Foreign hits remain vetoes below.
+    builder.segments.field_channel = s.identity.field_channel;
     let mut zones = Vec::new();
     for (i, &(time, loc)) in ordered.iter().enumerate() {
         let fact = s.fact_at(current_location(&index.replacements, loc));
@@ -932,10 +950,18 @@ pub(crate) fn settlements(s: &Session) -> Settlements {
         builder.finish(s)
     };
     let mut open_hits = std::collections::BTreeSet::new();
+    let mut prior_boss = index.prior_boss;
     let closed = overview
         .encounters
         .into_iter()
-        .filter_map(|encounter| {
+        .filter_map(|mut encounter| {
+            // The first counted hit after the appearance consumes it, even if
+            // the span is later vetoed. Never relabel a span already in progress.
+            if let Some(mark) = prior_boss.take_if(|m| *m < ordered[encounter.last])
+                && mark < ordered[encounter.first]
+            {
+                encounter.kind = Some(super::encounters::Kind::Boss);
+            }
             let Some(end) = Overview::summary(ordered, &encounter).end else {
                 // A late hit can temporarily reopen an already published span.
                 for &(_, loc) in &ordered[encounter.first..=encounter.last] {

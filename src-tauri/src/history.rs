@@ -43,6 +43,7 @@ pub(crate) struct Identity {
     configured_region: i32,
     confirmed: Option<Scope>,
     pub(crate) visit: Option<u64>,
+    pub(crate) field_channel: bool,
     pub(crate) through: Option<i64>,
     confirmed_at: Option<i64>,
     player: Option<(u64, String)>,
@@ -74,6 +75,7 @@ impl Identity {
             && z.zone_generation > self.visit.unwrap_or(0)
         {
             self.visit = fact.source_zone;
+            self.field_channel = z.field_channel;
             self.through = None;
             self.confirmed_at = None;
             self.player = None;
@@ -733,6 +735,7 @@ mod tests {
                 Body::Zone(v1::Zone {
                     zone_generation: 1,
                     zone_id: Some(4),
+                    field_channel: false,
                 }),
             ),
             actor(),
@@ -763,6 +766,7 @@ mod tests {
                     Body::Zone(v1::Zone {
                         zone_generation: 2,
                         zone_id: Some(4),
+                        field_channel: false,
                     }),
                 ),
                 actor(),
@@ -801,6 +805,7 @@ mod tests {
                 Body::Zone(v1::Zone {
                     zone_generation: 2,
                     zone_id: Some(4),
+                    field_channel: false,
                 }),
             ),
             actor(),
@@ -840,15 +845,26 @@ mod tests {
     #[test]
     fn scoped_history_worker_requires_live_matching_identity() -> Result<(), HistoryError> {
         use v1::configure::Source;
-        let dir = tempdir()?;
-        let db = History::open(dir.path());
         for case in [
             "recording",
+            "field-default",
+            "field-enabled",
+            "field-auto-off",
+            "field-boss",
+            "field-boss-before-confirmation",
+            "field-boss-consumed",
+            "field-boss-mixed",
+            "field-boss-foreign",
             "wrong-player",
             "wrong-account",
             "retired",
             "live",
         ] {
+            let dir = tempdir()?;
+            let db = History::open(dir.path());
+            if matches!(case, "field-enabled" | "field-auto-off") {
+                apply_preferences(&db.settings, case != "field-auto-off", true);
+            }
             let mut m = Meter::default();
             m.observed = true;
             m.configured(
@@ -879,6 +895,7 @@ mod tests {
                     Body::Zone(v1::Zone {
                         zone_generation: 1,
                         zone_id: Some(4),
+                        field_channel: false,
                     }),
                 ),
                 actor(),
@@ -892,6 +909,12 @@ mod tests {
                 })),
                 fact(18, Body::Entity(Default::default())),
             ];
+            if let Some(Body::Zone(zone)) = &mut facts[0].body {
+                zone.field_channel = case != "live";
+            }
+            if case == "field-boss" {
+                facts.insert(3, fact(0, crate::meter::encounters::boss_fixture()));
+            }
             if let Some(Body::Entity(e)) = &mut facts[2].body {
                 match case {
                     "wrong-player" => e.character_id = Some("different".into()),
@@ -908,14 +931,50 @@ mod tests {
                     f.account_id = Some("another".into());
                 }
             }
+            if case.starts_with("field-boss-") {
+                let mut boss = fact(-2, crate::meter::encounters::boss_fixture());
+                boss.account_id = None;
+                boss.source_zone = Some(if case == "field-boss-foreign" { 2 } else { 1 });
+                if matches!(case, "field-boss-consumed" | "field-boss-mixed") {
+                    let mut prior = facts[3].clone();
+                    prior.account_id = None;
+                    if let Some(Body::DamageFloaterObserved(d)) = &mut prior.body {
+                        d.observation_id = 7;
+                    }
+                    if case == "field-boss-consumed" {
+                        facts[0].ts_ns = T - 24 * S;
+                        boss.ts_ns = T - 22 * S;
+                        prior.ts_ns = T - 20 * S;
+                    } else {
+                        // A concealed hit just before the boss must still veto the span.
+                        prior.ts_ns = T - 3 * S;
+                    }
+                    facts.insert(1, prior);
+                }
+                facts.insert(1, boss);
+            }
             append(&mut m, facts);
             worker.flush();
             let scope = current(&m).scope();
-            assert_eq!(scope.is_some(), case == "live");
+            assert_eq!(scope.is_some(), case == "live" || case.starts_with("field-"));
             if let Some(scope) = scope {
                 let entries = History::open(dir.path()).list(&scope)?;
-                assert_eq!(entries.len(), 1);
-                assert_eq!(entries[0].damage, 25);
+                let saved = matches!(
+                    case,
+                    "live" | "field-enabled" | "field-boss" | "field-boss-before-confirmation"
+                );
+                assert_eq!(entries.len(), usize::from(saved), "{case}");
+                if saved {
+                    assert_eq!(entries[0].damage, 25);
+                    let saved = db.read(&scope, entries[0].id, Playback::default())?.unwrap();
+                    assert!(saved.facts().all(|f| f.source_zone == Some(1)
+                        && f.account_id.as_deref() == Some(ACCOUNT)
+                        && !matches!(f.body, Some(Body::Zone(_)))));
+                    if case == "field-boss-before-confirmation" {
+                        assert!(saved.facts().all(|f|
+                            !matches!(f.body, Some(Body::Entity(e)) if e.boss_appearance)));
+                    }
+                }
             } else {
                 assert_eq!(std::fs::read_dir(dir.path())?.count(), 0);
             }
@@ -937,6 +996,7 @@ mod tests {
                     Body::Zone(v1::Zone {
                         zone_generation: 1,
                         zone_id: Some(1),
+                        field_channel: false,
                     }),
                 ),
                 actor(),
@@ -993,6 +1053,7 @@ mod tests {
                             Body::Zone(v1::Zone {
                                 zone_generation: zone,
                                 zone_id: Some(42),
+                                field_channel: false,
                             }),
                         ),
                         false,

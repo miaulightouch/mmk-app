@@ -298,6 +298,8 @@ message Entity {
 message Zone {
   uint64 zone_generation = 1;
   optional uint64 zone_id = 2;
+  // Positive evidence only. Absent/false does not establish a different type.
+  bool field_channel = 3;
 }
 message HealthObservation {
   uint64 target_instance_id = 1;

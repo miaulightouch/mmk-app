@@ -181,6 +181,7 @@ mod tests {
         Body::Zone(v1::Zone {
             zone_generation,
             zone_id: Some(area),
+            field_channel: false,
         })
     }
     fn gate() -> Body {

@@ -52,8 +52,19 @@ pub(super) struct Segmenter {
     policy: Policy,
     encounters: Vec<Encounter>,
     last_hit_ns: Option<i64>,
-    pending_kind: Option<Kind>,
+    pub(super) field_channel: bool,
+    pending_boss: bool,
     seen_bosses: std::collections::HashSet<u64>,
+}
+
+pub(super) fn boss_instance(body: Option<&Body>) -> Option<u64> {
+    use mmk_proto::v1::{EntityAction, EntityKind};
+    let Body::Entity(e) = body? else { return None };
+    (e.boss_appearance
+        && e.action() == EntityAction::Upsert
+        && e.kind() == EntityKind::Monster
+        && e.instance_id != 0)
+        .then_some(e.instance_id)
 }
 
 impl Segmenter {
@@ -62,7 +73,8 @@ impl Segmenter {
             policy,
             encounters: Vec::new(),
             last_hit_ns: None,
-            pending_kind: None,
+            field_channel: false,
+            pending_boss: false,
             seen_bosses: Default::default(),
         }
     }
@@ -90,35 +102,12 @@ impl Segmenter {
     }
 
     pub(super) fn observe(&mut self, index: usize, time: i64, body: Option<&Body>) {
-        use mmk_proto::v1::{EntityAction, EntityKind};
         // Instance IDs are unique within a source, even across zones.
-        let evidence = match body {
-            Some(Body::Entity(e))
-                if e.boss_appearance
-                    && e.action() == EntityAction::Upsert
-                    && e.kind() == EntityKind::Monster
-                    && e.instance_id != 0
-                    && self.seen_bosses.insert(e.instance_id) =>
-            {
-                Some(Kind::Boss)
-            }
-            _ => None,
-        };
-        self.observe_with_evidence(index, time, body, evidence);
-    }
-
-    // Evidence identifies only the next encounter after this boundary.
-    fn observe_with_evidence(
-        &mut self,
-        index: usize,
-        time: i64,
-        body: Option<&Body>,
-        evidence: Option<Kind>,
-    ) {
+        let boss = boss_instance(body).is_some_and(|id| self.seen_bosses.insert(id));
         // An event at the threshold proves idleness even if it also changes zones.
         self.advance(time);
         let zone = matches!(body, Some(Body::Zone(_)));
-        if zone || evidence == Some(Kind::Boss) {
+        if zone || boss {
             if self.last_hit_ns.take().is_some() {
                 let current = self.encounters.last_mut().expect("previous qualifying hit");
                 current.end = Some(if zone {
@@ -127,9 +116,10 @@ impl Segmenter {
                     End::Boss(index)
                 });
             }
-            self.pending_kind = evidence;
-        } else if self.last_hit_ns.is_none() && evidence.is_some() {
-            self.pending_kind = evidence;
+            if let Some(Body::Zone(z)) = body {
+                self.field_channel = z.field_channel;
+            }
+            self.pending_boss = boss;
         }
         let Some(Body::Hit(hit)) = body else { return };
         if super::hits::counted_damage(hit).is_none() {
@@ -146,7 +136,11 @@ impl Segmenter {
                 last: index,
                 hits: 1,
                 end: None,
-                kind: self.pending_kind.take(),
+                kind: if std::mem::take(&mut self.pending_boss) {
+                    Some(Kind::Boss)
+                } else {
+                    self.field_channel.then_some(Kind::Field)
+                },
             });
         }
     }
@@ -290,15 +284,10 @@ mod tests {
     #[test]
     fn boss_appearance_does_not_classify_a_later_encounter() {
         let mut segments = Segmenter::new(Policy::default());
-        segments.observe_with_evidence(
-            0,
-            0,
-            Some(&Body::Entity(Default::default())),
-            Some(Kind::Boss),
-        );
+        segments.observe(0, 0, Some(&boss_fixture()));
         let body = hit(1).body;
-        segments.observe_with_evidence(1, 1, body.as_ref(), None);
-        segments.observe_with_evidence(2, 15 * SEC + 1, body.as_ref(), None);
+        segments.observe(1, 1, body.as_ref());
+        segments.observe(2, 15 * SEC + 1, body.as_ref());
         let spans = segments.finish();
         assert_eq!(spans[0].kind, Some(Kind::Boss));
         assert_eq!(spans[1].kind, None);
@@ -309,12 +298,12 @@ mod tests {
         let body = hit(0).body;
         for zone in [true, false] {
             let mut s = Segmenter::new(Policy::default());
-            s.observe_with_evidence(0, 0, None, Some(Kind::Field));
-            s.observe_with_evidence(1, 0, body.as_ref(), None);
+            s.observe(0, 0, Some(&field_zone()));
+            s.observe(1, 0, body.as_ref());
             if zone {
-                s.observe_with_evidence(2, SEC, Some(&Body::Zone(Default::default())), None);
+                s.observe(2, SEC, Some(&Body::Zone(Default::default())));
             }
-            s.observe_with_evidence(3, 15 * SEC, None, Some(Kind::Boss));
+            s.observe(3, 15 * SEC, Some(&boss_fixture()));
             s.recording_eof(15 * SEC);
             let spans = s.finish();
             assert_eq!(spans.len(), 1);
@@ -329,6 +318,48 @@ mod tests {
             assert!(!spans[0].passes_field_filter(false));
             assert!(spans[0].passes_field_filter(true));
         }
+    }
+
+    fn field_zone() -> Body {
+        Body::Zone(mmk_proto::v1::Zone {
+            zone_generation: 1,
+            zone_id: Some(4),
+            field_channel: true,
+        })
+    }
+
+    #[test]
+    fn field_channel_survives_idle_and_a_single_boss_encounter_until_zone_change() {
+        let zone = Row {
+            body: Some(field_zone()),
+            ..hit(0)
+        };
+        let rows = [
+            zone,
+            hit(0),
+            hit(15 * SEC),
+            Row {
+                body: Some(boss_fixture()),
+                ..hit(16 * SEC)
+            },
+            hit(16 * SEC),
+            hit(31 * SEC),
+            Row {
+                body: Some(Body::Zone(Default::default())),
+                ..hit(32 * SEC)
+            },
+            hit(32 * SEC),
+        ];
+        let kinds = segment(&rows, &Policy::default())
+            .into_iter()
+            .map(|s| s.kind)
+            .collect::<Vec<_>>();
+        use Kind::*;
+        assert_eq!(
+            kinds,
+            [Some(Field), Some(Field), Some(Boss), Some(Field), None]
+        );
+        assert_eq!(segment(&[hit(0)], &Policy::default())[0].kind, None);
     }
 
     #[test]
@@ -362,16 +393,10 @@ mod tests {
         assert_eq!(unknown.len(), 3);
         assert!(unknown.iter().all(|s| s.kind.is_none()));
 
-        let mut classified = Segmenter::new(policy);
-        for (i, row) in rows.iter().enumerate() {
-            let evidence = match i {
-                1 => Some(Kind::Boss),
-                3 => Some(Kind::Field),
-                _ => None,
-            };
-            classified.observe_with_evidence(i, row.ts_ns, row.body.as_ref(), evidence);
-        }
-        let spans = classified.finish();
+        let mut rows = rows;
+        rows[1].body = Some(boss_fixture());
+        rows[3].body = Some(field_zone());
+        let spans = segment(&rows, &policy);
         assert_eq!(
             spans.iter().map(|s| s.kind).collect::<Vec<_>>(),
             [None, Some(Kind::Boss), Some(Kind::Field), None]
