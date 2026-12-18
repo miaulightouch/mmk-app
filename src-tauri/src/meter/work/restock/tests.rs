@@ -1198,3 +1198,230 @@ fn scope_reconfirmation_after_a_zone_switch_rechecks_known_claims() {
         assert!(m.work.take_due(now).is_none());
     }
 }
+
+fn next_player(zone: u64) -> (v1::Fact, v1::Fact) {
+    let mut actor = visit(zone, player(zone));
+    let Some(Body::Entity(e)) = &mut actor.body else {
+        unreachable!()
+    };
+    e.character_id = Some("2".into());
+    let mut progress = baseline(zone, zone);
+    let Some(Body::Inventory(i)) = &mut progress.body else {
+        unreachable!()
+    };
+    i.character_id = "2".into();
+    (actor, progress)
+}
+
+fn drop_status(m: &mut Meter) {
+    m.pong(
+        1,
+        &v1::Status {
+            state: v1::CaptureState::Running as i32,
+            facts_dropped: 1,
+            ..Default::default()
+        },
+    );
+}
+
+#[test]
+fn missing_zone_new_local_revokes_old_ticket_before_progress_or_drop_status() {
+    let now = MON - 1;
+    let mut m = mixed();
+    let (old_visit, _) = m.work.witness().unwrap();
+    let old = m.work.take_due(now).unwrap();
+    let (actor, progress) = next_player(2);
+    batch(&mut m, vec![actor.clone()]);
+    assert!(!m.work.valid(&old, now));
+    assert!(m.work.seconds(now).is_none());
+    batch(&mut m, vec![baseline(1, 1), progress.clone()]);
+    let (v, index) = m.work.witness().unwrap();
+    assert_eq!(index, 1);
+    assert_ne!(v, old_visit);
+    assert!(!m.work.restock_apply(intent(old_visit, 2, &["1"])));
+    assert!(m.work.restock_query(now).is_none());
+    let t = m.work.take_due(now).unwrap();
+    assert_eq!(
+        m.work.notices(&t, now),
+        [Notice::Work, Notice::Daily, Notice::Weekly, Notice::Quest].into()
+    );
+    assert!(m.work.restock_apply(intent(v, 2, &["1"])));
+    pump(&mut m.work, &page(Tw), now);
+    assert_eq!(notices(&mut m.work, now), r#"["restock"]"#);
+
+    // A later drop count invalidates even a freshly inferred visit.
+    drop_status(&mut m);
+    assert!(!m.work.valid(&t, now));
+    batch(&mut m, vec![progress.clone(), actor, baseline(1, 1)]);
+    assert_eq!(m.work.seconds(now), None);
+    batch(&mut m, vec![progress]);
+    assert_eq!(m.work.seconds(now), Some(1));
+    assert!(m.work.take_due(now).is_none());
+}
+
+#[test]
+fn missing_zone_recovers_after_prior_drop_without_accepting_a_downgrade() {
+    let now = MON - 1;
+    let mut m = mixed();
+    drop_status(&mut m);
+    let (mut actor, mut progress) = next_player(3);
+    actor.source_zone = Some(3);
+    progress.source_zone = Some(3);
+    batch(
+        &mut m,
+        vec![
+            actor,
+            progress,
+            enter(2),
+            visit(2, player(2)),
+            baseline(2, 2),
+        ],
+    );
+    assert_eq!(m.work.witness().map(|(_, index)| index), Some(1));
+    let t = m.work.take_due(now).unwrap();
+    batch(&mut m, vec![enter(3), visit(1, player(1)), baseline(1, 1)]);
+    assert!(m.work.valid(&t, now));
+    assert!(m.work.take_due(now).is_none());
+    let Body::Inventory(mut delta) = full(now, false, false) else {
+        unreachable!()
+    };
+    delta.instance_id = 3;
+    delta.character_id = "2".into();
+    delta.facility_update = Some(1);
+    send(&mut m, Tw, vec![Body::Inventory(delta)]);
+    assert_eq!(
+        m.work.notices(&t, now),
+        [Notice::Daily, Notice::Weekly, Notice::Quest].into()
+    );
+}
+
+#[test]
+fn missing_zone_first_appearance_prevents_late_older_connections_taking_over() {
+    let now = MON - 1;
+    let mut m = ready();
+    let (actor, progress) = next_player(3);
+    batch(&mut m, vec![actor, progress]);
+    let t = m.work.take_due(now).unwrap();
+    batch(&mut m, vec![visit(2, player(2)), baseline(2, 2)]);
+    assert!(m.work.valid(&t, now));
+    batch(&mut m, vec![enter(1), enter(3)]);
+    assert!(m.work.valid(&t, now));
+    drop_status(&mut m);
+    batch(&mut m, vec![visit(2, player(2)), baseline(2, 2)]);
+    assert_eq!(m.work.seconds(now), None);
+}
+
+#[test]
+fn missing_zone_needs_a_proven_local_player_to_advance() {
+    let now = MON - 1;
+    let mut m = mixed();
+    let t = m.work.take_due(now).unwrap();
+    let (actor, progress) = next_player(3);
+    batch(&mut m, vec![progress.clone()]);
+    assert_eq!(m.work.notices(&t, now), ALL.into());
+    for case in 0..9 {
+        let mut bad = actor.clone();
+        let Some(Body::Entity(e)) = &mut bad.body else {
+            unreachable!()
+        };
+        match case {
+            0 => bad.source_zone = Some(2),
+            1 => bad.region = Jp as i32,
+            2 => bad.source_generation += 1,
+            3 => e.is_local = None,
+            4 => e.instance_id = 0,
+            5 => e.kind = v1::EntityKind::Pet as i32,
+            6 => e.action = v1::EntityAction::Remove as i32,
+            7 => e.character_id = None,
+            _ => e.character_id = Some("0".into()),
+        }
+        batch(&mut m, vec![bad, progress.clone()]);
+        assert_eq!(m.work.notices(&t, now), ALL.into(), "case {case}");
+        assert!(m.work.witness().is_none());
+    }
+    batch(&mut m, vec![actor, progress]);
+    assert!(!m.work.valid(&t, now));
+}
+
+#[test]
+fn missing_zone_legacy_source_only_can_advance_after_known_zone_but_needs_matching_full() {
+    let mut m = mixed();
+    let t = m.work.take_due(MON - 1).unwrap();
+    let (mut actor, mut progress) = next_player(2);
+    actor.source_zone = actor.personal_zone.take();
+    progress.source_zone = progress.personal_zone.take();
+    batch(&mut m, vec![actor, baseline(1, 1)]);
+    assert!(!m.work.valid(&t, MON - 1));
+    assert!(m.work.take_due(MON - 1).is_none());
+    batch(&mut m, vec![progress]);
+    assert!(m.work.take_due(MON - 1).is_some());
+}
+
+#[test]
+fn missing_zone_legacy_confirmation_without_any_marker_keeps_compatible_recovery() {
+    let mut m = ready();
+    let now = MON - 1;
+    send(&mut m, Tw, vec![timers(1)]);
+    let t = m.work.take_due(now).unwrap();
+    let mut account = local(Tw, player(1));
+    account.source_zone = Some(1);
+    account.account_id = Some("confirmed".into());
+    batch(&mut m, vec![account]);
+    assert!(m.work.valid(&t, now));
+    drop_status(&mut m);
+    let mut fresh = timers(2);
+    let Body::Inventory(i) = &mut fresh else {
+        unreachable!()
+    };
+    i.progress.as_mut().unwrap().work[0].key = 8;
+    send(&mut m, Tw, vec![player(2), fresh]);
+    assert_eq!(m.work.seconds(now), Some(1));
+    assert_eq!(notices(&mut m.work, now), r#"["work"]"#);
+    assert!(m.work.take_due(now).is_none());
+}
+
+#[test]
+fn missing_zone_invalid_first_player_cannot_supply_a_baseline() {
+    for (zone, id) in [
+        (0, "2"),
+        (3, "0"),
+        (3, "-1"),
+        (3, "opaque"),
+        (3, "02"),
+        (3, "+2"),
+        (3, "9223372036854775808"),
+    ] {
+        let mut m = ready();
+        let (mut actor, mut progress) = next_player(3);
+        actor.personal_zone = Some(zone);
+        progress.personal_zone = Some(zone);
+        let Some(Body::Entity(e)) = &mut actor.body else {
+            unreachable!()
+        };
+        e.character_id = Some(id.into());
+        let Some(Body::Inventory(i)) = &mut progress.body else {
+            unreachable!()
+        };
+        i.character_id = id.into();
+        batch(&mut m, vec![actor, progress]);
+        assert!(m.work.witness().is_none(), "zone {zone}, id {id}");
+        assert!(m.work.take_due(MON - 1).is_none());
+        let (actor, progress) = next_player(2);
+        batch(&mut m, vec![actor, progress]);
+        assert!(m.work.take_due(MON - 1).is_some());
+    }
+}
+
+#[test]
+fn missing_zone_inferred_visit_requires_valid_ids_until_matching_marker() {
+    let mut m = ready();
+    let (actor, progress) = next_player(2);
+    batch(&mut m, vec![actor, progress]);
+    let t = m.work.take_due(MON - 1).unwrap();
+    batch(&mut m, vec![visit(2, player(3)), baseline(2, 3)]);
+    assert!(m.work.valid(&t, MON - 1));
+    assert!(m.work.witness().is_none());
+    batch(&mut m, vec![enter(2), visit(2, player(3)), baseline(2, 3)]);
+    assert!(!m.work.valid(&t, MON - 1));
+    assert!(m.work.witness().is_some());
+}

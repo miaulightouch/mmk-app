@@ -116,6 +116,7 @@ pub(crate) struct Work {
     source: Option<SourceKey>,
     // A capture loss may revoke the owner but cannot undo a zone entry.
     zone: Option<u64>,
+    inferred_zone: bool,
     owner_zone: Option<u64>,
     owner: Option<(u64, Owner)>,
     epoch: u64,
@@ -192,6 +193,16 @@ impl Work {
         }
     }
 
+    fn enter_zone(&mut self, zone: u64, inferred: bool) {
+        if zone > self.zone.unwrap_or(0) {
+            self.zone = Some(zone);
+            self.inferred_zone = inferred;
+            self.invalidate();
+        } else if self.zone == Some(zone) && !inferred {
+            self.inferred_zone = false;
+        }
+    }
+
     pub(super) fn observe(&mut self, f: &v1::Fact, region: i32, index: u32) {
         if self.source.is_none()
             || !matches!(f.region(), v1::Region::Tw | v1::Region::Jp)
@@ -200,21 +211,41 @@ impl Work {
             return;
         }
         if let Some(Body::Zone(z)) = &f.body {
-            if z.zone_generation > self.zone.unwrap_or(0) {
-                self.zone = Some(z.zone_generation);
-                self.invalidate();
-            }
+            self.enter_zone(z.zone_generation, false);
             return;
         }
         let visit = f.personal_zone.or(f.source_zone);
         // Paired cores stamp local appearances and full snapshots on every
         // supported client. Deltas and retirements can have just the unique
         // instance ID. Never let an old connection change either queue.
-        if f.personal_zone
-            .zip(f.source_zone)
-            .is_some_and(|(a, b)| a != b)
+        if visit == Some(0)
+            || f.personal_zone
+                .zip(f.source_zone)
+                .is_some_and(|(a, b)| a != b)
         {
             return;
+        }
+        // A Zone may be dropped independently of the local appearance.
+        // Only a proven player can establish a newer visit without it.
+        // Legacy source-only confirmations without any Zone still belong
+        // to the current anonymous visit, including its existing claims.
+        if let (Some(zone), Some(Body::Entity(e))) = (visit, &f.body)
+            && (self.zone.is_some() || f.personal_zone.is_some())
+            && e.is_local == Some(true)
+            && e.action() == v1::EntityAction::Upsert
+            && e.kind() == v1::EntityKind::Player
+            && (self.inferred_zone || zone > self.zone.unwrap_or(0))
+        {
+            // In the absence of a matching marker, require the paired
+            // core's canonical positive decimal character ID.
+            let valid_id = e.character_id.as_ref().is_some_and(|id| {
+                id.parse::<i64>()
+                    .is_ok_and(|n| n > 0 && n.to_string() == *id)
+            });
+            if e.instance_id == 0 || !valid_id {
+                return;
+            }
+            self.enter_zone(zone, true);
         }
         let in_scope = match &f.body {
             Some(Body::Entity(e)) => {
