@@ -601,7 +601,7 @@ impl Index {
             if history
                 && session.identity_visit().is_some()
                 && (Some(f.ts_ns) > session.history_through()
-                    || (!matches!(f.body, Some(Body::Hit(_))) && !session.history_allows(&f)))
+                    || (!matches!(f.body, Some(Body::Hit(_))) && !session.history_allows(loc, &f)))
             {
                 // Keep only a same-visit classification marker. This event cannot
                 // split a mixed encounter, advance the clock or enter an archive.
@@ -994,9 +994,10 @@ pub(crate) fn settlements(s: &Session) -> Settlements {
             // Segment the whole stream first. Filtering before segmentation
             // could turn a partly unconfirmed encounter into a saved fragment.
             for &(_, loc) in &ordered[encounter.first..stop] {
-                let f = s.fact_at(current_location(&index.replacements, loc));
-                if !s.history_allows(&f)
-                    || (index.replacements.contains_key(&loc) && !s.history_allows(&s.fact_at(loc)))
+                let latest = current_location(&index.replacements, loc);
+                let f = s.fact_at(latest);
+                if !s.history_allows(latest, &f)
+                    || (latest != loc && !s.history_allows(loc, &s.fact_at(loc)))
                 {
                     return None;
                 }

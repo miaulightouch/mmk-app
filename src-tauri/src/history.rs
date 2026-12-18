@@ -45,6 +45,9 @@ pub(crate) struct Identity {
     eligible: bool,
     configured_region: i32,
     confirmed: Option<Scope>,
+    // Only an actual Zone can start a visit. A later local appearance
+    // can raise the lower bound without authorizing that visit.
+    visit_floor: u64,
     pub(crate) visit: Option<u64>,
     pub(crate) field_channel: bool,
     pub(crate) through: Option<i64>,
@@ -62,6 +65,15 @@ impl Identity {
         }
     }
 
+    fn valid_stamps(fact: &v1::Fact) -> bool {
+        fact.source_zone != Some(0)
+            && fact.personal_zone != Some(0)
+            && fact
+                .personal_zone
+                .zip(fact.source_zone)
+                .is_none_or(|(a, b)| a == b)
+    }
+
     // Only explicit departures can publish a final prefix. Ambiguous
     // evidence can revoke trust without requesting another save.
     pub(crate) fn ends_confirmed_visit(&self, fact: &v1::Fact) -> bool {
@@ -70,7 +82,12 @@ impl Identity {
         else {
             return false;
         };
-        if !self.eligible || self.blocked || fact.region != scope.region as i32 {
+        if !self.eligible
+            || self.blocked
+            || fact.region != scope.region as i32
+            || !Self::valid_stamps(fact)
+            || fact.personal_zone.is_some() && fact.source_zone.is_none()
+        {
             return false;
         }
         match &fact.body {
@@ -108,10 +125,27 @@ impl Identity {
             self.eligible = false;
             return;
         }
+        let local = match &fact.body {
+            Some(Body::Entity(e)) if e.is_local == Some(true) => Some(e),
+            _ => None,
+        };
+        let same_instance =
+            local.is_some_and(|e| self.player.as_ref().is_some_and(|p| p.0 == e.instance_id));
+        if !Self::valid_stamps(fact) {
+            if self.visit.is_none() || self.visit == fact.source_zone || same_instance {
+                self.blocked = true;
+            }
+            return;
+        }
+        let stamp = fact.personal_zone.or(fact.source_zone);
+        if stamp.is_some_and(|zone| zone < self.visit_floor) {
+            return;
+        }
         if let Some(Body::Zone(z)) = &fact.body
             && fact.source_zone == Some(z.zone_generation)
             && z.zone_generation > self.visit.unwrap_or(0)
         {
+            self.visit_floor = z.zone_generation;
             self.visit = fact.source_zone;
             self.field_channel = z.field_channel;
             self.through = None;
@@ -121,6 +155,22 @@ impl Identity {
             self.blocked = fact.account_id.is_some() || z.zone_id.unwrap_or(0) == 0;
             return;
         }
+        // A marker can be dropped independently of the player. Track
+        // later evidence even while blocked, e.g. after a loss report.
+        if let (Some(zone), Some(e)) = (stamp, local)
+            && zone > self.visit_floor
+            && (self.visit_floor > 0 || fact.personal_zone.is_some())
+            && e.action() == v1::EntityAction::Upsert
+            && e.kind() == v1::EntityKind::Player
+            && e.instance_id != 0
+            && e.character_id.as_ref().is_some_and(|id| {
+                id.parse::<i64>()
+                    .is_ok_and(|n| n > 0 && n.to_string() == *id)
+            })
+        {
+            self.visit_floor = zone;
+            self.blocked = true;
+        }
         if self.blocked {
             return;
         }
@@ -129,18 +179,16 @@ impl Identity {
             return;
         }
         let account = fact.account_id.as_ref().filter(|v| !v.trim().is_empty());
-        if self.visit.is_some() || fact.source_zone.is_some() {
-            let local = match &fact.body {
-                Some(Body::Entity(e)) if e.is_local == Some(true) => Some(e),
-                _ => None,
-            };
+        // Only entirely untagged legacy streams can confirm without a Zone.
+        if self.visit.is_none() && stamp.is_some() {
+            self.blocked = true;
+            return;
+        }
+        if self.visit.is_some() {
             if self.visit != fact.source_zone {
                 // Retirements may be unscoped after connection loss. Foreign
                 // traffic never authorizes or enters this visit's archive.
-                if self.visit.is_none()
-                    || local
-                        .is_some_and(|e| self.player.as_ref().is_some_and(|p| p.0 == e.instance_id))
-                {
+                if same_instance {
                     self.blocked = true;
                 }
                 return;
@@ -197,13 +245,17 @@ impl Identity {
         }
     }
     pub(crate) fn matches(&self, f: &v1::Fact) -> bool {
-        self.confirmed_at.is_some_and(|at| f.ts_ns >= at)
+        Self::valid_stamps(f)
+            && self.confirmed_at.is_some_and(|at| f.ts_ns >= at)
             && self.confirmed.as_ref().is_some_and(|scope| {
                 f.account_id.as_ref() == Some(&scope.account_id) && f.region == scope.region as i32
             })
     }
+    pub(crate) fn is_confirmed(&self) -> bool {
+        self.eligible && !self.blocked && self.confirmed.is_some()
+    }
     pub(crate) fn scope(&self) -> Option<Scope> {
-        if self.eligible && !self.blocked {
+        if self.is_confirmed() {
             self.confirmed.clone()
         } else {
             None

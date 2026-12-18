@@ -154,6 +154,7 @@ pub struct Session {
     bytes: usize,
     chunks: VecDeque<Arc<Vec<u8>>>,
     identity: Identity,
+    history_start: u64,
     observations: observations::Observations,
     has_hit: bool,
     timed: bool,
@@ -177,10 +178,22 @@ impl Session {
         }
     }
 
-    pub(crate) fn history_allows(&self, f: &v1::Fact) -> bool {
-        self.identity
-            .visit
-            .is_none_or(|z| f.source_zone == Some(z) && self.identity.matches(f))
+    pub(crate) fn history_allows(&self, order: u64, f: &v1::Fact) -> bool {
+        self.identity.visit.is_none_or(|z| {
+            order >= self.history_start && f.source_zone == Some(z) && self.identity.matches(f)
+        })
+    }
+
+    fn observe_identity(&mut self, fact: &v1::Fact) {
+        let confirmed = self.identity.is_confirmed();
+        self.identity.observe(fact);
+        if !confirmed && self.identity.is_confirmed() && self.identity.visit.is_some() {
+            // Exclude every earlier receipt, even when timestamps tie or run
+            // backwards. The confirmation itself may start a new chunk.
+            self.history_start = self.chunks.back().map_or(0, |tail| {
+                ((self.chunks.len() as u64 - 1) << 32) | tail.len() as u64
+            });
+        }
     }
 
     pub(crate) fn replay(
@@ -208,6 +221,7 @@ impl Session {
             pending_idle_ns: None,
             bytes: 0,
             chunks: Default::default(),
+            history_start: 0,
             identity: Identity::default(),
             observations: Default::default(),
             has_hit: false,
@@ -355,6 +369,7 @@ impl Session {
         while self.bytes > budget {
             let chunk = self.chunks.pop_front().unwrap();
             self.bytes -= chunk.capacity() + OVERHEAD;
+            self.history_start = self.history_start.saturating_sub(1 << 32);
             self.mark_loss();
         }
     }
@@ -540,6 +555,7 @@ impl Meter {
             pending_idle_ns: None,
             bytes: 0,
             chunks: VecDeque::new(),
+            history_start: 0,
             identity: Identity::new(self.formal && !self.recording, self.region),
             timed: self.formal,
             observations: Default::default(),
@@ -652,7 +668,7 @@ impl Meter {
                         }
                         notifier.schedule(s);
                     }
-                    s.identity.observe(fact);
+                    s.observe_identity(fact);
                     s.has_hit |= matches!(fact.body, Some(v1::fact::Body::Hit(_)));
                     if let Some(v1::fact::Body::CharacterPosition(position)) = &fact.body {
                         s.position(fact, position.zone_generation);
@@ -824,6 +840,92 @@ mod tests {
                 .scope()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn evicting_the_confirmation_cannot_make_the_remaining_hit_saveable() {
+        use v1::fact::Body as Fact;
+        let mut meter = Meter {
+            budget: 512,
+            ..Default::default()
+        };
+        meter.configured(
+            1,
+            &v1::Configure {
+                source: Some(v1::configure::Source::Live(Default::default())),
+                ..Default::default()
+            },
+        );
+        meter.observe(1, &start(1));
+        let player = Fact::Entity(v1::Entity {
+            instance_id: 7,
+            character_id: Some("7".into()),
+            action: v1::EntityAction::Upsert.into(),
+            kind: v1::EntityKind::Player.into(),
+            is_local: Some(true),
+            ..Default::default()
+        });
+        let row = |ts_ns, body, confirmed: bool| v1::Fact {
+            ts_ns,
+            source_generation: 1,
+            region: v1::Region::Tw.into(),
+            source_zone: Some(1),
+            account_id: confirmed.then(|| "first".into()),
+            body: Some(body),
+            ..Default::default()
+        };
+        let mut batch = vec![
+            row(
+                1,
+                Fact::Zone(v1::Zone {
+                    zone_generation: 1,
+                    zone_id: Some(2),
+                    field_channel: false,
+                }),
+                false,
+            ),
+            row(2, player.clone(), false),
+            row(2, player, true),
+        ];
+        batch.extend(vec![row(3, Fact::SkillCast(Default::default()), true); 40]);
+        batch.push(row(
+            4,
+            Fact::Hit(v1::Hit {
+                hit_id: 1,
+                revision: 1,
+                damage: Some(25),
+                countable: true,
+                ..Default::default()
+            }),
+            true,
+        ));
+        batch.push(row(
+            16_000_000_004,
+            Fact::CharacterPosition(v1::CharacterPosition {
+                zone_generation: Some(1),
+                ..Default::default()
+            }),
+            true,
+        ));
+        meter.observe(1, &event(Body::Facts(v1::FactBatch { facts: batch })));
+        let session = meter.session(meter.current().unwrap()).unwrap();
+        assert!(session.scope().is_some() && session.incomplete);
+        assert!(
+            !session
+                .facts()
+                .any(|f| matches!(f.body, Some(Fact::Entity(_))))
+        );
+        assert!(
+            session
+                .facts()
+                .any(|f| matches!(f.body, Some(Fact::Hit(_))))
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let settings = field_recording::FieldRecording::load(Some(dir.path().to_owned()));
+        assert_eq!(settings.automatic(), Ok(true));
+        let mut db = crate::history::History::new(dir.path().to_owned(), Arc::new(settings));
+        assert!(db.save(session).unwrap().is_none());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
     #[test]

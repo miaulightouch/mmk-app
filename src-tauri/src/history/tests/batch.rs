@@ -1,3 +1,5 @@
+mod visit;
+
 use super::*;
 use crate::meter::encounters::boss_fixture;
 

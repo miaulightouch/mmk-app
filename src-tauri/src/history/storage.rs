@@ -265,7 +265,7 @@ pub(super) fn archives(
             .collect();
         for (order, clock, f) in s.timed_facts() {
             // Even pre-fight context must be confirmed when received.
-            if !s.history_allows(&f) {
+            if !s.history_allows(order, &f) {
                 continue;
             }
             let point = (f.ts_ns, order);

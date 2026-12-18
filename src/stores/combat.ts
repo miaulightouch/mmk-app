@@ -170,7 +170,8 @@ export const useCombatStore = defineStore('combat', () => {
   function reset(keepSession = false) {
     pinned = undefined
     epoch++
-    probe++
+    // Replay errors and selections must not discard an in-flight authorization check.
+    if (!keepSession) probe++
     pending = null
     cached = null
     expandedSkill.value = null
