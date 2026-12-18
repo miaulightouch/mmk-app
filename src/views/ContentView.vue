@@ -2,6 +2,8 @@
 import {create} from '@bufbuild/protobuf'
 import { useSettingsStore } from '../stores/settings'
 import { lookupRecipes, recipeKey, type RecipeNames } from './recipeNames'
+import PartTimeBoard from './PartTimeBoard.vue'
+import { progressText } from './progressText'
 import { contentText } from './contentText'
 import {computed,onBeforeUnmount,ref,shallowRef,watch} from 'vue'
 import CombatShell from '../combat/CombatShell.vue'
@@ -114,8 +116,11 @@ async function load(p?:PageKind,cursor='',background=false){
 <input v-model="key" required :aria-label="t.code" :placeholder="t.enter" pattern="[0-9]+">
 <button>{{ t.lookup }}</button>
 </form>
-<div class="tabs"><button v-for="[p,label] in pages" :key="p" :aria-pressed="page===p" @click="load(p)">{{t[label]}}</button></div>
-<p role="status"><img v-if="png" :src="png" :alt="t.icon">{{ current()[1] ? status(t) : t.noSource }}</p>
+<div class="tabs"><button v-for="[p,label] in pages" :key="p" :aria-pressed="page===p" @click="load(p)">{{t[label]}}</button>
+<button :aria-pressed="page===PageKind.PART_TIME_JOB" @click="clear(); page=PageKind.PART_TIME_JOB">{{ progressText[settings.locale].jobs }}</button>
+</div>
+<PartTimeBoard v-if="page===PageKind.PART_TIME_JOB && current()[1]" :region="Region[core.region]" :source="current()[1]" />
+<p v-else role="status"><img v-if="png" :src="png" :alt="t.icon">{{ current()[1] ? status(t) : t.noSource }}</p>
 <article v-for="({body}, i) in rows" :key="i">
 <template v-if="body.case==='abyssSchedule'||body.case==='raidSchedule'">
 <b>#{{body.value.key}}</b> {{date(body.value.startUnixSeconds)}} – {{date(body.value.endUnixSeconds)}} · {{ t.group }} {{body.value.groupKeys.join(separator)}}

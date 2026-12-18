@@ -190,3 +190,18 @@ it('preserves processing codes on lookup failure and avoids mixing catalog revis
   expect(view.get('article').text()).toContain('來源已變更')
   expect(view.text()).not.toContain('新版')
 })
+
+it('shows searchable job definitions even without a personal snapshot', async () => {
+  const query = vi.spyOn(content, 'queryContent').mockResolvedValue(create(ContentReplySchema, {
+    status: ContentStatus.OK, body: { case: 'page', value: { items: [
+      { body: { case: 'partTimeJob', value: { key: 'Test_A', category: 'Basic', difficulty: 'Normal', objective: '採集' } } },
+    ] } },
+  }))
+  const view = render()
+  await view.findAll('button').find(b => b.text() === '兼職看板')!.trigger('click')
+  await flushPromises()
+  expect(query.mock.calls[0]![0].body.value).toMatchObject({ kind: PageKind.PART_TIME_JOB, limit: 2048 })
+  expect(view.get('tbody').text()).toMatch(/採集.*基本.*普通.*Test_A/)
+  await view.get('input[type=search]').setValue('特殊')
+  expect(view.text()).not.toContain('Test_A')
+})

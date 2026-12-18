@@ -535,7 +535,13 @@ message DailyMission {
   uint32 goal = 4;
   bool members_only = 5;
 }
-message PartTimeJob {}
+// Static definitions only. The key is a code, not a localized title.
+message PartTimeJob {
+  string key = 1;
+  string category = 2;
+  string difficulty = 3;
+  string objective = 4;
+}
 // Static intervals are [start, end) in UTC. The offset is the source offset.
 // Rows may overlap. Group order and repetitions are significant.
 message AbyssSchedule {

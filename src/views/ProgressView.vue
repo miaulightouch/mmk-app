@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import {computed,ref,onUnmounted} from 'vue'
+import PartTimeBoard from './PartTimeBoard.vue'
+import { useCoreStore } from '../stores/core'
 import { useProgressCatalog } from './useProgressCatalog'
 import type { PersonalProgress, ShopProduct } from '../proto/gen/mmk_pb'
 import { useSettingsStore } from '../stores/settings'
 import { progressText } from './progressText'
 
+const core = useCoreStore()
 const settings = useSettingsStore()
 const t = computed(() => progressText[settings.locale])
 const props=defineProps<{progress:PersonalProgress,updatedMissions?:ReadonlySet<string>,sourceMs?:bigint,live?:boolean}>()
@@ -33,10 +36,11 @@ const groups = computed(() => {
     ['guildMissions', s.guildMissions, s.progress, '', s.reward, ''],
   ] as const
 })
-const selected=ref(0)
+const selected=ref<number | 'jobs'>(0)
+const showJobs = computed(() => selected.value === 'jobs')
 const remaining=ref(false)
 const filter=ref('')
-const group=computed(()=>groups.value[selected.value] ?? groups.value[0])
+const group=computed(()=>groups.value[typeof selected.value === 'number' ? selected.value : 0] ?? groups.value[0])
 const { lookup: mission, loading, retry } = useProgressCatalog('dailyMission', () => true)
 const questTab = computed(() => group.value[0] === 'quests')
 const shopTab = computed(() => group.value[0] === 'shops')
@@ -84,7 +88,10 @@ function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? 
   <p>{{ t.reset }} · {{ t.character }} {{time(progress.dailyReset)}}　{{ t.account }} {{time(progress.accountReset)}}　{{ t.job }} {{time(progress.jobReset)}}</p>
   <nav>
     <button v-for="(g,i) in groups" :key="g[0]" :aria-pressed="selected===i" @click="selected=i; filter=''; remaining=false">{{g[1]}} {{progress[g[0]].length}}</button>
+    <button data-jobs :aria-pressed="showJobs" @click="selected='jobs'">{{ t.jobs }}</button>
   </nav>
+  <PartTimeBoard v-if="showJobs" :region="core.character.region" :source="core.combatFacts.sourceGeneration" />
+  <template v-else>
   <div class="filters">
     <input v-model="filter" type="search" :aria-label="placeholder" :placeholder="placeholder">
     <label v-if="!shopTab && group[4]"><input type="checkbox" v-model="remaining"> {{ t.hide }}</label>
@@ -128,6 +135,7 @@ function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? 
     </table>
     <p v-else>{{ t.empty }}</p>
   </div>
+  </template>
 </section>
 </template>
 <style scoped>

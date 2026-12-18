@@ -162,3 +162,44 @@ it('joins visible shop products by unsigned key and keeps historical counts sepa
   expect(view.get('tbody').text()).toContain('-1')
   view.unmount()
 })
+
+it('searches the static job board separately from personal counts and keeps the known weekly reset', async () => {
+  const core = useCoreStore()
+  core.combatFacts.acceptProcess(1n)
+  core.combatFacts.acceptSourceStarted(1n, 1n)
+  core.character.apply(create(FactSchema, {
+    region: Region.TW, sourceGeneration: 1n, body: { case: 'zone', value: { zoneGeneration: 1n } },
+  }))
+  const progress = create(PersonalProgressSchema, { jobReset: 1700000000000n })
+  const jobs = create(ContentReplySchema, {
+    status: ContentStatus.OK, body: { case: 'page', value: { items: [
+      { body: { case: 'partTimeJob', value: { key: 'Test_A', category: 'DayOfWeek', difficulty: 'Easy', objective: '採集' } } },
+      { body: { case: 'partTimeJob', value: { key: 'Test_B', category: 'Special', difficulty: 'Hard', objective: '採集' } } },
+    ] } },
+  })
+  vi.spyOn(content, 'queryContent').mockResolvedValueOnce(create(ContentReplySchema))
+    .mockResolvedValueOnce(jobs).mockResolvedValue(create(ContentReplySchema))
+  const view = mount(ProgressView, { props: { progress } })
+  await view.get('button[data-jobs]').trigger('click')
+  await flushPromises()
+  expect(view.text()).toMatch(/兼職每週重置.*2023/)
+  expect(view.find('input[type=checkbox]').exists()).toBe(false)
+  const filter = view.get('input[type=search]')
+  for (const [term, count] of [['採集', 2], ['簡單', 1], ['特殊', 1], ['test_b', 1], ['Test_C', 0]] as const) {
+    await filter.setValue(term)
+    expect(view.findAll('tbody tr')).toHaveLength(count)
+  }
+  await filter.setValue('')
+  const settings = useSettingsStore()
+  for (const [locale, category, difficulty] of [['ja', '曜日別', '簡単'], ['en', 'Day of week', 'Easy']] as const) {
+    settings.committed = { ...settings.committed!, values: { ...settings.committed!.values, locale } }
+    await nextTick()
+    const text = view.get('tbody').text()
+    for (const label of [category, difficulty, 'Test_A', '採集']) expect(text).toContain(label)
+  }
+  core.combatFacts.acceptSourceStarted(1n, 2n)
+  await flushPromises()
+  expect(view.text()).not.toContain('Test_A')
+  expect(view.text()).toContain('Retry')
+  view.unmount()
+})

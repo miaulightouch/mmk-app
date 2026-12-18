@@ -116,3 +116,25 @@ it.each(['42', 'rune:0042', 'jewel:4294967296', 'unknown:42'])(
     await expect(queryContent(query, current)).rejects.toMatchObject({ code: ErrorCode.INVALID })
   },
 )
+
+it('accepts only complete part-time definitions with known categories and difficulties', async () => {
+  const query = create(ContentQuerySchema, {
+    region: Region.JP, sourceGeneration, body: { case: 'page', value: { kind: PageKind.PART_TIME_JOB, limit: 25 } },
+  })
+  const job = { key: 'Key_1', category: 'Basic', difficulty: 'Normal', objective: '採集' }
+  for (const change of [{ key: '-' }, { category: '?' }, { difficulty: 'Extreme' }, { objective: ' ' }, {}]) {
+    const value = {
+      region: Region.JP, sourceGeneration, revision: 100n, status: ContentStatus.OK,
+      body: { case: 'page' as const, value: { items: [
+        { body: { case: 'partTimeJob' as const, value: { ...job, ...change } } },
+      ] } },
+    }
+    const response = create(ResponseSchema, { body: { case: 'content', value } })
+    vi.mocked(invoke).mockResolvedValueOnce([...toBinary(ResponseSchema, response)])
+    if (Object.keys(change).length) {
+      await expect(queryContent(query, current)).rejects.toMatchObject({ code: ErrorCode.UNSUPPORTED })
+    } else {
+      await expect(queryContent(query, current)).resolves.toMatchObject(value)
+    }
+  }
+})
