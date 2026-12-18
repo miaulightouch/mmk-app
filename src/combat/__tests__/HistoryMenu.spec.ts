@@ -238,6 +238,25 @@ it('drops a late list and invalidates a saved view when authority disappears wit
   expect(store.detail).toBeNull()
 })
 
+it('retires a saved page and list when the same source confirms a new visit between probes', async () => {
+  current = sample({ accountConfirmed: true, historyVisit: '1' })
+  const view = await open()
+  expect(view.get('.sourcebar strong').text()).toContain('Verified account')
+  await view.get('.saved .review').trigger('click')
+  await flushPromises()
+  await view.get('[aria-controls=recordings]').trigger('click')
+  await flushPromises()
+  const store = useCombatStore()
+  expect(store.saved?.id).toBe(record.id)
+  expect(view.find('.saved .review').exists()).toBe(true)
+  current = sample({ accountConfirmed: true, historyVisit: '2' })
+  await store.refresh()
+  await flushPromises()
+  expect(store.saved).toBeNull()
+  expect(view.find('.saved .review').exists()).toBe(false)
+  expect(store.source?.target).toEqual(current.target)
+})
+
 it('immediately drops saved data at a process restart before the new source starts', async () => {
   const core = useCoreStore()
   core.combatFacts.acceptSourceStarted(1n, 1n)

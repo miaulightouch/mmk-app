@@ -235,6 +235,7 @@ mod tests {
                     facts: vec![v1::Fact {
                         ts_ns: 31,
                         region: v1::Region::Tw as i32,
+                        source_zone: None,
                         account_id: None,
                         source_generation: 3,
                         body: Some(FactBody::Hit(v1::Hit {
@@ -278,6 +279,7 @@ mod tests {
         let fact = |body| v1::Fact {
             ts_ns: 31,
             region: v1::Region::Tw as i32,
+            source_zone: None,
             account_id: None,
             source_generation: 3,
             body: Some(body),

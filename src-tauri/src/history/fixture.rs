@@ -25,6 +25,7 @@ pub(crate) fn seed(meter: &mut Meter) {
     let fact = |seconds: i64, body| v1::Fact {
         source_generation: 1,
         region,
+        source_zone: None,
         account_id: Some("synthetic-history".into()),
         ts_ns: 9_007_199_254_740_993 + seconds * 1_000_000_000,
         body: Some(body),

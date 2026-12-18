@@ -85,6 +85,15 @@ impl Map {
                 } else {
                     return;
                 };
+                if f.source_zone.is_some()
+                    && let (Some(old), Some(new)) = (&mut self.owner, &next)
+                    && old.0 == new.0
+                    && old.1 == new.1
+                    && old.2.is_none()
+                    && new.2.is_some()
+                {
+                    old.2 = new.2.clone();
+                }
                 if self.owner != next {
                     self.owner = next;
                     self.here = None;
@@ -224,6 +233,24 @@ mod tests {
         send(&mut m, 1, owner(1));
         send(&mut m, 1, position(1, 1, false));
         m
+    }
+    #[test]
+    fn late_confirmation_preserves_position() {
+        let mut m = seed(true);
+        emit(
+            &mut m,
+            Event::Facts(v1::FactBatch {
+                facts: vec![v1::Fact {
+                    source_generation: 1,
+                    source_zone: Some(1),
+                    region: v1::Region::Tw as i32,
+                    account_id: Some("synthetic".into()),
+                    body: Some(owner(1)),
+                    ..Default::default()
+                }],
+            }),
+        );
+        assert!(m.minimap.snapshot().is_some());
     }
     #[test]
     fn remembers_gates_by_area_and_only_displays_confirmed_party_in_this_visit() {

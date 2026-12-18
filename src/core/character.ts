@@ -244,7 +244,7 @@ export class CharacterOverview {
     this.partySize = undefined
   }
 
-  apply({ body, region, tsNs, accountId }: Fact) {
+  apply({ body, region, tsNs, accountId, sourceZone }: Fact) {
     if (this.ended || (region !== Region.TW && region !== Region.JP)) return
     if (this.region !== undefined && region !== this.region) return
     this.region ??= region
@@ -354,7 +354,8 @@ export class CharacterOverview {
           }
           return
         }
-        if (this.instanceId !== instanceId || this.characterId !== characterId || this.account !== accountId) this.clearPlayer()
+        const refresh = sourceZone !== undefined && !this.account && !!accountId
+        if (this.instanceId !== instanceId || this.characterId !== characterId || (!refresh && this.account !== accountId)) this.clearPlayer()
         if (this.snapshot?.characterId !== characterId) this.snapshot = undefined
         this.players.delete(instanceId)
         this.instanceId = instanceId

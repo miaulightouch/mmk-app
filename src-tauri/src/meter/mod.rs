@@ -165,6 +165,24 @@ impl Session {
         self.identity.scope()
     }
 
+    pub(crate) fn identity_visit(&self) -> Option<u64> {
+        self.identity.visit
+    }
+
+    pub(crate) fn history_through(&self) -> Option<i64> {
+        if self.identity.visit.is_some() {
+            self.identity.through
+        } else {
+            self.observed_through()
+        }
+    }
+
+    pub(crate) fn history_allows(&self, f: &v1::Fact) -> bool {
+        self.identity
+            .visit
+            .is_none_or(|z| f.source_zone == Some(z) && self.identity.matches(f))
+    }
+
     pub(crate) fn replay(
         entry: &crate::history::Entry,
         region: i32,
@@ -303,7 +321,7 @@ impl Session {
         let len = fact.encoded_len();
         let clock = self
             .timed
-            .then(|| self.observed_through().unwrap_or(fact.ts_ns));
+            .then(|| self.history_through().unwrap_or(fact.ts_ns).max(fact.ts_ns));
         let needed =
             usize::from(self.timed) * 8 + len + prost::encoding::encoded_len_varint(len as u64);
         if needed + OVERHEAD > budget {

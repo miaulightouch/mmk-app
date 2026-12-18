@@ -308,6 +308,7 @@ export const useCombatStore = defineStore('combat', () => {
     if (summary && 'session' in summary.target &&
       BigInt(summary.target.session.process) < core.combatFacts.processGeneration) return
     if (!sameSource(live.value?.target, summary?.target) ||
+        live.value?.historyVisit !== summary?.historyVisit ||
         (live.value?.accountConfirmed && !summary?.accountConfirmed)) reset()
     live.value = summary
     // Refresh authorization, but wait for an explicit selection after a failed replay.

@@ -77,7 +77,8 @@ message FactBatch { reserved 1; reserved "sent_unix_ns"; repeated Fact facts = 2
 message Fact {
   int64 ts_ns = 1;  // the source packet's time
   Region region = 3;
-  optional string account_id = 4;
+  optional string account_id = 4;  // opaque local history scope, never a game ID
+  optional uint64 source_zone = 20; // per-source connection visit for scoped live facts
   uint64 source_generation = 5;  // zero denotes legacy facts
   oneof body {
     SyntheticFact synthetic = 2;

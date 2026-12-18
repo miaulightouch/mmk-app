@@ -42,6 +42,11 @@ pub(crate) struct Identity {
     eligible: bool,
     configured_region: i32,
     confirmed: Option<Scope>,
+    pub(crate) visit: Option<u64>,
+    pub(crate) through: Option<i64>,
+    confirmed_at: Option<i64>,
+    player: Option<(u64, String)>,
+    blocked: bool,
 }
 
 impl Identity {
@@ -49,36 +54,116 @@ impl Identity {
         Self {
             eligible: formal,
             configured_region: region,
-            confirmed: None,
+            ..Default::default()
         }
     }
     pub(crate) fn observe(&mut self, fact: &v1::Fact) {
         if !self.eligible {
             return;
         }
-        let Some(account) = fact.account_id.as_ref().filter(|v| !v.trim().is_empty()) else {
-            self.eligible = false;
-            return;
-        };
         let region = fact.region();
         if !matches!(region, v1::Region::Tw | v1::Region::Jp)
             || (self.configured_region != 0 && fact.region != self.configured_region)
             || matches!(fact.body, Some(Body::Synthetic(_)))
-            || self
-                .confirmed
-                .as_ref()
-                .is_some_and(|s| s.region != region || s.account_id != *account)
         {
             self.eligible = false;
+            return;
+        }
+        if let Some(Body::Zone(z)) = &fact.body
+            && fact.source_zone == Some(z.zone_generation)
+            && z.zone_generation > self.visit.unwrap_or(0)
+        {
+            self.visit = fact.source_zone;
+            self.through = None;
+            self.confirmed_at = None;
+            self.player = None;
+            self.confirmed = None;
+            self.blocked = fact.account_id.is_some() || z.zone_id.unwrap_or(0) == 0;
+            return;
+        }
+        if self.blocked {
+            return;
+        }
+        if self.visit.is_some() && matches!(fact.body, Some(Body::Zone(_))) {
+            self.blocked = true;
+            return;
+        }
+        let account = fact.account_id.as_ref().filter(|v| !v.trim().is_empty());
+        if self.visit.is_some() || fact.source_zone.is_some() {
+            let local = match &fact.body {
+                Some(Body::Entity(e)) if e.is_local == Some(true) => Some(e),
+                _ => None,
+            };
+            if self.visit != fact.source_zone {
+                // Retirements may be unscoped after connection loss. Foreign
+                // traffic never authorizes or enters this visit's archive.
+                if self.visit.is_none()
+                    || local
+                        .is_some_and(|e| self.player.as_ref().is_some_and(|p| p.0 == e.instance_id))
+                {
+                    self.blocked = true;
+                }
+                return;
+            }
+            if let Some(e) = local {
+                let Some(id) = e.character_id.as_ref().filter(|v| !v.is_empty()) else {
+                    self.blocked = true;
+                    return;
+                };
+                let player = (e.instance_id, id.clone());
+                if e.instance_id == 0
+                    || e.kind() != v1::EntityKind::Player
+                    || e.action() != v1::EntityAction::Upsert
+                    || self.player.as_ref().is_some_and(|p| *p != player)
+                    || (self.player.is_none() && account.is_some())
+                {
+                    self.blocked = true;
+                    return;
+                }
+                self.player = Some(player);
+            }
+            if self.confirmed.is_none() {
+                if account.is_none() {
+                    return;
+                }
+                if local.is_none() {
+                    self.blocked = true;
+                    return;
+                }
+            }
+        }
+        let Some(account) = account else {
+            self.blocked = true;
+            return;
+        };
+        if self
+            .confirmed
+            .as_ref()
+            .is_some_and(|s| s.region != region || s.account_id != *account)
+        {
+            self.blocked = true;
         } else if self.confirmed.is_none() {
+            self.confirmed_at = Some(fact.ts_ns);
             self.confirmed = Some(Scope {
                 region,
                 account_id: account.clone(),
             });
         }
+        if self.visit.is_some()
+            && !self.blocked
+            && !matches!(&fact.body, Some(Body::CharacterPosition(p)) if p.zone_generation != self.visit)
+        {
+            self.through = self.through.max(Some(fact.ts_ns));
+        }
+    }
+    pub(crate) fn matches(&self, f: &v1::Fact) -> bool {
+        self.confirmed_at.is_some_and(|at| f.ts_ns >= at)
+            && self.confirmed.as_ref().is_some_and(|scope| {
+                f.account_id.as_ref() == Some(&scope.account_id) && f.region == scope.region as i32
+            })
     }
     pub(crate) fn scope(&self) -> Option<Scope> {
-        if self.eligible {
+        if self.eligible && !self.blocked {
             self.confirmed.clone()
         } else {
             None
@@ -270,7 +355,7 @@ pub struct History {
 // hit, merges adjacent encounters, or splits one into several.
 #[derive(Default)]
 struct Journal {
-    source: Option<(SourceKey, Scope)>,
+    source: Option<(SourceKey, Scope, Option<u64>)>,
     published: Vec<Published>,
     deleted: BTreeSet<u64>,
     frozen: BTreeSet<u64>,
@@ -306,7 +391,7 @@ impl History {
             return Ok(None);
         };
         let mut journal = self.writer.lock().map_err(|_| HistoryError::Unavailable)?;
-        let source = Some((s.key, scope.clone()));
+        let source = Some((s.key, scope.clone(), s.identity_visit()));
         if journal.source != source {
             *journal = Journal {
                 source,
@@ -419,7 +504,7 @@ impl History {
             return Ok(false);
         }
         std::fs::remove_file(self.path(id))?;
-        if journal.source.as_ref().is_some_and(|(_, s)| s == scope)
+        if journal.source.as_ref().is_some_and(|(_, s, _)| s == scope)
             && let Some(i) = journal.published.iter().position(|p| p.id == id)
         {
             let old = journal.published.remove(i);
@@ -519,6 +604,7 @@ mod tests {
             ts_ns: T + time * S,
             region: Tw as i32,
             source_generation: 1,
+            source_zone: None,
             account_id: Some(ACCOUNT.into()),
             body: Some(body),
         }
@@ -632,6 +718,323 @@ mod tests {
         assert!(!db.export(&reader, &auth, id, version, || panic!("deleted"))?);
         assert_eq!(std::fs::read_to_string(&output)?, "keep");
         assert!(db.entries(&reader, &auth)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn late_confirmation_rejects_reordered_earlier_hits() -> Result<(), HistoryError> {
+        let dir = tempdir()?;
+        let mut db = History::open(dir.path());
+        let mut m = Meter::default();
+        start(&mut m, 1, Tw, false);
+        let mut facts = vec![
+            fact(
+                -4,
+                Body::Zone(v1::Zone {
+                    zone_generation: 1,
+                    zone_id: Some(4),
+                }),
+            ),
+            actor(),
+            actor(),
+            hit(5, 1, 1, 7),
+            fact(25, Body::Entity(Default::default())),
+        ];
+        facts[2].ts_ns = T + 10 * S;
+        for (i, f) in facts.iter_mut().enumerate() {
+            f.source_zone = Some(1);
+            if i < 2 {
+                f.account_id = None;
+            }
+        }
+        append(&mut m, facts);
+        assert!(db.save(current(&m))?.is_none());
+        Ok(())
+    }
+    #[test]
+    fn late_confirmation_does_not_authorize_previous_session() {
+        let mut m = Meter::default();
+        let mut previous = None;
+        for n in 1..=2 {
+            start(&mut m, n, Tw, false);
+            let mut facts = vec![
+                fact(
+                    -4,
+                    Body::Zone(v1::Zone {
+                        zone_generation: 2,
+                        zone_id: Some(4),
+                    }),
+                ),
+                actor(),
+                hit(0, 1, 1, 7),
+                actor(),
+                hit(19, 2, 1, 9),
+            ];
+            facts[3].ts_ns = T + 18 * S;
+            for (i, f) in facts.iter_mut().enumerate() {
+                f.source_generation = n;
+                f.source_zone = Some(2);
+                if i < 3 {
+                    f.account_id = None;
+                }
+            }
+            append(&mut m, facts);
+            assert!(current(&m).scope().is_some());
+            previous.get_or_insert(m.current().unwrap());
+        }
+        let key = previous.unwrap();
+        let reader = CombatReader::new(Arc::new(Mutex::new(m)));
+        assert!(matches!(
+            reader.query(query(ReadTarget::Session(key))),
+            Err(ReadError::NotFound)
+        ));
+    }
+    #[test]
+    fn foreign_visit_cannot_split_or_settle_history() -> Result<(), HistoryError> {
+        let dir = tempdir()?;
+        let mut db = History::open(dir.path());
+        let mut m = Meter::default();
+        start(&mut m, 1, Tw, false);
+        let mut facts = vec![
+            fact(
+                -4,
+                Body::Zone(v1::Zone {
+                    zone_generation: 2,
+                    zone_id: Some(4),
+                }),
+            ),
+            actor(),
+            actor(),
+            hit(0, 1, 1, 7),
+            fact(
+                1,
+                Body::Entity(v1::Entity {
+                    instance_id: 12,
+                    action: v1::EntityAction::Upsert.into(),
+                    kind: v1::EntityKind::Monster.into(),
+                    boss_appearance: true,
+                    ..Default::default()
+                }),
+            ),
+            hit(2, 2, 1, 9),
+            fact(20, Body::Entity(Default::default())),
+        ];
+        for (i, f) in facts.iter_mut().enumerate() {
+            f.source_zone = Some(if i == 4 || i == 6 { 1 } else { 2 });
+            if i < 2 || i == 4 || i == 6 {
+                f.account_id = None;
+            }
+        }
+        append(&mut m, facts);
+        assert!(db.save(current(&m))?.is_none());
+        let mut progress = fact(21, Body::Entity(Default::default()));
+        progress.source_zone = Some(2);
+        append(&mut m, vec![progress]);
+        assert!(db.save(current(&m))?.is_some());
+        let rows = db.list(&current(&m).scope().unwrap())?;
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].damage, 16);
+        Ok(())
+    }
+
+    #[test]
+    fn scoped_history_worker_requires_live_matching_identity() -> Result<(), HistoryError> {
+        use v1::configure::Source;
+        let dir = tempdir()?;
+        let db = History::open(dir.path());
+        for case in [
+            "recording",
+            "wrong-player",
+            "wrong-account",
+            "retired",
+            "live",
+        ] {
+            let mut m = Meter::default();
+            m.observed = true;
+            m.configured(
+                1,
+                &v1::Configure {
+                    source: Some(if case == "recording" {
+                        Source::Recording(Default::default())
+                    } else {
+                        Source::Live(Default::default())
+                    }),
+                    client: Some(v1::Client {
+                        region: Tw as i32,
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            );
+            let worker = db.attach(&mut m)?;
+            event(
+                &mut m,
+                Event::SourceStarted(v1::SourceStarted {
+                    source_generation: 1,
+                }),
+            );
+            let mut facts = vec![
+                fact(
+                    -4,
+                    Body::Zone(v1::Zone {
+                        zone_generation: 1,
+                        zone_id: Some(4),
+                    }),
+                ),
+                actor(),
+                actor(),
+                fact(2, Body::DamageFloaterObserved(v1::DamageFloaterObserved {
+                    observation_id: 8,
+                    attacker_instance_id: Some(7),
+                    target_instance_id: Some(9),
+                    damage: 25,
+                    ..Default::default()
+                })),
+                fact(18, Body::Entity(Default::default())),
+            ];
+            if let Some(Body::Entity(e)) = &mut facts[2].body {
+                match case {
+                    "wrong-player" => e.character_id = Some("different".into()),
+                    "retired" => e.action = v1::EntityAction::Remove.into(),
+                    _ => (),
+                }
+            }
+            for (i, f) in facts.iter_mut().enumerate() {
+                f.source_zone = Some(1);
+                if i < 2 {
+                    f.account_id = None;
+                }
+                if i == 3 && case == "wrong-account" {
+                    f.account_id = Some("another".into());
+                }
+            }
+            append(&mut m, facts);
+            worker.flush();
+            let scope = current(&m).scope();
+            assert_eq!(scope.is_some(), case == "live");
+            if let Some(scope) = scope {
+                let entries = History::open(dir.path()).list(&scope)?;
+                assert_eq!(entries.len(), 1);
+                assert_eq!(entries[0].damage, 25);
+            } else {
+                assert_eq!(std::fs::read_dir(dir.path())?.count(), 0);
+            }
+            worker.shutdown();
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn mixed_confirmation_never_saves_a_partial_encounter() -> Result<(), HistoryError> {
+        let dir = tempdir()?;
+        let mut db = History::open(dir.path());
+        for foreign in [false, true] {
+            let mut m = Meter::default();
+            start(&mut m, 1, Tw, false);
+            let mut facts = vec![
+                fact(
+                    -4,
+                    Body::Zone(v1::Zone {
+                        zone_generation: 1,
+                        zone_id: Some(1),
+                    }),
+                ),
+                actor(),
+                hit(0, 7, 1, 15),
+                actor(),
+                hit(3, 8, 1, 25),
+                fact(23, Body::Entity(Default::default())),
+            ];
+            facts[3].ts_ns = T + 2 * S;
+            for (i, f) in facts.iter_mut().enumerate() {
+                f.source_zone = Some(if foreign && i == 2 { 2 } else { 1 });
+                if i < 3 {
+                    f.account_id = None;
+                }
+            }
+            append(&mut m, facts);
+            assert!(current(&m).scope().is_some());
+            assert!(db.save(current(&m))?.is_none());
+        }
+        assert_eq!(std::fs::read_dir(dir.path())?.count(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn late_confirmation_saves_only_matching_zone_and_account() -> Result<(), HistoryError> {
+        let dir = tempdir()?;
+        let mut db = History::open(dir.path());
+        let mut m = Meter::default();
+        start(&mut m, 1, Tw, false);
+        let mut prior = None;
+        for zone in 1..=3 {
+            let id = if zone == 1 { ACCOUNT } else { "second" };
+            let time = zone as i64 * 50;
+            let mut person = actor();
+            person.ts_ns = T + time * S;
+            if let Some(Body::Entity(e)) = &mut person.body {
+                e.instance_id = zone;
+                e.character_id = Some(format!("player-{zone}"));
+            }
+            let tagged = |mut f: v1::Fact, known: bool| {
+                if let Some(Body::CharacterPosition(p)) = &mut f.body {
+                    p.zone_generation = Some(zone);
+                }
+                f.account_id = known.then(|| id.to_owned());
+                f.source_zone = Some(zone);
+                f
+            };
+            append(
+                &mut m,
+                vec![
+                    tagged(
+                        fact(
+                            time,
+                            Body::Zone(v1::Zone {
+                                zone_generation: zone,
+                                zone_id: Some(42),
+                            }),
+                        ),
+                        false,
+                    ),
+                    tagged(person.clone(), false),
+                    tagged(hit(time + 1, 100 + zone, 1, 99), false),
+                    tagged(movement(time + 17), false),
+                ],
+            );
+            assert!(current(&m).scope().is_none());
+            assert!(db.save(current(&m))?.is_none());
+            person.ts_ns = T + (time + 18) * S;
+            append(
+                &mut m,
+                vec![
+                    tagged(person, true),
+                    tagged(hit(time + 20, zone, 1, zone * 10), true),
+                    tagged(movement(time + 36), true),
+                ],
+            );
+            let s = current(&m);
+            let scope = s.scope().expect("confirmed late");
+            let saved = db.save(s)?.expect("settled");
+            let reopened = History::open(dir.path());
+            let rows = reopened.list(&scope)?;
+            assert_eq!(rows.len(), if zone == 3 { 2 } else { 1 });
+            assert_eq!(
+                rows.iter().find(|r| r.id == saved).unwrap().damage,
+                (zone * 10) as u128
+            );
+            let replay = reopened.read(&scope, saved, Playback::default())?.unwrap();
+            assert!(replay.facts().all(|f| f.source_zone == Some(zone)
+                && f.account_id.as_deref() == Some(id)
+                && !matches!(f.body,Some(Body::Hit(h)) if h.hit_id != zone)));
+            if let Some(previous) = &prior {
+                assert_eq!(reopened.list(previous)?.len(), 1);
+            } else {
+                prior = Some(scope);
+            }
+            append(&mut m, vec![tagged(movement(time + 37), false)]);
+            assert!(current(&m).scope().is_none());
+        }
         Ok(())
     }
 

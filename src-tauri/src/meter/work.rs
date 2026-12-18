@@ -171,6 +171,23 @@ impl Work {
                             },
                         )
                     });
+                if f.source_zone.is_some()
+                    && let (Some((id, owner)), Some((next_id, updated))) = (&mut self.owner, &next)
+                    && id == next_id
+                    && owner.character == updated.character
+                    && owner.region == updated.region
+                    && owner.account.is_none()
+                    && updated.account.is_some()
+                {
+                    let claimed = self
+                        .warned
+                        .iter()
+                        .filter(|(_, prior)| prior == owner)
+                        .map(|(job, _)| (*job, updated.clone()))
+                        .collect::<Vec<_>>();
+                    self.warned.extend(claimed);
+                    owner.account = updated.account.clone();
+                }
                 if next != self.owner {
                     self.invalidate();
                     self.owner = next;
@@ -578,6 +595,51 @@ mod tests {
         }
     }
 
+    #[test]
+    fn late_confirmation_never_repeats_warned_jobs() {
+        let mut m = meter(true);
+        send(&mut m, 1, actor(1));
+        send(&mut m, 1, Body::Inventory(missions()));
+        assert!(m.work.take_due(NOW + 1000).is_some());
+        m.observe(
+            1,
+            &v1::Event {
+                body: Some(Event::Facts(v1::FactBatch {
+                    facts: vec![v1::Fact {
+                        source_generation: 1,
+                        source_zone: Some(1),
+                        region: v1::Region::Tw as i32,
+                        account_id: Some("synthetic".into()),
+                        body: Some(actor(1)),
+                        ..Default::default()
+                    }],
+                })),
+            },
+        );
+        assert!(m.work.take_due(NOW + 1001).is_none());
+    }
+    #[test]
+    fn late_confirmation_preserves_reminders() {
+        let mut m = meter(true);
+        send(&mut m, 1, actor(1));
+        send(&mut m, 1, Body::Inventory(missions()));
+        m.observe(
+            1,
+            &v1::Event {
+                body: Some(Event::Facts(v1::FactBatch {
+                    facts: vec![v1::Fact {
+                        source_generation: 1,
+                        source_zone: Some(1),
+                        region: v1::Region::Tw as i32,
+                        account_id: Some("synthetic".into()),
+                        body: Some(actor(1)),
+                        ..Default::default()
+                    }],
+                })),
+            },
+        );
+        assert!(m.work.take_due(NOW + 1000).is_some());
+    }
     #[test]
     fn daily_and_weekly_reset_independently_with_claim_cancellation() {
         let mut m = meter(true);

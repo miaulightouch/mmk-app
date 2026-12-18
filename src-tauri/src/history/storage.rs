@@ -264,6 +264,10 @@ pub(super) fn archives(
             .flat_map(|(i, span)| span.hits.iter().map(move |id| (*id, i)))
             .collect();
         for (order, clock, f) in s.timed_facts() {
+            // Even pre-fight context must be confirmed when received.
+            if !s.history_allows(&f) {
+                continue;
+            }
             let point = (f.ts_ns, order);
             let owner = match f.body {
                 Some(Body::Hit(h)) => {

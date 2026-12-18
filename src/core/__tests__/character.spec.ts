@@ -94,6 +94,20 @@ describe('character observations', () => {
   })
 })
 
+it('preserves the same local snapshot on late scoped confirmation', () => {
+  const { overview, send } = observe()
+  send({ case: 'entity', value: local })
+  send({ case: 'inventory', value: { instanceId: 1n, characterId: 'self', equipment: 4 } })
+  const refresh = (accountId?: string) => overview.apply(create(FactSchema, {
+    region: Region.TW, sourceZone: 1n, accountId, body: { case: 'entity', value: local },
+  }))
+  refresh('confirmed')
+  expect(overview.inventory?.equipment).toBe(4)
+  expect(overview.accountKnown).toBe(true)
+  refresh('changed')
+  expect(overview.inventory).toBeUndefined()
+})
+
 it('keeps personal inventory scoped to the confirmed character and source', () => {
   const { overview, send } = observe()
   send({ case: 'inventory', value: { instanceId: 1n, characterId: 'self', equipment: 4 } })

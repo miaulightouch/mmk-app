@@ -26,6 +26,7 @@ export function targetKey(target?: ReadTarget) {
 
 export interface SourceSummary {
   accountConfirmed?: boolean
+  historyVisit?: string
   /** Source progress can advance within one combat snapshot version. */
   observedThroughNs?: string | null
   target: ReadTarget

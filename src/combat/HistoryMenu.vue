@@ -166,7 +166,7 @@ function escape(event: KeyboardEvent) {
   close()
   toggle.value?.focus()
 }
-watch([() => targetKey(combat.live?.target), confirmed], close, { flush: 'sync' })
+watch([() => targetKey(combat.live?.target), () => combat.live?.historyVisit, confirmed], close, { flush: 'sync' })
 watch(() => combat.reviewError, error => {
   if (!error) return
   if (!expanded.value) void open()

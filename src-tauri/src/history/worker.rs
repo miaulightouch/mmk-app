@@ -27,7 +27,7 @@ impl Pending {
         self.deadline.is_some_and(|(key, version, idle)| {
             s.key == key
                 && s.version == version
-                && idle.is_none_or(|deadline| s.observed_through().is_none_or(|t| t < deadline))
+                && idle.is_none_or(|deadline| s.history_through().is_none_or(|t| t < deadline))
         })
     }
 }
@@ -50,7 +50,10 @@ impl Notifier {
             return;
         }
         if queue.sources.back().is_some_and(|(last, previous)| {
-            last.key == s.key && *previous == prefs && last.incomplete == s.incomplete
+            last.key == s.key
+                && last.identity_visit() == s.identity_visit()
+                && *previous == prefs
+                && last.incomplete == s.incomplete
         }) {
             queue.sources.pop_back();
         }

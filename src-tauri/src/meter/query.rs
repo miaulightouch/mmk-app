@@ -167,6 +167,8 @@ pub struct SourceSummary {
     pub protocol_version_state: super::ProtocolVersionState,
     #[serde(rename = "accountConfirmed")]
     pub account_confirmed: bool,
+    #[serde(rename = "historyVisit", skip_serializing_if = "Option::is_none")]
+    pub history_visit: Option<String>,
     #[serde(rename = "observedThroughNs")]
     pub observed_through_ns: Option<String>,
     pub target: ReadTarget,
@@ -182,6 +184,7 @@ impl From<&Session> for SourceSummary {
         Self {
             protocol_version_state: s.protocol_version_state,
             account_confirmed: s.scope().is_some(),
+            history_visit: s.identity_visit().map(|visit| visit.to_string()),
             observed_through_ns: s.observed_through().map(|time| time.to_string()),
             target: ReadTarget::Session(s.key),
             version: s.version,
@@ -570,6 +573,10 @@ struct Index {
 
 impl Index {
     fn build(session: &Session) -> Self {
+        Self::index(session, false)
+    }
+
+    fn index(session: &Session, history: bool) -> Self {
         // Retain roster changes in the bounded source snapshot for membership
         // evidence, but never count or expose them as combat activity.
         let mut synthetic = false;
@@ -580,6 +587,15 @@ impl Index {
         let mut lifecycle = Vec::new();
         let mut has_owner = false;
         for (loc, f) in session.located() {
+            // Keep foreign hits as vetoes. A foreign boss/zone or clock
+            // must not close the current visit or supply its context.
+            if history
+                && session.identity_visit().is_some()
+                && (Some(f.ts_ns) > session.history_through()
+                    || (!matches!(f.body, Some(Body::Hit(_))) && !session.history_allows(&f)))
+            {
+                continue;
+            }
             match f.body {
                 Some(Body::PartyRoster(_)) => rosters.push((f.ts_ns, loc)),
                 Some(Body::Hit(hit)) => hits.index(session.key, f.ts_ns, loc, &hit),
@@ -895,7 +911,7 @@ pub(crate) fn settlements(s: &Session) -> Settlements {
     if s.incomplete || s.scope().is_none() {
         return Settlements::default();
     }
-    let index = Index::build(s);
+    let index = Index::index(s, true);
     let ordered = &index.ordered;
     let mut builder = OverviewBuilder::new(ordered);
     let mut zones = Vec::new();
@@ -906,7 +922,15 @@ pub(crate) fn settlements(s: &Session) -> Settlements {
         }
         builder.observe(i, time, &fact.body);
     }
-    let overview = builder.finish(s);
+    let overview = if s.identity_visit().is_some() {
+        let mut view = s.clone();
+        view.fact_through = s.history_through();
+        view.movement = Default::default();
+        view.recording_eof_ns = None;
+        builder.finish(&view)
+    } else {
+        builder.finish(s)
+    };
     let mut open_hits = std::collections::BTreeSet::new();
     let closed = overview
         .encounters
@@ -935,10 +959,16 @@ pub(crate) fn settlements(s: &Session) -> Settlements {
             };
             let mut hits = std::collections::BTreeSet::new();
             let mut damage = 0;
+            // Segment the whole stream first. Filtering before segmentation
+            // could turn a partly unconfirmed encounter into a saved fragment.
             for &(_, loc) in &ordered[encounter.first..stop] {
-                if let Some(Body::Hit(h)) =
-                    s.fact_at(current_location(&index.replacements, loc)).body
+                let f = s.fact_at(current_location(&index.replacements, loc));
+                if !s.history_allows(&f)
+                    || (index.replacements.contains_key(&loc) && !s.history_allows(&s.fact_at(loc)))
                 {
+                    return None;
+                }
+                if let Some(Body::Hit(h)) = f.body {
                     hits.insert(h.hit_id);
                     damage += u128::from(super::hits::counted_damage(&h).unwrap_or_default());
                 }
@@ -1040,7 +1070,13 @@ impl CombatReader {
                 let active = meter.current().ok_or(ReadError::NotFound)?;
                 let current = meter.session(active).ok_or(ReadError::NotFound)?.scope();
                 let session = meter.session(key).ok_or(ReadError::NotFound)?;
-                if active != key && (current.is_none() || current != session.scope()) {
+                // Visit-scoped streams may contain unknown or other-account
+                // activity. Only their filtered archives survive a switch.
+                if active != key
+                    && (session.identity_visit().is_some()
+                        || current.is_none()
+                        || current != session.scope())
+                {
                     return Err(ReadError::NotFound);
                 }
                 Ok((session.clone(), (active, current)))
@@ -1457,6 +1493,7 @@ mod tests {
                 region: v1::Region::Tw as i32,
                 ts_ns,
                 body: Some(body),
+                source_zone: None,
                 account_id: Some("excluded".into()),
             })
             .collect();
@@ -2520,6 +2557,7 @@ mod tests {
                         source_generation: 2,
                         ts_ns: 1,
                         region: v1::Region::Tw as i32,
+                        source_zone: None,
                         account_id: Some("excluded".into()),
                         body: Some(hit(1, 1, 1, Some(5))),
                     }],
@@ -2899,6 +2937,7 @@ mod tests {
                             facts: vec![v1::Fact {
                                 source_generation: 2,
                                 region: v1::Region::Tw as i32,
+                                source_zone: None,
                                 account_id: Some("excluded".into()),
                                 ts_ns: 3 * SECOND,
                                 body: Some(cast(1, 10)),
