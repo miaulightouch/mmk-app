@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useRestock } from './useRestock'
+import { usePurchaseLimits } from './usePurchaseLimits'
 import { computed, ref } from 'vue'
 import { InventoryDetails_Location as Location, NameKind, type ShopProduct } from '../proto/gen/mmk_pb'
 import { useCoreStore } from '../stores/core'
@@ -14,7 +14,7 @@ const session = core.playerSession
 const settings = useSettingsStore()
 const t = computed(() => progressText[settings.locale])
 const inventory = computed(() => core.character.inventory?.details)
-const { restock, basis } = useRestock(() => !!inventory.value)
+const { restock, basis, history, limit, remainingPurchases } = usePurchaseLimits(() => !!inventory.value)
 const { definitions, loading, retry, revision } = useProgressCatalog('shopProduct', () => !!inventory.value)
 const products = computed(() => new Map([...definitions.value].filter(([key, p]) =>
   itemKey(key) && p.paymentItem > 0 && p.basePrice > 0)))
@@ -86,7 +86,7 @@ const payments = computed(() => new Map(totals.value.map(([id, item]) => [id, it
       {{ t.noPayments }} <button data-retry @click="retry++">{{ t.retry }}</button>
     </p>
     <template v-else>
-      <p>{{ t.restockNote }} {{ basis }}</p>
+      <p>{{ t.shopNote }} {{ t.restockNote }} {{ basis }}</p>
       <template v-if="tracked.length">
         <div class="scroll">
           <table data-totals>
@@ -104,7 +104,12 @@ const payments = computed(() => new Map(totals.value.map(([id, item]) => [id, it
         </div>
         <div class="scroll">
           <div class="plan" v-for="{ product: p, count } in tracked" :key="p.key">
-            <span>{{ p.rewardName || p.rewardParameter }} <small>#{{ p.key }}</small><small>{{ t.nextRestock }} · {{ restock(p) }}</small></span>
+            <span>
+              {{ p.rewardName || p.rewardParameter }} <small>#{{ p.key }}</small>
+              <small>{{ t.nextRestock }} · {{ restock(p) }}</small>
+              <small>{{ history(p) }} · {{ t.limit }} {{ limit(p) }}</small>
+              <strong data-purchase-limit>{{ remainingPurchases(p) }}</strong>
+            </span>
             <span>{{ p.paymentName || '#' + p.paymentItem }} × {{ p.basePrice }}</span>
             <label>{{ t.planned }}
               <input data-count inputmode="numeric" :value="draft?.key === p.key ? draft.text : String(count)"
@@ -126,7 +131,12 @@ const payments = computed(() => new Map(totals.value.map(([id, item]) => [id, it
         <table data-products>
           <thead><tr><th>{{ t.product }}</th><th>{{ t.basePrice }}</th><th>{{ t.tracking }}</th></tr></thead>
           <tbody><tr v-for="p in matches" :key="p.key">
-            <td>{{ p.rewardName || p.rewardParameter }} <small>#{{ p.key }}</small><small>{{ t.nextRestock }} · {{ restock(p) }}</small></td>
+            <td>
+              {{ p.rewardName || p.rewardParameter }} <small>#{{ p.key }}</small>
+              <small>{{ t.nextRestock }} · {{ restock(p) }}</small>
+              <small>{{ history(p) }} · {{ t.limit }} {{ limit(p) }}</small>
+              <strong data-purchase-limit>{{ remainingPurchases(p) }}</strong>
+            </td>
             <td>{{ p.paymentName || '#' + p.paymentItem }} × {{ p.basePrice }}</td>
             <td>
               <span v-if="core.trackedProducts.has(p.key)">{{ t.tracked }}</span>
@@ -144,6 +154,7 @@ const payments = computed(() => new Map(totals.value.map(([id, item]) => [id, it
 .tracking { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; color: #f5ead7 }
 p, small { color: #ccbeaa }
 small { display: block }
+[data-purchase-limit] { color: #efca84 }
 .short, [role=alert] { color: #ffa38b; font-weight: bold }
 .scroll { max-height: 22vh; overflow: auto }
 .catalog { max-height: 38vh }

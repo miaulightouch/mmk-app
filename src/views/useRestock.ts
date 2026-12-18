@@ -63,5 +63,5 @@ export function useRestock(enabled: () => boolean) {
     return next ? localTime(next, rule.minutes) :
       (rule.cycle === 'Daily' ? t.daily : t.monday) + ' 06:00 UTC+' + rule.minutes / 60
   }
-  return { restock, cycle, basis }
+  return { restock, cycle, basis, region, source }
 }

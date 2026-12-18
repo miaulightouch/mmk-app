@@ -154,6 +154,13 @@ message PersonalProgress {
   repeated Entry guild_missions = 15;
   repeated Entry seasons = 16;
   bool quests_ready = 17;
+  // On a full snapshot true certifies a complete dictionary (possibly empty).
+  // Absent is unprojected, false is invalid. On shop_update, true identifies
+  // a single replacement and false revokes that domain until a new snapshot.
+  optional bool purchases_complete = 18;
+  optional bool manual_tabs_complete = 19;
+  // Only keys of tabs with a manual override. No manual times are inferred.
+  repeated uint32 manual_tabs = 20;
 }
 // Shared sheet keys only. No unique item or stack identifiers.
 message InventoryDetails {

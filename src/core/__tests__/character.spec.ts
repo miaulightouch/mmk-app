@@ -827,3 +827,66 @@ describe('mission cycles', () => {
     }
   })
 })
+
+it('revokes only the unreadable shop domain until a new full snapshot', () => {
+  const { overview, send } = observe()
+  send({ case: 'entity', value: local })
+  const t = 1797804000000n
+  function push(at: bigint, progress: MessageInitShape<typeof PersonalProgressSchema>, shopUpdate = true) {
+    send({ case: 'inventory', value: {
+      characterId: 'self', instanceId: 1n, sourceMs: at, progress, shopUpdate,
+      details: shopUpdate ? undefined : {},
+    } }, Region.TW, at * 1000000n)
+  }
+  const shops = [{ key: -1n, count: 3n, timeRaw: t }]
+  const full = { purchasesComplete: true, manualTabsComplete: true, manualTabs: [1], shops }
+  push(t, full, false)
+  push(t + 1n, { manualTabsComplete: true, manualTabs: [9] })
+  push(t + 2n, { manualTabsComplete: true, manualTabs: [9] })
+  expect(overview.inventory?.progress?.manualTabs).toEqual([1, 9])
+  push(t + 3n, { manualTabsComplete: false })
+  push(t + 4n, { manualTabsComplete: true, manualTabs: [2] })
+  expect(overview.inventory?.progress).toMatchObject({ manualTabsComplete: false, purchasesComplete: true, shops })
+  push(t + 5n, { purchasesComplete: true, shops: [...shops, ...shops] })
+  expect(overview.inventory?.progress).toMatchObject({ purchasesComplete: false, shops })
+  push(t + 6n, { purchasesComplete: true, shops: [{ key: -1n, count: 4n, timeRaw: t + 8n }] })
+  expect(overview.inventory?.progress).toMatchObject({ purchasesComplete: false, shops: [{ count: 4n }] })
+  push(t + 7n, full, false)
+  expect(overview.inventory?.progress).toMatchObject(full)
+  push(t + 8n, { shops: [{ key: 2n }] })
+  expect(overview.inventory?.progress?.purchasesComplete).toBe(false)
+  push(t + 9n, full, false)
+  push(t + 10n, { manualTabsComplete: true, manualTabs: [] })
+  expect(overview.inventory?.progress?.manualTabsComplete).toBe(false)
+  overview.invalidate()
+  expect(overview.inventory).toBeUndefined()
+})
+
+it('orders shop replacements and invalidations against full snapshots down to nanoseconds', () => {
+  const { overview, send } = observe()
+  send({ case: 'entity', value: local })
+  const sourceMs = 1797804000000n
+  const owner = { instanceId: 1n, characterId: 'self', sourceMs }
+  const row = { key: -1n, timeRaw: sourceMs, count: 3n }
+  const full = (ns: bigint) => send({ case: 'inventory', value: { ...owner, details: {}, gold: ns,
+    progress: { purchasesComplete: true, manualTabsComplete: true, shops: [row] },
+  } }, Region.TW, sourceMs * 1000000n + ns)
+  const delta = (ns: bigint, progress: MessageInitShape<typeof PersonalProgressSchema>) =>
+    send({ case: 'inventory', value: { ...owner, shopUpdate: true, progress } }, Region.TW, sourceMs * 1000000n + ns)
+  full(1n)
+  delta(3n, { purchasesComplete: true, shops: [{ ...row, count: 18n }] })
+  delta(4n, { manualTabsComplete: true, manualTabs: [5] })
+  full(2n)
+  expect(overview.inventory).toMatchObject({ gold: 2n, progress: { shops: [{ count: 18n }], manualTabs: [5] } })
+  delta(1n, { shops: [row] })
+  expect(overview.inventory?.progress).toMatchObject({ shops: [{ count: 18n }], purchasesComplete: false })
+  delta(8n, { manualTabsComplete: false })
+  full(6n)
+  expect(overview.inventory?.progress).toMatchObject({ manualTabsComplete: false, purchasesComplete: false })
+  send({ case: 'inventory', value: { ...owner, details: {} } }, Region.TW, sourceMs * 1000000n + 6n)
+  full(7n)
+  expect(overview.inventory?.progress?.purchasesComplete).not.toBe(true)
+  expect(overview.inventory?.progress?.manualTabsComplete).not.toBe(true)
+  full(9n)
+  expect(overview.inventory?.progress).toMatchObject({ manualTabsComplete: true, purchasesComplete: true })
+})

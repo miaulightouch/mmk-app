@@ -1,5 +1,6 @@
 import { InventoryDetails_Location as Location, NameKind, type InventorySnapshot, type Wallet, MapSighting_Kind, type MapSighting, EntityAction, EntityKind, type Fact, type PartyRoster, Region } from '../proto/gen/mmk_pb'
 
+import { replaceShop, validClock, verifyShop } from './shop'
 import { missionSnapshot, updateMissions, type MissionCycles } from './missionCycles'
 
 function mergeBalances(current: Wallet, update: Wallet): Wallet {
@@ -75,6 +76,7 @@ export class CharacterOverview {
   updatedMissions = new Set<string>()
   private inventoryNs?: bigint
   private jobResetNs?: bigint
+  private shopNs?: bigint
   private snapshot?: InventorySnapshot
   get inventory() {
     return this.characterId && this.snapshot?.characterId === this.characterId ? this.snapshot : undefined
@@ -172,6 +174,7 @@ export class CharacterOverview {
     this.pins = []
     this.inventoryNs = undefined
     this.jobResetNs = undefined
+    this.shopNs = undefined
     this.inventoryMs = undefined
     this.itemUpdateMs = undefined
     this.walletUpdateMs = undefined
@@ -284,6 +287,20 @@ export class CharacterOverview {
       case 'inventory':
         if (this.confirmed && this.instanceId === body.value.instanceId && accountId === this.account && this.characterId === body.value.characterId) {
           const v=body.value
+          const timed = v.sourceMs === tsNs / 1000000n && validClock(v.sourceMs) &&
+            (this.sourceLive === undefined || v.liveCapture === this.sourceLive) &&
+            (sourceZone === undefined || sourceZone === this.latestZone)
+          if (v.shopUpdate) {
+            const old = this.snapshot, p = old?.progress
+            if (!old || !p || v.liveCapture !== old.liveCapture ||
+                (sourceZone !== undefined && sourceZone !== this.latestZone)) break
+            const stale = v.sourceMs < old.sourceMs || (this.shopNs !== undefined && tsNs < this.shopNs)
+            if (stale && !p.purchasesComplete && !p.manualTabsComplete) break
+            const progress = replaceShop(p, v.progress, timed, stale)
+            if (!stale) this.shopNs = tsNs
+            this.snapshot = { ...old, sourceMs: stale ? old.sourceMs : v.sourceMs, progress }
+            break
+          }
           if (v.jobResetUpdate) {
             const old = this.snapshot, progress = old?.progress
             if (!old || !progress || v.liveCapture !== old.liveCapture ||
@@ -334,12 +351,11 @@ export class CharacterOverview {
             this.missionCycles = next.cycles
             this.updatedMissions = updated
             this.snapshot = { ...old, sourceMs: v.sourceMs, progress: next.progress }
-          } else if(v.shopUpdate||v.facilityUpdate!==undefined){
+          } else if(v.facilityUpdate!==undefined){
             const old=this.snapshot,p=old?.progress,d=v.progress
             if(!old||!p||!d||v.sourceMs<old.sourceMs) break
-            const shops=v.shopUpdate?[...d.shops,...p.shops.filter(row=>!d.shops.some(next=>next.key===row.key))]:p.shops
-            const work=v.facilityUpdate!==undefined?[...d.work,...p.work.filter(row=>row.count!==v.facilityUpdate)]:p.work
-            this.snapshot={...old,sourceMs:v.sourceMs,progress:{...p,shops,work}}
+            const work=[...d.work,...p.work.filter(row=>row.count!==v.facilityUpdate)]
+            this.snapshot={...old,sourceMs:v.sourceMs,progress:{...p,work}}
           } else {
             // Only full snapshots advance this cursor. A later job announcement
             // cannot disqualify an otherwise fresh inventory snapshot.
@@ -359,8 +375,17 @@ export class CharacterOverview {
               break
             }
             if (currentJob) this.jobResetNs = tsNs
-            this.snapshot = v.progress && jobReset !== v.progress.jobReset
-              ? { ...v, progress: { ...v.progress, jobReset } } : v
+            const currentShop = this.shopNs === undefined || tsNs >= this.shopNs
+            if (currentShop) this.shopNs = tsNs
+            let progress = v.progress && verifyShop(v.progress, currentShop && timed && !!v.details)
+            if (!currentShop && old?.progress && progress) {
+              // The inventory can advance within the same millisecond even
+              // though this snapshot predates a shop change or invalidation.
+              const { shops, purchasesComplete, manualTabs, manualTabsComplete } = old.progress
+              progress = { ...progress, shops, purchasesComplete, manualTabs, manualTabsComplete }
+            }
+            this.snapshot = progress && jobReset !== progress.jobReset
+              ? { ...v, progress: { ...progress, jobReset } } : { ...v, progress }
             this.missionCycles = v.progress && missionSnapshot(v.sourceMs, v.progress)
             this.itemUpdateMs = undefined
             this.walletUpdateMs = undefined

@@ -36,7 +36,7 @@ function identify(accountId = 'one', characterId = 'local', liveCapture = false)
 
 const product = (key: string, rewardName: string, basePrice: number, paymentItem = 4294967295) =>
   ({ body: { case: 'shopProduct' as const, value: {
-    key, rewardName, rewardParameter: 'Code' + key, rewardAmountInput: 17,
+    key, tabKey: '9', limitScope: 'Account', purchaseLimit: 5, rewardName, rewardParameter: 'Code' + key, rewardAmountInput: 17,
     basePrice, paymentItem, paymentName: '代幣', restockCycle: 'Daily', restockUtcOffsetMinutes: 480,
   } } })
 const identity = { status: ContentStatus.OK, region: Region.TW, sourceGeneration: 1n, revision: 7n }
@@ -442,5 +442,46 @@ it('prefers an explicit recording marker over a conflicting inventory flag', asy
   const view = await open()
   expect(view.text()).toContain('回放時間')
   expect(view.get('[data-products]').text()).toContain('2026-12-21 06:00 UTC+8')
+  view.unmount()
+})
+
+it('keeps estimates, history and missing evidence consistent in all personal shop views', async () => {
+  const { character } = useCoreStore()
+  const t = 1797804000000n
+  const owner = { instanceId: 1n, characterId: 'local', sourceMs: t }
+  const progress = { purchasesComplete: true, manualTabsComplete: true,
+    shops: [{ key: -2n, count: 3n, timeRaw: t }] }
+  character.apply(create(FactSchema, {
+    region: Region.TW, accountId: 'one', tsNs: t * 1000000n,
+    body: { case: 'inventory', value: { ...owner, details: {}, progress } },
+  }))
+  const view = mount(ProgressView, { props: { progress: character.inventory!.progress! } })
+  await view.findAll('button').find(b => b.text().includes('商店'))!.trigger('click')
+  await flushPromises()
+  expect(view.get('tbody').text()).toContain('估剩 2')
+  await view.get('[data-tracking]').trigger('click')
+  await flushPromises()
+  await view.get('[data-track]').trigger('click')
+  const settings = useSettingsStore()
+  for (const [locale, remaining, missing, history] of [
+    ['zh-TW', '估剩 2', '無購買紀錄', '歷史 3'],
+    ['ja', '推定残り 2', '購入記録なし', '購入履歴 3'],
+    ['en', 'Est. left 2', 'No purchase record', 'Recorded 3'],
+  ] as const) {
+    settings.committed = { ...settings.committed!, values: { ...settings.committed!.values, locale } }
+    await nextTick()
+    expect(view.get('[data-products]').text()).toContain(missing)
+    for (const block of [view.get('[data-products]').text(), view.get('[data-remove]').element.parentElement?.textContent]) {
+      expect(block).toContain(remaining)
+      expect(block).toContain(history)
+    }
+  }
+  character.sourceMs = t + 86400000n
+  character.ended = true
+  await nextTick()
+  expect(view.get('[data-products]').text()).toContain('Est. left 5')
+  character.invalidate()
+  await nextTick()
+  expect(view.text()).not.toContain('Est. left')
   view.unmount()
 })
