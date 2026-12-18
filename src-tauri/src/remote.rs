@@ -147,6 +147,32 @@ async fn api(State(site): State<Site>, Json(args): Json<Value>) -> Result<Json<V
             .map_err(err)?;
             json!(detail)
         }
+        "guild_accounts" => {
+            let Some(db) = app.try_state::<crate::history::History>() else {
+                return Ok(Json(json!([])));
+            };
+            let db = db.inner().clone();
+            let accounts =
+                tauri::async_runtime::spawn_blocking(move || site.archives.guild_accounts(&db))
+                    .await
+                    .map_err(|_| Code::CONFLICT)?
+                    .map_err(|_| Code::CONFLICT)?;
+            json!(accounts)
+        }
+        "guild_page" => {
+            let request = serde_json::from_value(args["request"].clone()).map_err(|_| bad)?;
+            let db = app
+                .try_state::<crate::history::History>()
+                .ok_or(Code::CONFLICT)?
+                .inner()
+                .clone();
+            let page =
+                tauri::async_runtime::spawn_blocking(move || site.archives.guild_page(&db, request))
+                    .await
+                    .map_err(|_| Code::CONFLICT)?
+                    .map_err(|_| Code::CONFLICT)?;
+            json!(page)
+        }
         "history_list" => {
             let Some(db) = app.try_state::<crate::history::History>() else {
                 return Ok(Json(json!([])));

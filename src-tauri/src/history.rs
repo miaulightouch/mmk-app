@@ -1293,6 +1293,38 @@ mod tests {
     }
 
     #[test]
+    fn shared_guild_and_combat_reuse_aliases_but_keep_separate_lists() -> Result<(), HistoryError> {
+        use serde_json::{from_value, json, to_value};
+        let dir = tempdir()?;
+        let mut db = History::open(dir.path());
+        let m = fixture(Some(ACCOUNT), Tw);
+        let scope = current(&m).scope().unwrap();
+        db.save(current(&m))?;
+        db.append_guild(&[guild::Message {
+            scope: scope.clone(),
+            line: guild::Line { ms: 1, text: String::new() },
+        }])?;
+        for chat_first in [true, false] {
+            let share = Share::default();
+            let request = || from_value(json!({"region":1,"alias":1,"search":""})).unwrap();
+            if chat_first {
+                share.guild_accounts(&db)?;
+                assert!(!share.matches(&scope, 1, 1));
+            } else {
+                share.entries(&db)?;
+                assert!(share.guild_page(&db, request()).is_err());
+            }
+            let chat = to_value(share.guild_accounts(&db)?).unwrap();
+            let battles = to_value(share.entries(&db)?).unwrap();
+            assert!(chat == json!([{"region":1,"alias":1}]));
+            assert_eq!(battles[0]["alias"], 1);
+            assert!(share.matches(&scope, 1, 1));
+            assert_eq!(share.guild_page(&db, request())?.rows.len(), 1);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn shared_archives_require_remote_authorization() {
         let request = serde_json::json!({"target":{"shared":{"saved":"11","region":1,"alias":1}}});
         let parsed = serde_json::from_value::<Query>(request);

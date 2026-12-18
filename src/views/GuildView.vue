@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { strings } from '../combat/i18n'
 import { Region } from '../proto/gen/mmk_pb'
-import { invoke, remote } from '../remote'
+import { connected, invoke, remote } from '../remote'
 import { useCoreStore } from '../stores/core'
 import { useSettingsStore } from '../stores/settings'
 import { characterText } from './characterText'
@@ -19,6 +19,7 @@ const text = computed(() => ({
     scope: '本次來源最近 100 則，最新在上。即時擷取確認帳號後，新訊息會儲存在本機。',
     history: '帳號歷史', session: '返回本次', saved: '本服、本帳號歷次保存的公會訊息，最新在上。',
     submit: '查詢', older: '載入更早的訊息', loading: '讀取中…', error: '無法讀取歷史，請確認帳號後重試。',
+    noAccounts: '尚無已保存的公會訊息。', unavailable: '無法讀取公會歷史，請稍後重試。',
     date: '擷取日期（本機時區）', all: '全部日期', search: '搜尋發言者或訊息', clear: '清除篩選',
     empty: '本次尚未收到公會訊息。', none: '沒有符合篩選條件的訊息。',
   },
@@ -26,6 +27,7 @@ const text = computed(() => ({
     scope: '今回の最新 100 件を新しい順に表示します。ライブ取得でアカウントを確認後、新着分を端末に保存します。',
     history: 'アカウント履歴', session: '今回の表示に戻る', saved: 'このサーバーとアカウントで保存したメッセージを新しい順に表示します。',
     submit: '検索', older: '以前のメッセージを読み込む', loading: '読み込み中…', error: '履歴を読み込めません。アカウントの確認後に再試行してください。',
+    noAccounts: '保存されたギルドメッセージはありません。', unavailable: 'ギルド履歴を読み込めません。後でもう一度お試しください。',
     date: '記録日（現地時間）', all: 'すべての日付', search: '発言者やメッセージを検索', clear: '絞り込みを解除',
     empty: '今回のギルドメッセージはまだありません。', none: '条件に一致するメッセージがありません。',
   },
@@ -33,6 +35,7 @@ const text = computed(() => ({
     scope: 'Last 100 messages this session, newest first. Live capture saves new messages locally after account confirmation.',
     history: 'Account history', session: 'Back to this session', saved: 'Saved messages for this region and account, newest first.',
     submit: 'Search', older: 'Load older messages', loading: 'Loading…', error: 'Could not read history. Retry after account confirmation.',
+    noAccounts: 'No saved guild messages.', unavailable: 'Could not read guild history. Try again later.',
     date: 'Capture date (local time)', all: 'All dates', search: 'Search sender or message', clear: 'Clear filters',
     empty: 'No guild messages received this session.', none: 'No matching messages.',
   },
@@ -44,9 +47,10 @@ function clearFilters() {
   query.value = ''
   day.value = ''
 }
-// Remote refreshes replace the entire snapshot even when the viewer hasn't switched sessions.
-watch([() => core.combatFacts.processGeneration, () => core.combatFacts.sourceGeneration,
-  () => character.guildSession], clearFilters)
+interface Account { region: Region, alias: number }
+const accounts = ref<Account[]>([])
+const alias = ref<number>()
+const selected = computed(() => accounts.value.find(account => account.alias === alias.value))
 
 interface Page { rows: { ms: number, text: string }[], before?: string }
 const history = ref(false)
@@ -68,11 +72,21 @@ function resetResults() {
 function closeHistory() {
   if (!history.value) return
   history.value = false
+  accounts.value = []
+  alias.value = undefined
   resetResults()
   clearFilters()
 }
-watch([visit, () => core.combatFacts.processGeneration, () => core.combatFacts.sourceGeneration,
-  () => character.guildSession], closeHistory, { flush: 'sync' })
+// A live snapshot does not change the authority for a remote archive.
+const session = [() => core.combatFacts.processGeneration, () => core.combatFacts.sourceGeneration,
+  () => character.guildSession]
+watch(session, () => { if (!history.value) clearFilters() })
+if (remote) {
+  watch(connected, online => { if (!online) closeHistory() }, { flush: 'sync' })
+} else {
+  watch([visit, ...session], closeHistory, { flush: 'sync' })
+}
+onUnmounted(closeHistory)
 watch([day, query], resetResults, { flush: 'sync' })
 
 function datesForSearch() {
@@ -82,21 +96,41 @@ function datesForSearch() {
   date.setDate(date.getDate() + 1)
   return { start, end: date.getTime() }
 }
-async function load(older = false) {
-  if (!visit.value) return
-  if (!history.value) {
-    clearFilters()
-    history.value = true
+async function openHistory() {
+  clearFilters()
+  history.value = true
+  if (remote) {
+    const ticket = ++revision
+    status.value = 'loading'
+    try {
+      const list = await invoke<Account[]>('guild_accounts')
+      if (ticket !== revision) return
+      accounts.value = list
+      alias.value = list[0]?.alias
+      if (!selected.value) {
+        status.value = 'ready'
+        return
+      }
+    } catch {
+      if (ticket === revision) status.value = 'error'
+      return
+    }
   }
+  await load()
+}
+
+async function load(older = false) {
+  if (remote ? !selected.value || !connected.value : !visit.value) return
   if (!older) resetResults()
   const ticket = ++revision
   status.value = 'loading'
-  const source = {
-    process: String(core.combatFacts.processGeneration), source: String(core.combatFacts.sourceGeneration),
+  const scope = remote ? selected.value : {
+    source: { process: String(core.combatFacts.processGeneration), source: String(core.combatFacts.sourceGeneration) },
+    visit: String(visit.value),
   }
   try {
-    const page = await invoke<Page>('guild_history', { request: {
-      source, visit: String(visit.value), ...datesForSearch(), search: query.value.trim(), before: before.value,
+    const page = await invoke<Page>(remote ? 'guild_page' : 'guild_history', { request: {
+      ...scope, ...datesForSearch(), search: query.value.trim(), before: before.value,
     } })
     if (ticket !== revision) return
     saved.value = [...saved.value, ...page.rows]
@@ -135,7 +169,7 @@ const matches = computed(() => {
           <RouterLink to="/character">{{ labels.title }}</RouterLink>
         </nav>
         <RemoteDevices v-if="remote" :locale="locale" />
-        <span>
+        <span v-if="!remote || !history">
           {{ character.region === Region.TW ? labels.tw : character.region === Region.JP ? labels.jp : labels.unknown }}
           · {{ character.ended ? labels.ended : core.combatFacts.sourceActive ? labels.active : labels.idle }}
         </span>
@@ -143,13 +177,24 @@ const matches = computed(() => {
       <section>
         <h1>{{ strings[locale].guild }}</h1>
         <p>{{ history ? text.saved : text.scope }}</p>
-        <button v-if="visit" aria-controls="guild-history" :aria-expanded="history"
-          @click="history ? closeHistory() : load()">{{ history ? text.session : text.history }}</button>
-        <p v-if="!character.confirmed" class="empty">{{ character.ended ? labels.endedReason : labels.waiting }}</p>
+        <button v-if="remote ? connected : visit" aria-controls="guild-history" :aria-expanded="history"
+          @click="history ? closeHistory() : openHistory()">{{ history ? text.session : text.history }}</button>
+        <p v-if="!history && !character.confirmed" class="empty">{{ character.ended ? labels.endedReason : labels.waiting }}</p>
         <template v-else>
-          <p v-if="!character.accountKnown">{{ labels.temporary }}</p>
+          <p v-if="!history && !character.accountKnown">{{ labels.temporary }}</p>
           <p v-if="!history && !rows.length" class="empty">{{ text.empty }}</p>
+          <p v-else-if="remote && history && !selected" role="status">
+            {{ status === 'error' ? text.unavailable : status === 'loading' ? text.loading : text.noAccounts }}
+          </p>
           <div v-else id="guild-history">
+            <label v-if="remote && history && accounts.length" class="account">
+              {{ strings[locale].accountAlias }}
+              <select v-model="alias" @change="clearFilters(); load()">
+                <option v-for="row in accounts" :key="row.alias" :value="row.alias">
+                  {{ Region[row.region] }} · {{ strings[locale].accountAlias }} {{ row.alias }}
+                </option>
+              </select>
+            </label>
             <form class="filters" @submit.prevent="history && load()">
               <label>{{ text.date }}
                 <input v-if="history" v-model="day" type="date" />
@@ -166,7 +211,7 @@ const matches = computed(() => {
             </form>
             <button v-if="history && (day || query)" @click="clearFilters(); load()">{{ text.clear }}</button>
             <p v-if="!history" role="status">{{ matches.length }} / {{ rows.length }}</p>
-            <p v-else-if="status && status !== 'ready'" role="status">{{ text[status] }}</p>
+            <p v-else-if="status && status !== 'ready'" role="status">{{ remote && status === 'error' ? text.unavailable : text[status] }}</p>
             <ol v-if="matches.length">
               <li v-for="(line, i) in matches" :key="i">
                 <time v-if="line.date" :datetime="line.date.toISOString()">{{ clock.format(line.date) }}</time>
@@ -198,6 +243,7 @@ section { padding: 24px 5% }
 h1 { font-size: 24px; font-weight: 700; margin-bottom: 6px }
 p, time { color: #ccbeaa; font-size: 14px }
 .filters { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; gap: 12px; margin: 20px 0 12px }
+.account { margin-top: 12px }
 label { display: grid; gap: 6px; color: #ecc887; font-size: 14px }
 input, select, button {
   min-width: 0; background: #100f0d; color: #f5ead7; border: 1px solid #726047;

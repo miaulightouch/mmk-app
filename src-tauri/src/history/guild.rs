@@ -72,6 +72,21 @@ impl Identity {
 pub(crate) struct Request {
     pub(crate) source: SourceKey,
     pub(crate) visit: String,
+    #[serde(flatten)]
+    pub(super) filters: Filters,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SharedRequest {
+    pub(super) region: i32,
+    pub(super) alias: usize,
+    #[serde(flatten)]
+    pub(super) filters: Filters,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Filters {
     pub(super) start: Option<i64>,
     pub(super) end: Option<i64>,
     pub(super) search: String,
@@ -135,13 +150,79 @@ impl History {
 
     pub(crate) fn guild_page(&self, scope: &Scope, request: Request) -> Result<Page, HistoryError> {
         let (path, tag) = self.guild_path(scope);
+        if !path.try_exists()? {
+            return Ok(Page {
+                rows: vec![],
+                before: None,
+            });
+        }
+        Self::read_guild(path, scope.region as i32, &tag, request.filters)
+    }
+
+    pub(super) fn guild_accounts(&self) -> Result<Vec<(i32, String)>, HistoryError> {
+        let dir = self.directory.join("guild");
+        if !dir.try_exists()? {
+            return Ok(vec![]);
+        }
+        if !dir.symlink_metadata()?.is_dir() {
+            return Err(HistoryError::Invalid);
+        }
+        let mut accounts = Vec::new();
+        for file in std::fs::read_dir(dir)? {
+            let file = file?;
+            let name = file.file_name();
+            let Some(tag) = name.to_str().and_then(|s| s.strip_suffix(".sqlite")) else {
+                continue;
+            };
+            if tag.len() != 64
+                || !tag.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                || !file.file_type()?.is_file()
+            {
+                continue;
+            }
+            // A damaged or misplaced archive must not hide unrelated accounts.
+            let Ok(db) = Connection::open_with_flags(file.path(), OpenFlags::SQLITE_OPEN_READ_ONLY)
+            else {
+                continue;
+            };
+            if let Ok(region) = db.query_row(
+                "SELECT region FROM messages WHERE account=? LIMIT 1",
+                [tag],
+                |row| row.get::<_, i32>(0),
+            ) && matches!(
+                v1::Region::try_from(region),
+                Ok(v1::Region::Tw | v1::Region::Jp)
+            ) {
+                accounts.push((region, tag.to_owned()));
+            }
+        }
+        Ok(accounts)
+    }
+
+    pub(super) fn shared_guild_page(
+        &self,
+        region: i32,
+        tag: &str,
+        filters: Filters,
+    ) -> Result<Page, HistoryError> {
+        let dir = self.directory.join("guild");
+        let path = dir.join(format!("{tag}.sqlite"));
+        if !dir.symlink_metadata()?.is_dir() || !path.symlink_metadata()?.is_file() {
+            return Err(HistoryError::Invalid);
+        }
+        Self::read_guild(path, region, tag, filters)
+    }
+
+    fn read_guild(
+        path: PathBuf,
+        region: i32,
+        tag: &str,
+        request: Filters,
+    ) -> Result<Page, HistoryError> {
         let mut page = Page {
             rows: vec![],
             before: None,
         };
-        if !path.try_exists()? {
-            return Ok(page);
-        }
         let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         let before = request
             .before
@@ -154,7 +235,7 @@ impl History {
             WHERE region=? AND account=? AND id<? AND ms>=? AND ms<? ORDER BY id DESC",
         )?;
         let mut records = stmt.query(params![
-            scope.region as i32,
+            region,
             tag,
             before,
             request.start.unwrap_or(i64::MIN),

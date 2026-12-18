@@ -122,14 +122,106 @@ fn guild_worker_writes_without_combat_and_drains_on_shutdown() -> Result<(), His
     Ok(())
 }
 
+#[test]
+fn shared_guild_requests_do_not_accept_paths_or_desktop_credentials() {
+    use serde_json::{from_value, json};
+
+    let desktop = json!({
+        "source": {"process":"1", "source":"1"}, "visit":"1", "search":""
+    });
+    assert!(from_value::<guild::Request>(desktop.clone()).is_ok());
+    assert!(from_value::<guild::SharedRequest>(desktop).is_err());
+    let remote = json!({"region":1, "alias":1, "search":""});
+    assert!(from_value::<guild::Request>(remote.clone()).is_err());
+    for extra in ["path", "account", "tag", "source", "visit"] {
+        let mut query = remote.clone();
+        query[extra] = json!("unexpected");
+        assert!(from_value::<guild::SharedRequest>(query).is_err());
+    }
+}
+
+#[test]
+fn shared_guild_reads_only_valid_archives_without_combat() -> Result<(), HistoryError> {
+    use serde_json::{from_value, json, to_value};
+
+    let dir = tempdir()?;
+    let db = History::open(dir.path());
+    let share = Share::default();
+    assert!(share.guild_accounts(&db)?.is_empty());
+    assert!(!dir.path().join("guild").exists());
+
+    let mut messages = Vec::new();
+    for (region, name, count) in [(Tw, "first", 101), (Tw, "second", 2), (Jp, "first", 3)] {
+        for i in 0..count + 2 {
+            messages.push(guild::Message {
+                scope: Scope {
+                    region,
+                    account_id: name.into(),
+                },
+                line: guild::Line {
+                    ms: START + i,
+                    text: if i == 0 { "not a match" } else { "Tea[1]" }.into(),
+                },
+            });
+        }
+    }
+    db.append_guild(&messages)?;
+    let guild = dir.path().join("guild");
+    let original = guild.join(format!("{}.sqlite", messages[0].scope.account_tag()));
+    std::fs::copy(&original, guild.join("other.sqlite"))?;
+    std::fs::copy(&original, guild.join(format!("{}.sqlite", "0".repeat(64))))?;
+    std::fs::write(guild.join(format!("{}.sqlite", "1".repeat(64))), b"broken")?;
+    let accounts = share.guild_accounts(&db)?;
+    assert_eq!(accounts.len(), 3);
+    let mut counts = Vec::new();
+    for account in &accounts {
+        let owner = to_value(account).unwrap();
+        assert_eq!(owner.as_object().unwrap().len(), 2);
+        let region = owner["region"].as_i64().unwrap();
+        let alias = owner["alias"].as_u64().unwrap();
+        let request = |region: i64, before: Option<String>| {
+            from_value(json!({
+                "region":region, "alias":alias, "before":before, "search":" tea[1] ",
+                "start":START, "end":START + if region == 2 {4} else {102}
+            }))
+            .unwrap()
+        };
+        assert!(
+            Share::default()
+                .guild_page(&db, request(region, None))
+                .is_err()
+        );
+        assert!(share.guild_page(&db, request(3 - region, None)).is_err());
+
+        let result = share.guild_page(&db, request(region, None))?;
+        let page = to_value(&result).unwrap();
+        assert_eq!(page.as_object().unwrap().len(), 2);
+        assert!(page["rows"][0] == json!({"ms":result.rows[0].ms, "text":"Tea[1]"}));
+        counts.push((region, result.rows.len()));
+        if result.rows.len() == 100 {
+            let older = share.guild_page(&db, request(region, result.before))?;
+            assert_eq!(older.rows.len(), 1);
+            assert_eq!(older.rows[0].ms, START + 1);
+            assert!(older.before.is_none());
+        } else {
+            assert!(result.before.is_none());
+        }
+    }
+    counts.sort();
+    assert_eq!(counts, [(1, 3), (1, 100), (2, 3)]);
+    Ok(())
+}
+
 fn request() -> guild::Request {
     guild::Request {
         source: KEY,
         visit: "1".into(),
-        start: None,
-        end: None,
-        search: String::new(),
-        before: None,
+        filters: guild::Filters {
+            start: None,
+            end: None,
+            search: String::new(),
+            before: None,
+        },
     }
 }
 
@@ -202,9 +294,12 @@ fn guild_reopen_filters_only_verified_messages_in_arrival_order() -> Result<(), 
             assert!(page.rows[1].text == "Tea2");
             let filtered = r
                 .guild_history(guild::Request {
-                    search: " tea[1] ".into(),
-                    start: Some(START),
-                    end: Some(START + 1),
+                    filters: guild::Filters {
+                        search: " tea[1] ".into(),
+                        start: Some(START),
+                        end: Some(START + 1),
+                        before: None,
+                    },
                     ..request()
                 })
                 .unwrap();
@@ -315,7 +410,10 @@ fn guild_pages_do_not_skip_duplicates_or_cross_accounts() -> Result<(), HistoryE
         assert_eq!(first.rows.len(), 100);
         let last = r
             .guild_history(guild::Request {
-                before: first.before,
+                filters: guild::Filters {
+                    before: first.before,
+                    ..request().filters
+                },
                 ..request()
             })
             .unwrap();
