@@ -405,3 +405,25 @@ it('requires a new identity and full evidence after losing an inferred player', 
   expect(core.character.inventory?.progress?.purchasesComplete).toBe(true)
   expect(core.restock.visit?.visit).toBe('11')
 })
+
+it.each([-1n, 0n, 1n])('does not bind a legacy player to its first Zone by replaying a full at %s ns', async offset => {
+  const { core, send, select } = await listen()
+  const legacy = { personalZone: undefined }
+  const ns = now * 1000000n + 10n
+  send([local(2n, b, legacy), full(2n, b, now, { ...legacy, tsNs: ns })], 9n)
+  await select()
+  send([zone(2n)])
+  const repeated = full(2n, b, now, { ...legacy, tsNs: ns + offset })
+  if (offset && repeated.body.case === 'inventory') repeated.body.value.gold = 8n
+  send([repeated], 10n)
+  expect(core.character.inventory?.gold).toBe(2n)
+  expect(core.character.inventory?.progress?.purchasesComplete).toBe(false)
+  expect(JSON.parse(ipc.serialize(core.sharedCharacter())).character.snapshot.progress.purchasesComplete).toBe(false)
+  expect(core.character.guildVisit).toBeUndefined()
+  expect(core.restock.visit).toBeUndefined()
+  expect(core.trackedProducts.get('3')).toBe(7n)
+  send([local(2n, b, legacy), full(2n, b, now + 1n, legacy)], 11n)
+  expect(core.character.inventory?.progress?.purchasesComplete).toBe(true)
+  expect(core.restock.visit?.visit).toBe('11')
+  expect(core.restock.enabled).toBe(false)
+})

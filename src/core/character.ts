@@ -370,8 +370,10 @@ export class CharacterOverview {
       } else {
         // Reject foreign shop observations before they advance any clock.
         const row = body.value
-        if (visit && (visit !== this.ownerVisit || (this.personalVisit && visit !== this.personalVisit) ||
-          this.instanceId !== row.instanceId ||
+        // A legacy owner may still be visible when the first Zone arrives.
+        // Its earlier stamp cannot pair inventory until the player is confirmed again.
+        if (visit && this.personalVisit && (!this.stampedPlayer || visit !== this.personalVisit)) return
+        if (visit && (visit !== this.ownerVisit || this.instanceId !== row.instanceId ||
           this.characterId !== row.characterId || this.account !== accountId)) return
         if (!visit && this.stampedPlayer && fullInventory(row)) return
       }

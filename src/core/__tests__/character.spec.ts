@@ -1010,6 +1010,35 @@ describe('independent shop and inventory observations', () => {
     })
   })
 
+  it.each(['source only', 'opaque', 'decimal'])('requires a new owner stamp after the first Zone (%s)', mode => {
+    const { overview, send } = observe()
+    const who = { instanceId: 1n, characterId: mode === 'source only' ? '11' : mode === 'opaque' ? 'self' : '1.1' }
+    const source = { region: Region.TW, sourceGeneration: 1n, sourceZone: 5n,
+      personalZone: mode === 'source only' ? undefined : 5n }
+    const owner = create(FactSchema, { ...source, body: { case: 'entity', value: { ...local, ...who } } })
+    const inventory = (ms: bigint, patch: object) => overview.apply(create(FactSchema, {
+      ...source, tsNs: ms * 1000000n, body: { case: 'inventory', value: { ...who, sourceMs: ms, ...patch } },
+    }))
+    overview.apply(owner)
+    inventory(time, full)
+    expect(overview.inventory?.details?.weight).toBe(1)
+    send({ case: 'zone', value: { zoneGeneration: 5n } })
+    inventory(time + 1n, { shopUpdate: true, progress: { shops: [{ ...row, count: 9n }] } })
+    inventory(time + 2n, { shopUpdate: true, progress: { manualTabsComplete: true, manualTabs: [3] } })
+    inventory(time + 3n, item)
+    expect(overview.inventory?.progress?.shops).toEqual([expect.objectContaining(row)])
+    expect(overview.inventory?.details?.weight).toBe(1)
+    expect(overview.missionSourceMs).toBe(time)
+    inventory(time + 4n, { ...full, details: { weight: 7 } })
+    expect(overview.inventory?.details?.weight).toBe(1)
+    expect(overview.inventory?.progress?.purchasesComplete).toBe(false)
+    expect(overview.missionSourceMs).toBe(time)
+    overview.apply(owner)
+    inventory(time + 4n, { ...full, details: { weight: 7 } })
+    expect(overview.inventory?.details?.weight).toBe(7)
+    expect(overview.inventory?.progress?.purchasesComplete).toBe(true)
+  })
+
   it.each(['sourceZone', 'personalZone'] as const)('requires both identity and full evidence for a new %s', stamp => {
     const { overview, send } = observe()
     const zone = (z: bigint) => send({ case: 'zone', value: { zoneGeneration: z, zoneId: 1n } })
