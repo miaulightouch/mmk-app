@@ -61,6 +61,41 @@ impl Identity {
             ..Default::default()
         }
     }
+
+    // Only explicit departures can publish a final prefix. Ambiguous
+    // evidence can revoke trust without requesting another save.
+    pub(crate) fn ends_confirmed_visit(&self, fact: &v1::Fact) -> bool {
+        let (Some(visit), Some(scope), Some((instance, character))) =
+            (self.visit, &self.confirmed, &self.player)
+        else {
+            return false;
+        };
+        if !self.eligible || self.blocked || fact.region != scope.region as i32 {
+            return false;
+        }
+        match &fact.body {
+            Some(Body::Zone(z)) => {
+                fact.source_zone == Some(z.zone_generation)
+                    && z.zone_generation > visit
+                    && z.zone_id.unwrap_or(0) != 0
+                    && fact.account_id.is_none()
+            }
+            Some(Body::Entity(e)) => {
+                e.action() == v1::EntityAction::Remove
+                    && e.is_local == Some(true)
+                    && e.kind() == v1::EntityKind::Player
+                    && e.instance_id == *instance
+                    && e.character_id.as_ref() == Some(character)
+                    && fact.source_zone.is_none_or(|z| z == visit)
+                    && fact
+                        .account_id
+                        .as_ref()
+                        .is_none_or(|id| id == &scope.account_id)
+            }
+            _ => false,
+        }
+    }
+
     pub(crate) fn observe(&mut self, fact: &v1::Fact) {
         if !self.eligible {
             return;
@@ -556,6 +591,7 @@ impl History {
 }
 #[cfg(test)]
 mod tests {
+    mod batch;
     use super::*;
     use crate::meter::{
         Meter,

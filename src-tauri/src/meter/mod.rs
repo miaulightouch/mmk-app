@@ -633,6 +633,18 @@ impl Meter {
                     } else {
                         fact
                     };
+                    // Give the worker the last trusted prefix before the boundary
+                    // can revoke its identity or advance either clock. Positions
+                    // alone use the worker's idle deadline, just like a batch end.
+                    if let Some(notifier) = &self.history
+                        && s.has_hit
+                        && s.identity.ends_confirmed_visit(fact)
+                    {
+                        if changed {
+                            s.version += 1;
+                        }
+                        notifier.schedule(s);
+                    }
                     s.identity.observe(fact);
                     s.has_hit |= matches!(fact.body, Some(v1::fact::Body::Hit(_)));
                     if let Some(v1::fact::Body::CharacterPosition(position)) = &fact.body {
