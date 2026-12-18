@@ -1334,7 +1334,8 @@ fn paired_replay() {
     assert_eq!(samples.len(), 242);
     assert!(matches!(page.battles[1].end, Some(query::EncounterEnd::Boss { .. })));
     let mut damage = 0;
-    for battle in &page.battles {
+    let mut known_hits = 0;
+    for (i, battle) in page.battles.iter().enumerate() {
         let mut selected = request.clone();
         selected.version = Some(page.source.version);
         selected.encounter = Some(query::EncounterSelector {
@@ -1343,10 +1344,17 @@ fn paired_replay() {
             first_ts_ns: battle.first_ts_ns,
             first_ingest_order: battle.first_ingest_order,
         });
-        let total = reader.query(selected).unwrap().stats.unwrap().total;
+        let stats = reader.query(selected).unwrap().stats.unwrap();
+        if i < 3 {
+            let known = stats.skills.iter().filter(|s| s.enhancement_level == Some(0));
+            assert_eq!(known.clone().count(), 3);
+            known_hits += known.map(|s| s.metrics.hits).sum::<u32>();
+        }
+        let total = stats.total;
         assert_eq!(total.hits, battle.hits);
         damage += total.damage.unwrap();
     }
+    assert_eq!(known_hits, 55);
     assert!(page.stats.as_ref().unwrap().total.damage == Some(damage));
     let (mut ratios, mut active, mut changed) = (0, 0, 0);
     let mut observed = [0; 6];

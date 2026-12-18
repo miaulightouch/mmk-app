@@ -26,9 +26,9 @@ pub(super) struct Archive {
 }
 
 // Replay the same evidence rules as a query. Before the first archived
-// event only active entities, the latest valid roster and its outstanding
-// deltas matter. Keep late arrivals intact when a playback prefix can still
-// distinguish their predecessors.
+// event only active entities, local skill levels, the latest valid roster
+// and its outstanding deltas matter. Keep late arrivals intact when a
+// playback prefix can still distinguish their predecessors.
 #[derive(Default)]
 struct LeadIn {
     consumed: usize,
@@ -36,6 +36,8 @@ struct LeadIn {
     evidence: crate::meter::stats::Context,
     zone: Option<(u64, i64)>,
     entities: BTreeMap<u64, (u64, i64)>,
+    enhancement_owner: Option<(u64, i64)>,
+    enhancements: BTreeMap<u64, (u64, i64)>,
     roster: Option<(u64, i64)>,
     initial_members: BTreeSet<String>,
     deltas: BTreeMap<String, (u64, i64)>,
@@ -77,6 +79,18 @@ impl LeadIn {
                     self.entities.remove(&e.instance_id);
                 }
             }
+            Some(Body::SkillEnhancement(e))
+                if self
+                    .evidence
+                    .enhancement(e.character_instance_id, e.skill_id)
+                    == Some(e.level) =>
+            {
+                // A later refresh may move the only retained local upsert
+                // past the level facts. Keep the original evidence as well.
+                self.enhancement_owner
+                    .get_or_insert(self.entities[&e.character_instance_id]);
+                self.enhancements.insert(e.skill_id, row);
+            }
             Some(Body::PartyRoster(r)) => match r.change {
                 Some(Change::Snapshot(snapshot)) => {
                     self.roster = Some(row);
@@ -89,6 +103,10 @@ impl LeadIn {
             },
             _ => {}
         }
+        if !self.evidence.has_enhancements() {
+            self.enhancement_owner = None;
+            self.enhancements.clear();
+        }
         if !self.evidence.has_roster() {
             self.roster = None;
             self.initial_members.clear();
@@ -99,6 +117,8 @@ impl LeadIn {
     fn append(&self, facts: &mut Vec<(u64, i64)>) {
         facts.extend(self.zone);
         facts.extend(self.entities.values().copied());
+        facts.extend(self.enhancement_owner);
+        facts.extend(self.enhancements.values().copied());
         facts.extend(self.roster);
         facts.extend(self.deltas.values().copied());
     }
@@ -228,7 +248,7 @@ impl Lifecycles {
 }
 
 /// Partition once per snapshot, not once per encounter. Keep only locators.
-/// A zone, entity or private roster update can supply earlier context for
+/// A zone, entity, skill level or roster update can supply earlier context for
 /// several encounters, so share the context index until publication.
 pub(super) fn archives(
     s: &Session,
@@ -269,7 +289,7 @@ pub(super) fn archives(
                             evidence.zones.push(row);
                             context.push(row);
                         }
-                        Some(Body::PartyRoster(_)) => context.push(row),
+                        Some(Body::PartyRoster(_) | Body::SkillEnhancement(_)) => context.push(row),
                         _ => {}
                     }
                     spans

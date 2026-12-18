@@ -4467,6 +4467,126 @@ mod tests {
         }
     }
 
+    fn enhancement(actor: u64, skill: u64, level: u32) -> Body {
+        Body::SkillEnhancement(v1::SkillEnhancement {
+            character_instance_id: actor,
+            skill_id: skill,
+            level,
+        })
+    }
+
+    #[test]
+    fn enhancement_uses_the_original_hit_time_and_every_selected_hit() {
+        let (reader, mut q) = setup();
+        append(
+            &reader,
+            vec![
+                (T - 2, player(1)),
+                (T, hit(1, 1, 1, Some(40))),
+                (T, enhancement(1, 10, 4)),
+                (T + 1, hit(2, 1, 1, Some(30))),
+                (T + 2, hit(1, 2, 1, Some(50))),
+            ],
+        );
+        let level = |q: &Query| {
+            let stats = reader.query(q.clone()).unwrap().stats.unwrap();
+            serde_json::to_value(&stats.skills[0])
+                .unwrap()
+                .get("enhancementLevel")
+                .cloned()
+        };
+        // The same-timestamp update arrived after the first hit, before its revision.
+        assert_eq!(level(&q), None);
+        append(&reader, vec![(T - 1, enhancement(1, 10, 0))]);
+        assert_eq!(level(&q), None); // mixed
+        q.range = Some(TimeRange {
+            start_ns: T,
+            end_ns: i128::from(T) + 1,
+        });
+        assert_eq!(level(&q), Some(json!(0)));
+        q.range = Some(TimeRange {
+            start_ns: T + 1,
+            end_ns: i128::from(T) + 3,
+        });
+        assert_eq!(level(&q), Some(json!(4)));
+        append(&reader, vec![(T + 2, hit(3, 1, 1, Some(10)))]);
+        assert_eq!(level(&q), Some(json!(4)));
+    }
+
+    #[test]
+    fn enhancement_requires_the_same_unique_local_attacker_and_skill() {
+        let mut pet_hit = hit(1, 1, 2, Some(10));
+        let Body::Hit(h) = &mut pet_hit else {
+            unreachable!()
+        };
+        h.source_id = Some(10);
+        let mut second = player(2);
+        let Body::Entity(e) = &mut second else {
+            unreachable!()
+        };
+        e.is_local = Some(true);
+        let remove = |instance_id| {
+            Body::Entity(v1::Entity {
+                action: EntityAction::Remove as i32,
+                instance_id,
+                ..Default::default()
+            })
+        };
+        for changes in [
+            vec![Body::Zone(Default::default()), player(1)],
+            vec![remove(1), player(1)],
+            vec![second, remove(2)],
+        ] {
+            let (reader, q) = setup();
+            append(&reader, vec![(T, player(1)), (T, enhancement(1, 10, 5))]);
+            append(&reader, changes.into_iter().map(|body| (T, body)).collect());
+            append(&reader, vec![(T, hit(1, 1, 1, Some(10)))]);
+            assert_eq!(
+                reader.query(q).unwrap().stats.unwrap().skills[0].enhancement_level,
+                None
+            );
+        }
+        let (reader, q) = setup();
+        append(
+            &reader,
+            vec![
+                (T, player(1)),
+                (T, player(2)),
+                (T, enhancement(1, 11, 5)),
+                (T, enhancement(2, 20, 6)),
+                (T, hit(1, 1, 1, Some(10))),
+                (T, hit(2, 1, 2, Some(20))),
+            ],
+        );
+        let stats = reader.query(q).unwrap().stats.unwrap();
+        assert_eq!(stats.skills.len(), 2);
+        assert!(stats.skills.iter().all(|s| s.enhancement_level.is_none()));
+
+        let (reader, q) = setup();
+        append(
+            &reader,
+            vec![
+                (T, player(1)),
+                (T, enhancement(1, 10, 5)),
+                (
+                    T,
+                    Body::Entity(v1::Entity {
+                        instance_id: 2,
+                        action: EntityAction::Upsert as i32,
+                        kind: EntityKind::Companion as i32,
+                        owner_instance_id: Some(1),
+                        ..Default::default()
+                    }),
+                ),
+                (T, pet_hit),
+                (T, hit(2, 1, 1, Some(10))),
+            ],
+        );
+        let stats = reader.query(q).unwrap().stats.unwrap();
+        assert_eq!(stats.skills[0].metrics.hits, 2);
+        assert_eq!(stats.skills[0].enhancement_level, None);
+    }
+
     #[test]
     fn hit_replaces_full_contribution() {
         let (reader, mut q) = setup();

@@ -15,13 +15,13 @@ async function open() {
   store.locale = 'zh-TW'
   const { snapshot } = syntheticFight()
   const [a, b] = snapshot.stats!.skills
-  Object.assign(a!, { playerName: '青', strong: .25, followUp: .1, damage: '9007199254740993', estimatedDamage: '200' })
+  Object.assign(a!, { playerName: '青', enhancementLevel: 0, strong: .25, followUp: .1, damage: '9007199254740993', estimatedDamage: '200' })
   b!.playerName = '橙'
   vi.spyOn(combatClient, 'current').mockResolvedValue(snapshot)
   vi.spyOn(combatClient, 'query').mockImplementation(async q => ({
     ...snapshot, encounter: q.encounter, range: q.range ?? null,
     stats: { ...snapshot.stats!, skills: snapshot.stats!.skills.map(row => q.range
-      ? { ...row, damage: '30', strong: 0, estimatedDamage: null } : { ...row }) },
+      ? { ...row, enhancementLevel: undefined, damage: '30', strong: 0, estimatedDamage: null } : { ...row }) },
   }))
   const view = mount(HomeView, { global: { stubs: { RouterLink: RouterLinkStub } } })
   await flushPromises()
@@ -60,6 +60,23 @@ it('lists unknown owners separately, expands each companion and uses only its pa
 const firstButton = '.skills [data-player="1"] button'
 const secondButton = '.skills [data-player="2"] button'
 const detail = '.skills .skill-detail'
+
+it('labels confirmed skill enhancement including zero and clears it on a new range', async () => {
+  const { view, store } = await open()
+  expect(view.get(secondButton).text()).not.toContain('+0')
+  await view.get('.ranking [data-player="1"] .name').trigger('click')
+  await view.get(firstButton).trigger('click')
+  for (const [locale, label] of [['zh-TW', '技能強化'], ['ja', 'スキル強化'], ['en', 'Skill upgrade']] as const) {
+    store.locale = locale
+    await flushPromises()
+    expect(view.get(firstButton).text()).toContain('+0')
+    expect(view.get(firstButton).attributes('aria-label')).toContain(label + ' +0')
+    expect(view.get(detail).text()).toContain(label + ' +0')
+  }
+  await store.select({ startNs: at(0), endNs: at(1) })
+  expect(view.get(firstButton).text()).not.toContain('+0')
+  expect(view.get(detail).text()).not.toContain('Skill upgrade')
+})
 
 it('discloses one owner and exact damage with independently known rates', async () => {
   const { view } = await open()

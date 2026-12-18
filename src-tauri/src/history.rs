@@ -1566,6 +1566,60 @@ mod tests {
     }
 
     #[test]
+    fn reopened_encounters_retain_precombat_skill_enhancement() -> Result<(), HistoryError> {
+        for late in [false, true] {
+            let dir = tempdir()?;
+            let mut m = Meter::default();
+            start(&mut m, 1, Tw, false);
+            let level = |level| {
+                fact(
+                    -1,
+                    Body::SkillEnhancement(v1::SkillEnhancement {
+                        character_instance_id: 7,
+                        skill_id: 12,
+                        level,
+                    }),
+                )
+            };
+            let strike = |time, id| {
+                let mut f = hit(time, id, 1, 100);
+                if let Some(Body::Hit(h)) = &mut f.body {
+                    h.source_kind = v1::HitSourceKind::Skill as i32;
+                    h.source_id = Some(12);
+                }
+                f
+            };
+            let mut facts = vec![actor(), level(1), level(0), actor(), strike(0, 1)];
+            if late {
+                facts.swap(2, 4);
+            }
+            facts.extend([strike(20, 2), movement(35)]);
+            append(&mut m, facts);
+            let scope = current(&m).scope().unwrap();
+            History::open(dir.path()).save(current(&m))?;
+            let db = History::open(dir.path());
+            let entries = db.list(&scope)?;
+            assert_eq!(entries.len(), 2);
+            let reader = CombatReader::with_history(Arc::new(Mutex::new(m)), db.clone());
+            for entry in entries {
+                let page = reader.query(query(ReadTarget::Saved(entry.id))).unwrap();
+                assert_eq!(page.stats.unwrap().skills[0].enhancement_level, Some(0));
+                if !late {
+                    let saved = db.read(&scope, entry.id, Default::default())?.unwrap();
+                    assert_eq!(
+                        saved
+                            .facts()
+                            .filter(|f| matches!(f.body, Some(Body::SkillEnhancement(_))))
+                            .count(),
+                        1
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn reopened_encounter_preserves_precombat_companions() -> Result<(), HistoryError> {
         for kind in [v1::EntityKind::Pet, v1::EntityKind::Companion] {
             let dir = tempdir()?;

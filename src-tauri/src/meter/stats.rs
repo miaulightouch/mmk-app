@@ -67,6 +67,8 @@ pub struct CompanionStats {
 pub struct SkillStats {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skill_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enhancement_level: Option<u32>,
     #[serde(with = "decimal")]
     pub instance_id: u64,
     #[serde(with = "decimal")]
@@ -232,6 +234,12 @@ struct CastCounts {
 }
 
 #[derive(Default)]
+struct SkillCounts {
+    counts: Counts,
+    enhancement_level: Option<u32>,
+}
+
+#[derive(Default)]
 pub(super) struct Accumulator {
     names: BTreeMap<u64, String>,
     total: Counts,
@@ -239,7 +247,7 @@ pub(super) struct Accumulator {
     companions: BTreeMap<(u64, Option<u64>), (Counts, Option<Counts>)>,
     players: BTreeMap<u64, Counts>,
     party: Option<BTreeMap<u64, Counts>>,
-    skills: BTreeMap<(u64, u64), Counts>,
+    skills: BTreeMap<(u64, u64), SkillCounts>,
     casts: BTreeMap<(u64, u64), CastCounts>,
 }
 
@@ -259,7 +267,14 @@ impl Accumulator {
         self.casts.iter().map(|(&key, c)| (key, c.all))
     }
 
-    fn hit(&mut self, hit: &Hit, actor: Option<u64>, member: Option<bool>, flags: Flags) {
+    fn hit(
+        &mut self,
+        hit: &Hit,
+        actor: Option<u64>,
+        member: Option<bool>,
+        flags: Flags,
+        context: &Context,
+    ) {
         let Some(damage) = super::hits::counted_damage(hit) else {
             return;
         };
@@ -284,10 +299,18 @@ impl Accumulator {
             if let Some(name) = &hit.candidate_name {
                 self.names.entry(skill).or_insert_with(|| name.clone());
             }
-            self.skills
-                .entry((id, skill))
-                .or_default()
-                .record(damage, hit, flags);
+            let row = self.skills.entry((id, skill)).or_default();
+            // Companion damage can share an owner's skill row. Only the
+            // original attacker can supply a level, even after reattribution.
+            let level = hit
+                .attacker_instance_id
+                .and_then(|attacker| context.enhancement(attacker, skill));
+            if row.counts.hits == 0 {
+                row.enhancement_level = level;
+            } else if row.enhancement_level != level {
+                row.enhancement_level = None;
+            }
+            row.counts.record(damage, hit, flags);
         }
     }
 
@@ -320,7 +343,7 @@ impl Accumulator {
                         team.get_or_insert_default().record(damage, hit, hit.into());
                     }
                 }
-                self.hit(hit, actor, party_member, hit.into());
+                self.hit(hit, actor, party_member, hit.into(), context);
             }
             Some(Body::SkillCast(c)) => {
                 self.total.casts += 1;
@@ -362,13 +385,15 @@ impl Accumulator {
         let mut skills = self
             .skills
             .into_iter()
-            .map(|((instance_id, skill_id), mut c)| {
+            .map(|((instance_id, skill_id), row)| {
+                let mut c = row.counts;
                 c.casts = self
                     .casts
                     .get(&(instance_id, skill_id))
                     .map_or(0, |c| c.player);
                 SkillStats {
                     skill_name: self.names.get(&skill_id).cloned(),
+                    enhancement_level: row.enhancement_level,
                     instance_id,
                     skill_id,
                     metrics: c.metrics(total, duration),
@@ -482,6 +507,8 @@ pub(crate) struct Context {
     players: BTreeMap<u64, Option<String>>,
     appearances: BTreeMap<String, usize>,
     pub(super) local: HashSet<u64>,
+    // Valid only while the same unique local instance remains active.
+    enhancements: BTreeMap<u64, u32>,
     zone: Option<u64>,
     roster: Option<Roster>,
 }
@@ -572,6 +599,17 @@ impl Context {
         });
     }
 
+    pub(crate) fn enhancement(&self, actor: u64, skill: u64) -> Option<u32> {
+        if self.local.len() != 1 || !self.local.contains(&actor) {
+            return None;
+        }
+        self.enhancements.get(&skill).copied()
+    }
+
+    pub(crate) fn has_enhancements(&self) -> bool {
+        !self.enhancements.is_empty()
+    }
+
     pub(crate) fn has_roster(&self) -> bool {
         self.roster.is_some()
     }
@@ -591,6 +629,7 @@ impl Context {
             // conflicting region. Player activity remains independently usable.
             self.roster = None;
             self.zone = None;
+            self.enhancements.clear();
         }
         match body {
             Some(Body::Zone(z)) => {
@@ -598,6 +637,14 @@ impl Context {
                 self.zone = (scoped && z.zone_generation != 0).then_some(z.zone_generation);
             }
             Some(Body::PartyRoster(r)) if scoped => self.roster_change(r),
+            Some(Body::SkillEnhancement(e))
+                if scoped
+                    && e.skill_id != 0
+                    && self.local.len() == 1
+                    && self.local.contains(&e.character_instance_id) =>
+            {
+                self.enhancements.insert(e.skill_id, e.level);
+            }
             Some(Body::Entity(e)) if e.instance_id != 0 => {
                 let id = e.instance_id;
                 self.owners.remove(&id);
@@ -625,9 +672,12 @@ impl Context {
                         *self.appearances.entry(k.clone()).or_default() += 1;
                     }
                     self.players.insert(id, key);
-                    if e.is_local == Some(true) {
+                    if scoped && e.is_local == Some(true) {
                         self.local.insert(id);
                     }
+                }
+                if was_local != self.local.contains(&id) {
+                    self.enhancements.clear();
                 }
                 if (was_local || self.local.contains(&id))
                     && self
@@ -654,7 +704,10 @@ pub fn summarize(rows: &[Row], party: Option<&[u64]>, duration_ns: Option<u64>) 
             .map(|(i, row)| (i as u64, row.body.clone())),
     );
     for (i, row) in rows.iter().enumerate() {
-        context.update_confirmed(&row.body, false, late.get(&(i as u64)));
+        // Rows share one source. Only the caller supplies party membership.
+        if !matches!(row.body, Some(Body::PartyRoster(_))) {
+            context.update_confirmed(&row.body, true, late.get(&(i as u64)));
+        }
         stats.observe(&row.body, &context, party);
     }
     stats.finish(duration_ns)
@@ -699,6 +752,33 @@ mod tests {
             source_id: Some(9),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn enhancement_survives_a_refresh_of_the_same_local_instance() {
+        let local = || {
+            row(Body::Entity(v1::Entity {
+                instance_id: 1,
+                action: EntityAction::Upsert as i32,
+                kind: EntityKind::Player as i32,
+                is_local: Some(true),
+                ..Default::default()
+            }))
+        };
+        let rows = [
+            local(),
+            row(Body::SkillEnhancement(v1::SkillEnhancement {
+                character_instance_id: 1,
+                skill_id: 9,
+                level: 3,
+            })),
+            local(),
+            row(Body::Hit(hit(1, 10))),
+        ];
+        assert_eq!(
+            summarize(&rows, None, None).skills[0].enhancement_level,
+            Some(3)
+        );
     }
 
     #[test]
@@ -828,6 +908,7 @@ mod tests {
                     follow_up,
                     strong,
                 },
+                &Context::default(),
             );
         }
         let s = stats.finish(Some(2_000_000_000));

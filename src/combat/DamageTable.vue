@@ -47,10 +47,14 @@ const formatted = computed(() => props.rows.map(r => {
   const name = !r.playerName ? actor.name : duplicates.value.has(r.playerName)
     ? actor.name + ' ' + r.playerName : r.playerName
   const skill = 'skillId' in r ? r : null
+  const enhancement = skill?.enhancementLevel == null ? null : '+' + skill.enhancementLevel
+  const label = enhancement ? t.value.skillEnhancement + ' ' + enhancement : null
+  const rowName = skill ? skill.skillName ?? t.value.skill + ' #' + skill.skillId : name
   return {
     key: [props.encounterKey, r.instanceId, skill?.skillId].join('/'),
     pets: companions.value.get(r.instanceId),
-    ...r, actor, skill, name: skill ? skill.skillName ?? t.value.skill + ' #' + skill.skillId : name,
+    ...r, actor, skill, name: rowName, enhancement, label,
+    title: [name, rowName, label].filter(Boolean).join(' · '),
     owner: name, share: percent(ratio(r.damage,props.total)),
     width: percent(ratio(r.damage,props.rows[0]?.damage ?? null) ?? 0),
   }
@@ -99,13 +103,14 @@ function exact(value: string | null) {
              class="tr" :class="{ linked: highlight === r.instanceId || (!skill && filter === r.instanceId) }"
              @mouseenter="$emit('hover', r.instanceId)" @mouseleave="$emit('hover', null)">
           <div class="identity">
-            <button v-if="r.skill" class="toggle" :title="r.owner + ' · ' + r.name" :aria-label="r.owner + ' · ' + r.name"
+            <button v-if="r.skill" class="toggle" :title="r.title" :aria-label="r.title"
                     :aria-expanded="store.expandedSkill === r.key"
                     @click="store.expandedSkill = store.expandedSkill === r.key ? null : r.key">
               <span aria-hidden="true" class="text-yellow-400">{{ store.expandedSkill === r.key ? '▾' : '▸' }}</span>
               <span>{{ r.skill.slot ?? '—' }}</span>
               <span class="icon"><img v-if="r.skill.skillIcon" :src="r.skill.skillIcon" alt=""><span v-else>?</span></span>
               <span class="name">{{ r.name }}</span>
+              <span v-if="r.enhancement" class="enhancement text-yellow-400">{{ r.enhancement }}</span>
             </button>
             <button v-else class="icon job" :aria-label="t.job + ' · ' + (r.jobName ?? t.unknown)"
                     @focus="tooltip = r.instanceId" @blur="tooltip = null"
@@ -140,6 +145,7 @@ function exact(value: string | null) {
         <div v-if="r.skill && store.expandedSkill === r.key" role="row">
           <div class="skill-detail" role="cell" aria-colspan="5">
             <span :style="{ color: r.actor.color }">{{ r.owner }}</span>
+            <span v-if="r.label">{{ r.label }}</span>
             <span>{{ t.amount }} {{ exact(r.damage) }}</span>
             <span v-if="r.estimatedDamage != null">{{ t.includedEstimate }} {{ exact(r.estimatedDamage) }}</span>
             <span>{{ t.hit }} {{ r.hits }}</span>
@@ -175,6 +181,7 @@ function exact(value: string | null) {
 .skills .thead { z-index:2 }
 .pet-toggle { flex:none; padding:0 .25em; border-radius:3px; background:var(--colors-stone-800) }
 .companion { border-bottom:1px solid var(--colors-stone-700); font-variant-numeric:tabular-nums }
+.enhancement { flex:none; white-space:nowrap }
 .toggle { display:flex; align-items:center; gap:.33em; min-width:0; height:100%; flex:1 }
 .skill-detail { display:flex; flex-wrap:wrap; gap:.3em 1.2em; padding:.6em var(--pad); background:var(--colors-stone-800); overflow-wrap:anywhere }
 @media(max-width:730px),(max-height:540px) {

@@ -189,7 +189,7 @@ export interface Stats extends Metrics {
   companions?: CompanionStats[]
   unattributed: Metrics
   players: PlayerStats[]
-  skills: (PlayerStats & { skillId: string; skillName?: string; skillIcon?: string; slot?: number })[]
+  skills: (PlayerStats & { skillId: string; enhancementLevel?: number; skillName?: string; skillIcon?: string; slot?: number })[]
   ranking: PlayerStats[] | null
 }
 
