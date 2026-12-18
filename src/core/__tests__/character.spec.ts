@@ -349,6 +349,78 @@ describe('weekly job reset', () => {
   const full = { ...actor, sourceMs: now, gold: 2n, progress: {
     jobReset: old, questsReady: true, quests: [quest], dailyReset: old, weekly: [{ key: 5n }],
   } }
+  it.each([1n, 1000000n])('orders full snapshots and weekly announcements separately from other fields (%s ns)', step => {
+    const { overview, send } = observe()
+    const t = 1700000000000000000n + 10n * step
+    const a = 1700000002067n, b = a + 100n, week = 604800000n
+    const apply = (offset: bigint, jobReset: bigint, gold?: bigint) => {
+      const ts = t + offset * step
+      send({ case: 'inventory', value: { ...actor, sourceMs: ts / 1000000n, gold,
+        jobResetUpdate: gold === undefined, progress: gold === undefined ? { jobReset } : {
+          jobReset, questsReady: true, quests: [{ ...quest, claimed: gold === 2n }], daily: [{ key: gold }],
+        }, details: gold === undefined ? undefined : { weight: Number(gold) },
+      } }, Region.TW, ts)
+    }
+    send({ case: 'entity', value: local }, Region.TW, t)
+    apply(0n, a, 1n)
+    apply(3n, a)
+    apply(2n, b, 2n)
+    expect(overview.inventory).toMatchObject({ gold: 2n, details: { weight: 2 }, progress: {
+      quests: [{ ...quest, claimed: true }], daily: [{ key: 2n }], jobReset: a,
+    } })
+    apply(2n, a + week)
+    expect(overview.inventory?.progress?.jobReset).toBe(a)
+    apply(4n, a + week)
+    expect(overview.inventory).toMatchObject({ gold: 2n, details: { weight: 2 }, progress: {
+      quests: [{ ...quest, claimed: true }], daily: [{ key: 2n }], jobReset: a + week,
+    } })
+    apply(4n, b, 3n)
+    apply(4n, b + week)
+    expect(overview.inventory).toMatchObject({ gold: 3n, progress: { jobReset: b + week } })
+    apply(5n, a, 4n)
+    apply(6n, a + week)
+    expect(overview.inventory).toMatchObject({ gold: 4n, progress: { jobReset: a + week } })
+    // An earlier-dated snapshot on a new appearance gets a new cursor.
+    send({ case: 'entity', value: { ...local, instanceId: 2n } }, Region.TW, t)
+    const fresh = { ...actor, instanceId: 2n, sourceMs: t / 1000000n }
+    send({ case: 'inventory', value: { ...fresh, progress: { jobReset: b } } }, Region.TW, t)
+    apply(7n, a + week)
+    expect(overview.inventory?.progress?.jobReset).toBe(b)
+    send({ case: 'inventory', value: { ...fresh, jobResetUpdate: true, progress: { jobReset: b + week } } }, Region.TW, t)
+    expect(overview.inventory?.progress?.jobReset).toBe(b + week)
+  })
+  it.each([1n, 1000000n])('accepts a late weekly reset without rolling back newer rows (%s ns)', step => {
+    const { overview, send } = observe()
+    const t = now * 1000000n
+    const late = t + 2n * step, later = t + 4n * step
+    const owner = { ...actor, sourceMs: later / 1000000n }
+    send({ case: 'entity', value: local }, Region.TW, t)
+    send({ case: 'inventory', value: { ...full, details: {} } }, Region.TW, t)
+    send({ case: 'inventory', value: { ...owner, questUpdate: {
+      change: { case: 'update', value: { ...quest, claimed: true } },
+    } } }, Region.TW, later)
+    send({ case: 'inventory', value: { ...owner, missionUpdate: true, progress: { daily: [{ key: 3n }] } } }, Region.TW, later)
+    send({ case: 'inventory', value: { ...owner, shopUpdate: true, progress: { shops: [{ key: 4n }] } } }, Region.TW, later)
+    send({ case: 'inventory', value: { ...owner, facilityUpdate: 5n, progress: { work: [{ key: 6n }] } } }, Region.TW, later)
+    send({ case: 'inventory', value: { ...owner, itemUpdate: { change: { case: 'weight', value: 8 } } } }, Region.TW, later)
+    send({ case: 'inventory', value: { ...change, sourceMs: late / 1000000n } }, Region.TW, late)
+    expect(overview.inventory).toMatchObject({ sourceMs: owner.sourceMs, details: { weight: 8 }, progress: {
+      quests: [{ ...quest, claimed: true }], daily: [{ key: 3n }], shops: [{ key: 4n }], work: [{ key: 6n }], jobReset: next,
+    } })
+    expect(overview.inventoryMs).toBe(now)
+  })
+  it('applies a fresher schedule from a full snapshot that predates newer inventory changes', () => {
+    const { overview, send } = observe()
+    const t = now * 1000000n
+    send({ case: 'entity', value: local }, Region.TW, t)
+    send({ case: 'inventory', value: full }, Region.TW, t)
+    send({ case: 'inventory', value: { ...actor, sourceMs: now + 4n, missionUpdate: true,
+      progress: { daily: [{ key: 8n }] } } }, Region.TW, t + 4000000n)
+    send({ case: 'inventory', value: { ...full, sourceMs: now + 2n, gold: 7n,
+      progress: { jobReset: old + 100n } } }, Region.TW, t + 2000000n)
+    expect(overview.inventory).toMatchObject({ gold: 2n, progress: { daily: [{ key: 8n }], jobReset: old + 100n } })
+    expect(overview.inventoryMs).toBe(now)
+  })
   it('merges an early rollover and same-instant quest updates without replacing each other', () => {
     const { overview, send } = observe()
     send({ case: 'entity', value: local })

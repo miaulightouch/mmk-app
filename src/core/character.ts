@@ -281,7 +281,8 @@ export class CharacterOverview {
           const v=body.value
           if (v.jobResetUpdate) {
             const old = this.snapshot, progress = old?.progress
-            if (!old || !progress || v.liveCapture !== old.liveCapture || v.sourceMs < old.sourceMs ||
+            if (!old || !progress || v.liveCapture !== old.liveCapture ||
+                this.inventoryMs === undefined || v.sourceMs < this.inventoryMs ||
                 (sourceZone !== undefined && sourceZone !== this.latestZone) ||
                 (this.jobResetNs !== undefined && tsNs < this.jobResetNs)) break
             const at = jobDeadline(v.sourceMs, v.progress?.jobReset, progress.jobReset)
@@ -335,10 +336,21 @@ export class CharacterOverview {
             const work=v.facilityUpdate!==undefined?[...d.work,...p.work.filter(row=>row.count!==v.facilityUpdate)]:p.work
             this.snapshot={...old,sourceMs:v.sourceMs,progress:{...p,shops,work}}
           } else {
-            if (this.snapshot && v.sourceMs < this.snapshot.sourceMs) break
-            if (this.jobResetNs !== undefined && tsNs < this.jobResetNs) break
-            this.jobResetNs = tsNs
-            const jobReset = jobDeadline(v.sourceMs, v.progress?.jobReset)
+            // A full snapshot can be newer for one domain and older for the
+            // other. Only compare the schedule against its own observations.
+            const old = this.snapshot
+            const currentJob = this.jobResetNs === undefined || tsNs >= this.jobResetNs
+            const jobReset = currentJob
+              ? jobDeadline(v.sourceMs, v.progress?.jobReset) : old?.progress?.jobReset
+            if (old && v.sourceMs < old.sourceMs) {
+              if (currentJob && old.progress && v.progress && old.liveCapture === v.liveCapture &&
+                  (sourceZone === undefined || sourceZone === this.latestZone)) {
+                this.jobResetNs = tsNs
+                this.snapshot = { ...old, progress: { ...old.progress, jobReset } }
+              }
+              break
+            }
+            if (currentJob) this.jobResetNs = tsNs
             this.snapshot = v.progress && jobReset !== v.progress.jobReset
               ? { ...v, progress: { ...v.progress, jobReset } } : v
             this.missionCycles = v.progress && missionSnapshot(v.sourceMs, v.progress)
