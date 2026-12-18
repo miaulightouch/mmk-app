@@ -248,6 +248,8 @@ message QuestUpdate {
 }
 
 message InventorySnapshot {
+  // Merge progress.job_reset only. Requires a full snapshot for this instance.
+  bool job_reset_update = 20;
   QuestUpdate quest_update = 19;
   ItemUpdate item_update = 18;
   InventoryDetails details = 16;

@@ -92,13 +92,23 @@ function cycle(product?: ShopProduct) {
   }
 }
 const cycles = computed(() => props.cycles ?? missionSnapshot(props.sourceMs ?? 0n, props.progress))
+function expired(deadline: bigint) {
+  const sourceMs = props.missionSourceMs ?? props.sourceMs ?? 0n
+  return deadline <= sourceMs || (liveMissions.value && deadline <= BigInt(core.missionWallMs))
+}
 function state(period: 'daily' | 'weekly') {
   const { state, deadline } = cycles.value[period]
-  const sourceMs = props.missionSourceMs ?? props.sourceMs ?? 0n
-  if (deadline !== undefined && (deadline <= sourceMs || (liveMissions.value && deadline <= BigInt(core.missionWallMs))))
-    return 'expired'
-  return state
+  return deadline !== undefined && expired(deadline) ? 'expired' : state
 }
+const jobReset = computed(() => {
+  const at = props.progress.jobReset
+  const date = time(at)
+  if (at === undefined || date === '—') return '—'
+  const source = props.missionSourceMs ?? props.sourceMs
+  if (source === undefined || source < 946684800000n || source >= 4102444800000n)
+    return date + ' (' + t.value.unknown + ')'
+  return expired(at) ? date + ' (' + t.value.expired + ')' : date
+})
 function unavailable(period: string) {
   if (period !== 'daily' && period !== 'weekly') return false
   const status = state(period)
@@ -139,7 +149,7 @@ function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? 
   <h3>{{ t.title }}</h3>
   <p>{{ t.note }}</p>
   <p>{{ t.rift }} · {{ t.today }} {{progress.todayLeft ?? '—'}} / {{ t.total }} {{progress.totalLeft ?? '—'}} · {{ t.guildSize }} {{progress.guildSize ?? '—'}}</p>
-  <p>{{ t.reset }} · {{ t.character }} {{resetTime('daily', progress.dailyReset)}}　{{ t.account }} {{resetTime('weekly', progress.accountReset)}}　{{ t.job }} {{time(progress.jobReset)}}</p>
+  <p>{{ t.reset }} · {{ t.character }} {{resetTime('daily', progress.dailyReset)}}　{{ t.account }} {{resetTime('weekly', progress.accountReset)}}　{{ t.job }} {{ jobReset }}</p>
   <nav>
     <button v-for="(g,i) in groups" :key="g[0]" :aria-pressed="selected===i" @click="selected=i; filter=''; remaining=false">{{g[1]}} {{ unavailable(g[0]) ? '—' : progress[g[0]].length }}</button>
     <button data-tracking :aria-pressed="selected==='tracking'" @click="selected='tracking'">{{ t.tracking }}</button>

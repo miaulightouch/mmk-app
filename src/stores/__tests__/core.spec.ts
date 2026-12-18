@@ -760,6 +760,33 @@ it('revokes guild history on a capture error without a drop or end, including qu
   store.dispose()
 })
 
+it('isolates the personal job reset by source, visit, account and EOF', async () => {
+  const store = await listening()
+  const now = 1700000000000n
+  const actor = { instanceId: 1n, characterId: 'self' }
+  const scope = { sourceGeneration: 2n, sourceZone: 3n, accountId: 'first', region: Region.TW, tsNs: now * 1000000n }
+  const local = create(FactSchema, { ...scope, body: { case: 'entity', value: {
+    ...actor, isLocal: true, action: EntityAction.UPSERT, kind: EntityKind.PLAYER,
+  } } })
+  const data = (jobResetUpdate: boolean, jobReset: bigint, patch = {}) => create(FactSchema, {
+    ...scope, ...patch, body: { case: 'inventory', value: { ...actor, sourceMs: now, jobResetUpdate, progress: { jobReset } } },
+  })
+  const read = () => store.character.inventory?.progress?.jobReset
+  await deliver(started(1n, 1n), started(1n, 2n), facts(1n,
+    create(FactSchema, { ...scope, body: { case: 'zone', value: { zoneGeneration: 3n } } }),
+    local, data(false, now + 1n), data(true, now + 2n, { sourceGeneration: 1n }),
+    data(true, now + 2n, { sourceZone: 2n }), data(true, now + 2n, { accountId: 'late' })))
+  expect(read()).toBe(now + 1n)
+  await deliver(facts(1n, data(true, now + 3n)), sourceEvent(1n, { body: {
+    case: 'captureEnded', value: { sourceGeneration: 2n, recordingEofNs: (now + 4n) * 1000000n },
+  } }), facts(1n, data(true, now + 5n)))
+  expect(read()).toBe(now + 3n)
+  expect(store.character.missionSourceMs).toBe(now + 4n)
+  await deliver(started(1n, 3n), facts(1n, local, data(true, now + 6n)))
+  expect(read()).toBeUndefined()
+  store.dispose()
+})
+
 it.each([[-1n, 0n], [5n, 5n]])('uses replay EOF for missions without going back across a reset (%s)', async (offset, advance) => {
   const store = await listening()
   const now = 1700000000000n

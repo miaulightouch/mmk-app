@@ -339,6 +339,95 @@ it('ignores a late quest add after a newer claim for an unknown instance', () =>
   expect(overview.inventory?.progress?.quests).toEqual([])
 })
 
+describe('weekly job reset', () => {
+  const old = 1700000000000n
+  const now = old - 2067n
+  const next = old + 604800000n
+  const actor = { instanceId: 1n, characterId: 'self' }
+  const change = { ...actor, sourceMs: now, jobResetUpdate: true, progress: { jobReset: next } }
+  const quest = { key: 8n, questInstance: 4n, claimed: false, acceptedMs: now - 20n }
+  const full = { ...actor, sourceMs: now, gold: 2n, progress: {
+    jobReset: old, questsReady: true, quests: [quest], dailyReset: old, weekly: [{ key: 5n }],
+  } }
+  it('merges an early rollover and same-instant quest updates without replacing each other', () => {
+    const { overview, send } = observe()
+    send({ case: 'entity', value: local })
+    send({ case: 'inventory', value: full })
+    send({ case: 'inventory', value: change })
+    send({ case: 'inventory', value: { ...actor, sourceMs: now, questUpdate: {
+      change: { case: 'update', value: { ...quest, claimed: true } },
+    } } })
+    send({ case: 'inventory', value: change })
+    expect(overview.inventory).toMatchObject({ gold: 2n, progress: {
+      ...full.progress, quests: [{ ...quest, claimed: true }], jobReset: next,
+    } })
+    expect([...overview.updatedMissions]).toEqual(['quests/4'])
+    expect(overview.missionCycles?.daily.deadline).toBe(old)
+    expect(deserialize(serialize(overview)).snapshot.progress.jobReset).toBe(next)
+  })
+  it.each([[1n, true], [59999n, true], [60000n, false], [60001n, false], [518400000n, false]] as const)(
+    'limits early rollover to the final display minute (%s ms), without chaining', (gap, accepted) => {
+      const { overview, send } = observe()
+      const sourceMs = old - gap
+      send({ case: 'entity', value: local })
+      send({ case: 'inventory', value: { ...full, sourceMs } })
+      if (gap > 1n) {
+        send({ case: 'inventory', value: { ...change, sourceMs, progress: { jobReset: next - 1n } } })
+        expect(overview.inventory?.progress?.jobReset).toBe(old)
+      }
+      send({ case: 'inventory', value: { ...change, sourceMs } })
+      send({ case: 'inventory', value: { ...change, sourceMs, progress: { jobReset: next + 604800000n } } })
+      expect(overview.inventory?.progress?.jobReset).toBe(accepted ? next : old)
+    })
+  it('rejects implausible snapshots and accepts a later observed reset within a week', () => {
+    for (const jobReset of [0n, now - 604800001n, now + 604800001n, 4102444800000n]) {
+      const { overview, send } = observe()
+      send({ case: 'entity', value: local })
+      send({ case: 'inventory', value: { ...full, progress: { jobReset } } })
+      expect(overview.inventory?.progress?.jobReset).toBeUndefined()
+      send({ case: 'inventory', value: { ...change, progress: { jobReset: old } } })
+      expect(overview.inventory?.progress?.jobReset).toBe(old)
+    }
+  })
+  it('orders by source time including same-ms changes and keeps this private cursor local', () => {
+    const { overview, send } = observe()
+    const first = now * 1000000n
+    send({ case: 'entity', value: local })
+    send({ case: 'inventory', value: full }, Region.TW, first)
+    send({ case: 'inventory', value: { ...change, progress: { jobReset: old } } }, Region.TW, first + 3n)
+    send({ case: 'inventory', value: change }, Region.TW, first + 2n)
+    expect(overview.inventory?.progress?.jobReset).toBe(old)
+    send({ case: 'inventory', value: change }, Region.TW, first + 3n)
+    send({ case: 'inventory', value: full }, Region.TW, first + 2n)
+    expect(overview.inventory?.progress?.jobReset).toBe(next)
+    expect(serialize(overview)).not.toContain(String(first + 3n))
+  })
+  it('requires a current snapshot and rejects stale, malformed, and foreign changes', () => {
+    const { overview, send } = observe()
+    send({ case: 'entity', value: local })
+    send({ case: 'inventory', value: change })
+    expect(overview.inventory).toBeUndefined()
+    send({ case: 'inventory', value: full })
+    send({ case: 'inventory', value: change }, Region.JP)
+    for (const patch of [{ sourceMs: now - 1n }, { characterId: 'other' }, { instanceId: 2n },
+      { liveCapture: true }, ...[0n, undefined, -1n, 4102444800000n, next + 1n]
+        .map(jobReset => ({ progress: { jobReset } }))]) {
+      send({ case: 'inventory', value: { ...change, ...patch } })
+      expect(overview.inventory).toMatchObject(full)
+    }
+    send({ case: 'inventory', value: change })
+    send({ case: 'inventory', value: { ...change, sourceMs: now + 1n, progress: { jobReset: old } } })
+    expect(overview.inventory?.progress?.jobReset).toBe(next)
+    send({ case: 'inventory', value: { ...full, sourceMs: now + 2n, progress: {} } })
+    expect(overview.inventory?.progress?.jobReset).toBeUndefined()
+    send({ case: 'inventory', value: change })
+    expect(overview.inventory?.progress?.jobReset).toBeUndefined()
+    send({ case: 'entity', value: { ...local, action: EntityAction.REMOVE } })
+    send({ case: 'inventory', value: change })
+    expect(overview.inventory).toBeUndefined()
+  })
+})
+
 it('merges only confirmed mission updates, keeping inventory, shop and work intact', () => {
   const { overview, send } = observe()
   const actor = { instanceId: 1n, characterId: 'self' }

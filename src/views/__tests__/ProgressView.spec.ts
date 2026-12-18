@@ -260,11 +260,33 @@ it('uses replay time, marks expired and incomplete cycles in three locales, and 
   view.unmount()
 })
 
+it('marks the weekly job reset expired at replay EOF in every locale and job tab', async () => {
+  const reset = 1700000000000n
+  const progress = create(PersonalProgressSchema, { jobReset: reset })
+  const view = mount(ProgressView, { props: { progress, sourceMs: reset - 1n } })
+  expect(view.text()).toMatch(/兼職每週重置.*2023/)
+  expect(view.text()).not.toContain('期限已到')
+  await view.setProps({ missionSourceMs: 0n })
+  expect(view.text()).toMatch(/兼職每週重置.*未知/)
+  await view.setProps({ missionSourceMs: reset })
+  const settings = useSettingsStore()
+  for (const [locale, label] of [['zh-TW', '期限已到'], ['ja', '期限切れ'], ['en', 'Expired']] as const) {
+    settings.committed = { ...settings.committed!, values: { ...settings.committed!.values, locale } }
+    for (const tab of ['[data-jobs]', '[data-my-jobs]']) {
+      await view.get(tab).trigger('click')
+      expect(view.text()).toContain(label)
+    }
+  }
+  await view.setProps({ progress: create(PersonalProgressSchema, { jobReset: reset + 604800000n }) })
+  expect(view.text()).not.toContain('Expired')
+  view.unmount()
+})
+
 it('expires live rows without further events, even if the wall clock then moves backwards', async () => {
   vi.useFakeTimers()
   const sourceMs = 1700000000000n
   vi.setSystemTime(Number(sourceMs))
-  const progress = create(PersonalProgressSchema, { dailyReset: sourceMs + 1000n, daily: [{ key: 1n }] })
+  const progress = create(PersonalProgressSchema, { dailyReset: sourceMs + 1000n, jobReset: sourceMs + 1000n, daily: [{ key: 1n }] })
   let view = mount(ProgressView, { props: { progress, sourceMs, live: true } })
   try {
     expect(view.find('tbody').exists()).toBe(true)
@@ -277,6 +299,7 @@ it('expires live rows without further events, even if the wall clock then moves 
     view = mount(ProgressView, { props: { progress, sourceMs, live: true } })
     expect(view.find('tbody').exists()).toBe(false)
     expect(view.get('[data-mission-state]').attributes('data-mission-state')).toBe('expired')
+    expect(view.text()).toMatch(/兼職每週重置.*期限已到/)
     await view.setProps({ live: false })
     expect(view.find('tbody').exists()).toBe(true)
   } finally {

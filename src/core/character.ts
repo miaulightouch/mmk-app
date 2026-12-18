@@ -26,6 +26,16 @@ function mergeBalances(current: Wallet, update: Wallet): Wallet {
   return next
 }
 
+const week = 604800000n
+function jobDeadline(source: bigint, at?: bigint, previous?: bigint) {
+  if (at === undefined || at < 946684800000n || at >= 4102444800000n ||
+      source < 946684800000n || source >= 4102444800000n || at < source - week) return
+  // Beyond the normal window, accept only a confirmed one-week transition
+  // within one display minute of the boundary. This is not a clock correction.
+  if (at === previous || at <= source + week ||
+      (previous !== undefined && previous - source < 60000n && at === previous + week)) return at
+}
+
 interface Observation {
   x: number
   y: number
@@ -61,6 +71,7 @@ export class CharacterOverview {
   updatedItems = new Set<bigint>()
   missionCycles?: MissionCycles
   updatedMissions = new Set<string>()
+  private jobResetNs?: bigint
   private snapshot?: InventorySnapshot
   get inventory() {
     return this.characterId && this.snapshot?.characterId === this.characterId ? this.snapshot : undefined
@@ -155,6 +166,7 @@ export class CharacterOverview {
   private clearPlayer() {
     this.sightings = []
     this.pins = []
+    this.jobResetNs = undefined
     this.inventoryMs = undefined
     this.itemUpdateMs = undefined
     this.walletUpdateMs = undefined
@@ -267,6 +279,17 @@ export class CharacterOverview {
       case 'inventory':
         if (this.confirmed && this.instanceId === body.value.instanceId && accountId === this.account && this.characterId === body.value.characterId) {
           const v=body.value
+          if (v.jobResetUpdate) {
+            const old = this.snapshot, progress = old?.progress
+            if (!old || !progress || v.liveCapture !== old.liveCapture || v.sourceMs < old.sourceMs ||
+                (sourceZone !== undefined && sourceZone !== this.latestZone) ||
+                (this.jobResetNs !== undefined && tsNs < this.jobResetNs)) break
+            const at = jobDeadline(v.sourceMs, v.progress?.jobReset, progress.jobReset)
+            if (at === undefined || (progress.jobReset !== undefined && at < progress.jobReset)) break
+            this.jobResetNs = tsNs
+            if (at !== progress.jobReset) this.snapshot = { ...old, progress: { ...progress, jobReset: at } }
+            break
+          }
           if(v.guildLine!==undefined){
             this.guildLines=[...this.guildLines.slice(-99),{ms:v.sourceMs,text:v.guildLine}]
             break
@@ -313,7 +336,11 @@ export class CharacterOverview {
             this.snapshot={...old,sourceMs:v.sourceMs,progress:{...p,shops,work}}
           } else {
             if (this.snapshot && v.sourceMs < this.snapshot.sourceMs) break
-            this.snapshot = v
+            if (this.jobResetNs !== undefined && tsNs < this.jobResetNs) break
+            this.jobResetNs = tsNs
+            const jobReset = jobDeadline(v.sourceMs, v.progress?.jobReset)
+            this.snapshot = v.progress && jobReset !== v.progress.jobReset
+              ? { ...v, progress: { ...v.progress, jobReset } } : v
             this.missionCycles = v.progress && missionSnapshot(v.sourceMs, v.progress)
             this.itemUpdateMs = undefined
             this.walletUpdateMs = undefined

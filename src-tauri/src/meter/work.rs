@@ -241,6 +241,7 @@ impl Work {
                     || owner.account != f.account_id
                     || owner.region != f.region
                     || i.guild_line.is_some()
+                    || i.job_reset_update
                     || i.source_ms <= 0
                     || self.last.is_some_and(|ms| ms > i.source_ms)
                 {
@@ -970,6 +971,27 @@ mod tests {
             }),
         );
         assert_eq!(m.work.seconds(NOW + 1), Some(61));
+    }
+    #[test]
+    fn job_reset_updates_leave_live_timers_and_claims_intact() {
+        let mut m = meter(true);
+        seed(&mut m, 1);
+        let ticket = m.work.take_due(NOW + 1000).unwrap();
+        send(
+            &mut m,
+            1,
+            Body::Inventory(v1::InventorySnapshot {
+                job_reset_update: true,
+                source_ms: NOW + 1,
+                progress: Some(v1::PersonalProgress {
+                    job_reset: Some(NOW + 604_800_000),
+                    ..Default::default()
+                }),
+                ..full()
+            }),
+        );
+        assert_eq!(m.work.seconds(NOW + 1), Some(61));
+        assert!(m.work.valid(&ticket, NOW + 1002));
     }
     #[test]
     fn mission_updates_leave_the_live_work_queue_intact() {
