@@ -227,3 +227,74 @@ it('keeps a valid snapshot ahead of late facts and invalid clocks, then releases
   expect(view.get('tbody').text()).toContain('3分 0秒')
   view.unmount()
 })
+
+const invalid = 4_102_444_800_000n
+it.each([
+  ['first full', invalid, invalid],
+  ['later full', invalid, invalid],
+  ['inner only', invalid, base],
+  ['outer only', base, invalid],
+  ['mission', invalid, invalid],
+] as const)('processes newer queue changes after an out-of-range clock (%s)', async (scenario, sourceMs, eventMs) => {
+  const { core, send } = source()
+  if (scenario === 'first full') {
+    core.character.invalidate()
+    send({ case: 'entity', value: entity })
+  }
+  send({ case: 'inventory', value: { ...owner, sourceMs, missionUpdate: scenario === 'mission', progress: { work: [job] } } }, eventMs)
+  const view = await openWork()
+  expect(view.get('tbody').text()).toContain('#37')
+  const at = base + 1_000n
+  const event = (ms: bigint, work: typeof job[], facilityUpdate?: bigint, offset = 0n) => {
+    core.character.apply(create(FactSchema, { region: Region.TW, sourceGeneration: 1n, tsNs: ms * 1_000_000n + offset,
+      body: { case: 'inventory', value: { ...owner, sourceMs: ms, facilityUpdate, progress: { work } } },
+    }))
+  }
+  event(at, [], 0n)
+  await nextTick()
+  expect.soft(view.find('tbody').exists()).toBe(false)
+  event(at, [{ ...job, finishMs: base + 240_000n }], 0n)
+  event(base, [], 0n)
+  await nextTick()
+  expect.soft(view.find('tbody').text()).toContain('3分 59秒')
+  event(at + 1n, [{ ...job, count: 1n, key: 52n }], undefined, 2n)
+  event(at + 1n, [job], undefined, 1n)
+  event(at, [job])
+  await nextTick()
+  expect.soft(view.find('caption').text()).toContain('木材加工')
+  const payload = serialize(core.sharedCharacter())
+  expect(payload).not.toMatch(/workFullNs|workUpdateMs/)
+  view.unmount()
+  setActivePinia(createPinia())
+  const receiver = useCoreStore()
+  receiver.receiveCharacter(deserialize(payload))
+  expect(receiver.character.inventory?.progress?.work).toMatchObject([{ count: 1n, key: 52n }])
+})
+
+it('recovers only work after a bad clock and never rolls back a newer valid inventory or mission', () => {
+  const { core, send } = source()
+  const at = base + 2_000n
+  send({ case: 'inventory', value: { ...owner, sourceMs: at, gold: 42n, progress: { work: [job] } } }, at)
+  send({ case: 'inventory', value: { ...owner, sourceMs: invalid, missionUpdate: true, progress: { daily: [{ key: 9n }] } } }, invalid)
+  const before = core.character.inventory
+  send({ case: 'inventory', value: { ...owner, sourceMs: base, facilityUpdate: 0n, progress: {} } }, base)
+  expect(core.character.inventory?.progress?.work).toHaveLength(1)
+  send({ case: 'inventory', value: { ...owner, sourceMs: at + 1n, gold: 99n, progress: {} } }, at + 1n)
+  expect(core.character.inventory?.progress?.work).toHaveLength(0)
+  expect(core.character.inventory?.gold).toBe(42n)
+  expect(core.character.inventory?.progress?.daily).toEqual(before?.progress?.daily)
+  expect(core.character.inventory?.sourceMs).toBe(before?.sourceMs)
+  send({ case: 'inventory', value: { ...owner, sourceMs: at, gold: 1n, progress: { work: [job] } } }, at)
+  expect(core.character.inventory?.progress?.work).toHaveLength(0)
+  expect(core.character.inventory?.gold).toBe(42n)
+})
+
+it('keeps the visible queue safe from an older update when another connection enters a zone', () => {
+  const { core, send, inventory } = source()
+  inventory([job], base + 1_000n)
+  send({ case: 'zone', value: { zoneGeneration: 1n } }, base + 2_000n)
+  inventory([], base, 0n)
+  expect(core.character.inventory?.progress?.work).toHaveLength(1)
+  inventory([], base + 1_000n, 0n)
+  expect(core.character.inventory?.progress?.work).toHaveLength(0)
+})

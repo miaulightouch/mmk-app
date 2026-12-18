@@ -74,6 +74,8 @@ export class CharacterOverview {
   // Scoped to the current player. Keep a valid observation even if a
   // later fact or EOF has a clock outside the displayable range.
   workSourceMs = 0n
+  private workUpdateMs?: bigint
+  private workFullNs?: bigint
 
   private observeWorkTime(ms: bigint) {
     if (ms > this.workSourceMs && validClock(ms)) this.workSourceMs = ms
@@ -209,6 +211,8 @@ export class CharacterOverview {
 
   private clearPlayer() {
     this.workSourceMs = 0n
+    this.workUpdateMs = undefined
+    this.workFullNs = undefined
     this.sightings = []
     this.pins = []
     this.inventoryNs = undefined
@@ -371,8 +375,36 @@ export class CharacterOverview {
     const baseline = this.applyFact(fact)
     // Only the accepted snapshot can advance processing time. It may
     // carry a later observation than the enclosing event.
-    if (fact.body.case === 'inventory' && this.snapshot) this.observeWorkTime(this.snapshot.sourceMs)
+    if (fact.body.case === 'inventory' && this.snapshot) {
+      const ms = this.snapshot.sourceMs
+      this.observeWorkTime(ms)
+      if (validClock(ms) && (this.workUpdateMs === undefined || ms > this.workUpdateMs)) this.workUpdateMs = ms
+      if (baseline && validClock(ms) && validClock(fact.tsNs / 1_000_000n)) this.workFullNs = fact.tsNs
+    }
     return baseline
+  }
+
+  // A broken shared inventory clock must not block a later queue replacement.
+  // Only the work rows may recover. Never lower the cursor for other fields.
+  private replaceWork(v: InventorySnapshot, fullNs?: bigint) {
+    const old = this.snapshot, progress = old?.progress, change = v.progress
+    if (!old || !progress || !change || v.liveCapture !== old.liveCapture) return
+    const trusted = validClock(v.sourceMs)
+    if (this.workUpdateMs !== undefined && (!trusted || v.sourceMs < this.workUpdateMs)) return
+    if (!trusted && v.sourceMs < old.sourceMs) return
+    if (fullNs !== undefined) {
+      if (!trusted || !validClock(fullNs / 1_000_000n) ||
+          (this.workFullNs !== undefined && fullNs < this.workFullNs)) return
+      this.workFullNs = fullNs
+    }
+    if (trusted) {
+      this.workUpdateMs = v.sourceMs
+      this.observeWorkTime(v.sourceMs)
+    }
+    const work = fullNs !== undefined ? change.work
+      : [...change.work, ...progress.work.filter(row => row.count !== v.facilityUpdate)]
+    const sourceMs = fullNs === undefined && v.sourceMs > old.sourceMs ? v.sourceMs : old.sourceMs
+    this.snapshot = { ...old, sourceMs, progress: { ...progress, work } }
   }
 
   private applyFact({ body, region, tsNs, accountId, sourceZone, personalZone, sourceGeneration }: Fact) {
@@ -481,16 +513,15 @@ export class CharacterOverview {
             this.missionCycles = next.cycles
             this.updatedMissions = updated
             this.snapshot = { ...old, sourceMs: v.sourceMs, progress: next.progress }
-          } else if(v.facilityUpdate!==undefined){
-            const old=this.snapshot,p=old?.progress,d=v.progress
-            if (!old || !p || !d || v.sourceMs < old.sourceMs ||
-                (validClock(old.sourceMs) && !validClock(v.sourceMs))) break
-            const work=[...d.work,...p.work.filter(row=>row.count!==v.facilityUpdate)]
-            this.snapshot={...old,sourceMs:v.sourceMs,progress:{...p,work}}
+          } else if (v.facilityUpdate !== undefined) {
+            this.replaceWork(v)
           } else {
             // Only full snapshots advance this cursor. A later job announcement
             // cannot disqualify an otherwise fresh inventory snapshot.
-            if (this.inventoryNs !== undefined && tsNs < this.inventoryNs) break
+            if (this.inventoryNs !== undefined && tsNs < this.inventoryNs) {
+              if (!validClock(this.inventoryNs / 1_000_000n)) this.replaceWork(v, tsNs)
+              break
+            }
             // A full snapshot can be newer for one domain and older for the
             // other. Only compare the schedule against its own observations.
             const old = this.snapshot
@@ -506,6 +537,7 @@ export class CharacterOverview {
               if (currentShop) this.shopNs = shopTime
               const merged = currentShop ? withShop(old.progress, progress) : old.progress
               this.snapshot = { ...old, progress: { ...merged, jobReset } }
+              if (!validClock(old.sourceMs)) this.replaceWork(v, tsNs)
               break
             }
             if (currentJob) this.jobResetNs = tsNs
@@ -518,6 +550,12 @@ export class CharacterOverview {
             this.walletUpdateMs = undefined
             this.updatedItems = new Set()
             this.updatedMissions = new Set()
+            // A Zone can come from another connection. Keep protecting the
+            // visible work until a full snapshot actually starts a new visit.
+            if (this.inventoryNs === undefined) {
+              this.workUpdateMs = undefined
+              this.workFullNs = undefined
+            }
             // Progress deltas advance sourceMs without refreshing the inventory.
             this.inventoryMs = v.sourceMs
             this.inventoryNs = tsNs
