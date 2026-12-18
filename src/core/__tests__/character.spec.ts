@@ -301,7 +301,7 @@ it('drops a stale marker when the same instance reports another generation', () 
 it('uses quest instance identity, requires a baseline and never revives a removed quest on update', () => {
   const { overview, send } = observe()
   const actor = { instanceId: 1n, characterId: 'self', sourceMs: 4n }
-  const row = { key: 9n, questInstance: 2n, count: 3n, claimed: false }
+  const row = { key: 9n, questInstance: 2n, count: 3n, claimed: false, partTimeId: 12, acceptedMs: 0n }
   const add = { ...actor, questUpdate: { change: { case: 'add' as const, value: row } } }
   send({ case: 'entity', value: local })
   send({ case: 'inventory', value: add })
@@ -310,13 +310,13 @@ it('uses quest instance identity, requires a baseline and never revives a remove
   send({ case: 'inventory', value: base })
   for (let i = 0; i < 2; i++) send({ case: 'inventory', value: add })
   const update = { ...actor, sourceMs: 6n,
-    questUpdate: { change: { case: 'update' as const, value: { ...row, count: 7n } } } }
+    questUpdate: { change: { case: 'update' as const, value: { ...row, count: 7n, acceptedMs: 1700000000000n } } } }
   send({ case: 'inventory', value: update })
   const remove = { ...actor, sourceMs: 6n, questUpdate: { change: { case: 'remove' as const, value: 2n } } }
   for (const ignored of [{ sourceMs: 5n }, { characterId: 'other' }, { instanceId: 2n }])
     send({ case: 'inventory', value: { ...remove, ...ignored } })
   expect(overview.inventory?.progress).toMatchObject({
-    daily: [{ key: 9n }], quests: [{ count: 3n }, { count: 7n }],
+    daily: [{ key: 9n }], quests: [{ count: 3n, acceptedMs: 0n }, { count: 7n, partTimeId: 12, acceptedMs: 1700000000000n }],
   })
   send({ case: 'inventory', value: remove })
   send({ case: 'inventory', value: update })

@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useSettingsStore } from '../stores/settings'
 import type { Region } from '../proto/gen/mmk_pb'
-import { progressText } from './progressText'
+import { jobLabels, progressText } from './progressText'
 import { useProgressCatalog } from './useProgressCatalog'
 
 const props = defineProps<{ region: Region | undefined, source: bigint }>()
@@ -13,15 +13,9 @@ const { definitions, loading, retry } = useProgressCatalog('partTimeJob', () => 
 const filter = ref('')
 const jobs = computed(() => {
   const s = t.value
-  const category: Record<string, string> = { Basic: s.basic, Special: s.special, DayOfWeek: s.weekday }
-  const difficulty: Record<string, string> = { Easy: s.easy, Normal: s.normal, Hard: s.hard }
   const search = filter.value.trim().toLowerCase()
-  return Array.from(definitions.value.values(), job => ({
-    key: job.key,
-    objective: job.objective,
-    category: category[job.category] ?? '—',
-    difficulty: difficulty[job.difficulty] ?? '—',
-  })).filter(job => Object.values(job).some(field => field.toLowerCase().includes(search)))
+  return Array.from(definitions.value.values(), job => jobLabels(s, job))
+    .filter(job => Object.values(job).some(field => field.toLowerCase().includes(search)))
 })
 </script>
 

@@ -126,6 +126,11 @@ message PersonalProgress {
     optional int64 finish_ms = 6;
     // Source-local opaque instance. Quest sheet keys can repeat.
     optional fixed64 quest_instance = 7;
+    // Match only within the current source and its verified job catalog.
+    // Absent means unknown. Zero means no public match.
+    optional uint32 part_time_id = 8;
+    // Public matches only. Unix milliseconds, zero if unrecorded.
+    optional int64 accepted_ms = 9;
   }
   repeated Entry daily = 1;
   repeated Entry weekly = 2;
@@ -543,6 +548,7 @@ message PartTimeJob {
   string category = 2;
   string difficulty = 3;
   string objective = 4;
+  uint32 part_time_id = 5;
 }
 // Static intervals are [start, end) in UTC. The offset is the source offset.
 // Rows may overlap. Group order and repetitions are significant.

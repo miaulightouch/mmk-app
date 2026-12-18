@@ -12,6 +12,11 @@ export const progressText = {
     character: '角色',
     account: '帳號',
     job: '兼職每週重置',
+    myJobs: '本人兼職', jobState: '接取與領獎', allJobs: '全部紀錄', pending: '有接取時間且未領',
+    unrecorded: '未記錄接取時間', unknown: '未知', jobTime: '接取時間',
+    myJobsNote: '僅列目前任務中能對上公開看板的紀錄。無法推算可接資格或剩餘次數，未領不代表可以領獎。',
+    missingJob: '部分任務無法核對同版兼職資料，清單可能不完整。',
+    noPersonalJobs: '目前沒有可顯示的本人兼職。', invalidQuests: '無法確認本人的任務清單。',
     jobs: '兼職看板', category: '類型', objective: '目標', difficulty: '難度',
     basic: '基本', weekday: '星期別', special: '特殊', easy: '簡單', normal: '普通', hard: '困難',
     jobNote: '僅列用戶端的兼職資料，已略過開放時間不明的項目。無法判定可接資格或剩餘次數。',
@@ -110,6 +115,11 @@ export const progressText = {
     character: 'キャラクター',
     account: 'アカウント',
     job: 'アルバイトの週次リセット',
+    myJobs: '自分のアルバイト', jobState: '受注と報酬', allJobs: 'すべての記録', pending: '受注時刻あり・未受取',
+    unrecorded: '受注時刻の記録なし', unknown: '不明', jobTime: '受注時刻',
+    myJobsNote: '現在のクエストのうち公開掲示板にあるものだけを表示します。受注の可否や残り回数は不明です。未受取でも受け取れるとは限りません。',
+    missingJob: '一部のクエストを同じバージョンの掲示板と照合できません。表示は不完全な可能性があります。',
+    noPersonalJobs: '現在表示できる自分のアルバイトはありません。', invalidQuests: '自分のクエスト一覧を確認できません。',
     jobs: 'アルバイト掲示板', category: '種類', objective: '目標', difficulty: '難易度',
     basic: '基本', weekday: '曜日別', special: '特別', easy: '簡単', normal: '普通', hard: '難しい',
     jobNote: 'クライアントのデータです。公開時期が不明な項目は除外しています。受注の可否や残り回数は不明です。',
@@ -208,6 +218,11 @@ export const progressText = {
     character: 'Character',
     account: 'Account',
     job: 'Weekly job reset',
+    myJobs: 'My part-time jobs', jobState: 'Acceptance and rewards', allJobs: 'All records', pending: 'Acceptance time recorded, unclaimed',
+    unrecorded: 'No acceptance time recorded', unknown: 'Unknown', jobTime: 'Accepted at',
+    myJobsNote: 'Only current quests linked to the public board are shown. Eligibility and remaining attempts are unknown. Unclaimed rewards may still have unmet requirements.',
+    missingJob: 'Some quests could not be matched to this version of the board. The list may be incomplete.',
+    noPersonalJobs: 'No personal jobs to display right now.', invalidQuests: 'Your quest list could not be verified.',
     jobs: 'Part-time jobs', category: 'Type', objective: 'Objective', difficulty: 'Difficulty',
     basic: 'Basic', weekday: 'Day of week', special: 'Special', easy: 'Easy', normal: 'Normal', hard: 'Hard',
     jobNote: 'Client data only. Jobs with unclear opening times are omitted. Eligibility and remaining attempts are unknown.',
@@ -296,3 +311,13 @@ export const progressText = {
     start: 'Queue start',
   },
 } satisfies Record<Locale, Record<string, string>>
+
+export function jobLabels(s: typeof progressText[Locale], job: { key: string, objective: string, category: string, difficulty: string }) {
+  const category: Record<string, string> = { Basic: s.basic, Special: s.special, DayOfWeek: s.weekday }
+  const difficulty: Record<string, string> = { Easy: s.easy, Normal: s.normal, Hard: s.hard }
+  return {
+    key: job.key, objective: job.objective,
+    category: category[job.category] ?? '—',
+    difficulty: difficulty[job.difficulty] ?? '—',
+  }
+}

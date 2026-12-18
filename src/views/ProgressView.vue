@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import {computed,ref,onUnmounted,watch} from 'vue'
 import ProductTracking from './ProductTracking.vue'
+import PersonalJobs from './PersonalJobs.vue'
 import PartTimeBoard from './PartTimeBoard.vue'
 import { useCoreStore } from '../stores/core'
 import { useProgressCatalog } from './useProgressCatalog'
-import type { PersonalProgress, ShopProduct } from '../proto/gen/mmk_pb'
+import type { PartTimeJob, PersonalProgress, PersonalProgress_Entry, ShopProduct } from '../proto/gen/mmk_pb'
 import { useSettingsStore } from '../stores/settings'
 import { missionSnapshot, type MissionCycles } from '../core/missionCycles'
-import { progressText } from './progressText'
+import { progressText, jobLabels } from './progressText'
 
 const core = useCoreStore()
 const settings = useSettingsStore()
@@ -29,7 +30,7 @@ function eta(ms?:bigint){
   const base=props.live?BigInt(now.value):props.sourceMs
   if(!ms||!base||time(ms)==='—')return '—'
   const sec=Number((ms-base+999n)/1000n)
-  if(sec<=0)return questTab.value ? t.value.expired : t.value.due
+  if(sec<=0)return questTab.value || selected.value === 'personal' ? t.value.expired : t.value.due
   return Math.floor(sec/3600)+t.value.hours+' '+Math.floor(sec%3600/60)+t.value.minutes+' '+sec%60+t.value.seconds
 }
 const groups = computed(() => {
@@ -47,13 +48,29 @@ const groups = computed(() => {
     ['guildMissions', s.guildMissions, s.progress, '', s.reward, ''],
   ] as const
 })
-const selected=ref<number | 'jobs' | 'tracking'>(0)
+const selected=ref<number | 'jobs' | 'tracking' | 'personal'>(0)
 const showJobs = computed(() => selected.value === 'jobs')
 const remaining=ref(false)
 const filter=ref('')
 const group=computed(()=>groups.value[typeof selected.value === 'number' ? selected.value : 0] ?? groups.value[0])
 const { lookup: mission, loading, retry } = useProgressCatalog('dailyMission', () => true)
 const questTab = computed(() => group.value[0] === 'quests')
+const personal = computed(() => selected.value === 'personal')
+const { definitions: board, loading: jobsLoading, retry: retryJobs } = useProgressCatalog(
+  'partTimeJob', () => (questTab.value || personal.value) && props.progress.questsReady)
+const jobs = computed(() => {
+  const result = new Map<number, PartTimeJob>()
+  for (const job of board.value.values()) {
+    if (!job.partTimeId || result.has(job.partTimeId)) return new Map<number, PartTimeJob>()
+    result.set(job.partTimeId, job)
+  }
+  return result
+})
+function jobFor(entry: PersonalProgress_Entry) {
+  if (!props.progress.questsReady || !entry.partTimeId || entry.questInstance === undefined) return
+  const job = jobs.value.get(entry.partTimeId)
+  return job && jobLabels(t.value, job)
+}
 const shopTab = computed(() => group.value[0] === 'shops')
 const { lookup: shop, loading: shopLoading, retry: shopRetry } = useProgressCatalog('shopProduct',
   () => shopTab.value && props.progress.shops.length > 0)
@@ -105,9 +122,10 @@ const rows = computed(() => {
     const definition = missionTab.value ? mission(x.key) : undefined
     if (excludeMembers.value && definition?.membersOnly) return []
     const product = shopTab.value ? shop(x.key) : undefined
-    const fields = [String(x.key), product?.key, product?.rewardName, product?.rewardParameter, product?.rewardKind, definition?.key, definition?.title, definition?.objective]
+    const job = questTab.value ? jobFor(x) : undefined
+    const fields = [String(x.key), job?.key, job?.objective, job?.category, job?.difficulty, product?.key, product?.rewardName, product?.rewardParameter, product?.rewardKind, definition?.key, definition?.title, definition?.objective]
     if (!fields.some(field => field?.toLocaleLowerCase().includes(search))) return []
-    return [{ x, definition, product }]
+    return [{ x, definition, product, job }]
   })
 })
 const placeholder = computed(() => shopTab.value ? t.value.shopFilter : missionTab.value ? t.value.missionFilter : t.value.filter)
@@ -123,9 +141,13 @@ function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? 
   <nav>
     <button v-for="(g,i) in groups" :key="g[0]" :aria-pressed="selected===i" @click="selected=i; filter=''; remaining=false">{{g[1]}} {{ unavailable(g[0]) ? '—' : progress[g[0]].length }}</button>
     <button data-tracking :aria-pressed="selected==='tracking'" @click="selected='tracking'">{{ t.tracking }}</button>
+    <button data-my-jobs :aria-pressed="personal" @click="selected='personal'">{{ t.myJobs }}</button>
     <button data-jobs :aria-pressed="showJobs" @click="selected='jobs'">{{ t.jobs }}</button>
   </nav>
   <ProductTracking v-if="selected==='tracking'" :key="core.character.guildSession" />
+  <PersonalJobs v-else-if="personal" :key="core.character.guildSession"
+    :progress="progress" :job-for="jobFor" :loading="jobsLoading" :available="jobs.size > 0"
+    :time="time" :eta="eta" :updated="updatedMissions" @retry="retryJobs++" />
   <PartTimeBoard v-else-if="showJobs" :region="core.character.region" :source="core.combatFacts.sourceGeneration" />
   <template v-else>
   <p v-if="missionTab" :data-mission-state="missionTab" role="status">{{ t[`mission_${missionTab}`] }}</p>
@@ -144,7 +166,7 @@ function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? 
   <div class="scroll" :key="selected">
     <table v-if="rows.length">
       <thead><tr><th>{{ shopTab ? t.product : missionTab ? t.mission : t.code }}</th><template v-for="(label,index) in group.slice(2)" :key="index"><th v-if="label">{{label}}</th></template><template v-if="group[0]==='work'"><th>{{ t.finish }}</th></template><th v-if="questTab || group[0]==='work'">{{ t.left }}</th></tr></thead>
-      <tbody><tr v-for="({ x, definition, product },i) in rows" :key="i">
+      <tbody><tr v-for="({ x, definition, product, job },i) in rows" :key="i">
         <td v-if="missionTab" class="mission">
           <template v-if="definition">
             <strong>{{ definition.title }}</strong>
@@ -162,7 +184,9 @@ function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? 
           </template>
           <small>#{{ x.key }}</small>
         </td>
-        <td v-else>{{ x.key }}<span v-if="questTab && updatedMissions?.has('quests/' + x.questInstance)" class="updated">{{ t.updated }}</span></td>
+        <td v-else :class="{ mission: job }">{{ x.key }}
+          <div v-if="job" data-quest-job>{{ t.jobs }} · {{ job.key }} · {{ job.objective }}</div>
+          <span v-if="questTab && updatedMissions?.has('quests/' + x.questInstance)" class="updated">{{ t.updated }}</span></td>
         <td v-if="group[2]">{{ x.count ?? '—' }}<template v-if="missionTab"> / {{ definition?.goal ?? '—' }}</template></td>
         <template v-if="shopTab"><td>{{ limit(product) }}</td><td>{{ cycle(product) }}</td></template>
         <td v-if="!shopTab && group[3]">{{x.other ?? '—'}}</td>

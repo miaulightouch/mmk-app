@@ -330,3 +330,110 @@ it('retains live expiry across same-player updates and remote refresh, but clear
     vi.useRealTimers()
   }
 })
+
+it('shows only public personal job instances and keeps unknown data distinct from zero', async () => {
+  const core = useCoreStore()
+  core.combatFacts.acceptProcess(1n)
+  core.combatFacts.acceptSourceStarted(1n, 1n)
+  core.character.apply(create(FactSchema, {
+    region: Region.TW, sourceGeneration: 1n, body: { case: 'zone', value: { zoneGeneration: 1n } },
+  }))
+  const job = { key: 'Test_A', category: 'Special', difficulty: 'Easy', objective: '採集', partTimeId: 11 }
+  const page = create(ContentReplySchema, {
+    status: ContentStatus.OK, body: { case: 'page', value: { items: [
+      { body: { case: 'partTimeJob', value: job } },
+      { body: { case: 'partTimeJob', value: { ...job, key: 'Test_B', partTimeId: 12 } } },
+    ] } },
+  })
+  const missing = create(ContentReplySchema)
+  vi.spyOn(content, 'queryContent').mockResolvedValueOnce(missing).mockResolvedValue(page)
+  const row = { key: 44n, partTimeId: 11, count: 1n, other: 9n, timeRaw: 1700000600000n }
+  const progress = create(PersonalProgressSchema, { questsReady: true, quests: [
+    { ...row, questInstance: 1n, claimed: false, acceptedMs: 1700000000050n },
+    { ...row, questInstance: 2n, claimed: true, acceptedMs: 0n },
+    { ...row, questInstance: 3n, acceptedMs: -1n },
+    { ...row, questInstance: 4n, partTimeId: 0 },
+    { ...row, questInstance: 5n, partTimeId: 99 },
+    { key: 7n, questInstance: 6n },
+  ] })
+  const view = mount(ProgressView, { props: { progress, sourceMs: 1700000000000n } })
+  expect(view.find('[data-my-jobs]').exists()).toBe(true)
+  await view.get('[data-my-jobs]').trigger('click')
+  await flushPromises()
+  const panel = view.get('.my-jobs')
+  expect(panel.findAll('tbody tr')).toHaveLength(3)
+  expect(panel.text()).not.toContain('Test_B')
+  expect(panel.find('[data-missing-job]').exists()).toBe(true)
+  expect(panel.get('[data-expiry]').text()).toContain('2023')
+  expect(panel.get('[data-stack]').text()).toContain('9')
+  const settings = useSettingsStore()
+  for (const [locale, label] of [['en', 'No acceptance time recorded'], ['ja', '受注時刻の記録なし'], ['zh-TW', '未記錄接取時間']] as const) {
+    settings.committed = { ...settings.committed!, values: { ...settings.committed!.values, locale } }
+    await nextTick()
+    expect(panel.get('[data-accepted="unrecorded"]').text()).toBe(label)
+    expect(panel.get('[data-job-count]').text()).toContain('3 / 3')
+  }
+  for (const [filter, accepted] of [['pending', 'recorded'], ['rewarded', 'unrecorded'], ['unrecorded', 'unrecorded']]) {
+    await panel.get('select').setValue(filter)
+    expect(panel.findAll('tbody tr')).toHaveLength(1)
+    expect(panel.get('[data-accepted]').attributes('data-accepted')).toBe(accepted)
+  }
+  await panel.get('select').setValue('all')
+  expect(panel.get('[data-accepted="unknown"]').text()).not.toContain('1970')
+  for (const search of ['特殊', '採集', 'test_a', '簡單']) {
+    await panel.get('input[type=search]').setValue(search)
+    expect(panel.findAll('tbody tr')).toHaveLength(3)
+  }
+  await panel.get('input[type=search]').setValue('test_b')
+  expect(panel.findAll('tbody tr')).toHaveLength(0)
+  await view.findAll('button').find(b => b.text().includes('日誌'))!.trigger('click')
+  await flushPromises()
+  expect(view.findAll('tbody tr')).toHaveLength(6)
+  expect(view.findAll('[data-quest-job]')).toHaveLength(3)
+  await view.get('input[type=search]').setValue('Test_A')
+  expect(view.findAll('tbody tr')).toHaveLength(3)
+  view.unmount()
+})
+
+it('keeps missing, invalidated and verified empty job lists separate across late replies', async () => {
+  const core = useCoreStore()
+  core.combatFacts.acceptProcess(1n)
+  core.combatFacts.acceptSourceStarted(1n, 1n)
+  core.character.apply(create(FactSchema, {
+    region: Region.TW, sourceGeneration: 1n, body: { case: 'zone', value: { zoneGeneration: 1n } },
+  }))
+  const job = { key: 'OnlyOld', category: 'Special', difficulty: 'Easy', objective: '採集', partTimeId: 11 }
+  const page = create(ContentReplySchema, {
+    status: ContentStatus.OK, body: { case: 'page', value: { items: [
+      { body: { case: 'partTimeJob', value: job } },
+    ] } },
+  })
+  const missing = create(ContentReplySchema)
+  let finish!: (result: typeof page) => void
+  const slow = new Promise<typeof page>(resolve => { finish = resolve })
+  const query = vi.spyOn(content, 'queryContent').mockResolvedValueOnce(missing)
+    .mockReturnValueOnce(slow).mockResolvedValue(missing)
+  const progress = create(PersonalProgressSchema, { questsReady: true, quests: [
+    { key: 1n, partTimeId: 11, questInstance: 8n, claimed: false, acceptedMs: 1700000000000n },
+  ] })
+  const view = mount(ProgressView, { props: { progress } })
+  await view.get('[data-my-jobs]').trigger('click')
+  expect(view.get('.my-jobs').text()).toContain('正在讀取')
+  core.combatFacts.acceptSourceStarted(1n, 2n)
+  finish(page)
+  await flushPromises()
+  expect(view.text()).not.toContain('OnlyOld')
+  expect(view.get('.my-jobs').text()).toContain('未取得兼職資料')
+  expect(view.find('[data-empty-job]').exists()).toBe(false)
+  query.mockResolvedValue(page)
+  await view.get('.my-jobs button').trigger('click')
+  await flushPromises()
+  await view.setProps({ progress: create(PersonalProgressSchema, { questsReady: true, quests: [
+    { key: 1n, questInstance: 8n, partTimeId: 0 },
+  ] }) })
+  expect(view.get('[data-empty-job]').text()).toContain('沒有可顯示')
+  await view.setProps({ progress: create(PersonalProgressSchema) })
+  expect(view.get('.my-jobs').text()).toContain('無法確認')
+  expect(view.find('[data-job-count]').exists()).toBe(false)
+  view.unmount()
+})

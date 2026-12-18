@@ -3,6 +3,7 @@ import { remote } from '../remote'
 import RemoteDevices from './RemoteDevices.vue'
 import PartyMap from './PartyMap.vue'
 import InventoryView from './InventoryView.vue'
+import { progressText } from './progressText'
 import ProgressView from './ProgressView.vue'
 import { computed, ref, watch } from 'vue'
 import { create } from '@bufbuild/protobuf'
@@ -136,7 +137,9 @@ const inventory = computed(() => {
             </dl>
           </template>
           <p v-else>{{ text.missing }}</p>
-          <ProgressView :cycles="character.missionCycles" :mission-source-ms="character.missionSourceMs" :updated-missions="character.updatedMissions" :source-ms="character.sourceMs" :live="character.inventory?.liveCapture && core.combatFacts.sourceActive && !character.ended" v-if="character.inventory?.progress" :progress="character.inventory.progress" /> <template v-if="character.inventory">
+          <ProgressView :cycles="character.missionCycles" :mission-source-ms="character.missionSourceMs" :updated-missions="character.updatedMissions" :source-ms="character.sourceMs" :live="character.inventory?.liveCapture && core.combatFacts.sourceActive && !character.ended" v-if="character.inventory?.progress" :progress="character.inventory.progress" />
+          <p v-else>{{ progressText[locale].noQuestData }}</p>
+          <template v-if="character.inventory">
             <b>{{ locale === 'ja' ? '所持品の記録' : locale === 'en' ? 'Inventory snapshot' : '物品快照' }}</b>
             <dl class="attributes">
               <div v-for="item in inventory" :key="item.label"><dt>{{item.label}}</dt><dd>{{item.value}}</dd></div>
