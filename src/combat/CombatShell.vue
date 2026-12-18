@@ -24,7 +24,7 @@ const links = [
 </script>
 
 <template>
-  <div class="shell text-stone-100 bg-stone-950" :class="{ open, analysis }" :lang="combat.locale" @keydown.esc="open = false">
+  <div class="shell text-stone-100 bg-stone-950" :class="{ open, analysis, remote }" :lang="combat.locale" @keydown.esc="open = false">
     <header class="bg-stone-900">
       <button :aria-label="text.sidebar" aria-controls="sidebar" :aria-expanded="open" @click="open = !open">
         <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
@@ -114,5 +114,17 @@ main { display: grid; grid-template-rows: minmax(0,1fr) auto auto; min-width: 0;
 }
 @media(max-height:715px) and (min-height:541px) {
   .shell.analysis { --gap:4px }
+}
+/* Reserve a separate row for archive selection on narrow remote screens. */
+@media(max-width:600px) {
+  .shell.remote { --top:68px }
+  .shell.remote.analysis { --top:98px }
+  .remote header { display:grid; grid-template-columns:auto auto minmax(0,1fr) auto; grid-auto-rows:30px; padding-inline:4px; font-size:12px }
+  .remote header > svg { display:none }
+  .remote header > button { width:30px; height:30px }
+  .remote header :deep(.devices) { font-size:11px; gap:2px; justify-content:center }
+  .remote header :deep(.records) { grid-column:1 / 4 }
+  .remote.analysis header :deep(.records), .remote.analysis header :deep(.tabs) { grid-column:1 / -1 }
+  .remote.analysis header :deep(.tabs button) { flex:1; padding-inline:4px }
 }
 </style>

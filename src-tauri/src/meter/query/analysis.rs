@@ -50,10 +50,21 @@ impl CombatReader {
         version: u64,
         playback: super::Playback,
     ) -> Result<HitDetail, ReadError> {
+        self.hit_in(target, id, version, playback, None)
+    }
+
+    pub(crate) fn hit_in(
+        &self,
+        target: ReadTarget,
+        id: u64,
+        version: u64,
+        playback: super::Playback,
+        share: Option<&super::Share>,
+    ) -> Result<HitDetail, ReadError> {
         // An explicit detail request reads the revision evidence on demand.
         // Keep the ingest lock out of the scan, as for ordinary queries.
         let mut guard = self.cache_for(target)?;
-        let (session, scope) = self.snapshot(target, playback, &mut guard)?;
+        let (session, scope) = self.snapshot(target, playback, &mut guard, share)?;
         if version != session.version {
             return Err(ReadError::Stale);
         }

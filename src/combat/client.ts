@@ -5,9 +5,11 @@ export interface SourceKey {
   source: string
 }
 
-export type ReadTarget = { session: SourceKey } | { saved: string }
+export type ReadTarget = { session: SourceKey } | { saved: string } | { shared: { saved: string; region: number; alias: number } }
 
 export interface Entry {
+  region?: number
+  alias?: number
   id: string
   savedNs: string
   firstNs: string
@@ -21,6 +23,7 @@ export interface Entry {
 
 export function targetKey(target?: ReadTarget) {
   if (!target) return
+  if ('shared' in target) return `shared/${target.shared.region}/${target.shared.alias}/${target.shared.saved}`
   return 'saved' in target ? 'saved/' + target.saved : target.session.process + '/' + target.session.source
 }
 

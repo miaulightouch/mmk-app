@@ -40,8 +40,9 @@ async function sync(){
     if (!data.active) core.combatFacts.resetRemote()
     Object.assign(core.character,data.character)
    }
-   await combat.refresh()
    connected.value=true
+   // Keep checking the share while a large replay is still loading.
+   void combat.refresh()
   }else {
     const notices = await invoke<Reminder[]>('active_reminders').catch(() => [])
     reminders.value = document.hidden ? [] : notices
@@ -49,7 +50,7 @@ async function sync(){
     if (generation) await invoke('remote_publish',{generation,character:serialize({character:core.character,region:core.region,process:core.combatFacts.processGeneration,source:core.combatFacts.sourceGeneration,active:core.combatFacts.acceptsProcess(core.combatFacts.processGeneration) && core.status?.state!==CaptureState.IDLE})})
   }
  }catch{
-  if(remote){connected.value=false;core.character.reset()}
+  if(remote){connected.value=false;admin.value=false;core.character.reset()}
  }
  if(!stopped)poll=window.setTimeout(sync,1000)
 }

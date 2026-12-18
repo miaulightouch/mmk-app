@@ -97,10 +97,21 @@ pub async fn combat_query(
     reader: State<'_, Arc<CombatReader>>,
     request: Query,
 ) -> Result<Page, ReadError> {
+    read_page(_app, reader, request, None).await
+}
+
+pub(crate) async fn read_page(
+    _app: tauri::AppHandle,
+    reader: State<'_, Arc<CombatReader>>,
+    request: Query,
+    share: Option<Arc<crate::history::Share>>,
+) -> Result<Page, ReadError> {
     let reader = Arc::clone(&reader);
-    let page = tauri::async_runtime::spawn_blocking(move || reader.query(request))
-        .await
-        .map_err(|_| ReadError::Unavailable)??;
+    let page = tauri::async_runtime::spawn_blocking(move || {
+        reader.query_in(request, share.as_deref())
+    })
+    .await
+    .map_err(|_| ReadError::Unavailable)??;
     #[cfg(debug_assertions)]
     if _app
         .try_state::<crate::history::fixture::Fixture>()

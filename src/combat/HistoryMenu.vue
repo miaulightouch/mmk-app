@@ -16,6 +16,12 @@ const toggle = ref<HTMLButtonElement>()
 const actions = ref<HTMLDialogElement>()
 const expanded = ref(false)
 const entries = shallowRef<Entry[]>([])
+const alias = ref<number>()
+const accounts = computed(() => [...new Map(entries.value.map(row => [row.alias, row])).values()])
+const visible = computed(() => remote ? entries.value.filter(row => row.alias === alias.value) : entries.value)
+function owner(entry: Entry) {
+  return entry.region && entry.alias ? Region[entry.region] + ' · ' + t.value.accountAlias + ' ' + entry.alias : region.value
+}
 const chosen = shallowRef<Entry>()
 const confirming = ref(false)
 const busy = ref(false)
@@ -30,9 +36,16 @@ const region = computed(() => {
   return id === Region.TW || id === Region.JP ? Region[id] : '—'
 })
 const label = computed(() => region.value + ' · ' + t.value.source + ' ' + session.value?.source)
+const title = computed(() => {
+  if (combat.reviewError) return t.value[combat.reviewError]
+  if (combat.saved) return (remote ? owner(combat.saved) + ' · ' : '') + date(combat.saved)
+  if (session.value) return label.value
+  return remote ? t.value.saved : t.value.noSource
+})
 const confirmed = computed(() => !!combat.live?.accountConfirmed)
 const current = shallowRef<{ durationNs: string | null; damage: string | null; dps: number | null }>()
 let revision = 0
+let liveRevision = 0
 
 function date(entry: Entry) {
   return new Date(Number(BigInt(entry.savedNs) / 1000000n)).toLocaleString(combat.locale, {
@@ -51,16 +64,18 @@ function metrics(duration?: string | null, damage?: string | null, dps?: number 
 // Even when reviewing a saved fight, the top row always describes the live
 // session. Never substitute a saved or range-filtered total for this row.
 async function loadCurrent(ticket: number) {
+  const liveTicket = ++liveRevision
+  const active = () => ticket === revision && liveTicket === liveRevision
   const target = combat.live?.target
   if (!target) return
   try {
     const { latestEncounter } = await combatClient.query({ target, limit: 1 })
-    if (!latestEncounter || ticket !== revision) return
+    if (!latestEncounter || !active()) return
     const data = await combatClient.query({ target, encounter: latestEncounter, version: latestEncounter.version, limit: 1 })
-    if (ticket === revision && data.analysis && data.stats)
+    if (active() && data.analysis && data.stats)
       current.value = { durationNs: data.analysis.durationNs, damage: data.stats.damage, dps: data.stats.dps }
   } catch (error) {
-    if (ticket === revision && error !== 'stale') notice.value = 'queryFailed'
+    if (active() && error !== 'stale') notice.value = 'queryFailed'
   }
 }
 
@@ -70,18 +85,20 @@ async function open() {
   expanded.value = true
   const ticket = ++revision
   void loadCurrent(ticket)
-  if (confirmed.value) await loadEntries(ticket)
+  if (remote || confirmed.value) await loadEntries(ticket)
 }
 
 async function loadEntries(ticket: number) {
   loading.value = true
   entries.value = []
   try {
-    const rows = await combatClient.list(session.value)
+    const rows = await combatClient.list(remote ? undefined : session.value)
     if (ticket !== revision) return
     entries.value = rows
     const saved = combat.saved
-    if (saved && !rows.some(r => r.id === saved.id && r.version === saved.version))
+    alias.value = rows.find(r => r.alias === saved?.alias)?.alias ?? rows[0]?.alias
+    if (saved && !rows.some(r => r.id === saved.id && r.version === saved.version &&
+        r.region === saved.region && r.alias === saved.alias))
       combat.invalidateReview('stale')
     return rows
   } catch {
@@ -166,11 +183,15 @@ function escape(event: KeyboardEvent) {
   close()
   toggle.value?.focus()
 }
-watch([() => targetKey(combat.live?.target), () => combat.live?.historyVisit, confirmed], close, { flush: 'sync' })
+watch([() => targetKey(combat.live?.target), () => combat.live?.historyVisit, confirmed], () => {
+  if (!remote) return close()
+  current.value = undefined
+  if (expanded.value) void loadCurrent(revision)
+}, { flush: 'sync' })
 watch(() => combat.reviewError, error => {
   if (!error) return
   if (!expanded.value) void open()
-  else if (!loading.value && confirmed.value) void loadEntries(revision)
+  else if (!loading.value && (remote || confirmed.value)) void loadEntries(revision)
 }, { immediate: true, flush: 'sync' })
 onMounted(() => {
   document.addEventListener('pointerdown', outside)
@@ -184,15 +205,15 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div ref="root" class="records">
-    <button ref="toggle" aria-controls="recordings" :aria-expanded="expanded" :disabled="!session" @click="open">
+  <div ref="root" class="records" :class="{ remote }">
+    <button ref="toggle" aria-controls="recordings" :aria-expanded="expanded" :disabled="!session && !remote" @click="open">
       <i v-if="!combat.saved && !combat.reviewError && combat.live && !combat.live.ended" class="recording" :aria-label="t.capturing" />
-      <span>{{ combat.reviewError ? t[combat.reviewError] : combat.saved ? date(combat.saved) : session ? label : t.noSource }}</span>
+      <span>{{ title }}</span>
       <svg class="ml-auto" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m6 9 6 6 6-6"/></svg>
     </button>
-    <div v-if="expanded && session" id="recordings">
-      <h2>{{ t.thisSession }}<small>{{ region }} · {{ confirmed ? t.verified : t.sessionOnly }}</small></h2>
-      <section class="now">
+    <div v-if="expanded && (remote || session)" id="recordings">
+      <h2 v-if="session">{{ t.thisSession }}<small>{{ region }} · {{ confirmed ? t.verified : t.sessionOnly }}</small></h2>
+      <section v-if="session" class="now">
         <button class="review" data-testid="current-record" :aria-current="!combat.saved && !combat.reviewError" @click="review()">
           <b>{{ label }}</b><span class="go">{{ t.review }} ›</span>
           <small>{{ combat.live?.ended ? t.stopped : t.capturing }}</small>
@@ -201,16 +222,20 @@ onUnmounted(() => {
           </span>
         </button>
       </section>
-      <h2>{{ t.saved }} <span>{{ entries.length }}</span><small>{{ t.saveOrder }}</small></h2>
+      <h2>{{ t.saved }}
+        <select v-if="remote && accounts.length" v-model="alias" :aria-label="t.accountAlias">
+          <option v-for="row in accounts" :key="row.alias" :value="row.alias">{{ owner(row) }}</option>
+        </select>
+        <span>{{ visible.length }}</span><small>{{ t.saveOrder }}</small></h2>
       <p v-if="combat.reviewError && !notice" role="status">{{ t[combat.reviewError] }}</p>
       <p v-if="notice" role="status">{{ t[notice] }}</p>
       <p v-if="loading">{{ t.loading }}</p>
-      <p v-else-if="!entries.length && !notice">{{ confirmed ? t.emptyHistory : t.sessionOnly }}</p>
+      <p v-else-if="!entries.length && !notice">{{ remote || confirmed ? t.emptyHistory : t.sessionOnly }}</p>
       <section v-else-if="entries.length" class="saved">
-        <div v-for="entry in entries" :key="entry.id" class="item">
+        <div v-for="entry in visible" :key="entry.id" class="item">
           <button class="review" :aria-current="combat.saved?.id === entry.id" @click="review(entry)">
             <b>{{ date(entry) }}</b><span class="go">{{ t.replay }} ›</span>
-            <small>{{ region }} · {{ entry.complete ? t.saved : t.countsUnknown }}</small>
+            <small>{{ owner(entry) }} · {{ entry.complete ? t.saved : t.countsUnknown }}</small>
             <span v-for="[key,val] in metrics(String(BigInt(entry.endNs)-BigInt(entry.firstNs)),entry.damage,entry.dps)" :key="key">
               <small>{{ key }}</small>{{ val }}
             </span>
@@ -236,6 +261,7 @@ onUnmounted(() => {
 .recording { background:#fb7185; border-radius:100%; width:7px; height:7px; flex:none; box-shadow:0 0 0 3px #fb71852b }
 #recordings { position:absolute; top:calc(100% + 6px); left:0; width:min(408px,calc(100vw - 16px)); height:min(584px,calc(100dvh - 80px)); background:var(--colors-stone-950); box-shadow:0 12px 44px #000b; border:1px solid var(--colors-stone-600); border-radius:8px; padding:0 8px 8px; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; font-size:13px }
 h2 { display:flex; gap:10px; align-items:center; font-size:14px; font-weight:600; margin:10px 0 7px }
+select { background:var(--colors-stone-800); min-width:0; padding:4px; border-radius:4px }
 h2 span { border-radius:5px; background:var(--colors-stone-800); padding:1px 7px }
 small, h2 span, p { font-weight:400; color:var(--colors-stone-400) }
 small { display:block; font-size:11px; margin-left:auto }
@@ -259,5 +285,8 @@ dialog::backdrop { background:#000a }
 @media(max-width:730px) {
   .records > button { width:100%; font-size:12px }
   #recordings { position:fixed; left:8px; top:38px; height:min(610px,calc(100dvh - 56px)) }
+}
+@media(max-width:600px) {
+  .remote #recordings { top:68px; height:min(610px,calc(100dvh - 76px)) }
 }
 </style>

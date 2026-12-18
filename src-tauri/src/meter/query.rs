@@ -2,7 +2,7 @@
 use super::encounters::{Encounter, End, Policy, Segmenter};
 use super::stats::{Accumulator, Context, Stats};
 use super::{Meter, Session, SourceKey, hits::Hits};
-use crate::history::{History, Scope};
+use crate::history::{History, Scope, Share};
 use mmk_proto::v1::{Region, fact::Body};
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::json;
@@ -41,6 +41,12 @@ pub(super) mod decimal {
 pub enum ReadTarget {
     Session(SourceKey),
     Saved(#[serde(with = "decimal")] i64),
+    Shared {
+        #[serde(with = "decimal")]
+        saved: i64,
+        region: i32,
+        alias: usize,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -1019,7 +1025,7 @@ pub(crate) fn settlements(s: &Session) -> Settlements {
 struct SavedSnapshot {
     target: ReadTarget,
     playback: Playback,
-    identity: (SourceKey, Scope),
+    identity: (Option<SourceKey>, Scope),
     session: Session,
 }
 
@@ -1029,7 +1035,10 @@ struct ReaderCache {
     snapshot: Option<SavedSnapshot>,
 }
 
-type Authorization = (SourceKey, Option<Scope>);
+enum Authorization {
+    Local(SourceKey, Option<Scope>),
+    Shared(Scope, crate::history::Entry),
+}
 
 pub struct CombatReader {
     history: Option<History>,
@@ -1101,7 +1110,7 @@ impl CombatReader {
     ) -> Result<std::sync::MutexGuard<'_, ReaderCache>, ReadError> {
         match target {
             ReadTarget::Session(_) => &self.cache,
-            ReadTarget::Saved(_) => &self.saved_cache,
+            ReadTarget::Saved(_) | ReadTarget::Shared { .. } => &self.saved_cache,
         }
         .lock()
         .map_err(|_| ReadError::Unavailable)
@@ -1112,6 +1121,7 @@ impl CombatReader {
         target: ReadTarget,
         playback: Playback,
         cache: &mut ReaderCache,
+        share: Option<&Share>,
     ) -> Result<(Session, Authorization), ReadError> {
         match target {
             ReadTarget::Session(key) => {
@@ -1131,10 +1141,30 @@ impl CombatReader {
                 {
                     return Err(ReadError::NotFound);
                 }
-                Ok((session.clone(), (active, current)))
+                Ok((session.clone(), Authorization::Local(active, current)))
             }
-            ReadTarget::Saved(id) => {
-                let scope = self.scope()?;
+            ReadTarget::Saved(id) | ReadTarget::Shared { saved: id, .. } => {
+                let (scope, auth) = match (target, share) {
+                    (ReadTarget::Saved(_), None) => {
+                        let (key, scope) = self.scope()?;
+                        (
+                            (Some(key), scope.clone()),
+                            Authorization::Local(key, Some(scope)),
+                        )
+                    }
+                    (ReadTarget::Shared { region, alias, .. }, Some(share)) => {
+                        let (scope, entry) = self
+                            .history
+                            .as_ref()
+                            .ok_or(ReadError::Unavailable)?
+                            .header(id)
+                            .map_err(|_| ReadError::Unavailable)?
+                            .filter(|(scope, _)| share.matches(scope, region, alias))
+                            .ok_or(ReadError::NotFound)?;
+                        ((None, scope.clone()), Authorization::Shared(scope, entry))
+                    }
+                    _ => return Err(ReadError::NotFound),
+                };
                 let db = self.history.as_ref().ok_or(ReadError::Unavailable)?;
                 // Reauthorize every page against the scoped file header.
                 // Only reuse locators for this exact source, archive and
@@ -1153,7 +1183,7 @@ impl CombatReader {
                         .as_ref()
                         .is_some_and(|f| f.saved_ns == header.saved_ns)
                 {
-                    return Ok((stored.session.clone(), (scope.0, Some(scope.1))));
+                    return Ok((stored.session.clone(), auth));
                 }
                 *cache = ReaderCache::default();
                 let saved = db
@@ -1163,20 +1193,30 @@ impl CombatReader {
                 cache.snapshot = Some(SavedSnapshot {
                     target,
                     playback,
-                    identity: scope.clone(),
+                    identity: scope,
                     session: saved.clone(),
                 });
-                Ok((saved, (scope.0, Some(scope.1))))
+                Ok((saved, auth))
             }
         }
     }
 
-    fn check_scope(&self, (key, scope): Authorization) -> Result<(), ReadError> {
-        let meter = self.meter.lock().map_err(|_| ReadError::Unavailable)?;
-        if meter.current() != Some(key) || meter.session(key).and_then(Session::scope) != scope {
-            return Err(ReadError::Stale);
-        }
-        Ok(())
+    fn check_scope(&self, auth: Authorization) -> Result<(), ReadError> {
+        let valid = match auth {
+            Authorization::Local(key, scope) => {
+                let meter = self.meter.lock().map_err(|_| ReadError::Unavailable)?;
+                meter.current() == Some(key) && meter.session(key).and_then(Session::scope) == scope
+            }
+            Authorization::Shared(scope, entry) => {
+                self.history
+                    .as_ref()
+                    .ok_or(ReadError::Unavailable)?
+                    .entry(&scope, entry.id)
+                    .map_err(|_| ReadError::Unavailable)?
+                    == Some(entry)
+            }
+        };
+        valid.then_some(()).ok_or(ReadError::Stale)
     }
 
     pub fn current(&self) -> Result<Option<SourceSummary>, ReadError> {
@@ -1188,6 +1228,14 @@ impl CombatReader {
     }
 
     pub fn query(&self, request: Query) -> Result<Page, ReadError> {
+        self.query_in(request, None)
+    }
+
+    pub(crate) fn query_in(
+        &self,
+        request: Query,
+        share: Option<&Share>,
+    ) -> Result<Page, ReadError> {
         let Query {
             playback,
             through_playhead,
@@ -1211,8 +1259,8 @@ impl CombatReader {
         // Serialize expensive reads separately. Queued requests don't hold a
         // snapshot, and the ingest path never waits on the index mutex.
         let mut guard = self.cache_for(target)?;
-        let (session, scope) = self.snapshot(target, playback, &mut guard)?;
-        let saved = matches!(target, ReadTarget::Saved(_));
+        let (session, scope) = self.snapshot(target, playback, &mut guard, share)?;
+        let saved = !matches!(target, ReadTarget::Session(_));
         let cache = &mut guard.index;
         let key = session.key;
         if encounter.is_some_and(|e| e.target != target || e.version != session.version)

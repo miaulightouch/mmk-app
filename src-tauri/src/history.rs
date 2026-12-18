@@ -19,7 +19,9 @@ use std::{
 #[cfg(debug_assertions)]
 pub(crate) mod fixture;
 pub(crate) mod guild;
+mod share;
 mod storage;
+pub(crate) use share::Share;
 mod worker;
 pub(crate) use worker::{Notifier, Worker};
 
@@ -645,11 +647,14 @@ mod tests {
         event(m, Event::Facts(v1::FactBatch { facts }));
     }
     fn fixture(account: Option<&str>, region: v1::Region) -> Meter {
+        fixture_damage(account, region, 100)
+    }
+    fn fixture_damage(account: Option<&str>, region: v1::Region, damage: u64) -> Meter {
         let mut m = Meter::default();
         start(&mut m, 1, region, false);
         let mut facts = vec![
             actor(),
-            hit(0, 11, 1, 100),
+            hit(0, 11, 1, damage),
             hit(4, 11, 2, 120),
             movement(15),
         ];
@@ -1283,6 +1288,126 @@ mod tests {
         assert_eq!(
             state(serde_json::to_value(reader.query(q).unwrap().source).unwrap()),
             "compatible"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn shared_archives_require_remote_authorization() {
+        let request = serde_json::json!({"target":{"shared":{"saved":"11","region":1,"alias":1}}});
+        let parsed = serde_json::from_value::<Query>(request);
+        assert!(parsed.is_ok(), "remote shared target must parse");
+        let reader = CombatReader::new(Default::default());
+        assert!(matches!(
+            reader.query(parsed.unwrap()),
+            Err(ReadError::NotFound)
+        ));
+    }
+
+    #[test]
+    fn shared_archives_bind_each_page_and_hit_to_the_listed_scope() -> Result<(), HistoryError> {
+        use serde_json::{json, to_value};
+        let dir = tempdir()?;
+        let db = History::open(dir.path());
+        let save = |account, region, damage| {
+            let meter = fixture_damage(Some(account), region, damage);
+            History::open(dir.path())
+                .save(current(&meter))
+                .unwrap()
+                .unwrap()
+        };
+        let tw = save(ACCOUNT, Tw, 100);
+        let second = save(ACCOUNT, Tw, 101);
+        let other = save("another-account", Tw, 102);
+        let jp = save(ACCOUNT, Jp, 103);
+        let share = Share::default();
+        let rows = to_value(share.entries(&db)?).unwrap();
+        assert_eq!(rows.as_array().unwrap().len(), 4);
+        for private in [
+            ACCOUNT,
+            "another-account",
+            &current(&fixture(Some(ACCOUNT), Tw))
+                .scope()
+                .unwrap()
+                .account_tag(),
+        ] {
+            assert!(!rows.to_string().contains(private));
+        }
+        let row = |id: i64| {
+            rows.as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == id.to_string())
+                .unwrap()
+        };
+        assert_eq!(row(tw)["alias"], row(second)["alias"]);
+        assert_ne!(row(tw)["alias"], row(other)["alias"]);
+        assert_ne!(row(tw)["alias"], row(jp)["alias"]);
+        let reader = CombatReader::with_history(Default::default(), db.clone());
+        let target = |id: i64, owner| {
+            serde_json::from_value(json!({"shared":{
+                "saved":id.to_string(), "alias":row(owner)["alias"], "region":row(owner)["region"]
+            }}))
+            .unwrap()
+        };
+        for (id, expected) in [(tw, 100), (jp, 103), (other, 102), (second, 101), (tw, 100)] {
+            let t = target(id, id);
+            let mut q = query(t);
+            let read = |q| reader.query_in(q, Some(&share));
+            assert!(reader.query(q.clone()).is_err());
+            assert!(reader.query_in(q.clone(), Some(&Share::default())).is_err());
+            let page = read(q.clone()).unwrap();
+            let version = page.source.version;
+            assert_eq!(page.source.target, t);
+            assert_eq!(row(id)["region"], page.source.region);
+            assert!(!to_value(page).unwrap().to_string().contains(ACCOUNT));
+            q.playback.playhead_ns = Some(T + 2 * S);
+            assert_eq!(
+                read(q.clone()).unwrap().stats.unwrap().total.damage,
+                Some(expected)
+            );
+            let hit = |t| reader.hit_in(t, 11, version, q.playback, Some(&share));
+            let detail = to_value(hit(t).unwrap()).unwrap();
+            assert_eq!(detail["revisions"].as_array().unwrap().len(), 1);
+            assert_eq!(detail["current"]["damage"], expected.to_string());
+            assert!(reader.hit_at(t, 11, version, q.playback).is_err());
+            assert!(hit(ReadTarget::Saved(id)).is_err());
+            for owner in [tw, other, jp] {
+                if row(owner)["alias"] == row(id)["alias"] {
+                    continue;
+                }
+                assert!(read(query(target(id, owner))).is_err());
+                assert!(hit(target(id, owner)).is_err());
+            }
+        }
+        // Recheck the same playback and hit even with a warm cache.
+        let mut cached = query(target(tw, tw));
+        cached.playback.playhead_ns = Some(T + 2 * S);
+        let version = reader.query_in(cached.clone(), Some(&share)).unwrap().source.version;
+        let ReadTarget::Shared { alias, .. } = cached.target else { unreachable!() };
+        let foreign = ReadTarget::Shared { saved: tw, alias, region: Jp as i32 };
+        assert!(reader.query_in(query(foreign), Some(&share)).is_err());
+        let change = |account| {
+            rusqlite::Connection::open(db.path(tw))?
+                .execute("UPDATE encounter SET account=?", [account])
+        };
+        change("  ")?;
+        assert_eq!(share.entries(&db)?.len(), 3);
+        assert!(reader.query_in(cached.clone(), Some(&share)).is_err());
+        assert!(reader.hit_in(cached.target, 11, version, cached.playback, Some(&share)).is_err());
+        change("another-account")?;
+        assert!(reader.query_in(cached.clone(), Some(&share)).is_err());
+        assert!(reader.query_in(query(target(tw, other)), Some(&share)).is_err());
+        change(ACCOUNT)?;
+        assert!(reader.query_in(cached, Some(&share)).is_ok());
+        assert!(
+            History::open(dir.path())
+                .delete(&current(&fixture(Some(ACCOUNT), Tw)).scope().unwrap(), tw)?
+        );
+        assert!(
+            reader
+                .query_in(query(target(tw, tw)), Some(&share))
+                .is_err()
         );
         Ok(())
     }

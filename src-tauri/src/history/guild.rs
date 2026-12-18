@@ -84,13 +84,20 @@ pub(crate) struct Page {
     pub(super) before: Option<String>,
 }
 
-impl History {
-    fn guild_path(&self, scope: &Scope) -> (PathBuf, String) {
-        let key = format!("guild-v1/{}/{}", scope.region as i32, scope.account_id);
+impl Scope {
+    pub(super) fn account_tag(&self) -> String {
+        let key = format!("guild-v1/{}/{}", self.region as i32, self.account_id);
         let mut tag = String::new();
         for byte in digest(&SHA256, key.as_bytes()).as_ref() {
             write!(tag, "{byte:02x}").unwrap();
         }
+        tag
+    }
+}
+
+impl History {
+    fn guild_path(&self, scope: &Scope) -> (PathBuf, String) {
+        let tag = scope.account_tag();
         (
             self.directory.join("guild").join(format!("{tag}.sqlite")),
             tag,

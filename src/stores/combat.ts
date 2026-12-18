@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { connected, remote } from '../remote'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { combatClient, targetKey, type Entry, type Cursor, type EncounterSummary, type EncounterData, type HitDetail, type Page, type ReadTarget, type SourceSummary, type TimeRange } from '../combat/client'
 import { createAliases } from '../combat/trends'
@@ -211,7 +212,8 @@ export const useCombatStore = defineStore('combat', () => {
             ...(playheadNs && { playheadNs }),
             ...(cursor && { cursor, version: cursor.version }),
           })
-          if (ticket !== epoch || !sameSource(target, result.target)) continue
+          if (ticket !== epoch) continue
+          if (!sameSource(target, result.target) || ('shared' in target && target.shared.region !== result.region)) throw 'stale'
           if (cursor && result.version !== cursor.version) {
             pending = 'first'
             continue
@@ -294,6 +296,7 @@ export const useCombatStore = defineStore('combat', () => {
   }
 
   async function probeCurrent() {
+    if (remote && !connected.value) return
     const ticket = ++probe
     let summary
     try {
@@ -308,6 +311,11 @@ export const useCombatStore = defineStore('combat', () => {
     if (ticket !== probe) return
     if (summary && 'session' in summary.target &&
       BigInt(summary.target.session.process) < core.combatFacts.processGeneration) return
+    // A shared archive is independent of the desktop's current visit.
+    if (remote && (saved.value || reviewError.value)) {
+      live.value = summary
+      return
+    }
     if (!sameSource(live.value?.target, summary?.target) ||
         live.value?.historyVisit !== summary?.historyVisit ||
         (live.value?.accountConfirmed && !summary?.accountConfirmed)) reset()
@@ -328,6 +336,15 @@ export const useCombatStore = defineStore('combat', () => {
 
   function review(entry?: Entry) {
     const session = live.value
+    if (remote && entry) {
+      const { region, alias, id: savedId, version } = entry
+      if (!connected.value || !region || !alias) return Promise.resolve()
+      reset(true)
+      saved.value = entry
+      source.value = { target: { shared: { saved: savedId, region, alias } }, region,
+        ended: true, version, completeness: entry.complete ? 'complete' : 'unknown' }
+      return read()
+    }
     if (!session || (entry && !session.accountConfirmed)) return Promise.resolve()
     reset(true)
     saved.value = entry ?? null
@@ -439,14 +456,18 @@ export const useCombatStore = defineStore('combat', () => {
     if (sample && (saved.value || !sameRange(range.value, page.value?.range ?? null))) return read()
   }
 
+  if (remote) watch(connected, online => { if (!online) reset() }, { flush: 'sync' })
+
   // The process changes before its first SourceStarted. Invalidate the old
   // account synchronously, including reads that were already in flight.
   watch(() => core.combatFacts.processGeneration, generation => {
+    if (remote && (saved.value || reviewError.value)) { live.value = null; return }
     const target = live.value?.target
     if (target && 'session' in target && BigInt(target.session.process) < generation) reset()
   }, { flush: 'sync' })
   watch(() => core.combatFacts.sourceGeneration, generation => {
     if (!generation) return
+    if (remote && (saved.value || reviewError.value)) { live.value = null; return }
     const target = live.value?.target
     const session = target && 'session' in target ? target.session : undefined
     if (session?.process !== String(core.combatFacts.processGeneration) ||

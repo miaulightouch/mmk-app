@@ -495,11 +495,15 @@ impl History {
             )
             .optional()?;
         let Some(json) = json else { return Ok(None) };
-        let entry: Entry = serde_json::from_str(&json).map_err(|_| HistoryError::Invalid)?;
+        Self::parse_summary(&json, id).map(Some)
+    }
+
+    fn parse_summary(json: &str, id: i64) -> Result<Entry, HistoryError> {
+        let entry: Entry = serde_json::from_str(json).map_err(|_| HistoryError::Invalid)?;
         if entry.id != id || entry.first_ns > entry.end_ns || entry.end_ns > entry.through_ns {
             return Err(HistoryError::Invalid);
         }
-        Ok(Some(entry))
+        Ok(entry)
     }
 
     pub(crate) fn entry(&self, scope: &Scope, id: i64) -> Result<Option<Entry>, HistoryError> {
@@ -509,7 +513,47 @@ impl History {
         Self::summary(&db, scope, id)
     }
 
+    pub(crate) fn header(&self, id: i64) -> Result<Option<(Scope, Entry)>, HistoryError> {
+        let Some(db) = self.connection(id)? else {
+            return Ok(None);
+        };
+        let row = db
+            .query_row(
+                "SELECT region, account, summary FROM encounter
+             WHERE id=? AND schema_version=? AND rules_version=?",
+                params![id, SCHEMA, RULES],
+                |row| {
+                    Ok((
+                        row.get::<_, i32>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((region, account_id, json)) = row else {
+            return Ok(None);
+        };
+        let Ok(region @ (v1::Region::Tw | v1::Region::Jp)) = v1::Region::try_from(region) else {
+            return Err(HistoryError::Invalid);
+        };
+        if account_id.trim().is_empty() {
+            return Err(HistoryError::Invalid);
+        }
+        let scope = Scope { region, account_id };
+        Ok(Some((scope, Self::parse_summary(&json, id)?)))
+    }
+
     pub fn list(&self, scope: &Scope) -> Result<Vec<Entry>, HistoryError> {
+        let mut entries = self.scan(|id| self.entry(scope, id))?;
+        entries.sort_by_key(|e| std::cmp::Reverse((e.saved_ns, e.id)));
+        Ok(entries)
+    }
+
+    pub(super) fn scan<T>(
+        &self,
+        read: impl Fn(i64) -> Result<Option<T>, HistoryError>,
+    ) -> Result<Vec<T>, HistoryError> {
         let mut entries = Vec::new();
         let files = match fs::read_dir(&self.directory) {
             Ok(files) => files,
@@ -528,13 +572,12 @@ impl History {
             if path != self.path(id) {
                 continue;
             }
-            match self.entry(scope, id) {
+            match read(id) {
                 Ok(Some(entry)) => entries.push(entry),
                 Ok(None) => {}
                 Err(e) => log::warn!("Could not read encounter summary ({e:?})"),
             }
         }
-        entries.sort_by_key(|e| std::cmp::Reverse((e.saved_ns, e.id)));
         Ok(entries)
     }
 

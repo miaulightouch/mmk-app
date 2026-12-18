@@ -38,6 +38,7 @@ struct Site {
     push: Option<Arc<push::Push>>,
     admin: bool,
     valid: Arc<AtomicBool>,
+    archives: Arc<crate::history::Share>,
     url: String,
 }
 impl Drop for Active {
@@ -76,6 +77,10 @@ async fn guard(State(site): State<Site>, req: Request, next: Next) -> Response {
         } else {
             next.run(req).await
         };
+    // A slow read may outlive the share that admitted the request.
+    if !site.valid.load(Ordering::Acquire) {
+        response = Code::UNAUTHORIZED.into_response();
+    }
     let headers = response.headers_mut();
     headers.insert("cache-control", "no-store".parse().unwrap());
     headers.insert("referrer-policy", "no-referrer".parse().unwrap());
@@ -122,36 +127,37 @@ async fn api(State(site): State<Site>, Json(args): Json<Value>) -> Result<Json<V
             )
         }
         "combat_current" => json!(combat::combat_current(reader).map_err(err)?),
-        "combat_query" => json!(
-            combat::combat_query(
-                app.clone(),
-                reader,
-                serde_json::from_value(args["request"].clone()).map_err(|_| bad)?
-            )
+        "combat_query" => {
+            let request = serde_json::from_value(args["request"].clone()).map_err(|_| bad)?;
+            json!(combat::read_page(app.clone(), reader, request, Some(site.archives))
+                .await
+                .map_err(err)?)
+        }
+        "combat_hit" => {
+            let reader = reader.inner().clone();
+            let target = serde_json::from_value(args["target"].clone()).map_err(|_| bad)?;
+            let id = val("hitId")?.parse().map_err(|_| bad)?;
+            let version = val("version")?.parse().map_err(|_| bad)?;
+            let playback = serde_json::from_value(args).map_err(|_| bad)?;
+            let detail = tauri::async_runtime::spawn_blocking(move || {
+                reader.hit_in(target, id, version, playback, Some(&site.archives))
+            })
             .await
-            .map_err(err)?
-        ),
-        "combat_hit" => json!(
-            combat::combat_hit(
-                app.clone().state(),
-                serde_json::from_value(args["target"].clone()).map_err(|_| bad)?,
-                val("hitId")?,
-                val("version")?,
-                None,
-                args["playheadNs"].as_str().map(str::to_owned)
-            )
-            .await
-            .map_err(err)?
-        ),
-        "history_list" => json!(
-            combat::history_list(
-                app.clone(),
-                reader,
-                serde_json::from_value(args["source"].clone()).map_err(|_| bad)?
-            )
-            .await
-            .map_err(err)?
-        ),
+            .map_err(|_| Code::CONFLICT)?
+            .map_err(err)?;
+            json!(detail)
+        }
+        "history_list" => {
+            let Some(db) = app.try_state::<crate::history::History>() else {
+                return Ok(Json(json!([])));
+            };
+            let db = db.inner().clone();
+            let rows = tauri::async_runtime::spawn_blocking(move || site.archives.entries(&db))
+                .await
+                .map_err(|_| Code::CONFLICT)?
+                .map_err(|_| Code::CONFLICT)?;
+            json!(rows)
+        }
         "settings_read" => json!(combat::settings_read(app.state()).await.map_err(|_| bad)?),
         "settings_apply" if site.admin => json!(
             combat::settings_apply(
@@ -310,6 +316,7 @@ async fn configure(app: AppHandle, options: Option<Options>, ticket: u64) -> Res
         admin: options.admin,
         push: push::Push::new().map(Arc::new),
         valid: Arc::new(AtomicBool::new(true)),
+        archives: Default::default(),
         url,
     };
     let handle = Handle::new();
