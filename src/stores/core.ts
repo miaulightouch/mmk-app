@@ -61,6 +61,14 @@ export const useCoreStore = defineStore('core', () => {
   const factsReceived = ref(0)
   const character = shallowReactive(new CharacterOverview())
   const combatFacts = shallowReactive(new CombatFacts())
+  // Wall time belongs to this window. Keep it across route changes, outside shared snapshots.
+  // Batch reset + assignment so a refresh of the same remote player preserves the clock.
+  const missionWallMs = ref(0)
+  watch([
+    () => combatFacts.processGeneration, () => combatFacts.sourceGeneration,
+    () => character.region, () => character.guildSession,
+  ], () => { missionWallMs.value = 0 })
+
   // Window-local plans survive navigation but never enter the shared snapshot.
   // guildSession advances on every player invalidation, including same-tick reentry.
   const trackedProducts = ref(new Map<string, bigint>())
@@ -595,6 +603,7 @@ export const useCoreStore = defineStore('core', () => {
     factsReceived,
     combatFacts,
     character,
+    missionWallMs,
     trackedProducts,
     captureEnded,
     sourceCommands,

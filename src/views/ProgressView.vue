@@ -14,14 +14,15 @@ const settings = useSettingsStore()
 const t = computed(() => progressText[settings.locale])
 const props=defineProps<{progress:PersonalProgress,cycles?:MissionCycles,missionSourceMs?:bigint,updatedMissions?:ReadonlySet<string>,sourceMs?:bigint,live?:boolean}>()
 const now=ref(Date.now())
-const missionWall = ref(0)
 const liveMissions = computed(() => props.live || core.character.inventory?.liveCapture)
-watch([liveMissions, () => core.character.guildSession, () => core.combatFacts.sourceGeneration], () => {
-  missionWall.value = liveMissions.value ? Date.now() : 0
-}, { immediate: true })
+function observeMissionTime() {
+  if (liveMissions.value) core.missionWallMs = Math.max(core.missionWallMs, Date.now())
+}
+watch([liveMissions, () => core.character.guildSession, () => core.combatFacts.sourceGeneration],
+  observeMissionTime, { immediate: true })
 const timer=setInterval(()=>{
   if(props.live) now.value=Date.now()
-  if(liveMissions.value) missionWall.value = Math.max(missionWall.value, Date.now())
+  observeMissionTime()
 },1000)
 onUnmounted(()=>clearInterval(timer))
 function eta(ms?:bigint){
@@ -74,7 +75,8 @@ function cycle(product?: ShopProduct) {
 const cycles = computed(() => props.cycles ?? missionSnapshot(props.sourceMs ?? 0n, props.progress))
 function state(period: 'daily' | 'weekly') {
   const { state, deadline } = cycles.value[period]
-  if (deadline !== undefined && (deadline <= (props.missionSourceMs ?? props.sourceMs ?? 0n) || deadline <= BigInt(missionWall.value)))
+  const sourceMs = props.missionSourceMs ?? props.sourceMs ?? 0n
+  if (deadline !== undefined && (deadline <= sourceMs || (liveMissions.value && deadline <= BigInt(core.missionWallMs))))
     return 'expired'
   return state
 }

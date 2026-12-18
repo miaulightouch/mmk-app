@@ -776,3 +776,20 @@ it.each([[-1n, 0n], [5n, 5n]])('uses replay EOF for missions without going back 
   expect(store.character.missionSourceMs).toBe(0n)
   store.dispose()
 })
+
+it('scopes the live mission clock to the current process and source, independently of inventory rows', async () => {
+  const store = useCoreStore()
+  store.combatFacts.acceptSourceStarted(1n, 1n)
+  await Promise.resolve()
+  store.missionWallMs = 1700000000000
+  store.combatFacts.acceptSourceStarted(1n, 1n)
+  await Promise.resolve()
+  expect(store.missionWallMs).toBe(1700000000000)
+  store.combatFacts.acceptSourceStarted(1n, 2n)
+  await Promise.resolve()
+  expect(store.missionWallMs).toBe(0)
+  store.missionWallMs = 1700000000000
+  store.combatFacts.acceptSourceStarted(2n, 2n)
+  await Promise.resolve()
+  expect(store.missionWallMs).toBe(0)
+})

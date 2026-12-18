@@ -265,7 +265,7 @@ it('expires live rows without further events, even if the wall clock then moves 
   const sourceMs = 1700000000000n
   vi.setSystemTime(Number(sourceMs))
   const progress = create(PersonalProgressSchema, { dailyReset: sourceMs + 1000n, daily: [{ key: 1n }] })
-  const view = mount(ProgressView, { props: { progress, sourceMs, live: true } })
+  let view = mount(ProgressView, { props: { progress, sourceMs, live: true } })
   try {
     expect(view.find('tbody').exists()).toBe(true)
     await vi.advanceTimersByTimeAsync(1000)
@@ -273,8 +273,60 @@ it('expires live rows without further events, even if the wall clock then moves 
     vi.setSystemTime(Number(sourceMs - 3000n))
     await vi.advanceTimersByTimeAsync(1000)
     expect(view.find('tbody').exists()).toBe(false)
+    view.unmount()
+    view = mount(ProgressView, { props: { progress, sourceMs, live: true } })
+    expect(view.find('tbody').exists()).toBe(false)
+    expect(view.get('[data-mission-state]').attributes('data-mission-state')).toBe('expired')
+    await view.setProps({ live: false })
+    expect(view.find('tbody').exists()).toBe(true)
   } finally {
     view.unmount()
+    vi.useRealTimers()
+  }
+})
+
+it('retains live expiry across same-player updates and remote refresh, but clears it on player loss', async () => {
+  vi.useFakeTimers()
+  const { character } = useCoreStore()
+  const sourceMs = 1700000000000n
+  const player = { characterId: 'self', instanceId: 1n }
+  const entity = (action: EntityAction) => character.apply(create(FactSchema, {
+    region: Region.TW, body: { case: 'entity', value: { ...player, action, kind: EntityKind.PLAYER, isLocal: true } },
+  }))
+  const update = (missionUpdate: boolean) => character.apply(create(FactSchema, {
+    region: Region.TW, body: { case: 'inventory', value: { ...player, sourceMs, liveCapture: true, missionUpdate,
+      progress: { dailyReset: sourceMs + 1000n, daily: [{ key: 1n, count: missionUpdate ? 2n : 1n }] },
+    } },
+  }))
+  const visible = () => {
+    const view = mount(ProgressView, { props: { progress: character.inventory!.progress!, sourceMs, live: true } })
+    const shown = view.find('tbody').exists()
+    view.unmount()
+    return shown
+  }
+  try {
+    entity(EntityAction.UPSERT)
+    update(false)
+    await nextTick()
+    vi.setSystemTime(Number(sourceMs + 1000n))
+    const shared = serialize(character)
+    expect(visible()).toBe(false)
+    expect(serialize(character)).toBe(shared)
+    vi.setSystemTime(Number(sourceMs))
+    update(true)
+    await nextTick()
+    expect(visible()).toBe(false)
+    const refreshed = serialize(character)
+    character.reset()
+    Object.assign(character, deserialize(refreshed))
+    await nextTick()
+    expect(visible()).toBe(false)
+    entity(EntityAction.REMOVE)
+    entity(EntityAction.UPSERT)
+    update(false)
+    await nextTick()
+    expect(visible()).toBe(true)
+  } finally {
     vi.useRealTimers()
   }
 })
