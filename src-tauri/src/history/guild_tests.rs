@@ -45,6 +45,7 @@ fn setup(db: &History, region: v1::Region, recording: bool) -> (Meter, Worker) {
         1,
         &v1::Event {
             body: Some(Event::SourceStarted(v1::SourceStarted {
+                live_capture: None,
                 source_generation: 1,
             })),
         },

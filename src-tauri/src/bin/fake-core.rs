@@ -511,6 +511,7 @@ fn source_started(out: &Out, source_generation: u64) {
     send(
         out,
         &event(EventBody::SourceStarted(v1::SourceStarted {
+            live_capture: None,
             source_generation,
         })),
     )

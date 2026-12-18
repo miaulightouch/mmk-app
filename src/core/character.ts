@@ -53,6 +53,8 @@ const MAX_PLAYERS = 4096
 export class CharacterOverview {
   region?: Region
   ended = false
+  // Source-wide, independent of player changes and snapshot loss.
+  sourceLive?: boolean
   private account?: string
   guildSession = 0
   guildVisit?: bigint
@@ -146,6 +148,7 @@ export class CharacterOverview {
   }
 
   reset() {
+    this.sourceLive = undefined
     this.ended = false
     this.invalidate()
   }

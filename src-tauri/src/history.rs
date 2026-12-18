@@ -636,6 +636,7 @@ mod tests {
         event(
             m,
             Event::SourceStarted(v1::SourceStarted {
+                live_capture: None,
                 source_generation: source,
             }),
         );
@@ -928,6 +929,7 @@ mod tests {
             event(
                 &mut m,
                 Event::SourceStarted(v1::SourceStarted {
+                    live_capture: None,
                     source_generation: 1,
                 }),
             );

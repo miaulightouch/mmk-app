@@ -1419,7 +1419,7 @@ mod tests {
             )();
             assert!(start_source(&mut lock(&data), 1, source_generation));
             for body in [
-                v1::event::Body::SourceStarted(v1::SourceStarted { source_generation }),
+                v1::event::Body::SourceStarted(v1::SourceStarted { source_generation, live_capture: None }),
                 v1::event::Body::CaptureEnded(v1::CaptureEnded {
                     source_generation,
                     recording_eof_ns: Some(10),
@@ -1466,6 +1466,7 @@ mod tests {
             }
             assert!(start_source(&mut lock(&data), 1, 1));
             observe(v1::event::Body::SourceStarted(v1::SourceStarted {
+                live_capture: None,
                 source_generation: 1,
             }));
             assert!(end_source(&mut lock(&data), 1, 1));
@@ -1488,6 +1489,7 @@ mod tests {
                 1,
                 &v1::Event {
                     body: Some(v1::event::Body::SourceStarted(v1::SourceStarted {
+                        live_capture: None,
                         source_generation: generation,
                     })),
                 },

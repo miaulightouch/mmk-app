@@ -759,7 +759,7 @@ mod tests {
         v1::Event { body: Some(body) }
     }
     fn start(source_generation: u64) -> v1::Event {
-        event(Body::SourceStarted(v1::SourceStarted { source_generation }))
+        event(Body::SourceStarted(v1::SourceStarted { source_generation, live_capture: None }))
     }
     fn end(source_generation: u64) -> v1::Event {
         event(Body::CaptureEnded(v1::CaptureEnded {

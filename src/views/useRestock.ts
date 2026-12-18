@@ -22,8 +22,9 @@ export function useRestock(enabled: () => boolean) {
       || (core.character.region !== undefined && core.character.region !== selected)) return Region.UNSPECIFIED
     return selected
   })
+  const sourceLive = computed(() => core.character.sourceLive ?? core.character.inventory?.liveCapture)
   const live = computed(() => region.value !== Region.UNSPECIFIED &&
-    !!core.character.inventory?.liveCapture && core.combatFacts.sourceActive && !core.character.ended)
+    sourceLive.value === true && core.combatFacts.sourceActive && !core.character.ended)
   const wallMs = ref(0n)
   watch(live, (active, _, cleanup) => {
     if (!active) return
@@ -38,16 +39,13 @@ export function useRestock(enabled: () => boolean) {
   const source = computed(() => {
     if (region.value === Region.UNSPECIFIED) return 0n
     if (live.value) return wallMs.value
-    if (core.character.inventory?.liveCapture) return 0n
+    if (sourceLive.value === true) return 0n
     return core.character.missionSourceMs
   })
   const basis = computed(() => {
     const t = text.value
     if (!validClock(source.value)) return t.noClock
-    // A public page may have a timestamp before any personal snapshot
-    // establishes the capture type. Such a page uses only source time.
-    const replay = core.character.inventory?.liveCapture === false || core.mode === 'recording'
-    const label = live.value ? t.liveClock : replay ? t.replayClock : t.sourceClock
+    const label = live.value ? t.liveClock : sourceLive.value === false ? t.replayClock : t.sourceClock
     return label + ' ' + localTime(source.value, region.value === Region.TW ? 480 : 540, true)
   })
 

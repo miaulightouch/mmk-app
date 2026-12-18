@@ -26,6 +26,7 @@ import { CombatFacts, MAX_RECENT_COMBAT_EVENTS, MAX_RECENT_HITS } from '../../co
 import type { FactObservation } from '../../core/stress'
 import type { Event as CoreEvent } from '../../proto/gen/mmk_pb'
 import { useCoreStore } from '../core'
+import { serialize, deserialize } from '../../remote'
 
 const client = vi.hoisted(() => ({
   subscribe: vi.fn<
@@ -1169,5 +1170,32 @@ it.each([1, 3])('does not retract a player for an unordered healthy subscription
   expect(store.character.confirmed).toBe(true)
   emitState({ ...sample('facts_dropped', 2), pongs: 5 })
   expect(store.character.confirmed).toBe(false)
+  store.dispose()
+})
+
+it('binds the clock to the matching process and start marker, including shared and legacy snapshots', async () => {
+  const store = await listening()
+  const marker = (process: bigint, sourceGeneration: bigint, liveCapture: boolean) =>
+    sourceEvent(process, { body: { case: 'sourceStarted', value: { sourceGeneration, liveCapture } } })
+  await deliver(marker(1n, 1n, true))
+  expect(store.character.sourceLive).toBe(true)
+  store.character.invalidate()
+  expect(store.character.sourceLive).toBe(true)
+  const live = deserialize(serialize(store.sharedCharacter()))
+  await deliver(marker(1n, 2n, false), marker(1n, 1n, true))
+  expect(store.character.sourceLive).toBe(false)
+  const replay = deserialize(serialize(store.sharedCharacter()))
+  await deliver(started(2n, 1n), marker(1n, 3n, true))
+  expect(store.character.sourceLive).toBeUndefined()
+  const remote = useCoreStore(createPinia())
+  remote.receiveCharacter(live)
+  expect(remote.character.sourceLive).toBe(true)
+  remote.receiveCharacter(replay)
+  remote.receiveCharacter(live)
+  expect(remote.character.sourceLive).toBe(false)
+  remote.receiveCharacter({ process: 2n, source: 1n, active: true, character: {} })
+  expect(remote.character.sourceLive).toBeUndefined()
+  remote.receiveCharacter(null)
+  expect(remote.character.sourceLive).toBeUndefined()
   store.dispose()
 })

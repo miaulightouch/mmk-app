@@ -508,6 +508,7 @@ mod tests {
             1,
             &v1::Event {
                 body: Some(Event::SourceStarted(v1::SourceStarted {
+                    live_capture: None,
                     source_generation: n,
                 })),
             },

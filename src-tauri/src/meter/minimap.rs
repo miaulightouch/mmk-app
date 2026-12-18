@@ -207,6 +207,7 @@ mod tests {
         emit(
             m,
             Event::SourceStarted(v1::SourceStarted {
+                live_capture: None,
                 source_generation: n,
             }),
         );

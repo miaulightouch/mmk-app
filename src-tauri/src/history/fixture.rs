@@ -20,6 +20,7 @@ pub(crate) fn seed(meter: &mut Meter) {
     );
     let mut observe = |body| meter.observe(1, &v1::Event { body: Some(body) });
     observe(Event::SourceStarted(v1::SourceStarted {
+        live_capture: None,
         source_generation: 1,
     }));
     let fact = |seconds: i64, body| v1::Fact {

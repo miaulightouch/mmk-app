@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { Region } from '../../proto/gen/mmk_pb'
+import { fromBinary } from '@bufbuild/protobuf'
+import { Region, SourceStartedSchema } from '../../proto/gen/mmk_pb'
 import { nextRestockMs } from '../restock'
 
 describe.each([
@@ -42,4 +43,11 @@ describe.each([
     expect(nextRestockMs({ restockCycle: 'None', restockUtcOffsetMinutes: 0 }, region, 0n)).toBeNull()
     expect(nextRestockMs({ restockCycle: 'Weekly', restockUtcOffsetMinutes: 0 }, region, monday)).toBeUndefined()
   })
+})
+
+it('decodes a legacy source separately from both recording and live start markers', () => {
+  const read = (...bytes: number[]) => fromBinary(SourceStartedSchema, Uint8Array.from(bytes)).liveCapture
+  expect(read(8, 1)).toBeUndefined()
+  expect(read(8, 1, 16, 0)).toBe(false)
+  expect(read(8, 1, 16, 1)).toBe(true)
 })

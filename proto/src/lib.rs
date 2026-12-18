@@ -367,6 +367,23 @@ mod tests {
     }
 
     #[test]
+    fn source_started_preserves_explicit_recording_and_legacy_absence() {
+        #[derive(Clone, PartialEq, Message)]
+        struct LegacyStart {
+            #[prost(uint64, tag = "1")]
+            source_generation: u64,
+        }
+        let old = LegacyStart {
+            source_generation: 1,
+        };
+        for wire in [vec![8, 1], vec![8, 1, 16, 0], vec![8, 1, 16, 1]] {
+            let decoded = v1::SourceStarted::decode(wire.as_slice()).unwrap();
+            assert_eq!(decoded.encode_to_vec(), wire);
+            assert_eq!(LegacyStart::decode(wire.as_slice()).unwrap(), old);
+        }
+    }
+
+    #[test]
     fn capture_ended_is_compatible_with_generation_only_messages() {
         #[derive(Clone, PartialEq, Message)]
         struct LegacyCaptureEnded {

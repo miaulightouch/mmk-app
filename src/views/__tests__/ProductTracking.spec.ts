@@ -433,3 +433,14 @@ it('uses the current live clock across a boundary and rollback without refreshin
     vi.useRealTimers()
   }
 })
+
+it('prefers an explicit recording marker over a conflicting inventory flag', async () => {
+  const core = useCoreStore()
+  core.receiveCharacter({ process: 1n, source: 2n, region: 'TW', active: true,
+    character: { sourceLive: false, sourceMs: 1797803999000n } })
+  identify('one', 'local', true)
+  const view = await open()
+  expect(view.text()).toContain('回放時間')
+  expect(view.get('[data-products]').text()).toContain('2026-12-21 06:00 UTC+8')
+  view.unmount()
+})

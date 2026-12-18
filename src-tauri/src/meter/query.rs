@@ -1628,6 +1628,7 @@ mod tests {
             PROCESS,
             &v1::Event {
                 body: Some(event::Body::SourceStarted(v1::SourceStarted {
+                    live_capture: None,
                     source_generation: 1,
                 })),
             },
@@ -1665,7 +1666,7 @@ mod tests {
         let (ranking, _) = reader.finish_overlay(source, Some(damage), true).unwrap();
         assert!(ranking.is_none());
         reader.meter.lock().unwrap().observe(PROCESS, &v1::Event {
-            body: Some(event::Body::SourceStarted(v1::SourceStarted { source_generation: 2 })),
+            body: Some(event::Body::SourceStarted(v1::SourceStarted { source_generation: 2, live_capture: None })),
         });
         assert!(matches!(reader.finish_overlay(source, None, true), Err(ReadError::Stale)));
     }
@@ -1963,6 +1964,7 @@ mod tests {
             PROCESS,
             &v1::Event {
                 body: Some(event::Body::SourceStarted(v1::SourceStarted {
+                    live_capture: None,
                     source_generation: 2,
                 })),
             },
@@ -2645,6 +2647,7 @@ mod tests {
             PROCESS,
             &v1::Event {
                 body: Some(event::Body::SourceStarted(v1::SourceStarted {
+                    live_capture: None,
                     source_generation: 2,
                 })),
             },
@@ -3019,6 +3022,7 @@ mod tests {
                     PROCESS,
                     &v1::Event {
                         body: Some(event::Body::SourceStarted(v1::SourceStarted {
+                            live_capture: None,
                             source_generation: 2,
                         })),
                     },
@@ -3314,6 +3318,7 @@ mod tests {
             PROCESS,
             &v1::Event {
                 body: Some(event::Body::SourceStarted(v1::SourceStarted {
+                    live_capture: None,
                     source_generation: 2,
                 })),
             },

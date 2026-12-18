@@ -351,6 +351,12 @@ export const useCoreStore = defineStore('core', () => {
         captureEnded.value = false
         legacySyntheticActive = false
       }
+      // The watermark can introduce a generation before its own marker.
+      // Bind only that marker, never one from an older queued source.
+      if (event.body.case === 'sourceStarted' && !sourceFailed.value &&
+          combatFacts.acceptsSource(meta.processGeneration, source)) {
+        character.sourceLive ??= event.body.value.liveCapture
+      }
       // Apply decisions in marker order. A legacy process report (generation
       // zero) may precede the first marker, but cannot replace a tagged one.
       if (event.body.case === 'version' && combatFacts.acceptsProcess(meta.processGeneration) &&

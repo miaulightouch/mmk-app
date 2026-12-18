@@ -228,6 +228,7 @@ it('distinguishes a JP replay date, no cycle and unknown in each locale and clea
   }))
   const view = render()
   core.character.region = Region.JP
+  core.character.sourceLive = false
   core.character.sourceMs = 1797800400000n
   core.combatFacts.endSource(1n, 1n)
   core.character.ended = true
@@ -250,6 +251,54 @@ it('distinguishes a JP replay date, no cycle and unknown in each locale and clea
   }
   core.combatFacts.acceptSourceStarted(1n, 2n)
   core.character.reset()
+  await flushPromises()
+  expect(view.findAll('article')).toHaveLength(0)
+})
+
+it('follows a confirmed live source without inventory, then freezes a recording across EOF', async () => {
+  vi.useRealTimers()
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+  vi.setSystemTime(1797803999000)
+  const core = useCoreStore()
+  const source = (generation: bigint, sourceLive?: boolean, ended = false) => core.receiveCharacter({
+    process: 1n, source: generation, region: 'TW', active: true,
+    character: { sourceMs: 1797803999000n, sourceLive, ended },
+  })
+  const query = vi.spyOn(content, 'queryContent').mockResolvedValue(shop('101'))
+  source(1n, true)
+  const view = render(false)
+  const open = async () => {
+    await view.findAll('button').find(b => b.text() === '商店')!.trigger('click')
+    await flushPromises()
+  }
+  const date = () => view.get('article').text()
+  await open()
+  expect(core.character.inventory).toBeUndefined()
+  expect(date()).toContain('2026-12-21 06:00 UTC+8')
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(date()).toContain('2026-12-28 06:00 UTC+8')
+  expect(view.text()).toContain('目前時鐘')
+  vi.setSystemTime(1797803998000)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(date()).toContain('2026-12-21 06:00 UTC+8')
+  expect(query).toHaveBeenCalledTimes(1)
+  core.mode = 'live'
+  source(2n, false)
+  await flushPromises()
+  await open()
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(date()).toContain('2026-12-21 06:00 UTC+8')
+  expect(view.text()).toContain('回放時間')
+  source(2n, false, true)
+  source(1n, true)
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(date()).toContain('2026-12-21 06:00 UTC+8')
+  source(3n)
+  await flushPromises()
+  await open()
+  expect(view.text()).toContain('來源時間')
+  expect(date()).toContain('2026-12-21 06:00 UTC+8')
+  core.receiveCharacter(null)
   await flushPromises()
   expect(view.findAll('article')).toHaveLength(0)
 })

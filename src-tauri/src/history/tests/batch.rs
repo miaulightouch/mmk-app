@@ -28,6 +28,7 @@ fn source(
     event(
         &mut m,
         Event::SourceStarted(v1::SourceStarted {
+            live_capture: None,
             source_generation: 1,
         }),
     );

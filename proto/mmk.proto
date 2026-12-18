@@ -67,7 +67,12 @@ message Diagnostic { DiagnosticKind kind = 1; uint32 model = 2; uint64 conn = 3;
 // it accumulates across Configure and is not per session.
 message CoreReset { uint32 count = 1; }
 // Source generations increase within a core process. Zero denotes legacy events.
-message SourceStarted { uint64 source_generation = 1; }
+message SourceStarted {
+  uint64 source_generation = 1;
+  // Actual capture for this generation, including after a reset.
+  // False denotes a recording. Older senders leave the source kind unknown.
+  optional bool live_capture = 2;
+}
 message CaptureEnded {
   uint64 source_generation = 1;
   // Final packet's source time in nanoseconds, on the same clock as Fact.ts_ns.
