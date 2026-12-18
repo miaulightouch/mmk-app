@@ -44,7 +44,7 @@ it('requires a fresh status after an error and offers recovery for pending work'
   await flushPromises()
   expect(page.get('[role=alert]').text()).toContain('game')
   expect(page.find('[data-action="apply"]').exists()).toBe(false)
-  invoke.mockResolvedValueOnce({ state: 'pending', copied: 0 })
+  invoke.mockResolvedValueOnce({ state: 'pendingApply', copied: 0 })
   await page.get('[data-action="status"]').trigger('click')
   await flushPromises()
   expect(page.find('[data-action="apply"]').exists()).toBe(false)
@@ -57,4 +57,21 @@ it.each(['repaired', 'unknown'])('keeps %s read-only', async state => {
   expect(page.get('[role=status]').text()).toContain('確認')
   expect(page.findAll('[data-action]')).toHaveLength(1)
   expect(page.find('[data-action="status"]').exists()).toBe(true)
+})
+
+it.each([
+  ['zh-TW', '套用', '還原', '清理', '保留'],
+  ['ja', '適用', '復元', '削除', '保持'],
+  ['en', 'Applying', 'Restoring', 'Cleanup', 'Keep'],
+])('distinguishes interrupted work from unverifiable files in %s', async (locale, apply, restore, cleanup, blocked) => {
+  const { page, invoke } = await open('pendingApply', locale)
+  for (const [state, message] of Object.entries({ pendingApply: apply, pendingRestore: restore, cleanup, blocked })) {
+    invoke.mockResolvedValueOnce({ state, copied: 0 })
+    await page.get('[data-action="status"]').trigger('click')
+    await flushPromises()
+    expect(page.get('[role=status]').text()).toContain(message)
+    expect(page.find('[data-action="apply"]').exists()).toBe(false)
+    expect(page.find('[data-action="restore"]').exists()).toBe(false)
+    expect(page.find('[data-action="recover"]').exists()).toBe(state !== 'blocked')
+  }
 })

@@ -18,7 +18,10 @@ pub enum Action {
 enum CopyState {
     Original,
     Applied,
-    Pending,
+    PendingApply,
+    PendingRestore,
+    Cleanup,
+    Blocked,
     Repaired,
     Unknown,
 }
@@ -55,18 +58,23 @@ fn game_idle() -> bool {
             ..Default::default()
         };
         let mut next = Process32FirstW(snapshot, &mut entry);
+        let mut seen = false;
         let idle = loop {
             if let Err(error) = next {
-                break error.code() == ERROR_NO_MORE_FILES.to_hresult();
+                break seen && error.code() == ERROR_NO_MORE_FILES.to_hresult();
             }
             let len = entry
                 .szExeFile
                 .iter()
                 .position(|&c| c == 0)
                 .unwrap_or(entry.szExeFile.len());
-            if is_game(&String::from_utf16_lossy(&entry.szExeFile[..len])) {
+            if len == 0
+                || len == entry.szExeFile.len()
+                || is_game(&String::from_utf16_lossy(&entry.szExeFile[..len]))
+            {
                 break false;
             }
+            seen = true;
             next = Process32NextW(snapshot, &mut entry);
         };
         let _ = CloseHandle(snapshot);
@@ -223,6 +231,14 @@ mod tests {
         ] {
             assert!(serde_json::from_value::<Action>(serde_json::json!(value)).is_err());
         }
+        for state in ["pendingApply", "pendingRestore", "cleanup", "blocked"] {
+            assert!(
+                serde_json::from_value::<Report>(serde_json::json!({"state":state,"copied":0}))
+                    .is_ok()
+            );
+        }
+        // Older tools could recover a restore by reapplying Japanese.
+        assert!(serde_json::from_str::<Report>(r#"{"state":"pending","copied":0}"#).is_err());
         assert!(serde_json::from_str::<Report>(r#"{"state":"empty","copied":0}"#).is_err());
     }
 }

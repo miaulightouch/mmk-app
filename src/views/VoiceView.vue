@@ -8,7 +8,11 @@ const labels = {
   'zh-TW': {
     title: '日語語音', scope: '僅變更本試用包 VoiceLab 裡的台版副本。遊戲安裝檔保持原樣。',
     status: '重新檢查', apply: '將日語套用至副本', restore: '還原原語音', recover: '復原中斷作業',
-    original: '未套用', applied: '已套用日語', pending: '作業中斷，請先復原',
+    original: '未套用', applied: '已套用日語',
+    pendingApply: '套用日語時中斷。復原會將副本還原為原語音。',
+    pendingRestore: '還原時中斷。復原會保留已還原的索引，並還原其餘索引。',
+    cleanup: '副本已使用原語音。請完成剩餘暫存檔的清理。',
+    blocked: '無法驗證復原所需的檔案。請保留 VoiceLab 並檢查副本與備份。',
     repaired: '副本已由外部還原，請保留現有檔案並改用全新副本。',
     unknown: '無法確認副本狀態，請保留檔案並檢查副本。',
     copied: '本次補入快取的語音數', working: '正在處理副本，請稍候…',
@@ -21,7 +25,11 @@ const labels = {
   ja: {
     title: '日本語音声', scope: 'この試用版の VoiceLab 内にある台湾版のコピーだけを変更します。ゲーム本体は変更しません。',
     status: '再確認', apply: 'コピーに日本語を適用', restore: '元の音声に戻す', recover: '中断した処理を復旧',
-    original: '未適用', applied: '日本語を適用済み', pending: '処理が中断されました。復旧してください。',
+    original: '未適用', applied: '日本語を適用済み',
+    pendingApply: '日本語の適用が中断されました。復旧すると元の音声に戻ります。',
+    pendingRestore: '復元が中断されました。残りの索引を元に戻します。',
+    cleanup: '元の音声に戻りました。復旧して残りの一時ファイルを削除してください。',
+    blocked: '復旧に必要なファイルを確認できません。VoiceLab を保持し、コピーとバックアップを確認してください。',
     repaired: '外部で復元済みです。ファイルを確認し、新しいコピーを使用してください。',
     unknown: '状態を確認できません。ファイルを保持してください。',
     copied: '今回キャッシュに追加した音声数', working: '処理中です…',
@@ -34,7 +42,11 @@ const labels = {
   en: {
     title: 'Japanese voices', scope: 'Only the Taiwan client copy in this package’s VoiceLab folder will change. Your game installation stays untouched.',
     status: 'Check again', apply: 'Apply Japanese to copy', restore: 'Restore original voices', recover: 'Recover interrupted operation',
-    original: 'Original voices', applied: 'Japanese applied', pending: 'Interrupted. Recover before continuing.',
+    original: 'Original voices', applied: 'Japanese applied',
+    pendingApply: 'Applying Japanese was interrupted. Recover to return to the original voices.',
+    pendingRestore: 'Restoring the original voices was interrupted. Recover to restore the remaining indexes.',
+    cleanup: 'Cleanup was interrupted. The original voices are in place. Recover to finish cleanup.',
+    blocked: 'Cannot verify the files needed for recovery. Keep VoiceLab intact and check the copy and backups.',
     repaired: 'Restored externally. Keep these files and use a fresh copy.',
     unknown: 'Cannot verify the copy. Preserve the files for inspection.',
     copied: 'Voices added to cache', working: 'Working on the copy…',
@@ -47,7 +59,7 @@ const labels = {
 }
 
 type Action = 'status' | 'apply' | 'restore' | 'recover'
-type Report = { state: 'original' | 'applied' | 'pending' | 'repaired' | 'unknown', copied: number }
+type Report = { state: 'original' | 'applied' | 'pendingApply' | 'pendingRestore' | 'cleanup' | 'blocked' | 'repaired' | 'unknown', copied: number }
 const settings = useSettingsStore()
 const text = computed(() => labels[settings.locale])
 const report = ref<Report>()
@@ -57,7 +69,9 @@ const action = computed(() => {
   switch (report.value?.state) {
     case 'original': return 'apply'
     case 'applied': return 'restore'
-    case 'pending': return 'recover'
+    case 'pendingApply':
+    case 'pendingRestore':
+    case 'cleanup': return 'recover'
     default: return undefined
   }
 })
