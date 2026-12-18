@@ -303,6 +303,11 @@ export const useCombatStore = defineStore('combat', () => {
       summary = await combatClient.current()
     } catch {
       if (ticket === probe) {
+        // A temporary live-source failure does not revoke the share.
+        if (remote && connected.value && (saved.value || reviewError.value)) {
+          live.value = null
+          return
+        }
         if (saved.value || live.value?.accountConfirmed) reset()
         failed.value = true
       }
