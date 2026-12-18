@@ -120,31 +120,43 @@ impl History {
     }
 
     pub(super) fn append_guild(&self, messages: &[Message]) -> Result<(), HistoryError> {
-        for group in messages.chunk_by(|a, b| a.scope == b.scope) {
-            let scope = &group[0].scope;
-            let (path, tag) = self.guild_path(scope);
-            std::fs::create_dir_all(self.directory.join("guild"))?;
-            let mut db = Connection::open(path)?;
-            let tx = db.transaction()?;
-            tx.execute_batch(
-                "CREATE TABLE IF NOT EXISTS messages(
-                id INTEGER PRIMARY KEY, region INTEGER NOT NULL, account TEXT NOT NULL,
-                ms INTEGER NOT NULL, body TEXT NOT NULL)",
-            )?;
-            {
-                let mut stmt =
-                    tx.prepare("INSERT INTO messages(region,account,ms,body) VALUES(?,?,?,?)")?;
-                for msg in group {
-                    stmt.execute(params![
-                        scope.region as i32,
-                        tag,
-                        msg.line.ms,
-                        msg.line.text
-                    ])?;
-                }
-            }
-            tx.commit()?;
+        if messages.is_empty() {
+            return Ok(());
         }
+        std::fs::create_dir_all(self.directory.join("guild"))?;
+        // Keep writing independent archives. The worker reports partial failure without retrying.
+        let mut result = Ok(());
+        for group in messages.chunk_by(|a, b| a.scope == b.scope) {
+            if let Err(error) = self.append_guild_group(group) {
+                result = Err(error);
+            }
+        }
+        result
+    }
+
+    fn append_guild_group(&self, group: &[Message]) -> Result<(), HistoryError> {
+        let scope = &group[0].scope;
+        let (path, tag) = self.guild_path(scope);
+        let mut db = Connection::open(path)?;
+        let tx = db.transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS messages(
+            id INTEGER PRIMARY KEY, region INTEGER NOT NULL, account TEXT NOT NULL,
+            ms INTEGER NOT NULL, body TEXT NOT NULL)",
+        )?;
+        {
+            let mut stmt =
+                tx.prepare("INSERT INTO messages(region,account,ms,body) VALUES(?,?,?,?)")?;
+            for msg in group {
+                stmt.execute(params![
+                    scope.region as i32,
+                    tag,
+                    msg.line.ms,
+                    msg.line.text
+                ])?;
+            }
+        }
+        tx.commit()?;
         Ok(())
     }
 

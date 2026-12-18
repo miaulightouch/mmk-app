@@ -225,6 +225,65 @@ fn request() -> guild::Request {
     }
 }
 
+#[test]
+fn guild_batch_isolates_open_and_transaction_failures() -> Result<(), HistoryError> {
+    let dir = tempdir()?;
+    let db = History::open(dir.path());
+    let scope = |region, account: &str| Scope {
+        region,
+        account_id: account.into(),
+    };
+    let first = scope(Tw, "first");
+    let blocked = scope(Tw, "second");
+    let other_region = scope(Jp, "second");
+    let rejected = scope(Tw, "third");
+    let last = scope(Tw, "fourth");
+    let message = |scope: &Scope, text: &str| guild::Message {
+        scope: scope.clone(),
+        line: guild::Line {
+            ms: START,
+            text: text.into(),
+        },
+    };
+
+    let path = |scope: &Scope| {
+        dir.path()
+            .join("guild")
+            .join(format!("{}.sqlite", scope.account_tag()))
+    };
+    std::fs::create_dir_all(path(&blocked))?;
+    db.append_guild(&[message(&rejected, "original")])?;
+    rusqlite::Connection::open(path(&rejected))?.execute_batch(
+        "CREATE TRIGGER reject_line BEFORE INSERT ON messages WHEN NEW.body = 'reject'
+         BEGIN SELECT RAISE(ABORT, 'rejected'); END;",
+    )?;
+
+    let result = db.append_guild(&[
+        message(&first, "before"),
+        message(&blocked, "cannot open"),
+        message(&other_region, "same"),
+        message(&other_region, "same"),
+        message(&rejected, "roll back"),
+        message(&rejected, "reject"),
+        message(&last, "after"),
+        message(&first, "latest"),
+    ]);
+    assert!(result.is_err());
+    let texts = |scope: &Scope| -> Result<Vec<String>, HistoryError> {
+        Ok(db
+            .guild_page(scope, request())?
+            .rows
+            .into_iter()
+            .map(|row| row.text)
+            .collect())
+    };
+    assert_eq!(texts(&first)?, ["latest", "before"]);
+    assert_eq!(texts(&other_region)?, ["same", "same"]);
+    assert_eq!(texts(&last)?, ["after"]);
+    assert_eq!(texts(&rejected)?, ["original"]);
+    Ok(())
+}
+
 fn reader(m: Meter, db: &History) -> CombatReader {
     CombatReader::with_history(Arc::new(Mutex::new(m)), db.clone())
 }
