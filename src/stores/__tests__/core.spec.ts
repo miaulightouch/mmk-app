@@ -1032,3 +1032,91 @@ it('absorbs loss in a same-process terminal snapshot without overwriting a newer
   expect(store.character.confirmed).toBe(true)
   store.dispose()
 })
+
+it.each(['app_dropped', 'facts_dropped', 'pending_dropped', 'pcap_dropped'] as const)(
+  'uses the healthy subscription baseline from the next process after a failure (%s)', async counter => {
+    const current = sample(counter, 1)
+    client.state.mockImplementationOnce(async () => {
+      emitState(sample(counter, 7, '1', '1'))
+      return current
+    })
+    const store = await listening()
+    expect(store.state).toEqual(current)
+    expect(store.sourceFailed).toBe(false)
+    await deliver(started(2n, 1n), personal(1n))
+    emitState({ ...sample(counter, 1), pongs: 2 })
+    expect(store.character.confirmed).toBe(true)
+    emitState({ ...sample(counter, 2), pongs: 3 })
+    expect(store.character.confirmed).toBe(false)
+    store.dispose()
+  },
+)
+
+it.each([
+  ['healthy old process', '1', '0', false],
+  ['old failure followed by new marker', '1', '1', true],
+  ['same process old failure', '2', '1', false],
+  ['same process healthy event', '2', '0', false],
+] as const)('records the healthy subscription baseline after %s', async (_, process, failure, marker) => {
+  const current = { ...sample('app_dropped', 1), pongs: 2 }
+  client.state.mockImplementationOnce(async () => {
+    emitState(sample('app_dropped', 0, failure, process))
+    if (marker) await deliver(started(2n, 1n))
+    return current
+  })
+  const store = await listening()
+  expect(store.state).toMatchObject({ process_generation: '2' })
+  await deliver(started(2n, 2n), personal(2n))
+  emitState({ ...sample('app_dropped', 1), pongs: 3 })
+  expect(store.character.confirmed).toBe(true)
+  emitState({ ...sample('app_dropped', 2), pongs: 4 })
+  expect(store.character.confirmed).toBe(false)
+  store.dispose()
+})
+
+it.each(['1', '2'])('a healthy subscription snapshot from P%s cannot roll back newer P2', async process => {
+  const newest = { ...sample('app_dropped', 2), pongs: 3 }
+  client.state.mockImplementationOnce(async () => {
+    emitState(newest)
+    return sample('app_dropped', process === '1' ? 7 : 1, '0', process)
+  })
+  const store = await listening()
+  expect(store.state).toEqual(newest)
+  await deliver(started(2n, 2n), personal(2n))
+  emitState({ ...sample('app_dropped', 2), pongs: 4 })
+  expect(store.character.confirmed).toBe(true)
+  emitState({ ...sample('app_dropped', 3), pongs: 5 })
+  expect(store.character.confirmed).toBe(false)
+  store.dispose()
+})
+
+it('a newer healthy subscription sample still invalidates an already observed player on fresh loss', async () => {
+  client.state.mockImplementationOnce(async () => {
+    emitState(sample('app_dropped', 0))
+    await deliver(started(2n, 1n), personal(1n))
+    return { ...sample('app_dropped', 1), pongs: 2 }
+  })
+  const store = await listening()
+  expect(store.character.confirmed).toBe(false)
+  await deliver(personal(1n))
+  emitState({ ...sample('app_dropped', 1), pongs: 3 })
+  expect(store.character.confirmed).toBe(true)
+  store.dispose()
+})
+
+it.each([1, 3])('does not retract a player for an unordered healthy subscription snapshot at Pong %i', async pongs => {
+  const newest = { ...sample('facts_dropped', 0), pongs: 3 }
+  client.state.mockImplementationOnce(async () => {
+    emitState(newest)
+    await deliver(started(2n, 2n), personal(2n))
+    return { ...sample('facts_dropped', 1), pongs }
+  })
+  const store = await listening()
+  expect(store.state).toEqual(newest)
+  expect(store.character.confirmed).toBe(true)
+  emitState({ ...sample('facts_dropped', 1), pongs: 4 })
+  expect(store.character.confirmed).toBe(true)
+  emitState({ ...sample('facts_dropped', 2), pongs: 5 })
+  expect(store.character.confirmed).toBe(false)
+  store.dispose()
+})

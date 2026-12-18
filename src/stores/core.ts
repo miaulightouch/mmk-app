@@ -609,7 +609,7 @@ export const useCoreStore = defineStore('core', () => {
     }
     try {
       // Subscribe first: events sent before it are lost, but the state can be
-      // read afterwards. A state event that lands meanwhile is newer than the read.
+      // read afterwards. The state channel and the initial read may race.
       await client.subscribe(
         (event, meta) => {
           if (stale()) {
@@ -639,11 +639,18 @@ export const useCoreStore = defineStore('core', () => {
       const current = await client.state()
       if (stale()) return
       if (!sawEvent) setState(current)
-      else if (current.kind === 'Running' && failedGeneration(current.status)) {
-        const generation = BigInt(current.process_generation)
-        if (generation > combatFacts.processGeneration) setState(current)
-        else if (combatFacts.acceptsProcess(generation)) {
-          // Keep the live state but retain the snapshot's terminal boundary.
+      else if (current.kind === 'Running') {
+        const notified = state.value
+        if (notified?.kind !== 'Running' || notified.process_generation !== current.process_generation) {
+          // setState rejects retired processes. A marker may already have
+          // advanced the event stream before this process's first sample.
+          setState(current)
+        } else if (current.pongs > notified.pongs) {
+          // Pong order is local to a process. Only a newer sample proves
+          // that an increase is a new loss relative to the notification.
+          setState(current, flush)
+        } else if (combatFacts.acceptsProcess(BigInt(current.process_generation))) {
+          // Keep the notification, but never count these same drops again.
           observeLoss(current)
           observeFailure(current.status)
         }
