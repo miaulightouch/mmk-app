@@ -624,8 +624,7 @@ impl Meter {
                         {
                             writer.guild(message);
                         }
-                        self.work.observe(fact, s.region);
-                        self.work.restock_fact(fact, index as u32);
+                        self.work.observe(fact, s.region, index as u32);
                         if self.formal && !self.recording {
                             self.minimap.observe(fact, s.region);
                         }

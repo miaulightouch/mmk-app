@@ -766,3 +766,435 @@ fn a_revoked_category_stays_out_of_the_remaining_routes_and_phone_checks() {
         ]
     );
 }
+
+fn visit(zone: u64, body: Body) -> v1::Fact {
+    let mut f = local(Tw, body);
+    f.personal_zone = Some(zone);
+    f.ts_ns = (MON - 30_000) * 1_000_000;
+    f
+}
+
+fn enter(zone_generation: u64) -> v1::Fact {
+    local(
+        Tw,
+        Body::Zone(v1::Zone {
+            zone_generation,
+            zone_id: Some(3),
+            ..Default::default()
+        }),
+    )
+}
+
+fn batch(m: &mut Meter, facts: Vec<v1::Fact>) {
+    event(m, Event::Facts(v1::FactBatch { facts }));
+}
+
+fn timers(id: u64) -> Body {
+    // A queued full that predates entry and appearance, released after both.
+    let Body::Inventory(mut i) = full(MON - 40_000, true, true) else {
+        unreachable!()
+    };
+    i.instance_id = id;
+    let p = i.progress.as_mut().unwrap();
+    p.daily_reset = Some(MON);
+    p.account_reset = Some(MON);
+    let unclaimed = Entry {
+        key: 1,
+        claimed: Some(false),
+        ..Default::default()
+    };
+    p.daily.push(unclaimed.clone());
+    p.weekly.push(unclaimed.clone());
+    p.quests_ready = true;
+    p.quests.push(Entry {
+        quest_instance: Some(4),
+        time_raw: Some(MON),
+        ..unclaimed
+    });
+    Body::Inventory(i)
+}
+
+fn baseline(zone: u64, instance: u64) -> v1::Fact {
+    let mut f = visit(zone, timers(instance));
+    f.ts_ns = (MON - 40_000) * 1_000_000;
+    f
+}
+
+fn mixed() -> Meter {
+    let mut m = ready();
+    batch(&mut m, vec![enter(1), visit(1, player(1)), baseline(1, 1)]);
+    let (v, i) = m.work.witness().unwrap();
+    assert_eq!(i, 2);
+    assert!(m.work.restock_apply(intent(v, 1, &["1"])));
+    pump(&mut m.work, &page(Tw), MON - 1);
+    m
+}
+
+const ALL: [Notice; 5] = [
+    Notice::Work,
+    Notice::Daily,
+    Notice::Weekly,
+    Notice::Quest,
+    Notice::Restock,
+];
+
+#[test]
+fn scope_old_connection_cannot_seed_timers_while_the_next_player_is_unknown() {
+    let mut m = ready();
+    batch(
+        &mut m,
+        vec![enter(1), visit(1, player(1)), enter(2), baseline(1, 1)],
+    );
+    assert!(m.work.take_due(MON - 1).is_none());
+    batch(&mut m, vec![visit(1, player(1)), baseline(1, 1)]);
+    assert_eq!(m.work.seconds(MON - 1), None);
+    assert!(m.work.take_due(MON - 1).is_none());
+    assert!(m.work.witness().is_none());
+
+    // Unproven legacy input cannot reclaim the previous visit.
+    send(&mut m, Tw, vec![player(1), timers(1)]);
+    assert!(m.work.take_due(MON - 1).is_none());
+    batch(&mut m, vec![visit(2, player(2)), baseline(1, 2)]);
+    assert!(m.work.take_due(MON - 1).is_none());
+    batch(&mut m, vec![baseline(2, 2)]);
+    assert_eq!(
+        notices(&mut m.work, MON - 1),
+        r#"["work","daily","weekly","quest"]"#
+    );
+}
+
+#[test]
+fn scope_new_zone_cuts_held_tickets_without_reissuing_the_same_jobs() {
+    let mut m = mixed();
+    let t = m.work.take_due(MON - 1).unwrap();
+    assert_eq!(m.work.notices(&t, MON - 1), ALL.into());
+    batch(&mut m, vec![enter(2)]);
+    assert!(!m.work.valid(&t, MON - 1));
+    assert_eq!(m.work.seconds(MON - 1), None);
+    batch(
+        &mut m,
+        vec![
+            visit(1, full(MON - 1, true, false)),
+            visit(2, player(2)),
+            baseline(2, 2),
+        ],
+    );
+    assert_eq!(m.work.seconds(MON - 1), Some(1));
+    let (v, i) = m.work.witness().unwrap();
+    assert_eq!(i, 2);
+    assert!(m.work.restock_apply(intent(v, 2, &["1"])));
+    pump(&mut m.work, &page(Tw), MON - 1);
+    assert!(!m.work.valid(&t, MON - 1));
+    assert!(m.work.take_due(MON - 1).is_none());
+}
+
+#[test]
+fn scope_late_player_full_and_retirement_cannot_cancel_new_visit() {
+    let mut m = ready();
+    batch(
+        &mut m,
+        vec![
+            enter(1),
+            visit(1, player(1)),
+            enter(2),
+            visit(2, player(2)),
+            baseline(2, 2),
+        ],
+    );
+    let (v, i) = m.work.witness().unwrap();
+    assert_eq!(i, 4);
+    assert!(m.work.restock_apply(intent(v, 1, &["1"])));
+    pump(&mut m.work, &page(Tw), MON - 1);
+    let t = m.work.take_due(MON - 1).unwrap();
+    // Older clients send untagged deltas on both connections. The core
+    // assigns a different instance to every appearance within a source.
+    let Body::Inventory(mut old_delta) = full(MON - 1, false, false) else {
+        unreachable!()
+    };
+    old_delta.facility_update = Some(1);
+    let mut conflict = visit(2, player(1));
+    conflict.source_zone = Some(1);
+    let gone = |id| {
+        local(
+            Tw,
+            Body::Entity(v1::Entity {
+                instance_id: id,
+                action: v1::EntityAction::Remove as i32,
+                ..Default::default()
+            }),
+        )
+    };
+    batch(
+        &mut m,
+        vec![
+            enter(1),
+            enter(2),
+            visit(1, player(1)),
+            visit(1, full(MON - 1, true, false)),
+            conflict,
+            local(Tw, Body::Inventory(old_delta)),
+            gone(1),
+        ],
+    );
+    assert_eq!(m.work.notices(&t, MON - 1), ALL.into());
+    let mut account = visit(2, player(2));
+    account.source_zone = Some(2);
+    account.account_id = Some("verified".into());
+    batch(&mut m, vec![account]);
+    assert_eq!(m.work.notices(&t, MON - 1), ALL.into());
+    assert!(m.work.take_due(MON - 1).is_none());
+    batch(&mut m, vec![gone(2)]);
+    assert!(!m.work.valid(&t, MON - 1));
+}
+
+#[test]
+fn scope_unstamped_current_deltas_survive_zone_filtering() {
+    let mut m = mixed();
+    let now = MON - 1;
+    let t = m.work.take_due(now).unwrap();
+    let update = |facility_update, mission_update, quest_update| {
+        Body::Inventory(v1::InventorySnapshot {
+            instance_id: 1,
+            live_capture: true,
+            character_id: "hero".into(),
+            source_ms: now,
+            progress: Some(v1::PersonalProgress {
+                daily: vec![Entry {
+                    key: 1,
+                    claimed: Some(true),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+            facility_update,
+            mission_update,
+            quest_update,
+            ..Default::default()
+        })
+    };
+    send(
+        &mut m,
+        Tw,
+        vec![
+            update(Some(1), false, None),
+            update(None, true, None),
+            update(
+                None,
+                false,
+                Some(v1::QuestUpdate {
+                    change: Some(v1::quest_update::Change::Remove(4)),
+                }),
+            ),
+        ],
+    );
+    assert_eq!(
+        m.work.notices(&t, now),
+        [Notice::Weekly, Notice::Restock].into()
+    );
+    assert_eq!(m.work.seconds(now), None);
+}
+
+#[test]
+fn scope_reader_close_blocks_claims_before_supervisor_cleanup() {
+    use crate::sidecar::session::{SessionFailure, tests::finish_reader};
+    for (bytes, failure) in [
+        (&[][..], SessionFailure::Eof),
+        (&[1, 0][..], SessionFailure::Truncated),
+        (&[1, 0, 0, 0, 0xff][..], SessionFailure::Decode),
+    ] {
+        let meter = Arc::new(Mutex::new(mixed()));
+        let v = meter.lock().unwrap().work.witness().unwrap().0;
+        assert_eq!(finish_reader(&meter, 1, bytes), failure);
+        let mut m = meter.lock().unwrap();
+        assert!(m.work.take_due(MON - 1).is_none());
+        assert_eq!(m.work.seconds(MON - 1), None);
+        assert!(!m.work.restock_apply(intent(v, 2, &["1"])));
+        batch(&mut m, vec![visit(1, player(1)), baseline(1, 1)]);
+        assert!(m.work.witness().is_none());
+        assert!(m.work.take_due(MON - 1).is_none());
+        m.process_ended(1);
+        assert!(m.work.take_due(MON - 1).is_none());
+    }
+}
+
+#[test]
+fn scope_interruption_revalidates_each_route_and_phone() {
+    use crate::sidecar::session::tests::finish_reader;
+    for boundary in ["eof", "truncated", "ended", "zone", "repeat"] {
+        for at in 1..=4 {
+            let meter = Arc::new(Mutex::new(mixed()));
+            let reader = CombatReader::new(meter.clone());
+            let now = MON - 1;
+            let mut submitted = 0;
+            let survives = boundary == "repeat";
+            dispatch(
+                &reader,
+                Desktop {
+                    in_app: true,
+                    windows: true,
+                    mobile: true,
+                    on_overlay: true,
+                    ..Default::default()
+                },
+                0,
+                || now,
+                |(_, ticket, notices)| {
+                    submitted += 1;
+                    assert_eq!(*notices, ALL.into());
+                    if submitted == at {
+                        // Check the same ticket as each device does before committing.
+                        assert!(reader.work(|w| Some(w.valid(ticket, now))).unwrap());
+                        match boundary {
+                            "zone" => batch(&mut meter.lock().unwrap(), vec![enter(2)]),
+                            "ended" => event(
+                                &mut meter.lock().unwrap(),
+                                Event::CaptureEnded(v1::CaptureEnded {
+                                    source_generation: 2,
+                                    recording_eof_ns: None,
+                                }),
+                            ),
+                            "repeat" => batch(&mut meter.lock().unwrap(), vec![enter(1)]),
+                            "truncated" => {
+                                finish_reader(&meter, 1, &[1]);
+                            }
+                            _ => {
+                                finish_reader(&meter, 1, &[]);
+                            }
+                        }
+                        assert_eq!(
+                            reader.work(|w| Some(w.valid(ticket, now))),
+                            Some(survives),
+                            "{boundary}"
+                        );
+                        assert_eq!(reader.work(|w| w.seconds(now)), survives.then_some(1));
+                    }
+                    Outcome::Submitted
+                },
+            );
+            assert_eq!(submitted, if survives { 4 } else { at });
+            assert!(reader.work(|w| w.take_due(now)).is_none());
+        }
+    }
+}
+
+#[test]
+fn scope_only_complete_progress_can_authorize_deltas() {
+    for had_progress in [false, true] {
+        let mut m = ready();
+        batch(&mut m, vec![enter(1), visit(1, player(1))]);
+        let ticket = had_progress.then(|| {
+            batch(&mut m, vec![baseline(1, 1)]);
+            m.work.take_due(MON - 1).unwrap()
+        });
+        let Body::Inventory(mut i) = timers(1) else {
+            unreachable!()
+        };
+        i.source_ms += 1;
+        let mut invalid = i.clone();
+        invalid.progress = None;
+        batch(
+            &mut m,
+            vec![visit(1, Body::Inventory(invalid)), baseline(1, 1)],
+        );
+        assert_eq!(m.work.seconds(MON - 1), None);
+        if let Some(t) = ticket {
+            assert!(!m.work.valid(&t, MON - 1));
+        }
+        i.source_ms += 1;
+        i.details = None;
+        i.progress.as_mut().unwrap().work[0].key = 5;
+        for facility in [true, false] {
+            let mut delta = i.clone();
+            delta.facility_update = facility.then_some(1);
+            delta.mission_update = !facility;
+            send(&mut m, Tw, vec![Body::Inventory(delta)]);
+        }
+        assert!(m.work.take_due(MON - 1).is_none());
+        assert_eq!(m.work.seconds(MON - 1), None);
+
+        // Full progress without bag details restores timers, never shop consent.
+        batch(&mut m, vec![visit(1, Body::Inventory(i))]);
+        assert!(m.work.witness().is_none());
+        let fresh = m.work.take_due(MON - 1).unwrap();
+        assert!(m.work.notices(&fresh, MON - 1).contains(&Notice::Work));
+    }
+}
+
+#[test]
+fn scope_late_reader_cannot_revoke_the_next_process_with_the_same_source_number() {
+    use crate::sidecar::session::tests::finish_reader;
+    let meter = Arc::new(Mutex::new(mixed()));
+    let old = meter.lock().unwrap().work.take_due(MON - 1).unwrap();
+    finish_reader(&meter, 1, &[]);
+    let mut m = meter.lock().unwrap();
+    m.process_ended(1);
+    m.configured(
+        2,
+        &v1::Configure {
+            source: Some(v1::configure::Source::Live(Default::default())),
+            client: Some(v1::Client {
+                region: Tw as i32,
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    );
+    m.observe(
+        2,
+        &v1::Event {
+            body: Some(Event::SourceStarted(v1::SourceStarted {
+                live_capture: Some(true),
+                source_generation: 2,
+            })),
+        },
+    );
+    m.observe(
+        2,
+        &v1::Event {
+            body: Some(Event::Facts(v1::FactBatch {
+                facts: vec![enter(1), visit(1, player(1)), baseline(1, 1)],
+            })),
+        },
+    );
+    drop(m);
+    finish_reader(&meter, 1, &[]);
+    let t = meter.lock().unwrap().work.take_due(MON - 1).unwrap();
+    finish_reader(&meter, 1, &[1]);
+    let mut m = meter.lock().unwrap();
+    assert!(!m.work.valid(&old, MON - 1));
+    assert_eq!(
+        m.work.notices(&t, MON - 1),
+        [Notice::Work, Notice::Daily, Notice::Weekly, Notice::Quest].into()
+    );
+    assert!(m.work.take_due(MON - 1).is_none());
+}
+
+#[test]
+fn scope_reconfirmation_after_a_zone_switch_rechecks_known_claims() {
+    let confirmed = |zone, account: &str| {
+        let mut f = visit(zone, player(zone));
+        f.source_zone = Some(zone);
+        f.account_id = Some(account.into());
+        f
+    };
+    for account in ["same", "other"] {
+        let mut m = mixed();
+        let now = MON - 1;
+        let old = m.work.take_due(now).unwrap();
+        batch(
+            &mut m,
+            vec![
+                confirmed(1, "same"),
+                enter(2),
+                visit(2, player(2)),
+                baseline(2, 2),
+            ],
+        );
+        assert!(!m.work.valid(&old, now));
+        assert!(m.work.take_due(now).is_none());
+        batch(&mut m, vec![confirmed(2, account)]);
+        assert_eq!(m.work.take_due(now).is_some(), account == "other");
+        assert!(!m.work.valid(&old, now));
+        assert!(m.work.take_due(now).is_none());
+    }
+}

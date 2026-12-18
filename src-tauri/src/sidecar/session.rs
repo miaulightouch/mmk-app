@@ -466,15 +466,9 @@ impl Shared {
     }
 
     fn reader_done(&self, why: SessionFailure) {
-        {
-            let mut meter = lock(&self.meter);
-            if meter
-                .current()
-                .is_some_and(|k| k.process == self.process_generation)
-            {
-                meter.reminders().restock_lost();
-            }
-        }
+        lock(&self.meter)
+            .reminders()
+            .reader_ended(self.process_generation);
         self.closed.store(true, Ordering::SeqCst);
         lock(&self.pending).clear();
         self.fail(why);
@@ -742,8 +736,50 @@ impl Drop for Session {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::LineRing;
+pub(crate) mod tests {
+    use super::*;
+
+    // Drive the actual reader to EOF or a bad frame without starting a child
+    // or processing its failure on the supervisor thread.
+    pub(crate) fn finish_reader(
+        meter: &Arc<Mutex<Meter>>,
+        process_generation: u64,
+        bytes: &[u8],
+    ) -> SessionFailure {
+        use std::os::windows::io::OwnedHandle;
+        let (input, mut output) = io::pipe().unwrap();
+        let (_, writer) = io::pipe().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let shared = Shared {
+            meter: meter.clone(),
+            first_meter_ping: AtomicU64::new(0),
+            process_generation,
+            source_watermark: AtomicU64::new(0),
+            source_lifecycle: Box::new(|_| true),
+            writer: Mutex::new(BufWriter::new(OwnedHandle::from(writer).into())),
+            next_id: AtomicU64::new(1),
+            pending: Mutex::new(HashMap::new()),
+            inbound: tx,
+            dropped_facts: AtomicU64::new(0),
+            stderr: Mutex::new(LineRing::new(0)),
+            closed: AtomicBool::new(false),
+            failed: AtomicBool::new(false),
+            discard: AtomicBool::new(false),
+            queue: Mutex::new(Queue::default()),
+            queue_cv: Condvar::new(),
+            forward_bytes: FORWARD_BYTES,
+            credit: Arc::new(Credit::new(usize::MAX)),
+            rejecting: AtomicBool::new(false),
+        };
+        thread::scope(|s| {
+            s.spawn(move || output.write_all(bytes).unwrap());
+            read_loop(&shared, BufReader::new(OwnedHandle::from(input).into()));
+        });
+        let Inbound::Failed(reason) = rx.try_recv().unwrap() else {
+            panic!("expected reader failure")
+        };
+        reason
+    }
 
     #[test]
     fn ring_keeps_only_the_last_lines() {

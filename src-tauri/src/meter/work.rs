@@ -114,9 +114,15 @@ struct Claim {
 #[derive(Default)]
 pub(crate) struct Work {
     source: Option<SourceKey>,
+    // A capture loss may revoke the owner but cannot undo a zone entry.
+    zone: Option<u64>,
+    owner_zone: Option<u64>,
     owner: Option<(u64, Owner)>,
     epoch: u64,
     last: Option<i64>,
+    // A replacement without progress advances the inventory clock, but
+    // cannot serve as a baseline for subsequent facility or mission deltas.
+    has_progress: bool,
     jobs: BTreeSet<Job>,
     batch: u64,
     warned: BTreeMap<(Job, Owner), Claim>,
@@ -129,6 +135,16 @@ pub(crate) struct Work {
     active_quests: Option<BTreeSet<u64>>,
 }
 
+fn full_inventory(i: &v1::InventorySnapshot) -> bool {
+    i.guild_line.is_none()
+        && !i.job_reset_update
+        && !i.shop_update
+        && i.item_update.is_none()
+        && i.quest_update.is_none()
+        && !i.mission_update
+        && i.facility_update.is_none()
+}
+
 impl Work {
     pub(super) fn start(&mut self, source: Option<SourceKey>) {
         *self = Self {
@@ -138,12 +154,23 @@ impl Work {
         };
     }
 
+    pub(crate) fn reader_ended(&mut self, process: u64) {
+        if self.source.is_some_and(|key| key.process == process) {
+            // The supervisor still owns session teardown. Stop authorizing
+            // reminders even if a catalog reply arrives in the meantime.
+            self.invalidate();
+            self.source = None;
+        }
+    }
+
     pub(super) fn invalidate(&mut self) {
         self.restock_lost();
         self.owner = None;
+        self.owner_zone = None;
         self.active_quests = None;
         self.epoch += 1;
         self.last = None;
+        self.has_progress = false;
         self.daily = Reset::default();
         self.weekly = Reset::default();
         self.jobs.clear();
@@ -165,8 +192,46 @@ impl Work {
         }
     }
 
-    pub(super) fn observe(&mut self, f: &v1::Fact, region: i32) {
-        self.apply(f, region);
+    pub(super) fn observe(&mut self, f: &v1::Fact, region: i32, index: u32) {
+        if self.source.is_none()
+            || !matches!(f.region(), v1::Region::Tw | v1::Region::Jp)
+            || (region != 0 && f.region != region)
+        {
+            return;
+        }
+        if let Some(Body::Zone(z)) = &f.body {
+            if z.zone_generation > self.zone.unwrap_or(0) {
+                self.zone = Some(z.zone_generation);
+                self.invalidate();
+            }
+            return;
+        }
+        let visit = f.personal_zone.or(f.source_zone);
+        // Paired cores stamp local appearances and full snapshots on every
+        // supported client. Deltas and retirements can have just the unique
+        // instance ID. Never let an old connection change either queue.
+        if f.personal_zone
+            .zip(f.source_zone)
+            .is_some_and(|(a, b)| a != b)
+        {
+            return;
+        }
+        let in_scope = match &f.body {
+            Some(Body::Entity(e)) => {
+                self.zone.is_none()
+                    || visit == self.zone
+                    || (visit.is_none()
+                        && (e.is_local != Some(true) || e.action() != v1::EntityAction::Upsert))
+            }
+            Some(Body::Inventory(i)) => {
+                visit == self.zone.or(self.owner_zone) || (visit.is_none() && !full_inventory(i))
+            }
+            _ => false,
+        };
+        if !in_scope {
+            return;
+        }
+        self.apply(f);
         // Reconcile once per fact, after a complete queue replacement. Jobs
         // retained in a reordered snapshot must keep their original batch.
         let personal = matches!(f.body, Some(Body::Inventory(_)))
@@ -180,15 +245,10 @@ impl Work {
             self.jobs.retain(|job| job.finish > ms);
             self.expire(cutoff);
         }
+        self.restock_fact(f, index);
     }
 
-    fn apply(&mut self, f: &v1::Fact, region: i32) {
-        if self.source.is_none()
-            || !matches!(f.region(), v1::Region::Tw | v1::Region::Jp)
-            || (region != 0 && f.region != region)
-        {
-            return;
-        }
+    fn apply(&mut self, f: &v1::Fact) {
         match f.body.as_ref() {
             Some(Body::Entity(e)) if e.instance_id != 0 => {
                 if e.action() != v1::EntityAction::Upsert
@@ -245,6 +305,7 @@ impl Work {
                     self.invalidate();
                     self.owner = next;
                 }
+                self.owner_zone = f.personal_zone.or(f.source_zone);
             }
             Some(Body::Inventory(i)) => {
                 let Some((id, owner)) = &self.owner else {
@@ -327,7 +388,7 @@ impl Work {
                     return;
                 }
                 if (i.mission_update || i.facility_update.is_some())
-                    && (self.last.is_none() || i.progress.is_none())
+                    && (!self.has_progress || i.progress.is_none())
                 {
                     return;
                 }
@@ -339,6 +400,7 @@ impl Work {
                         self.jobs.retain(|j| !matches!(j.kind, Kind::Reset(_)));
                     } else {
                         self.jobs.retain(|job| job.kind == Kind::Restock);
+                        self.has_progress = i.progress.is_some();
                         self.active_quests = None;
                         self.daily = Reset::default();
                         self.weekly = Reset::default();

@@ -39,8 +39,6 @@ struct Page {
 pub(super) struct Restock {
     page: Page,
     region: Option<v1::Region>,
-    zone: Option<u64>,
-    identity_zone: Option<u64>,
     identified: bool,
     full_ns: Option<i64>,
     visit: u64,
@@ -187,54 +185,27 @@ impl Work {
     }
     pub(crate) fn restock_lost(&mut self) {
         self.restock.full_ns = None;
-        self.restock_visit_lost();
-    }
-    fn restock_visit_lost(&mut self) {
         self.restock.identified = false;
-        self.restock.identity_zone = None;
         self.restock.reset();
         self.withdraw();
     }
     pub(crate) fn restock_batch(&mut self) {
         self.restock.index = None
     }
-    pub(crate) fn restock_fact(&mut self, f: &v1::Fact, index: u32) {
+    pub(super) fn restock_fact(&mut self, f: &v1::Fact, index: u32) {
         let r = &mut self.restock;
         if r.region.is_none() || r.region != Some(f.region()) {
             return;
         }
-        let zone = f.personal_zone.or(f.source_zone);
-        let foreign = f
-            .personal_zone
-            .zip(f.source_zone)
-            .is_some_and(|(a, b)| a != b)
-            || zone.zip(r.zone).is_some_and(|(a, b)| a != b);
         match &f.body {
-            Some(Body::Zone(z)) if z.zone_generation > r.zone.unwrap_or(0) => {
-                // CharacterOverview retains ordinary inventory across zones.
-                r.zone = Some(z.zone_generation);
-                self.restock_visit_lost();
-            }
-            Some(Body::Entity(e)) if e.is_local == Some(true) && e.instance_id != 0 => {
-                if foreign || self.owner.is_none() {
-                    self.restock_lost();
-                    return;
-                }
-                r.identified = true;
-                r.identity_zone = zone;
-            }
-            Some(Body::Inventory(i))
-                if i.guild_line.is_none()
-                    && !i.job_reset_update
-                    && !i.shop_update
-                    && i.item_update.is_none()
-                    && i.quest_update.is_none()
-                    && !i.mission_update
-                    && i.facility_update.is_none() =>
+            Some(Body::Entity(e))
+                if e.is_local == Some(true)
+                    && e.action() == v1::EntityAction::Upsert
+                    && e.instance_id != 0 =>
             {
-                if foreign || zone.is_some() && zone != r.zone.or(r.identity_zone) {
-                    return;
-                }
+                r.identified = self.owner.is_some();
+            }
+            Some(Body::Inventory(i)) if full_inventory(i) => {
                 let Some((id, owner)) = &self.owner else {
                     return;
                 };
