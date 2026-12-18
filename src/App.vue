@@ -31,6 +31,17 @@ function clearRestock() {
   reminders.value = reminders.value.filter(kind => kind !== 'restock')
 }
 watch(() => core.restock.sequence, clearRestock, { flush: 'sync' })
+// A native check may have completed before the save. Even a brief change
+// invalidates that result. The next check uses the current native settings.
+let delivery = 0
+watch(() => settings.committed?.values.desktop, (next, prev) => {
+  if (!next || !prev) return
+  if (next.inApp !== prev.inApp || next.quiet !== prev.quiet ||
+    (next.quiet && (next.start !== prev.start || next.end !== prev.end))) {
+    delivery++
+    clearRestock()
+  }
+}, { flush: 'sync' })
 // Let the player review current channels after a remote change. The settings
 // store rebases local edits and must finish any in-flight write first.
 let reviewedPolicy = 0
@@ -53,6 +64,7 @@ async function sync(){
    void combat.refresh()
   }else {
     const visible = visibility
+    const policyAtPoll = delivery
     const sequence = core.restock.sequence
     const notices = await invoke<Reminder[]>('active_reminders').catch((): Reminder[] => [])
     if (!stopped && visible === visibility && !document.hidden) {
@@ -63,7 +75,7 @@ async function sync(){
     const until = await core.restock.check(sequence)
     if (!stopped && visible === visibility && !document.hidden) {
       const left = (until ?? 0) - Date.now()
-      const active = left > 0 && left <= 10000 && sequence === core.restock.sequence
+      const active = left > 0 && left <= 10000 && policyAtPoll === delivery && sequence === core.restock.sequence
       clearTimeout(expiry)
       reminders.value = notices.filter(kind => kind !== 'restock' || active)
       if (active) expiry = window.setTimeout(clearRestock, left)
