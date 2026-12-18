@@ -137,6 +137,7 @@ fn activate(
 enum Failure {
     Launcher,
     Package,
+    DirectPair,
     RecordingOnly,
     Startup,
     Interrupted,
@@ -154,6 +155,15 @@ impl Failure {
             }
             (Self::Launcher, English) => {
                 "Cannot verify updates. Get a fresh MMK launcher from a trusted source."
+            }
+            (Self::DirectPair, TraditionalChinese) => {
+                "無法驗證此配對包。請從可信來源取得完整的簽章包，將 mmk.exe、mmk-core.exe 和 pair.sig 一起解壓縮到新的空資料夾，直接執行其中的 mmk.exe。"
+            }
+            (Self::DirectPair, Japanese) => {
+                "このパッケージを検証できません。信頼できる署名済みパッケージの mmk.exe、mmk-core.exe、pair.sig を新しい空のフォルダーに展開し、そこから mmk.exe を直接実行してください。"
+            }
+            (Self::DirectPair, English) => {
+                "Cannot verify this package. Extract mmk.exe, mmk-core.exe and pair.sig from one trusted signed package into a new empty folder. Run mmk.exe directly from that folder."
             }
             (Self::Package, TraditionalChinese) => {
                 "找不到可驗證的 MMK 版本。請從可信來源取得完整的簽章包，將 mmk.exe、mmk-core.exe 和 pair.sig 一起解壓縮到啟動器旁的 update 資料夾，確認資料夾可寫入，再重開啟動器。"
@@ -228,7 +238,7 @@ fn bootstrap_signed(hex: &str, recording_only: bool) -> Result<bool, Failure> {
         if exe.file_name() != Some(std::ffi::OsStr::new(PAIR[0]))
             || verify(root, &key, None).is_err()
         {
-            return Err(Failure::Package);
+            return Err(Failure::DirectPair);
         }
         return Ok(false);
     }
