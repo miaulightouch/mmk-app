@@ -1,7 +1,8 @@
 //! Ephemeral personal timers. Never included in a combat session or archive.
 use super::SourceKey;
 use mmk_proto::v1::{self, fact::Body};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, btree_map};
+use std::time::{Duration, Instant};
 use v1::personal_progress::Entry;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, serde::Serialize)]
@@ -88,7 +89,15 @@ enum Kind {
 pub(crate) struct Ticket {
     source: SourceKey,
     epoch: u64,
+    batch: u64,
     jobs: Vec<Job>,
+}
+
+#[derive(Clone, Copy)]
+struct Claim {
+    batch: Option<u64>,
+    taken: Instant,
+    expired: bool,
 }
 
 #[derive(Default)]
@@ -98,7 +107,8 @@ pub(crate) struct Work {
     epoch: u64,
     last: Option<i64>,
     jobs: BTreeSet<Job>,
-    warned: BTreeSet<(Job, Owner)>,
+    batch: u64,
+    warned: BTreeMap<(Job, Owner), Claim>,
     daily: Reset,
     weekly: Reset,
     active_quests: Option<BTreeSet<u64>>,
@@ -120,6 +130,9 @@ impl Work {
         self.daily = Reset::default();
         self.weekly = Reset::default();
         self.jobs.clear();
+        for claim in self.warned.values_mut() {
+            claim.batch = None;
+        }
     }
 
     fn schedule_quest(&mut self, id: u64, row: &Entry, source_ms: i64) {
@@ -136,6 +149,18 @@ impl Work {
     }
 
     pub(super) fn observe(&mut self, f: &v1::Fact, region: i32) {
+        self.apply(f, region);
+        // Reconcile once per fact, after a complete queue replacement. Jobs
+        // retained in a reordered snapshot must keep their original batch.
+        if matches!(f.body, Some(Body::Inventory(_)))
+            && let Some(ms) = self.last
+        {
+            self.jobs.retain(|job| job.finish > ms);
+            self.expire(ms);
+        }
+    }
+
+    fn apply(&mut self, f: &v1::Fact, region: i32) {
         if self.source.is_none()
             || !matches!(f.region(), v1::Region::Tw | v1::Region::Jp)
             || (region != 0 && f.region != region)
@@ -181,9 +206,13 @@ impl Work {
                 {
                     let claimed = self
                         .warned
-                        .iter()
-                        .filter(|(_, prior)| prior == owner)
-                        .map(|(job, _)| (*job, updated.clone()))
+                        .iter_mut()
+                        .filter(|((_, prior), _)| prior == owner)
+                        .map(|((job, _), claim)| {
+                            let promoted = *claim;
+                            claim.batch = None;
+                            ((*job, updated.clone()), promoted)
+                        })
                         .collect::<Vec<_>>();
                     self.warned.extend(claimed);
                     owner.account = updated.account.clone();
@@ -313,7 +342,43 @@ impl Work {
         }
     }
 
-    pub(crate) fn seconds(&self, now: i64) -> Option<i64> {
+    fn expire(&mut self, now: i64) {
+        let Some((_, owner)) = &self.owner else {
+            return;
+        };
+        for ((job, prior), claim) in &mut self.warned {
+            if prior != owner {
+                continue;
+            }
+            claim.expired |= job.finish <= now;
+            if claim.expired {
+                self.jobs.remove(job);
+            }
+            if !self.jobs.contains(job) {
+                claim.batch = None;
+            }
+        }
+    }
+
+    // Wall time can jump either way. Keep deduplication through a full
+    // lead window on the monotonic clock, then trust accepted source
+    // progress. Bound inactive history to a day even if that clock stalls.
+    fn prune(&mut self, tick: Instant) {
+        self.warned.retain(|(job, owner), claim| {
+            let age = tick.duration_since(claim.taken);
+            let passed = self
+                .owner
+                .as_ref()
+                .is_some_and(|(_, current)| current == owner)
+                && self.last.is_some_and(|ms| ms >= job.finish);
+            claim.batch.is_some()
+                || age < Duration::from_millis(LEAD_MS as u64)
+                || (!passed && age < Duration::from_secs(86_400))
+        });
+    }
+
+    pub(crate) fn seconds(&mut self, now: i64) -> Option<i64> {
+        self.expire(now);
         let next = self
             .jobs
             .iter()
@@ -325,34 +390,57 @@ impl Work {
     // consume the reminder too. A replayed snapshot cannot cause a late burst.
     pub(crate) fn take_due(&mut self, now: i64) -> Option<Ticket> {
         let source = self.source?;
-        self.warned.retain(|(j, _)| j.finish > now);
+        self.jobs.retain(|job| job.finish > now);
+        self.expire(now);
+        let tick = Instant::now();
+        self.prune(tick);
         let (_, owner) = self.owner.as_ref()?;
-        self.jobs.retain(|j| j.finish > now);
+        let batch = self.batch + 1;
         // All jobs already in the lead window share the same quiet-hours
         // decision and one notification, even at the minute boundary.
         let mut jobs = Vec::new();
         for &job in self.jobs.iter().take_while(|j| j.finish - now <= LEAD_MS) {
-            if self.warned.insert((job, owner.clone())) {
+            if let btree_map::Entry::Vacant(slot) = self.warned.entry((job, owner.clone())) {
+                slot.insert(Claim {
+                    batch: Some(batch),
+                    taken: tick,
+                    expired: false,
+                });
                 jobs.push(job);
             }
         }
-        (!jobs.is_empty()).then_some(Ticket {
+        if jobs.is_empty() {
+            return None;
+        }
+        self.batch = batch;
+        Some(Ticket {
+            batch,
             source,
             epoch: self.epoch,
             jobs,
         })
     }
-    pub(crate) fn valid(&self, t: &Ticket, now: i64) -> bool {
+    pub(crate) fn valid(&mut self, t: &Ticket, now: i64) -> bool {
         !self.notices(t, now).is_empty()
     }
 
-    pub(crate) fn notices(&self, t: &Ticket, now: i64) -> BTreeSet<Notice> {
+    pub(crate) fn notices(&mut self, t: &Ticket, now: i64) -> BTreeSet<Notice> {
         if self.source != Some(t.source) || self.epoch != t.epoch {
             return BTreeSet::new();
         }
+        self.expire(now);
+        let Some((_, owner)) = &self.owner else {
+            return BTreeSet::new();
+        };
         t.jobs
             .iter()
-            .filter(|job| self.jobs.contains(job) && (1..=LEAD_MS).contains(&(job.finish - now)))
+            .filter(|&&job| {
+                (1..=LEAD_MS).contains(&(job.finish - now))
+                    && self
+                        .warned
+                        .get(&(job, owner.clone()))
+                        .is_some_and(|c| c.batch == Some(t.batch))
+            })
             .map(|job| match job.kind {
                 Kind::Processing { .. } => Notice::Work,
                 Kind::Reset(notice) => notice,
@@ -1181,6 +1269,398 @@ mod tests {
             },
         );
         assert_eq!(count, 1);
+    }
+
+    fn all_due() -> v1::InventorySnapshot {
+        let mut snapshot = missions();
+        let p = snapshot.progress.as_mut().unwrap();
+        p.work = full().progress.unwrap().work;
+        p.quests_ready = true;
+        p.quests.push(quest(9, 61_000));
+        snapshot
+    }
+
+    #[test]
+    fn pcap_loss_invalidates_every_notice_until_fresh_confirmation_and_snapshot() {
+        use super::Notice::{Daily, Quest, Weekly, Work};
+        let mut m = meter(true);
+        send(&mut m, 1, actor(1));
+        send(&mut m, 1, Body::Inventory(all_due()));
+        let now = NOW + 60_000;
+        let ticket = m.work.take_due(now).unwrap();
+        let mut status = v1::Status {
+            state: v1::CaptureState::Running as i32,
+            ..Default::default()
+        };
+        m.pong(1, &status);
+        assert_eq!(
+            m.work.notices(&ticket, now),
+            [Work, Daily, Weekly, Quest].into()
+        );
+        status.pcap_dropped = 1;
+        m.pong(1, &status);
+        assert!(!m.work.valid(&ticket, now));
+        assert_eq!(m.work.seconds(now), None);
+        assert!(!m.session(m.current().unwrap()).unwrap().incomplete);
+
+        let update = || {
+            Body::Inventory(v1::InventorySnapshot {
+                facility_update: Some(2),
+                ..full()
+            })
+        };
+        send(&mut m, 1, update());
+        send(&mut m, 1, Body::Inventory(all_due()));
+        assert_eq!(m.work.seconds(now), None);
+        send(&mut m, 1, actor(1));
+        send(&mut m, 1, update());
+        assert_eq!(m.work.seconds(now), None);
+        send(&mut m, 1, Body::Inventory(all_due()));
+        m.pong(1, &status);
+        assert_eq!(m.work.seconds(now), Some(1));
+        assert!(!m.work.valid(&ticket, now));
+        assert!(m.work.take_due(now).is_none());
+        start(&mut m, 2);
+        seed(&mut m, 2);
+        m.pong(
+            0,
+            &v1::Status {
+                pcap_dropped: 2,
+                ..status.clone()
+            },
+        );
+        m.pong(1, &status);
+        assert!(m.work.take_due(now).is_some());
+        assert!(!m.work.valid(&ticket, now));
+    }
+
+    #[test]
+    fn pcap_loss_after_first_submission_blocks_the_remaining_channels() {
+        use crate::desktop::{notification::Outcome, reminders::dispatch};
+        use crate::meter::{field_recording::Desktop, query::CombatReader};
+        use std::sync::{Arc, Mutex};
+        let mut m = meter(true);
+        seed(&mut m, 1);
+        let meter = Arc::new(Mutex::new(m));
+        let reader = CombatReader::new(meter.clone());
+        let mut submitted = 0;
+        let _ = dispatch(
+            &reader,
+            Desktop {
+                in_app: true,
+                mobile: true,
+                windows: true,
+                on_overlay: true,
+                overlay: true,
+                ..Default::default()
+            },
+            420,
+            || NOW + 1_000,
+            |_| {
+                submitted += 1;
+                meter.lock().unwrap().pong(
+                    1,
+                    &v1::Status {
+                        state: v1::CaptureState::Running as i32,
+                        pcap_dropped: 1,
+                        ..Default::default()
+                    },
+                );
+                Outcome::Submitted
+            },
+        );
+        assert_eq!(submitted, 1);
+    }
+
+    #[test]
+    fn rollback_after_expiry_and_newer_repeat_never_reissues_work() {
+        let mut m = meter(true);
+        send(&mut m, 1, actor(1));
+        let mut snapshot = full();
+        snapshot.progress.as_mut().unwrap().work.truncate(1);
+        send(&mut m, 1, Body::Inventory(snapshot.clone()));
+        let due = NOW + 60_999;
+        let ticket = m.work.take_due(due).unwrap();
+        assert!(m.work.take_due(due + 1).is_none());
+        assert!(m.work.take_due(due).is_none());
+        for ms in [NOW + 2, NOW + 2, NOW + 1] {
+            snapshot.source_ms = ms;
+            send(&mut m, 1, Body::Inventory(snapshot.clone()));
+            assert_eq!(
+                (m.work.valid(&ticket, due), m.work.take_due(due).is_some()),
+                (false, false)
+            );
+            assert_eq!(m.work.seconds(due), None);
+        }
+    }
+
+    #[test]
+    fn rollback_cannot_revive_parts_of_a_ticket_between_channels() {
+        use super::Notice::{Daily, Quest, Weekly, Work};
+        let mut m = meter(true);
+        send(&mut m, 1, actor(1));
+        send(&mut m, 1, Body::Inventory(all_due()));
+        let now = NOW + 60_000;
+        let ticket = m.work.take_due(now).unwrap();
+        assert_eq!(
+            m.work.notices(&ticket, now),
+            [Work, Daily, Weekly, Quest].into()
+        );
+        assert_eq!(m.work.notices(&ticket, now + 1_000), [Work, Weekly].into());
+        assert_eq!(m.work.notices(&ticket, now), [Work, Weekly].into());
+        assert!(!m.work.valid(&ticket, NOW + 120_000));
+        assert!(!m.work.valid(&ticket, now));
+    }
+
+    #[test]
+    fn rollback_and_recovery_respect_cancellation_and_explicit_new_deadlines() {
+        let mut m = meter(true);
+        seed(&mut m, 1);
+        let now = NOW + 1_000;
+        let old = m.work.take_due(now).unwrap();
+        let mut change = v1::InventorySnapshot {
+            facility_update: Some(2),
+            source_ms: NOW + 1,
+            progress: Some(Default::default()),
+            ..full()
+        };
+        send(&mut m, 1, Body::Inventory(change.clone()));
+        change.progress = full().progress;
+        send(&mut m, 1, Body::Inventory(change.clone()));
+        assert!(!m.work.valid(&old, now));
+        assert!(m.work.take_due(now).is_none());
+        assert!(m.work.take_due(NOW + 1_000_000_000_000).is_none());
+        change.source_ms += 1;
+        let rows = &mut change.progress.as_mut().unwrap().work;
+        rows[0].finish_ms = Some(now + 2);
+        rows.push(Entry {
+            key: 99,
+            count: Some(2),
+            finish_ms: Some(now + 1),
+            ..Default::default()
+        });
+        send(&mut m, 1, Body::Inventory(change));
+        let fresh = m.work.take_due(now).unwrap();
+        assert_eq!(fresh.jobs.len(), 2);
+        assert!(!m.work.valid(&old, now));
+        assert!(m.work.valid(&fresh, now));
+        assert!(m.work.take_due(now).is_none());
+    }
+
+    #[test]
+    fn rollback_after_countdown_or_source_expiry_retires_the_ticket() {
+        for source in [false, true] {
+            let mut m = meter(true);
+            seed(&mut m, 1);
+            let now = NOW + 1_000;
+            let ticket = m.work.take_due(now).unwrap();
+            if source {
+                send(
+                    &mut m,
+                    1,
+                    Body::Inventory(v1::InventorySnapshot {
+                        mission_update: true,
+                        source_ms: NOW + 61_000,
+                        ..missions()
+                    }),
+                );
+                send(&mut m, 1, Body::Inventory(full()));
+            } else {
+                assert_eq!(m.work.seconds(NOW + 61_000), Some(59));
+            }
+            assert!(!m.work.valid(&ticket, now));
+            assert!(m.work.take_due(now).is_none());
+        }
+    }
+
+    #[test]
+    fn replacement_between_submissions_only_retires_removed_jobs() {
+        use super::Notice::{Daily, Quest, Weekly, Work};
+        use crate::desktop::{notification::Outcome, reminders::dispatch};
+        use crate::meter::{field_recording::Desktop, query::CombatReader};
+        use std::sync::{Arc, Mutex};
+
+        let mut m = meter(true);
+        send(&mut m, 1, actor(1));
+        send(&mut m, 1, Body::Inventory(all_due()));
+        let meter = Arc::new(Mutex::new(m));
+        let reader = CombatReader::new(meter.clone());
+        let mut submitted = 0;
+        let now = NOW + 60_000;
+        let _ = dispatch(
+            &reader,
+            Desktop {
+                in_app: true,
+                mobile: true,
+                windows: true,
+                on_overlay: true,
+                overlay: true,
+                ..Default::default()
+            },
+            420,
+            || now,
+            |(_, ticket, notices)| {
+                let mut m = meter.lock().unwrap();
+                if submitted == 0 {
+                    assert_eq!(*notices, [Work, Daily, Weekly, Quest].into());
+                    let mut snapshot = all_due();
+                    snapshot.progress.as_mut().unwrap().work.reverse();
+                    send(&mut m, 1, Body::Inventory(snapshot));
+                    assert_eq!(m.work.notices(ticket, now), *notices);
+                    for offset in [2, 3, 0] {
+                        let mut replacement = all_due();
+                        for row in &mut replacement.progress.as_mut().unwrap().work {
+                            if let Some(finish) = &mut row.finish_ms {
+                                *finish += offset;
+                            }
+                        }
+                        send(&mut m, 1, Body::Inventory(replacement));
+                    }
+                } else {
+                    assert_eq!(*notices, [Daily, Weekly, Quest].into());
+                }
+                submitted += 1;
+                if submitted == 4 {
+                    send(&mut m, 1, Body::Inventory(quests(vec![])));
+                    send(&mut m, 1, Body::Inventory(all_due()));
+                    assert!(!m.work.valid(ticket, now));
+                    assert!(m.work.take_due(now).is_none());
+                }
+                Outcome::Submitted
+            },
+        );
+        assert_eq!(submitted, 4);
+    }
+
+    #[test]
+    fn large_batch_stays_consumed_across_removal_and_rollback() {
+        let mut m = meter(true);
+        send(&mut m, 1, actor(1));
+        let mut snapshot = full();
+        let rows = &mut snapshot.progress.as_mut().unwrap().work;
+        let first = rows[0].clone();
+        *rows = (0..8193)
+            .map(|key| Entry {
+                key,
+                ..first.clone()
+            })
+            .collect();
+        send(&mut m, 1, Body::Inventory(snapshot.clone()));
+        let now = NOW + 1_000;
+        let old = m.work.take_due(now).unwrap();
+        assert_eq!(old.jobs.len(), 8193);
+        send(&mut m, 1, Body::Inventory(quests(vec![])));
+        send(&mut m, 1, Body::Inventory(snapshot.clone()));
+        assert!(!m.work.valid(&old, now));
+        assert!(m.work.take_due(now).is_none());
+        assert!(m.work.take_due(NOW + 61_000).is_none());
+        send(&mut m, 1, Body::Inventory(snapshot));
+        assert!(m.work.take_due(now).is_none());
+    }
+
+    #[test]
+    fn rollback_cannot_reissue_a_disabled_batch() {
+        use crate::desktop::reminders::dispatch;
+        use crate::meter::{field_recording::Desktop, query::CombatReader};
+        use std::sync::{Arc, Mutex};
+        let mut m = meter(true);
+        seed(&mut m, 1);
+        let meter = Arc::new(Mutex::new(m));
+        let reader = CombatReader::new(meter.clone());
+        let mut prefs = Desktop {
+            in_app: false,
+            windows: false,
+            mobile: false,
+            on_overlay: false,
+            ..Default::default()
+        };
+        let now = NOW + 1_000;
+        assert!(dispatch(&reader, prefs, 420, || now, |_| panic!()).is_none());
+        prefs.in_app = true;
+        assert!(dispatch(&reader, prefs, 420, || NOW + 120_000, |_| panic!()).is_none());
+        seed(&mut meter.lock().unwrap(), 1);
+        assert!(dispatch(&reader, prefs, 420, || now, |_| panic!()).is_none());
+        assert!(
+            dispatch(
+                &reader,
+                prefs,
+                420,
+                || NOW + 60_000,
+                |_| crate::desktop::notification::Outcome::Submitted
+            )
+            .is_some()
+        );
+    }
+
+    #[test]
+    fn deduplication_is_scoped_to_the_window_and_accepted_source_progress() {
+        let mut m = meter(true);
+        seed(&mut m, 1);
+        let old = m.work.take_due(NOW + 1_000).unwrap();
+        let tick = m.work.warned.values().next().unwrap().taken;
+        m.observe(
+            1,
+            &v1::Event {
+                body: Some(Event::Facts(v1::FactBatch {
+                    facts: vec![
+                        v1::Fact {
+                            source_generation: 1,
+                            source_zone: Some(1),
+                            region: v1::Region::Tw as i32,
+                            account_id: Some("synthetic".into()),
+                            body: Some(actor(1)),
+                            ..Default::default()
+                        },
+                        v1::Fact {
+                            source_generation: 1,
+                            source_zone: Some(1),
+                            region: v1::Region::Tw as i32,
+                            account_id: Some("synthetic".into()),
+                            body: Some(Body::Inventory(v1::InventorySnapshot {
+                                source_ms: NOW + 61_000,
+                                ..full()
+                            })),
+                            ..Default::default()
+                        },
+                    ],
+                })),
+            },
+        );
+        assert!(!m.work.valid(&old, NOW + 1_000));
+        m.work.prune(tick + super::Duration::from_millis(59_999));
+        assert_eq!(m.work.warned.len(), 2);
+        m.work.prune(tick + super::Duration::from_secs(60));
+        assert_eq!(m.work.warned.len(), 1);
+        m.work.prune(tick + super::Duration::from_secs(86_400));
+        assert!(m.work.warned.is_empty());
+    }
+
+    #[test]
+    fn reading_a_ticket_during_clock_jump_only_expires_claimed_jobs() {
+        let mut m = meter(true);
+        seed(&mut m, 1);
+        let old = m.work.take_due(NOW + 1_000).unwrap();
+        assert!(!m.work.valid(&old, NOW + 90 * 86_400_000));
+        assert!(!m.work.valid(&old, NOW + 1_000));
+        assert!(m.work.take_due(NOW + 60_000).is_some());
+    }
+
+    #[test]
+    fn retired_history_expires_without_reactivating_old_tickets() {
+        let mut m = meter(true);
+        seed(&mut m, 1);
+        let old = m.work.take_due(NOW + 1_000).unwrap();
+        let tick = m.work.warned.values().next().unwrap().taken;
+        let day = super::Duration::from_secs(86_400);
+        m.work.prune(tick + day);
+        assert!(m.work.valid(&old, NOW + 1_000));
+        assert!(!m.work.valid(&old, NOW + 61_000));
+        m.work.prune(tick + day);
+        assert!(m.work.warned.is_empty());
+        seed(&mut m, 1);
+        let new = m.work.take_due(NOW + 1_000).unwrap();
+        assert!(m.work.valid(&new, NOW + 1_000));
+        assert!(!m.work.valid(&old, NOW + 1_000));
     }
 
     #[test]

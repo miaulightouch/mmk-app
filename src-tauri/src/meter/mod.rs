@@ -720,14 +720,17 @@ impl Meter {
             s.recording_eof_ns = None;
         }
         let next = [status.facts_dropped, status.pending_dropped];
-        let interrupted = failed || status.state() != v1::CaptureState::Running || self.counts != next;
+        let interrupted =
+            failed || status.state() != v1::CaptureState::Running || self.counts != next;
         // Match the character view's loss boundary, including capture-side drops.
         if interrupted || self.pcap_dropped != status.pcap_dropped {
             self.guild.invalidate_guild();
         }
+        if interrupted || status.pcap_dropped > self.pcap_dropped {
+            self.work.invalidate();
+        }
         self.pcap_dropped = status.pcap_dropped;
         if interrupted {
-            self.work.invalidate();
             self.minimap = Default::default();
         }
         if self.counts != next {
