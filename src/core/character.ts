@@ -285,6 +285,10 @@ export class CharacterOverview {
     const visit = personalZone ?? sourceZone
     const foreign = (personalZone !== undefined && sourceZone !== undefined && personalZone !== sourceZone) ||
       (visit !== undefined && this.latestZone !== undefined && visit !== this.latestZone)
+    // Without a Zone, only a matching identity stamp can admit ordinary
+    // inventory. Reject foreign observations before they advance any clock.
+    if (body.case === 'inventory' && visit !== undefined &&
+        (foreign || visit !== (this.latestZone ?? this.shopIdentityZone))) return
     if (body.case === 'zone' || (this.guildVisit !== undefined && this.guildVisit === sourceZone &&
         body.case !== 'inventory' && accountId !== this.account)) this.guildVisit = undefined
     this.region ??= region
@@ -294,7 +298,6 @@ export class CharacterOverview {
       case 'inventory':
         if (this.confirmed && this.instanceId === body.value.instanceId && accountId === this.account && this.characterId === body.value.characterId) {
           const v=body.value
-          if (foreign && (v.shopUpdate || v.details)) break
           const scoped = visit === undefined
             ? !this.shopScopeRequired
             : visit === this.latestZone && visit === this.shopIdentityZone
@@ -381,7 +384,7 @@ export class CharacterOverview {
             const currentShop = this.shopNs === undefined || shopTime >= this.shopNs
             let progress = v.progress && verifyShop(v.progress, currentShop && timed && !!v.details)
             if (old && v.sourceMs < old.sourceMs) {
-              if (!old.progress || !progress || old.liveCapture !== v.liveCapture || foreign) break
+              if (!old.progress || !progress || old.liveCapture !== v.liveCapture) break
               if (currentJob) this.jobResetNs = tsNs
               if (currentShop) this.shopNs = shopTime
               const merged = currentShop ? withShop(old.progress, progress) : old.progress

@@ -949,6 +949,44 @@ describe('independent shop and inventory observations', () => {
     expect(overview.inventory?.progress).toMatchObject({ shops: [row], purchasesComplete: false })
   })
 
+  describe.each(['sourceZone', 'personalZone'] as const)('without a Zone, %s', stamp => {
+    const owner = { instanceId: 1n, characterId: 'self' }
+    const changed = { details: { weight: 77 }, progress: { ...progress, shops: [{ ...row, count: 18n }] } }
+    const inventory = (visit: bigint, ms: bigint, patch: object) => create(FactSchema, {
+      region: Region.TW, [stamp]: visit, tsNs: (time + ms) * 1000000n,
+      body: { case: 'inventory', value: { ...owner, sourceMs: time + ms, ...patch } },
+    })
+
+    it.each([
+      ['full', changed],
+      ['product', { shopUpdate: true, progress: { purchasesComplete: true, shops: changed.progress.shops } }],
+      ['manual', { shopUpdate: true, progress: { manualTabsComplete: true, manualTabs: [1] } }],
+      ['invalidation', { shopUpdate: true, progress: { purchasesComplete: false } }],
+    ] as const)('ignores an unpaired %s before advancing clocks', (_, patch) => {
+      const { overview, push } = initial()
+      overview.apply(inventory(55n, 3n, patch))
+      expect(overview.inventory).toMatchObject(full)
+      expect(overview.missionSourceMs).toBe(time + 1n)
+      const localFull = { ...full, details: { weight: 2 }, progress: { ...progress, shops: [{ ...row, count: 2n }] } }
+      push(2n, localFull)
+      expect(overview.inventory).toMatchObject(localFull)
+      expect(overview.missionSourceMs).toBe(time + 2n)
+    })
+
+    it('retains the matching owner’s history and bag without granting estimates', () => {
+      const { overview } = observe()
+      overview.apply(create(FactSchema, {
+        region: Region.TW, [stamp]: 55n, body: { case: 'entity', value: local },
+      }))
+      overview.apply(inventory(55n, 1n, full))
+      overview.apply(inventory(56n, 3n, changed))
+      expect(overview.inventory).toMatchObject({ details: full.details,
+        progress: { shops: [row], purchasesComplete: false, manualTabsComplete: false } })
+      expect(overview.missionSourceMs).toBe(time + 1n)
+      expect(overview.guildVisit).toBeUndefined()
+    })
+  })
+
   it.each(['sourceZone', 'personalZone'] as const)('requires both identity and full evidence for a new %s', stamp => {
     const { overview, send } = observe()
     const zone = (z: bigint) => send({ case: 'zone', value: { zoneGeneration: z, zoneId: 1n } })
