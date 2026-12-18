@@ -890,3 +890,96 @@ it('orders shop replacements and invalidations against full snapshots down to na
   full(9n)
   expect(overview.inventory?.progress).toMatchObject({ manualTabsComplete: true, purchasesComplete: true })
 })
+
+describe('independent shop and inventory observations', () => {
+  const time = 1797804000000n
+  const row = { key: 5n, count: 1n, timeRaw: time }
+  const progress = { purchasesComplete: true, manualTabsComplete: true, shops: [row] }
+  const full = { details: { weight: 1 }, progress }
+  const item = { itemUpdate: { change: { case: 'weight' as const, value: 8 } } }
+  function initial() {
+    const { overview, send } = observe()
+    const push = (ms: bigint, patch: object) => send({ case: 'inventory', value: {
+      instanceId: 1n, characterId: 'self', sourceMs: time + ms, ...patch,
+    } }, Region.TW, (time + ms) * 1000000n)
+    send({ case: 'entity', value: local })
+    push(1n, full)
+    return { overview, push, send }
+  }
+
+  it('retains newer manual invalidation when inventory and a full snapshot arrive late', () => {
+    const { overview, push } = initial()
+    push(4n, { shopUpdate: true, progress: { manualTabsComplete: false } })
+    push(2n, item)
+    expect(overview.inventory?.details?.weight).toBe(8)
+    push(3n, { ...full, details: { weight: 9 } })
+    expect(overview.inventory).toMatchObject({ details: { weight: 9 }, progress: { manualTabsComplete: false } })
+  })
+
+  it('orders an invalidation by fact time even when the payload clock is wrong', () => {
+    const { overview, push } = initial()
+    push(4n, { shopUpdate: true, sourceMs: time, progress: { purchasesComplete: false } })
+    push(3n, full)
+    expect(overview.inventory?.progress?.purchasesComplete).toBe(false)
+    push(5n, full)
+    expect(overview.inventory?.progress?.purchasesComplete).toBe(true)
+  })
+
+  it.each(['product', 'manual', 'full'])('accepts a fresh %s observation behind an unrelated inventory change', kind => {
+    const { overview, push } = initial()
+    push(5n, item)
+    const shops = [{ ...row, count: 2n }]
+    const manualTabs = [9]
+    if (kind === 'full') push(2n, { ...full, progress: { ...progress, shops, manualTabs } })
+    else push(2n, { shopUpdate: true, progress: kind === 'product'
+      ? { purchasesComplete: true, shops } : { manualTabsComplete: true, manualTabs } })
+    expect(overview.inventory).toMatchObject({ details: { weight: 8 }, sourceMs: time + 5n,
+      progress: { manualTabsComplete: true, purchasesComplete: true,
+        shops: kind === 'manual' ? [row] : shops, manualTabs: kind === 'product' ? [] : manualTabs } })
+  })
+
+  it('retires estimates while keeping history when another connection enters a zone first', () => {
+    const { overview, send, push } = initial()
+    send({ case: 'zone', value: { zoneGeneration: 2n, zoneId: 3n } }, Region.TW, (time + 2n) * 1000000n)
+    expect(overview.inventory?.progress).toMatchObject({ purchasesComplete: false, shops: [row] })
+    push(3n, full)
+    expect(overview.inventory?.progress?.purchasesComplete).toBe(false)
+    send({ case: 'entity', value: { ...local, instanceId: 2n } })
+    push(4n, { ...full, instanceId: 2n })
+    expect(overview.inventory?.progress).toMatchObject({ shops: [row], purchasesComplete: false })
+  })
+
+  it.each(['sourceZone', 'personalZone'] as const)('requires both identity and full evidence for a new %s', stamp => {
+    const { overview, send } = observe()
+    const zone = (z: bigint) => send({ case: 'zone', value: { zoneGeneration: z, zoneId: 1n } })
+    const publish = (z: bigint, body: Body, conflict = false) => overview.apply(create(FactSchema, {
+      region: Region.TW, tsNs: time * 1000000n, body, [stamp]: z,
+      ...(conflict ? { sourceZone: z, personalZone: z - 1n } : {}),
+    }))
+    const owner: Body = { case: 'entity', value: local }
+    const base: Body = { case: 'inventory', value: { ...full, instanceId: 1n, characterId: 'self', sourceMs: time } }
+    const estimated = () => overview.inventory?.progress?.purchasesComplete
+    zone(1n)
+    publish(1n, owner)
+    publish(1n, base)
+    expect(estimated()).toBe(true)
+    zone(1n)
+    expect(estimated()).toBe(true)
+    for (const z of [2n, 3n]) {
+      zone(z)
+      expect(estimated()).toBe(false)
+      publish(z, base)
+      expect(estimated()).not.toBe(true)
+      publish(z, owner)
+      expect(estimated()).not.toBe(true)
+      publish(z, base, true)
+      expect(estimated()).not.toBe(true)
+      publish(z, base)
+      expect(estimated()).toBe(true)
+      zone(z - 1n)
+      publish(z - 1n, { case: 'entity', value: { ...local, instanceId: 9n } })
+      publish(z - 1n, base)
+      expect(estimated()).toBe(true)
+    }
+  })
+})

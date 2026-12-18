@@ -59,6 +59,7 @@ fn fact(body: Body, account: Option<&str>) -> v1::Fact {
         region: Tw as i32,
         source_generation: 1,
         source_zone: Some(1),
+        personal_zone: None,
         account_id: account.map(str::to_owned),
         body: Some(body),
     }

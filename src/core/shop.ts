@@ -44,3 +44,10 @@ export function replaceShop(p: PersonalProgress, d: PersonalProgress | undefined
   const shops = [row, ...p.shops.filter(old => (Number(old.key) >>> 0) !== (Number(row.key) >>> 0))]
   return { ...p, shops, purchasesComplete: d.purchasesComplete ? p.purchasesComplete : false }
 }
+
+// A full inventory can be newer than just one side of an interleaved
+// inventory/shop stream. Move only the four shop fields across that boundary.
+export function withShop(base: PersonalProgress, shop: PersonalProgress): PersonalProgress {
+  const { shops, purchasesComplete, manualTabs, manualTabsComplete } = shop
+  return { ...base, shops, purchasesComplete, manualTabs, manualTabsComplete }
+}

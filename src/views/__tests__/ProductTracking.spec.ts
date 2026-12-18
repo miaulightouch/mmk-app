@@ -1,3 +1,4 @@
+import { serialize } from '../../remote'
 import { create } from '@bufbuild/protobuf'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -483,5 +484,48 @@ it('keeps estimates, history and missing evidence consistent in all personal sho
   character.invalidate()
   await nextTick()
   expect(view.text()).not.toContain('Est. left')
+  view.unmount()
+})
+
+it('retires shared and displayed purchase estimates on zone change until a scoped baseline arrives', async () => {
+  const core = useCoreStore()
+  const actor = core.character
+  actor.reset()
+  const t = 1797804000000n
+  const owner = { instanceId: 1n, characterId: 'local' }
+  const progress = { purchasesComplete: true, manualTabsComplete: true,
+    shops: [{ key: -2n, count: 3n, timeRaw: t }] }
+  const identify = (personalZone: bigint) => actor.apply(create(FactSchema, {
+    region: Region.TW, personalZone, body: { case: 'entity', value: {
+      ...owner, kind: EntityKind.PLAYER, isLocal: true, action: EntityAction.UPSERT,
+    } },
+  }))
+  const inventory = (personalZone: bigint, shopUpdate = false) => actor.apply(create(FactSchema, {
+    region: Region.TW, personalZone, tsNs: t * 1000000n, body: { case: 'inventory',
+      value: { ...owner, sourceMs: t, shopUpdate, details: shopUpdate ? undefined : {},
+        progress: shopUpdate ? { purchasesComplete: true, shops: progress.shops } : progress } },
+  }))
+  const zone = (zoneGeneration: bigint) => actor.apply(create(FactSchema, {
+    region: Region.TW, body: { case: 'zone', value: { zoneGeneration, zoneId: 1n } },
+  }))
+  zone(1n)
+  identify(1n)
+  inventory(1n)
+  const view = await open()
+  await view.get('[data-track]').trigger('click')
+  expect(view.text()).toContain('估剩 2')
+  zone(2n)
+  inventory(1n, true)
+  await nextTick()
+  expect(view.text()).not.toContain('估剩 2')
+  expect(view.text()).toContain('歷史 3')
+  expect(serialize(core.sharedCharacter())).toContain('"purchasesComplete":false')
+  identify(2n)
+  inventory(2n, true)
+  await nextTick()
+  expect(view.text()).not.toContain('估剩 2')
+  inventory(2n)
+  await nextTick()
+  expect(view.text()).toContain('估剩 2')
   view.unmount()
 })

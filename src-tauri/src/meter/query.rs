@@ -1594,6 +1594,7 @@ mod tests {
                 ts_ns,
                 body: Some(body),
                 source_zone: None,
+                personal_zone: None,
                 account_id: Some("excluded".into()),
             })
             .collect();
@@ -2661,6 +2662,7 @@ mod tests {
                         ts_ns: 1,
                         region: v1::Region::Tw as i32,
                         source_zone: None,
+                        personal_zone: None,
                         account_id: Some("excluded".into()),
                         body: Some(hit(1, 1, 1, Some(5))),
                     }],
@@ -3042,6 +3044,7 @@ mod tests {
                                 source_generation: 2,
                                 region: v1::Region::Tw as i32,
                                 source_zone: None,
+                                personal_zone: None,
                                 account_id: Some("excluded".into()),
                                 ts_ns: 3 * SECOND,
                                 body: Some(cast(1, 10)),

@@ -247,6 +247,29 @@ impl Work {
                 {
                     return;
                 }
+                // Preserve the inventory ordering of existing purchase rows.
+                // Manual pages and invalidations carry no inventory progress.
+                if i.shop_update {
+                    if self.last.is_some()
+                        && (946684800000..4102444800000).contains(&i.source_ms)
+                        && let Some(p) = &i.progress
+                        && p.purchases_complete != Some(false)
+                        && p.manual_tabs_complete.is_none()
+                        && p.manual_tabs.is_empty()
+                        && let [row] = p.shops.as_slice()
+                        && row.key != 0
+                        && (i32::MIN as i64..=u32::MAX as i64).contains(&row.key)
+                        && row
+                            .count
+                            .is_some_and(|n| (1..=i32::MAX as i64).contains(&n))
+                        && row
+                            .time_raw
+                            .is_some_and(|ms| (946684800000..4102444800000).contains(&ms))
+                    {
+                        self.last = Some(i.source_ms);
+                    }
+                    return;
+                }
                 if let Some(update) = &i.quest_update {
                     use v1::quest_update::Change;
                     let Some(active) = &mut self.active_quests else {
@@ -282,11 +305,8 @@ impl Work {
                 }
                 // Match the character view's snapshot clock. Other inventory
                 // changes advance it without seeding or replacing timers.
-                if i.item_update.is_some() || i.shop_update {
-                    if self.last.is_some()
-                        && (i.item_update.as_ref().is_some_and(|u| u.change.is_some())
-                            || (i.shop_update && i.progress.is_some()))
-                    {
+                if let Some(update) = &i.item_update {
+                    if self.last.is_some() && update.change.is_some() {
                         self.last = Some(i.source_ms);
                     }
                     return;
@@ -1173,8 +1193,78 @@ mod tests {
     }
 
     #[test]
+    fn shop_evidence_does_not_disqualify_a_newer_work_snapshot() {
+        for p in [
+            v1::PersonalProgress {
+                purchases_complete: Some(true),
+                shops: vec![Entry::default()],
+                ..Default::default()
+            },
+            v1::PersonalProgress {
+                manual_tabs_complete: Some(true),
+                manual_tabs: vec![1],
+                ..Default::default()
+            },
+            v1::PersonalProgress {
+                manual_tabs_complete: Some(false),
+                ..Default::default()
+            },
+            v1::PersonalProgress {
+                purchases_complete: Some(false),
+                ..Default::default()
+            },
+            v1::PersonalProgress {
+                manual_tabs_complete: Some(false),
+                purchases_complete: Some(false),
+                ..Default::default()
+            },
+        ] {
+            let mut m = meter(true);
+            send(&mut m, 1, actor(1));
+            let delta = v1::InventorySnapshot {
+                shop_update: true,
+                source_ms: NOW + 3,
+                progress: Some(p),
+                ..full()
+            };
+            send(&mut m, 1, Body::Inventory(delta.clone()));
+            assert!(m.work.last.is_none());
+            send(
+                &mut m,
+                1,
+                Body::Inventory(v1::InventorySnapshot {
+                    progress: Some(Default::default()),
+                    ..full()
+                }),
+            );
+            let through = m.work.through.clone();
+            for source_ms in [NOW + 3, 4_102_444_800_001] {
+                send(
+                    &mut m,
+                    1,
+                    Body::Inventory(v1::InventorySnapshot {
+                        source_ms,
+                        ..delta.clone()
+                    }),
+                );
+                assert_eq!(m.work.last, Some(NOW));
+                assert!(m.work.through == through);
+            }
+            send(
+                &mut m,
+                1,
+                Body::Inventory(v1::InventorySnapshot {
+                    source_ms: NOW + 2,
+                    ..full()
+                }),
+            );
+            assert!(m.work.take_due(NOW + 1000).is_some());
+        }
+    }
+
+    #[test]
     fn newer_inventory_delta_blocks_stale_missions_but_never_seeds_a_snapshot() {
-        for shop in [true, false] {
+        for (shop, purchases_complete) in [(false, None), (true, None), (true, Some(true))] {
             let mut m = meter(true);
             send(&mut m, 1, actor(1));
             let delta = v1::InventorySnapshot {
@@ -1183,7 +1273,16 @@ mod tests {
                     change: Some(v1::item_update::Change::Remove(12)),
                 }),
                 source_ms: NOW + 2,
-                progress: shop.then(Default::default),
+                progress: shop.then(|| v1::PersonalProgress {
+                    purchases_complete,
+                    shops: vec![Entry {
+                        key: 1,
+                        count: Some(1),
+                        time_raw: Some(NOW),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }),
                 ..missions()
             };
             send(&mut m, 1, Body::Inventory(delta.clone()));

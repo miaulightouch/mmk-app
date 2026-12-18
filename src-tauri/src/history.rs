@@ -647,6 +647,7 @@ mod tests {
             region: Tw as i32,
             source_generation: 1,
             source_zone: None,
+            personal_zone: None,
             account_id: Some(ACCOUNT.into()),
             body: Some(body),
         }

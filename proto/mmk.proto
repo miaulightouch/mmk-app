@@ -86,6 +86,9 @@ message Fact {
   Region region = 3;
   optional string account_id = 4;  // opaque local history scope, never a game ID
   optional uint64 source_zone = 20; // per-source connection visit for scoped live facts
+  // Visit of the confirmed local entity, inventory baseline or shop update,
+  // including recordings. Never grants account or history authorization.
+  optional uint64 personal_zone = 22;
   uint64 source_generation = 5;  // zero denotes legacy facts
   oneof body {
     SyntheticFact synthetic = 2;

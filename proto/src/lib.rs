@@ -236,6 +236,7 @@ mod tests {
                         ts_ns: 31,
                         region: v1::Region::Tw as i32,
                         source_zone: None,
+                        personal_zone: None,
                         account_id: None,
                         source_generation: 3,
                         body: Some(FactBody::Hit(v1::Hit {
@@ -256,6 +257,19 @@ mod tests {
     }
 
     #[test]
+    fn personal_visit_round_trips_without_live_or_account_scope() {
+        let fact = v1::Fact {
+            personal_zone: Some(3),
+            body: Some(FactBody::Inventory(Default::default())),
+            ..Default::default()
+        };
+        assert_eq!(
+            v1::Fact::decode(fact.encode_to_vec().as_slice()).unwrap(),
+            fact
+        );
+    }
+
+    #[test]
     fn legacy_position_has_unknown_teammate_status() {
         let bytes = [0x6a, 9, 8, 42, 16, 0, 29, 0, 0, 160, 63];
         let fact = v1::Fact::decode(&bytes[..]).unwrap();
@@ -269,6 +283,7 @@ mod tests {
                 is_teammate: None,
             }))
         );
+        assert!(fact.personal_zone.is_none());
         assert_eq!(fact.encode_to_vec(), bytes);
     }
 
@@ -280,6 +295,7 @@ mod tests {
             ts_ns: 31,
             region: v1::Region::Tw as i32,
             source_zone: None,
+            personal_zone: None,
             account_id: None,
             source_generation: 3,
             body: Some(body),

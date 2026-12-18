@@ -1,6 +1,6 @@
 import { InventoryDetails_Location as Location, NameKind, type InventorySnapshot, type Wallet, MapSighting_Kind, type MapSighting, EntityAction, EntityKind, type Fact, type PartyRoster, Region } from '../proto/gen/mmk_pb'
 
-import { replaceShop, validClock, verifyShop } from './shop'
+import { replaceShop, validClock, verifyShop, withShop } from './shop'
 import { missionSnapshot, updateMissions, type MissionCycles } from './missionCycles'
 
 function mergeBalances(current: Wallet, update: Wallet): Wallet {
@@ -77,6 +77,8 @@ export class CharacterOverview {
   private inventoryNs?: bigint
   private jobResetNs?: bigint
   private shopNs?: bigint
+  private shopIdentityZone?: bigint
+  private shopScopeRequired = false
   private snapshot?: InventorySnapshot
   get inventory() {
     return this.characterId && this.snapshot?.characterId === this.characterId ? this.snapshot : undefined
@@ -163,6 +165,7 @@ export class CharacterOverview {
     this.snapshot = undefined
     this.players.clear()
     this.latestZone = undefined
+    this.shopScopeRequired = false
     this.lastLocalZone = undefined
     this.places.clear()
     this.zones.clear()
@@ -175,6 +178,7 @@ export class CharacterOverview {
     this.inventoryNs = undefined
     this.jobResetNs = undefined
     this.shopNs = undefined
+    this.shopIdentityZone = undefined
     this.inventoryMs = undefined
     this.itemUpdateMs = undefined
     this.walletUpdateMs = undefined
@@ -272,12 +276,15 @@ export class CharacterOverview {
     this.partySize = undefined
   }
 
-  apply({ body, region, tsNs, accountId, sourceZone }: Fact) {
+  apply({ body, region, tsNs, accountId, sourceZone, personalZone }: Fact) {
     if (this.ended || (region !== Region.TW && region !== Region.JP)) return
     if (this.region !== undefined && region !== this.region) {
       this.guildVisit = undefined
       return
     }
+    const visit = personalZone ?? sourceZone
+    const foreign = (personalZone !== undefined && sourceZone !== undefined && personalZone !== sourceZone) ||
+      (visit !== undefined && this.latestZone !== undefined && visit !== this.latestZone)
     if (body.case === 'zone' || (this.guildVisit !== undefined && this.guildVisit === sourceZone &&
         body.case !== 'inventory' && accountId !== this.account)) this.guildVisit = undefined
     this.region ??= region
@@ -287,18 +294,23 @@ export class CharacterOverview {
       case 'inventory':
         if (this.confirmed && this.instanceId === body.value.instanceId && accountId === this.account && this.characterId === body.value.characterId) {
           const v=body.value
-          const timed = v.sourceMs === tsNs / 1000000n && validClock(v.sourceMs) &&
-            (this.sourceLive === undefined || v.liveCapture === this.sourceLive) &&
-            (sourceZone === undefined || sourceZone === this.latestZone)
+          if (foreign && (v.shopUpdate || v.details)) break
+          const scoped = visit === undefined
+            ? !this.shopScopeRequired
+            : visit === this.latestZone && visit === this.shopIdentityZone
+          const timed = scoped && v.sourceMs === tsNs / 1000000n && validClock(v.sourceMs) &&
+            (this.sourceLive === undefined || v.liveCapture === this.sourceLive)
+          // Legacy history may only supply a millisecond timestamp.
+          const shopTime = tsNs < 1000000n && v.progress?.purchasesComplete === undefined &&
+            v.progress?.manualTabsComplete === undefined ? v.sourceMs * 1000000n : tsNs
           if (v.shopUpdate) {
             const old = this.snapshot, p = old?.progress
-            if (!old || !p || v.liveCapture !== old.liveCapture ||
-                (sourceZone !== undefined && sourceZone !== this.latestZone)) break
-            const stale = v.sourceMs < old.sourceMs || (this.shopNs !== undefined && tsNs < this.shopNs)
+            if (!old || !p || v.liveCapture !== old.liveCapture) break
+            const stale = this.shopNs !== undefined && shopTime < this.shopNs
             if (stale && !p.purchasesComplete && !p.manualTabsComplete) break
             const progress = replaceShop(p, v.progress, timed, stale)
-            if (!stale) this.shopNs = tsNs
-            this.snapshot = { ...old, sourceMs: stale ? old.sourceMs : v.sourceMs, progress }
+            if (!stale) this.shopNs = shopTime
+            this.snapshot = { ...old, progress }
             break
           }
           if (v.jobResetUpdate) {
@@ -366,24 +378,19 @@ export class CharacterOverview {
             const currentJob = this.jobResetNs === undefined || tsNs >= this.jobResetNs
             const jobReset = currentJob
               ? jobDeadline(v.sourceMs, v.progress?.jobReset) : old?.progress?.jobReset
+            const currentShop = this.shopNs === undefined || shopTime >= this.shopNs
+            let progress = v.progress && verifyShop(v.progress, currentShop && timed && !!v.details)
             if (old && v.sourceMs < old.sourceMs) {
-              if (currentJob && old.progress && v.progress && old.liveCapture === v.liveCapture &&
-                  (sourceZone === undefined || sourceZone === this.latestZone)) {
-                this.jobResetNs = tsNs
-                this.snapshot = { ...old, progress: { ...old.progress, jobReset } }
-              }
+              if (!old.progress || !progress || old.liveCapture !== v.liveCapture || foreign) break
+              if (currentJob) this.jobResetNs = tsNs
+              if (currentShop) this.shopNs = shopTime
+              const merged = currentShop ? withShop(old.progress, progress) : old.progress
+              this.snapshot = { ...old, progress: { ...merged, jobReset } }
               break
             }
             if (currentJob) this.jobResetNs = tsNs
-            const currentShop = this.shopNs === undefined || tsNs >= this.shopNs
-            if (currentShop) this.shopNs = tsNs
-            let progress = v.progress && verifyShop(v.progress, currentShop && timed && !!v.details)
-            if (!currentShop && old?.progress && progress) {
-              // The inventory can advance within the same millisecond even
-              // though this snapshot predates a shop change or invalidation.
-              const { shops, purchasesComplete, manualTabs, manualTabsComplete } = old.progress
-              progress = { ...progress, shops, purchasesComplete, manualTabs, manualTabsComplete }
-            }
+            if (currentShop) this.shopNs = shopTime
+            else if (old?.progress && progress) progress = withShop(progress, old.progress)
             this.snapshot = progress && jobReset !== progress.jobReset
               ? { ...v, progress: { ...progress, jobReset } } : { ...v, progress }
             this.missionCycles = v.progress && missionSnapshot(v.sourceMs, v.progress)
@@ -406,7 +413,18 @@ export class CharacterOverview {
         break
       case 'zone': {
         const { zoneGeneration, zoneId } = body.value
-        if (zoneGeneration === 0n) return
+        if (zoneGeneration <= (this.latestZone ?? 0n)) return
+        if (this.latestZone !== undefined || this.confirmed) {
+          // Another connection can enter first. Keep ordinary inventory and
+          // history, but require scoped identity and a full new baseline.
+          this.shopScopeRequired = true
+          this.shopIdentityZone = undefined
+          this.shopNs = undefined
+          const old = this.snapshot
+          if (old?.progress) this.snapshot = { ...old, progress: {
+            ...old.progress, purchasesComplete: false, manualTabsComplete: false,
+          } }
+        }
         this.latestZone = zoneGeneration
         this.zones.set(zoneGeneration, zoneId)
         if (this.zones.size > MAX_ZONES) {
@@ -437,10 +455,12 @@ export class CharacterOverview {
           }
           return
         }
+        if (foreign) return
         const refresh = sourceZone !== undefined && !this.account && !!accountId
         if (this.instanceId !== instanceId || this.characterId !== characterId || (!refresh && this.account !== accountId)) this.clearPlayer()
         if (this.snapshot?.characterId !== characterId) this.snapshot = undefined
         this.players.delete(instanceId)
+        this.shopIdentityZone = visit
         this.instanceId = instanceId
         this.characterId = characterId
         this.power = body.value.appearancePower
