@@ -2,7 +2,6 @@
 use super::SourceKey;
 use mmk_proto::v1::{self, fact::Body};
 use std::collections::{BTreeMap, BTreeSet, btree_map};
-use std::time::{Duration, Instant};
 use v1::personal_progress::Entry;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, serde::Serialize)]
@@ -96,7 +95,7 @@ pub(crate) struct Ticket {
 #[derive(Clone, Copy)]
 struct Claim {
     batch: Option<u64>,
-    taken: Instant,
+    epoch: u64,
     expired: bool,
 }
 
@@ -109,6 +108,9 @@ pub(crate) struct Work {
     jobs: BTreeSet<Job>,
     batch: u64,
     warned: BTreeMap<(Job, Owner), Claim>,
+    // Unlike last (the current snapshot baseline), this survives loss and
+    // identity changes. Only accepted source timestamps advance it.
+    through: BTreeMap<Owner, i64>,
     daily: Reset,
     weekly: Reset,
     active_quests: Option<BTreeSet<u64>>,
@@ -152,11 +154,14 @@ impl Work {
         self.apply(f, region);
         // Reconcile once per fact, after a complete queue replacement. Jobs
         // retained in a reordered snapshot must keep their original batch.
-        if matches!(f.body, Some(Body::Inventory(_)))
-            && let Some(ms) = self.last
-        {
-            self.jobs.retain(|job| job.finish > ms);
-            self.expire(ms);
+        let personal = matches!(f.body, Some(Body::Inventory(_)))
+            || matches!(&f.body, Some(Body::Entity(e)) if e.is_local == Some(true));
+        if personal && let (Some(ms), Some((_, owner))) = (self.last, &self.owner) {
+            let through = self.through.entry(owner.clone()).or_default();
+            *through = (*through).max(ms);
+            let cutoff = *through;
+            self.jobs.retain(|job| job.finish > cutoff);
+            self.expire(cutoff);
         }
     }
 
@@ -207,7 +212,9 @@ impl Work {
                     let claimed = self
                         .warned
                         .iter_mut()
-                        .filter(|((_, prior), _)| prior == owner)
+                        // Only this unbroken visit proves the account. Older
+                        // anonymous visits may belong to a different player.
+                        .filter(|((_, prior), claim)| prior == owner && claim.epoch == self.epoch)
                         .map(|((job, _), claim)| {
                             let promoted = *claim;
                             claim.batch = None;
@@ -360,23 +367,6 @@ impl Work {
         }
     }
 
-    // Wall time can jump either way. Keep deduplication through a full
-    // lead window on the monotonic clock, then trust accepted source
-    // progress. Bound inactive history to a day even if that clock stalls.
-    fn prune(&mut self, tick: Instant) {
-        self.warned.retain(|(job, owner), claim| {
-            let age = tick.duration_since(claim.taken);
-            let passed = self
-                .owner
-                .as_ref()
-                .is_some_and(|(_, current)| current == owner)
-                && self.last.is_some_and(|ms| ms >= job.finish);
-            claim.batch.is_some()
-                || age < Duration::from_millis(LEAD_MS as u64)
-                || (!passed && age < Duration::from_secs(86_400))
-        });
-    }
-
     pub(crate) fn seconds(&mut self, now: i64) -> Option<i64> {
         self.expire(now);
         let next = self
@@ -392,8 +382,10 @@ impl Work {
         let source = self.source?;
         self.jobs.retain(|job| job.finish > now);
         self.expire(now);
-        let tick = Instant::now();
-        self.prune(tick);
+        // Retire individual keys only when the per-owner cutoff will
+        // reject them even after a fresh snapshot and a wall clock rollback.
+        self.warned
+            .retain(|(job, owner), _| self.through.get(owner).is_none_or(|ms| job.finish > *ms));
         let (_, owner) = self.owner.as_ref()?;
         let batch = self.batch + 1;
         // All jobs already in the lead window share the same quiet-hours
@@ -403,7 +395,7 @@ impl Work {
             if let btree_map::Entry::Vacant(slot) = self.warned.entry((job, owner.clone())) {
                 slot.insert(Claim {
                     batch: Some(batch),
-                    taken: tick,
+                    epoch: self.epoch,
                     expired: false,
                 });
                 jobs.push(job);
@@ -1593,45 +1585,34 @@ mod tests {
     }
 
     #[test]
-    fn deduplication_is_scoped_to_the_window_and_accepted_source_progress() {
+    fn compact_only_the_identity_whose_source_passed_the_deadline() {
         let mut m = meter(true);
         seed(&mut m, 1);
         let old = m.work.take_due(NOW + 1_000).unwrap();
-        let tick = m.work.warned.values().next().unwrap().taken;
-        m.observe(
-            1,
-            &v1::Event {
-                body: Some(Event::Facts(v1::FactBatch {
-                    facts: vec![
-                        v1::Fact {
-                            source_generation: 1,
-                            source_zone: Some(1),
-                            region: v1::Region::Tw as i32,
-                            account_id: Some("synthetic".into()),
-                            body: Some(actor(1)),
-                            ..Default::default()
-                        },
-                        v1::Fact {
-                            source_generation: 1,
-                            source_zone: Some(1),
-                            region: v1::Region::Tw as i32,
-                            account_id: Some("synthetic".into()),
-                            body: Some(Body::Inventory(v1::InventorySnapshot {
-                                source_ms: NOW + 61_000,
-                                ..full()
-                            })),
-                            ..Default::default()
-                        },
-                    ],
-                })),
-            },
+        identified(&mut m, "first", actor(1));
+        identified(
+            &mut m,
+            "first",
+            Body::Inventory(v1::InventorySnapshot {
+                source_ms: NOW + 61_000,
+                ..full()
+            }),
         );
         assert!(!m.work.valid(&old, NOW + 1_000));
-        m.work.prune(tick + super::Duration::from_millis(59_999));
-        assert_eq!(m.work.warned.len(), 2);
-        m.work.prune(tick + super::Duration::from_secs(60));
+        assert!(m.work.take_due(NOW + 1_000).is_none());
         assert_eq!(m.work.warned.len(), 1);
-        m.work.prune(tick + super::Duration::from_secs(86_400));
+        m.work.invalidate();
+        seed(&mut m, 1);
+        assert!(m.work.take_due(NOW + 1_000).is_none());
+        send(
+            &mut m,
+            1,
+            Body::Inventory(v1::InventorySnapshot {
+                source_ms: NOW + 61_000,
+                ..full()
+            }),
+        );
+        assert!(m.work.take_due(NOW + 1_000).is_none());
         assert!(m.work.warned.is_empty());
     }
 
@@ -1646,21 +1627,183 @@ mod tests {
     }
 
     #[test]
-    fn retired_history_expires_without_reactivating_old_tickets() {
+    fn stalled_source_never_reissues_work_after_wall_clock_rollback() {
         let mut m = meter(true);
         seed(&mut m, 1);
         let old = m.work.take_due(NOW + 1_000).unwrap();
-        let tick = m.work.warned.values().next().unwrap().taken;
-        let day = super::Duration::from_secs(86_400);
-        m.work.prune(tick + day);
+        let day = 86_400_000;
         assert!(m.work.valid(&old, NOW + 1_000));
         assert!(!m.work.valid(&old, NOW + 61_000));
-        m.work.prune(tick + day);
-        assert!(m.work.warned.is_empty());
+        assert!(m.work.take_due(NOW + day).is_none());
         seed(&mut m, 1);
-        let new = m.work.take_due(NOW + 1_000).unwrap();
-        assert!(m.work.valid(&new, NOW + 1_000));
         assert!(!m.work.valid(&old, NOW + 1_000));
+        assert!(m.work.take_due(NOW + 1_000).is_none());
+        let mut changed = full();
+        let rows = &mut changed.progress.as_mut().unwrap().work;
+        let first = rows[0].clone();
+        rows[0].finish_ms = Some(NOW + 60_999);
+        rows.push(Entry { key: 23, ..first });
+        send(&mut m, 1, Body::Inventory(changed));
+        assert_eq!(m.work.take_due(NOW + 1_000).unwrap().jobs.len(), 2);
+    }
+
+    #[test]
+    fn accepted_source_expiry_survives_loss_and_reconfirmation() {
+        for poll_first in [true, false] {
+            let mut m = meter(true);
+            seed(&mut m, 1);
+            let now = NOW + 1_000;
+            let old = m.work.take_due(now).unwrap();
+            send(
+                &mut m,
+                1,
+                Body::Inventory(v1::InventorySnapshot {
+                    source_ms: NOW + 61_000,
+                    ..full()
+                }),
+            );
+            if poll_first {
+                assert!(m.work.take_due(NOW + 1_000).is_none());
+                assert!(m.work.warned.is_empty());
+            }
+            m.pong(
+                1,
+                &v1::Status {
+                    state: v1::CaptureState::Running as i32,
+                    pcap_dropped: 1,
+                    ..Default::default()
+                },
+            );
+            if !poll_first {
+                assert!(m.work.take_due(NOW + 1_000).is_none());
+                assert!(m.work.warned.is_empty());
+            }
+            send(&mut m, 1, actor(1));
+            let mut repeat = v1::InventorySnapshot {
+                source_ms: NOW + 2,
+                ..full()
+            };
+            send(&mut m, 1, Body::Inventory(repeat.clone()));
+            assert!(!m.work.valid(&old, now));
+            assert!(m.work.take_due(now).is_none());
+            assert_eq!(m.work.seconds(now), Some(119));
+
+            repeat.source_ms = NOW + 61_001;
+            let rows = &mut repeat.progress.as_mut().unwrap().work;
+            rows[0].finish_ms = Some(NOW + 62_000);
+            rows.push(Entry {
+                key: 23,
+                ..rows[0].clone()
+            });
+            send(&mut m, 1, Body::Inventory(repeat));
+            let fresh = m.work.take_due(NOW + 61_001).unwrap();
+            assert_eq!(fresh.jobs.len(), 3);
+            assert!(!m.work.valid(&old, now));
+        }
+    }
+
+    fn identified(m: &mut Meter, account: &str, body: Body) {
+        m.observe(
+            1,
+            &v1::Event {
+                body: Some(Event::Facts(v1::FactBatch {
+                    facts: vec![v1::Fact {
+                        source_generation: 1,
+                        source_zone: Some(1),
+                        region: v1::Region::Tw as i32,
+                        account_id: Some(account.into()),
+                        body: Some(body),
+                        ..Default::default()
+                    }],
+                })),
+            },
+        );
+    }
+
+    #[test]
+    fn source_progress_follows_the_current_anonymous_visit_on_confirmation() {
+        let mut m = meter(true);
+        seed(&mut m, 1);
+        let now = NOW + 1_000;
+        let old = m.work.take_due(now).unwrap();
+        send(
+            &mut m,
+            1,
+            Body::Inventory(v1::InventorySnapshot {
+                source_ms: NOW + 61_000,
+                ..full()
+            }),
+        );
+        assert!(m.work.take_due(now).is_none());
+        assert!(m.work.warned.is_empty());
+        identified(&mut m, "first", actor(1));
+        m.work.invalidate();
+        identified(&mut m, "first", actor(1));
+        identified(&mut m, "first", Body::Inventory(full()));
+        assert!(!m.work.valid(&old, now));
+        assert!(m.work.take_due(now).is_none());
+    }
+
+    #[test]
+    fn late_confirmation_does_not_promote_previous_anonymous_claims_to_other_accounts() {
+        let mut m = meter(true);
+        seed(&mut m, 1);
+        let now = NOW + 1_000;
+        let old = m.work.take_due(now).unwrap();
+        identified(&mut m, "first", actor(1));
+        assert!(m.work.valid(&old, now));
+        m.work.invalidate();
+        send(&mut m, 1, actor(2));
+        identified(&mut m, "second", actor(2));
+        identified(
+            &mut m,
+            "second",
+            Body::Inventory(v1::InventorySnapshot {
+                instance_id: 2,
+                ..full()
+            }),
+        );
+        assert!(m.work.take_due(now).is_some());
+        assert!(!m.work.valid(&old, now));
+    }
+
+    #[test]
+    fn confirmed_owner_progress_survives_instance_changes_without_blocking_another_account() {
+        let mut m = meter(true);
+        seed(&mut m, 1);
+        let now = NOW + 1_000;
+        let old = m.work.take_due(now).unwrap();
+        identified(&mut m, "first", actor(1));
+        identified(
+            &mut m,
+            "first",
+            Body::Inventory(v1::InventorySnapshot {
+                source_ms: NOW + 61_000,
+                ..full()
+            }),
+        );
+        assert!(m.work.take_due(NOW + 1_000).is_none());
+        // The anonymous history remains independent until its own cutoff advances.
+        assert_eq!(m.work.warned.len(), 1);
+        for (account, id, expected) in [
+            ("first", 1, false),
+            ("second", 1, true),
+            ("first", 2, false),
+        ] {
+            m.work.invalidate();
+            identified(&mut m, account, actor(id));
+            identified(
+                &mut m,
+                account,
+                Body::Inventory(v1::InventorySnapshot {
+                    source_ms: NOW + 2,
+                    instance_id: id,
+                    ..full()
+                }),
+            );
+            assert_eq!(m.work.take_due(now).is_some(), expected);
+            assert!(!m.work.valid(&old, now));
+        }
     }
 
     #[test]
