@@ -1,0 +1,143 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { InventoryDetails_Location as Location, NameKind, type ShopProduct } from '../proto/gen/mmk_pb'
+import { useCoreStore } from '../stores/core'
+import { useSettingsStore } from '../stores/settings'
+import { progressText } from './progressText'
+import { useProgressCatalog } from './useProgressCatalog'
+
+const core = useCoreStore()
+const settings = useSettingsStore()
+const t = computed(() => progressText[settings.locale])
+const inventory = computed(() => core.character.inventory?.details)
+const { definitions, loading, retry } = useProgressCatalog('shopProduct', () => !!inventory.value)
+const products = computed(() => new Map([...definitions.value].filter(([key, p]) =>
+  /^[1-9]\d{0,9}$/.test(key) && Number(key) <= 0xffff_ffff && p.paymentItem > 0 && p.basePrice > 0)))
+
+const filter = ref('')
+const matches = computed(() => {
+  const search = filter.value.trim().toLowerCase()
+  return [...products.value.values()].filter(p =>
+    [p.key, String(Number(p.key) | 0), p.rewardName, p.rewardParameter, p.paymentName, String(p.paymentItem)]
+      .some(field => field.toLowerCase().includes(search)))
+})
+
+const tracked = computed(() => [...core.trackedProducts].flatMap(([key, count]) => {
+  const product = products.value.get(key)
+  return product ? [{ product, count }] : []
+}))
+// An inventory update may re-render the table in the middle of editing.
+const draft = ref<{ key: string, text: string }>()
+const invalid = ref(false)
+function changeCount(event: Event, product: ShopProduct, previous: bigint) {
+  draft.value = undefined
+  const input = event.target as HTMLInputElement
+  invalid.value = !/^[1-9]\d{0,19}$/.test(input.value)
+  if (invalid.value) input.value = String(previous)
+  else core.trackedProducts.set(product.key, BigInt(input.value))
+}
+
+const totals = computed(() => {
+  const rows = inventory.value?.rows
+  if (!rows) return []
+  const items = new Map<number, { name: string, needed: bigint, bag: bigint, personal: bigint, shared: bigint }>()
+  for (const { product, count } of tracked.value) {
+    const { paymentItem, paymentName, basePrice } = product
+    const item = items.get(paymentItem) ?? { name: paymentName, needed: 0n, bag: 0n, personal: 0n, shared: 0n }
+    item.needed += BigInt(basePrice) * count
+    items.set(paymentItem, item)
+  }
+  for (const { kind, sheet, location, quantity } of rows) {
+    if (kind !== NameKind.ITEM || quantity <= 0n) continue
+    const item = items.get(sheet)
+    if (!item) continue
+    if (location === Location.BAG) item.bag += quantity
+    if (location === Location.PERSONAL) item.personal += quantity
+    if (location === Location.SHARED) item.shared += quantity
+  }
+  return [...items]
+})
+</script>
+
+<template>
+  <div class="tracking">
+    <p>{{ t.trackingNote }}</p>
+    <p v-if="!inventory" role="status">{{ t.noInventory }}</p>
+    <p v-else-if="loading" role="status">{{ t.shopLoading }}</p>
+    <p v-else-if="!products.size" role="status">
+      {{ t.noPayments }} <button data-retry @click="retry++">{{ t.retry }}</button>
+    </p>
+    <template v-else>
+      <template v-if="tracked.length">
+        <div class="scroll">
+          <table data-totals>
+            <thead><tr>
+              <th>{{ t.payment }}</th><th>{{ t.needed }}</th><th>{{ t.bag }}</th>
+              <th>{{ t.personalStorage }}</th><th>{{ t.sharedStorage }}</th><th>{{ t.shortage }}</th>
+            </tr></thead>
+            <tbody><tr v-for="[id, item] in totals" :key="id">
+              <td>{{ item.name }} <small>#{{ id }}</small></td>
+              <td>{{ item.needed }}</td><td>{{ item.bag }}</td>
+              <td>{{ item.personal }}</td><td>{{ item.shared }}</td>
+              <td :class="{ short: item.needed > item.bag }">{{ item.needed > item.bag ? item.needed - item.bag : 0 }}</td>
+            </tr></tbody>
+          </table>
+        </div>
+        <div class="scroll">
+          <div class="plan" v-for="{ product: p, count } in tracked" :key="p.key">
+            <span>{{ p.rewardName || p.rewardParameter }} <small>#{{ p.key }}</small></span>
+            <span>{{ p.paymentName || '#' + p.paymentItem }} × {{ p.basePrice }}</span>
+            <label>{{ t.planned }}
+              <input data-count inputmode="numeric" :value="draft?.key === p.key ? draft.text : String(count)"
+                @input="draft = { key: p.key, text: ($event.target as HTMLInputElement).value }"
+                @change="changeCount($event, p, count)" @keydown.enter="($event.target as HTMLInputElement).blur()">
+            </label>
+            <button data-remove @click="core.trackedProducts.delete(p.key); invalid = false">{{ t.removeProduct }}</button>
+          </div>
+        </div>
+        <p v-if="invalid" role="alert">{{ t.invalidCount }}</p>
+      </template>
+      <label class="search">
+        <input v-model="filter" type="search" :placeholder="t.shopFilter" :aria-label="t.shopFilter">
+        {{ t.rows }} {{ matches.length }} / {{ products.size }}
+      </label>
+      <div v-if="matches.length" class="scroll catalog" :key="filter">
+        <table data-products>
+          <thead><tr><th>{{ t.product }}</th><th>{{ t.basePrice }}</th><th>{{ t.tracking }}</th></tr></thead>
+          <tbody><tr v-for="p in matches" :key="p.key">
+            <td>{{ p.rewardName || p.rewardParameter }} <small>#{{ p.key }}</small></td>
+            <td>{{ p.paymentName || '#' + p.paymentItem }} × {{ p.basePrice }}</td>
+            <td>
+              <span v-if="core.trackedProducts.has(p.key)">{{ t.tracked }}</span>
+              <button v-else data-track @click="core.trackedProducts.set(p.key, 1n)">{{ t.track }}</button>
+            </td>
+          </tr></tbody>
+        </table>
+      </div>
+      <p v-else>{{ t.empty }}</p>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.tracking { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; color: #f5ead7 }
+p, small { color: #ccbeaa }
+small { display: block }
+.short, [role=alert] { color: #ffa38b; font-weight: bold }
+.scroll { max-height: 22vh; overflow: auto }
+.catalog { max-height: 38vh }
+table { width: 100%; text-align: left; border-spacing: 0 }
+td, th { padding: 6px; border-bottom: 1px solid #423727 }
+th { position: sticky; top: 0; background: #362c1f; color: #efca84 }
+[data-totals] { min-width: 29rem }
+[data-totals] td:not(:first-child) { white-space: nowrap }
+.plan, .search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0 }
+.plan span { flex: 1 1 9rem }
+.plan { border-bottom: 1px solid #534433 }
+input, button { padding: 5px 9px; border: 1px solid #665334; border-radius: 6px; color: inherit; background: #211d18 }
+button { cursor: pointer }
+input { box-sizing: border-box; width: min(100%, 22rem) }
+[data-count] { width: 7rem }
+[data-products] { table-layout: fixed }
+[data-products] th:last-child { width: 26% }
+</style>

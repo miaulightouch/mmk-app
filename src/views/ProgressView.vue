@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,onUnmounted} from 'vue'
+import ProductTracking from './ProductTracking.vue'
 import PartTimeBoard from './PartTimeBoard.vue'
 import { useCoreStore } from '../stores/core'
 import { useProgressCatalog } from './useProgressCatalog'
@@ -36,7 +37,7 @@ const groups = computed(() => {
     ['guildMissions', s.guildMissions, s.progress, '', s.reward, ''],
   ] as const
 })
-const selected=ref<number | 'jobs'>(0)
+const selected=ref<number | 'jobs' | 'tracking'>(0)
 const showJobs = computed(() => selected.value === 'jobs')
 const remaining=ref(false)
 const filter=ref('')
@@ -88,9 +89,11 @@ function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? 
   <p>{{ t.reset }} · {{ t.character }} {{time(progress.dailyReset)}}　{{ t.account }} {{time(progress.accountReset)}}　{{ t.job }} {{time(progress.jobReset)}}</p>
   <nav>
     <button v-for="(g,i) in groups" :key="g[0]" :aria-pressed="selected===i" @click="selected=i; filter=''; remaining=false">{{g[1]}} {{progress[g[0]].length}}</button>
+    <button data-tracking :aria-pressed="selected==='tracking'" @click="selected='tracking'">{{ t.tracking }}</button>
     <button data-jobs :aria-pressed="showJobs" @click="selected='jobs'">{{ t.jobs }}</button>
   </nav>
-  <PartTimeBoard v-if="showJobs" :region="core.character.region" :source="core.combatFacts.sourceGeneration" />
+  <ProductTracking v-if="selected==='tracking'" :key="core.character.guildSession" />
+  <PartTimeBoard v-else-if="showJobs" :region="core.character.region" :source="core.combatFacts.sourceGeneration" />
   <template v-else>
   <div class="filters">
     <input v-model="filter" type="search" :aria-label="placeholder" :placeholder="placeholder">

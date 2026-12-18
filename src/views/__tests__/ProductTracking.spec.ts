@@ -1,0 +1,159 @@
+import { create } from '@bufbuild/protobuf'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { nextTick } from 'vue'
+import { it, expect, beforeEach, vi, afterEach } from 'vitest'
+import { defaults } from '../../settings/client'
+import { useSettingsStore } from '../../stores/settings'
+import { useCoreStore } from '../../stores/core'
+import * as content from '../../core/content'
+import {
+  ContentReplySchema, ContentStatus, EntityAction, EntityKind, FactSchema,
+  InventoryDetails_Location as Location, NameKind, PageKind, PersonalProgressSchema, Region,
+} from '../../proto/gen/mmk_pb'
+import ProgressView from '../ProgressView.vue'
+
+function stack(rowKey: bigint, quantity: bigint, location = Location.BAG, kind = NameKind.ITEM) {
+  return { rowKey, location, kind, quantity, sheet: 4294967295 }
+}
+
+function identify(accountId = 'one', characterId = 'local') {
+  const { character } = useCoreStore()
+  character.apply(create(FactSchema, {
+    region: Region.TW, accountId, body: { case: 'entity', value: {
+      instanceId: 1n, characterId, kind: EntityKind.PLAYER, isLocal: true, action: EntityAction.UPSERT,
+    } },
+  }))
+  character.apply(create(FactSchema, {
+    region: Region.TW, accountId, body: { case: 'inventory', value: {
+      instanceId: 1n, characterId, progress: {}, details: { rows: [
+        stack(1n, 3n), stack(2n, 2n), stack(3n, 7n, Location.PERSONAL),
+        stack(4n, 11n, Location.SHARED), stack(5n, 20n, Location.BAG, NameKind.EQUIPMENT),
+      ] },
+    } },
+  }))
+}
+
+const product = (key: string, rewardName: string, basePrice: number, paymentItem = 4294967295) =>
+  ({ body: { case: 'shopProduct' as const, value: {
+    key, rewardName, rewardParameter: 'Code' + key, rewardAmountInput: 17,
+    basePrice, paymentItem, paymentName: '代幣',
+  } } })
+const page = create(ContentReplySchema, { status: ContentStatus.OK, body: { case: 'page', value: {
+  items: [product('4294967294', '蘋果', 4), product('2', '梨子', 3), product('3', '免費', 0), product('4', '未知', 2, 0)],
+} } })
+const missing = create(ContentReplySchema, { status: ContentStatus.UNREADABLE })
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  useSettingsStore().committed = {
+    values: { desktop: defaults, automatic: true, field: false, locale: 'zh-TW' },
+    invalid: [], blocked: null,
+  }
+  const core = useCoreStore()
+  core.combatFacts.acceptProcess(1n)
+  core.combatFacts.acceptSourceStarted(1n, 1n)
+  identify()
+  vi.spyOn(content, 'queryContent').mockImplementation(async ({ body }) =>
+    body.case === 'page' && body.value.kind === PageKind.SHOP_PRODUCT ? page : missing)
+})
+afterEach(() => vi.restoreAllMocks())
+
+async function open() {
+  const view = mount(ProgressView, { props: { progress: create(PersonalProgressSchema) } })
+  await view.get('[data-tracking]').trigger('click')
+  await flushPromises()
+  return view
+}
+
+it('tracks unpurchased products, shares bag stacks once and updates from personal deltas', async () => {
+  const view = await open()
+  expect(view.findAll('[data-track]')).toHaveLength(2)
+  const search = view.get('input[type=search]')
+  for (const term of ['蘋果', 'code4294967294', '-2']) {
+    await search.setValue(term)
+    expect(view.findAll('[data-track]')).toHaveLength(1)
+    expect(view.get('[data-products]').text()).toContain('蘋果')
+  }
+  await view.get('[data-track]').trigger('click')
+  await search.setValue('梨')
+  await view.get('[data-track]').trigger('click')
+  const totals = () => view.findAll('[data-totals] td').map(x => x.text())
+  expect(totals()[0]).toContain('代幣')
+  expect(totals().slice(1)).toEqual(['7', '5', '7', '11', '2'])
+  const count = view.get<HTMLInputElement>('[data-count]')
+  for (const bad of ['0', '-3', '1.7', '', '1e9', '9'.repeat(21)]) {
+    await count.setValue(bad)
+    expect(count.element.value).toBe('1')
+    expect(totals()[1]).toBe('7')
+  }
+  await count.setValue('9007199254740993')
+  expect(totals()[1]).toBe('36028797018963975')
+  await count.setValue('2')
+  expect(totals()[5]).toBe('6')
+  count.element.value = '12'
+  await count.trigger('input')
+  useCoreStore().character.apply(create(FactSchema, {
+    region: Region.TW, accountId: 'one', body: { case: 'inventory', value: {
+      instanceId: 1n, characterId: 'local', sourceMs: 10n,
+      itemUpdate: { change: { case: 'row', value: stack(1n, 9007199254740993n) } },
+    } },
+  }))
+  await nextTick()
+  expect(count.element.value).toBe('12')
+  await count.trigger('change')
+  expect(totals().slice(1)).toEqual(['51', '9007199254740995', '7', '11', '0'])
+  const settings = useSettingsStore()
+  for (const [locale, label] of [['zh-TW', '背包缺額'], ['ja', 'バッグ不足数'], ['en', 'Bag shortage']] as const) {
+    settings.committed = { ...settings.committed!, values: { ...settings.committed!.values, locale } }
+    await nextTick()
+    expect(view.text()).toContain(label)
+    expect(totals()[1]).toBe('51')
+  }
+  await view.get('[data-remove]').trigger('click')
+  expect(totals()[1]).toBe('3')
+  view.unmount()
+})
+
+it('preserves plans across navigation only for the same source and player', async () => {
+  const core = useCoreStore()
+  let view = await open()
+  for (const change of [
+    () => identify('one', 'other'), () => identify('two', 'other'),
+    () => { core.character.invalidate(); identify('two', 'other') },
+    () => { core.combatFacts.acceptSourceStarted(1n, 2n) },
+  ]) {
+    await view.get('[data-track]').trigger('click')
+    view.unmount()
+    view = await open()
+    expect(view.findAll('[data-remove]')).toHaveLength(1)
+    change()
+    await flushPromises()
+    expect(view.find('[data-remove]').exists()).toBe(false)
+  }
+  await view.get('[data-track]').trigger('click')
+  core.character.invalidate()
+  await nextTick()
+  expect(core.trackedProducts.size).toBe(0)
+  expect(view.text()).toContain('完整物品快照')
+  expect(view.find('[data-track]').exists()).toBe(false)
+  expect(view.find('[data-totals]').exists()).toBe(false)
+  view.unmount()
+})
+
+it('ignores a late catalog after changing account and allows retry after failure', async () => {
+  let resolve!: (reply: typeof page) => void
+  vi.mocked(content.queryContent).mockResolvedValueOnce(missing)
+    .mockReturnValueOnce(new Promise(done => { resolve = done }))
+    .mockRejectedValueOnce(new Error('unavailable'))
+  const view = await open()
+  identify('two')
+  await flushPromises()
+  resolve(page)
+  await flushPromises()
+  expect(view.find('[data-track]').exists()).toBe(false)
+  await view.get('[data-retry]').trigger('click')
+  await flushPromises()
+  expect(view.findAll('[data-track]')).toHaveLength(2)
+  view.unmount()
+})

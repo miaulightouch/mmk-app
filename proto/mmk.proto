@@ -585,6 +585,10 @@ message ShopProduct {
   string restock_cycle = 13;
   // Empty when the matching local name could not be established.
   string reward_name = 14;
+  // Only verified ordinary item payments with a positive base price.
+  // Zero means no supported mapping. The local name may be unavailable.
+  uint32 payment_item = 15;
+  string payment_name = 16;
 }
 enum RecipeItemKind {
   RECIPE_ITEM_KIND_UNSPECIFIED = 0;

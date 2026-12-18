@@ -61,6 +61,13 @@ export const useCoreStore = defineStore('core', () => {
   const factsReceived = ref(0)
   const character = shallowReactive(new CharacterOverview())
   const combatFacts = shallowReactive(new CombatFacts())
+  // Window-local plans survive navigation but never enter the shared snapshot.
+  // guildSession advances on every player invalidation, including same-tick reentry.
+  const trackedProducts = ref(new Map<string, bigint>())
+  watch([
+    () => combatFacts.processGeneration, () => combatFacts.sourceGeneration,
+    () => character.region, () => character.guildSession, () => !!character.inventory?.details,
+  ], () => trackedProducts.value.clear())
   // A runtime disablement can outlive its entry in the bounded history.
   const disabledModelSource = ref<bigint | null>(null)
   const modelDisabled = computed(() => !!version.value?.disabledModels.length ||
@@ -588,6 +595,7 @@ export const useCoreStore = defineStore('core', () => {
     factsReceived,
     combatFacts,
     character,
+    trackedProducts,
     captureEnded,
     sourceCommands,
     coreResets,
