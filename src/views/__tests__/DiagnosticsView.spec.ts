@@ -396,3 +396,12 @@ describe('DiagnosticsView', () => {
     expect(text).not.toContain('eth0：Ethernet')
   })
 })
+
+it('shows the terminal state without the underlying file error', async () => {
+  const { wrapper, core } = await view(running({ status: {
+    ...status, state: CaptureState.ERROR, failed_source_generation: '1', error: 'private-file',
+  } }))
+  expect(wrapper.text()).toContain('ERROR')
+  expect(wrapper.text()).not.toContain('private-file')
+  core.dispose()
+})

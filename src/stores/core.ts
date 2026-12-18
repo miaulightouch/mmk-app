@@ -23,6 +23,15 @@ import {
   type VersionStatus,
 } from '../proto/gen/mmk_pb'
 
+interface SharedCharacter {
+  process: bigint
+  source: bigint
+  active: boolean
+  failed?: boolean
+  region?: RegionName
+  character: object | null
+}
+
 type DiagnosticReport = Diagnostic & { sourceGeneration: bigint }
 
 interface Applied {
@@ -103,7 +112,59 @@ export const useCoreStore = defineStore('core', () => {
     if (mode.value !== 'recording') localStorage.setItem(REGION_KEY, r)
   }, { flush: 'sync' })
 
-  const status = computed(() => (state.value?.kind === 'Running' ? state.value.status : null))
+  // A Pong can overtake the event queue. Keep its original boundary, even
+  // if the corresponding SourceStarted was lost or has yet to arrive.
+  const failedSource = ref(0n)
+  const sourceFailed = computed(() => failedSource.value > 0n &&
+    failedSource.value >= combatFacts.sourceGeneration)
+
+  function failedGeneration(sample: client.StatusView | null) {
+    return sample?.state === CaptureState.ERROR || sample?.state === CaptureState.NO_NPCAP
+      ? BigInt(sample.failed_source_generation || 0) : 0n
+  }
+
+  const status = computed(() => {
+    const sample = state.value?.kind === 'Running' &&
+      state.value.process_generation === String(combatFacts.processGeneration) ? state.value.status : null
+    const failed = failedGeneration(sample)
+    return failed && failed < combatFacts.sourceGeneration ? null : sample
+  })
+
+  function sharedCharacter(): SharedCharacter {
+    const process = combatFacts.processGeneration
+    if (sourceFailed.value) {
+      return { process, source: failedSource.value, failed: true, active: false, character: null }
+    }
+    const source = combatFacts.sourceGeneration
+    const active = !!source && combatFacts.acceptsProcess(process) && status.value?.state !== CaptureState.IDLE
+    return { process, source, active, region: region.value, character: active ? character : null }
+  }
+
+  // A temporary absence disables queries but must not erase the ordering
+  // boundary. A later poll of the same healthy source may restore it.
+  let remoteSource = 0n
+  function receiveCharacter(data: SharedCharacter | null) {
+    if (data) {
+      const { process, source } = data
+      if (combatFacts.acceptProcess(process)) {
+        remoteSource = 0n
+        failedSource.value = 0n
+      }
+      if (!combatFacts.acceptsProcess(process) || source < remoteSource ||
+          (failedSource.value && source <= failedSource.value)) return
+      remoteSource = source
+      if (data.failed && source) failedSource.value = source
+      else if (source > failedSource.value) failedSource.value = 0n
+    }
+    character.reset()
+    if (!data?.active || !data.character || !data.source || sourceFailed.value) {
+      combatFacts.resetRemote()
+      return
+    }
+    combatFacts.acceptSourceStarted(data.process, data.source)
+    if (data.region) region.value = data.region
+    Object.assign(character, data.character)
+  }
   // Live capture failures can arrive only as a Pong. Revoke archive access
   // even if queued player facts arrive later, but keep this session's chat.
   watch([status, () => character.guildVisit], ([sample, visit]) => {
@@ -142,6 +203,7 @@ export const useCoreStore = defineStore('core', () => {
   }
 
   function resetSession() {
+    failedSource.value = 0n
     character.reset()
     previousPong = -1
     clearCommandError()
@@ -154,11 +216,22 @@ export const useCoreStore = defineStore('core', () => {
     coreResets.value = 0
   }
 
+  function observeFailure(sample: client.StatusView | null) {
+    const failed = failedGeneration(sample)
+    if (failed <= failedSource.value || failed < combatFacts.sourceGeneration) return
+    failedSource.value = failed
+    // Retain this source's already visible chat, but revoke archive access.
+    const lines = failed === combatFacts.sourceGeneration ? character.guildLines : []
+    character.reset()
+    character.guildLines = lines
+  }
+
   function setState(next: SupervisorState) {
     if (next.kind === 'Running') {
       const generation = BigInt(next.process_generation)
       if (combatFacts.acceptProcess(generation)) resetSession()
       if (!combatFacts.acceptsProcess(generation)) return
+      observeFailure(next.status)
       if (next.pongs <= previousPong) next = { ...next, status: null }
     } else if (next.kind === 'Restarting' || next.kind === 'Stopped' || next.kind === 'Incompatible') {
       const generation = BigInt(next.process_generation)
@@ -179,14 +252,14 @@ export const useCoreStore = defineStore('core', () => {
     if (!liveMode.value || state.value?.kind !== 'Running') return false
     const capture = status.value?.state
     return !!(
-      captureError.value || resendError.value || interrupted.value || captureEnded.value ||
+      sourceFailed.value || captureError.value || resendError.value || interrupted.value || captureEnded.value ||
       capture === CaptureState.ERROR || capture === CaptureState.NO_NPCAP || capture === CaptureState.ENDED
     )
   })
 
   function canStartAutomatically() {
     const capture = status.value?.state
-    return !combatFacts.sourceGeneration && !sourceCommands.value && !interrupted.value &&
+    return !sourceFailed.value && !combatFacts.sourceGeneration && !sourceCommands.value && !interrupted.value &&
       !resendError.value && !captureError.value &&
       (capture === undefined || capture === CaptureState.IDLE || capture === CaptureState.UNSPECIFIED)
   }
@@ -307,7 +380,7 @@ export const useCoreStore = defineStore('core', () => {
               }
               seqs.push(fact.body.value.seq)
             } else {
-              if (combatFacts.acceptsSource(meta.processGeneration, fact.sourceGeneration)) {
+              if (!sourceFailed.value && combatFacts.acceptsSource(meta.processGeneration, fact.sourceGeneration)) {
                 character.apply(fact)
               }
               combatFacts.applyCombatFact(meta.processGeneration, fact)
@@ -527,6 +600,14 @@ export const useCoreStore = defineStore('core', () => {
       if (stale()) return
       const updateState = (next: SupervisorState) => {
         if (next.kind === 'Running' && BigInt(next.process_generation) >= combatFacts.processGeneration) {
+          const failed = failedGeneration(next.status)
+          // A scoped failure already invalidates the player. Draining for a
+          // concurrent loss first could clear a newer queued source instead.
+          if (failed) {
+            if (BigInt(next.process_generation) > combatFacts.processGeneration ||
+                failed >= combatFacts.sourceGeneration) setState(next)
+            return
+          }
           const previous = state.value
           const same = previous?.kind === 'Running' && previous.process_generation === next.process_generation
           const before = same ? previous.status : null
@@ -541,6 +622,7 @@ export const useCoreStore = defineStore('core', () => {
       }
       let sawEvent = false
       const off = await client.onState((s) => {
+        if (stale()) return
         sawEvent = true
         updateState(s)
       })
@@ -552,6 +634,10 @@ export const useCoreStore = defineStore('core', () => {
       const current = await client.state()
       if (stale()) return
       if (!sawEvent) setState(current)
+      else if (current.kind === 'Running' && combatFacts.acceptsProcess(BigInt(current.process_generation))) {
+        // A terminal boundary remains valid even when the live state wins the race.
+        observeFailure(current.status)
+      }
       const launch = await client.launchMode()
       if (stale()) return
       if (!['live', 'stress', 'recording', 'resume', 'retry'].includes(launch)) {
@@ -601,6 +687,9 @@ export const useCoreStore = defineStore('core', () => {
     factsReceived,
     combatFacts,
     character,
+    sourceFailed,
+    sharedCharacter,
+    receiveCharacter,
     playerSession,
     missionWallMs,
     trackedProducts,

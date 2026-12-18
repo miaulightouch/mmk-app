@@ -363,3 +363,32 @@ it('rejects a late response after an account change', async () => {
   expect(view.find('[data-retry-recipes]').exists()).toBe(true)
   view.unmount()
 })
+
+it('retires a focused count and both searches on a failed share in all locales', async () => {
+  const core = useCoreStore()
+  const settings = useSettingsStore()
+  const { default: CharacterView } = await import('../CharacterView.vue')
+  const view = mount(CharacterView, { global: { stubs: { RouterLink: true } } })
+  await view.get('[data-tracking]').trigger('click')
+  await flushPromises()
+  await view.get('input[type=search]').setValue('梨')
+  await view.get('[data-track]').trigger('click')
+  const count = view.get<HTMLInputElement>('[data-count]')
+  await count.setValue('7')
+  count.element.value = '9'
+  await count.trigger('input')
+  core.receiveCharacter({ process: 1n, source: 1n, active: false, failed: true, character: null })
+  await count.trigger('change')
+  await count.trigger('blur')
+  await flushPromises()
+  expect(core.trackedProducts.size).toBe(0)
+  expect(view.find('input').exists()).toBe(false)
+  expect(view.find('[data-track]').exists()).toBe(false)
+  for (const [locale, label] of [['zh-TW', '來源故障'], ['ja', 'ソースエラー'], ['en', 'Source failed']] as const) {
+    settings.committed = { ...settings.committed!, values: { ...settings.committed!.values, locale } }
+    await nextTick()
+    expect(view.get('[role=alert]').text()).toBe(label)
+    expect(view.text()).not.toMatch(/觀察中|記録中|Observing/)
+  }
+  view.unmount()
+})

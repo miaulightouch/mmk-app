@@ -171,7 +171,7 @@ const matches = computed(() => {
         <RemoteDevices v-if="remote" :locale="locale" />
         <span v-if="!remote || !history">
           {{ character.region === Region.TW ? labels.tw : character.region === Region.JP ? labels.jp : labels.unknown }}
-          · {{ character.ended ? labels.ended : core.combatFacts.sourceActive ? labels.active : labels.idle }}
+          · {{ core.sourceFailed ? labels.failed : character.ended ? labels.ended : core.combatFacts.sourceActive ? labels.active : labels.idle }}
         </span>
       </header>
       <section>

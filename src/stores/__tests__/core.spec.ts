@@ -793,3 +793,170 @@ it('scopes the live mission clock to the current process and source, independent
   await Promise.resolve()
   expect(store.missionWallMs).toBe(0)
 })
+
+function fault(source: string, state = CaptureState.ERROR, process = '2'): SupervisorState {
+  const current = running()
+  if (current.kind !== 'Running') throw new Error('expected running supervisor')
+  const status = {
+    failed_source_generation: source, state, error: 'internal', packets: 1, latency_ms: 1, pcap_dropped: 0,
+    connections: 1, frames: 1, gaps: 0, resyncs: 0, messages: 1, unreadable: 0, unknown_opcodes: 0,
+    facts: 1, facts_dropped: 0, pending_dropped: 0, bytes_out: 0, decode_latency: null, output_latency: null,
+  }
+  return { ...current, process_generation: process, pongs: 1, status }
+}
+
+function personal(sourceGeneration: bigint) {
+  const who = { instanceId: 1n, characterId: 'local' }
+  const source = { sourceGeneration, region: Region.TW, sourceZone: 3n }
+  return facts(2n,
+    create(FactSchema, { ...source, body: { case: 'entity', value: {
+      ...who, kind: EntityKind.PLAYER, isLocal: true, action: EntityAction.UPSERT,
+    } } }),
+    create(FactSchema, { ...source, body: { case: 'inventory', value: {
+      ...who, details: { rows: [] }, progress: { daily: [{ key: 17n }] },
+    } } }),
+    create(FactSchema, { ...source, body: { case: 'characterPosition', value: {
+      instanceId: 1n, x: 1, y: 2,
+    } } }),
+  )
+}
+
+it('one tagged error seals the player before queued facts without ending combat', async () => {
+  const store = await listening()
+  await deliver(started(2n, 1n), personal(1n), facts(2n, hit(1n, 1)))
+  expect(store.character.inventory?.progress?.daily).toHaveLength(1)
+  store.trackedProducts.set('item', 3n)
+  store.character.guildLines = [{ ms: 1n, text: 'session' }]
+  const queued = personal(1n)
+  push(queued.event, queued.meta)
+  emitState(fault('1'))
+  expect(store.character.confirmed).toBe(false)
+  await deliver(started(2n, 1n), personal(1n))
+  expect(store.character.inventory).toBeUndefined()
+  expect(store.character.position).toBeUndefined()
+  expect(store.trackedProducts.size).toBe(0)
+  expect(store.character.guildLines).toHaveLength(1)
+  expect(store.combatFacts.hits.size).toBe(1)
+  expect(store.captureEnded).toBe(false)
+  await deliver(started(2n, 2n), personal(2n))
+  emitState(fault('1'))
+  emitState(fault('2', CaptureState.ERROR, '1'))
+  expect(store.character.confirmed).toBe(true)
+  store.dispose()
+})
+
+it('remembers failure before a missing start and after resubscription', async () => {
+  client.state.mockResolvedValue(fault('2', CaptureState.NO_NPCAP))
+  const store = await listening()
+  await deliver({ ...personal(2n), meta: { ...meta, processGeneration: 2n, sourceWatermark: 2n } })
+  expect(store.character.confirmed).toBe(false)
+  store.dispose()
+  await store.init()
+  await deliver(started(2n, 2n), personal(2n))
+  expect(store.character.confirmed).toBe(false)
+  await deliver(personal(2n), started(2n, 3n), personal(3n))
+  expect(store.character.confirmed).toBe(true)
+  store.dispose()
+})
+
+it('keeps normal EOF, refused changes, warnings and untagged errors distinct', async () => {
+  const store = await listening()
+  await deliver(started(2n, 1n), personal(1n))
+  for (const state of [CaptureState.RUNNING, CaptureState.IDLE, CaptureState.ERROR]) {
+    emitState(fault('0', state))
+    expect(store.character.confirmed).toBe(true)
+  }
+  client.request.mockResolvedValue({ case: 'error', value: { code: ErrorCode.INVALID } })
+  await store.startRecording('missing', 'FAST')
+  expect(store.character.confirmed).toBe(true)
+  await deliver(ended(2n, 1n))
+  expect(store.character.ended).toBe(true)
+  expect(store.character.confirmed).toBe(true)
+  store.dispose()
+})
+
+it('rejects stale snapshots before replacing the player, while allowing healthy same-source refreshes', async () => {
+  const store = await listening()
+  const update = (process: bigint, source: bigint, value: bigint, active = true, failed = false, eof = false) =>
+    store.receiveCharacter({ process, source, region: process === 2n ? 'TW' : 'JP', active, failed,
+      character: { instanceId: value, sourceMs: value, ended: eof } })
+  update(1n, 2n, 1n)
+  update(1n, 2n, 2n)
+  expect(store.character.sourceMs).toBe(2n)
+  update(1n, 1n, 5n, false, true)
+  expect(store.character.sourceMs).toBe(2n)
+  update(2n, 1n, 3n)
+  update(1n, 2n, 8n)
+  update(1n, 0n, 0n, false)
+  expect(store.character.sourceMs).toBe(3n)
+  expect(store.region).toBe('TW')
+  store.receiveCharacter(null)
+  expect(store.character.confirmed).toBe(false)
+  expect(store.combatFacts.sourceActive).toBe(false)
+  update(1n, 2n, 8n)
+  expect(store.character.confirmed).toBe(false)
+  update(2n, 1n, 4n)
+  expect(store.character.sourceMs).toBe(4n)
+  update(2n, 1n, 5n, false)
+  expect(store.character.confirmed).toBe(false)
+  update(2n, 1n, 6n)
+  expect(store.character.confirmed).toBe(true)
+  update(2n, 1n, 7n, false, true)
+  store.receiveCharacter(null)
+  update(2n, 1n, 9n)
+  expect(store.sourceFailed).toBe(true)
+  expect(store.character.confirmed).toBe(false)
+  update(2n, 2n, 10n, true, false, true)
+  expect(store.character.ended).toBe(true)
+  expect(store.character.sourceMs).toBe(10n)
+  expect(store.sourceFailed).toBe(false)
+  store.dispose()
+})
+
+it('publishes the original failed generation without player data even before the marker', async () => {
+  const store = await listening()
+  await deliver(started(2n, 1n), personal(1n))
+  emitState(fault('2'))
+  expect(store.sharedCharacter()).toEqual({ process: 2n, source: 2n, failed: true, active: false, character: null })
+  await deliver(started(2n, 2n), personal(2n))
+  expect(store.character.confirmed).toBe(false)
+  await deliver(started(2n, 3n), personal(3n), ended(2n, 3n))
+  expect(store.sharedCharacter()).toMatchObject({ source: 3n, active: true, character: { ended: true } })
+  store.dispose()
+})
+
+it('a late loss counter on a fault cannot clear a queued newer player', async () => {
+  const store = await listening()
+  await deliver(started(2n, 1n), personal(1n))
+  for (const event of [started(2n, 2n), personal(2n)]) push(event.event, event.meta)
+  const failed = fault('1')
+  if (failed.kind !== 'Running') throw new Error('expected running supervisor')
+  emitState({ ...failed, app_dropped: 1 })
+  await Promise.resolve()
+  expect(store.character.confirmed).toBe(true)
+  expect(store.sourceFailed).toBe(false)
+  store.dispose()
+})
+
+it('a previous subscriber cannot revoke a replacement session', async () => {
+  const store = await listening()
+  const old = emitState
+  store.dispose()
+  await store.init()
+  await deliver(started(2n, 2n), personal(2n))
+  old(fault('2'))
+  expect(store.character.confirmed).toBe(true)
+  store.dispose()
+})
+
+it('does not lose a terminal snapshot when another state arrives during subscription', async () => {
+  client.state.mockImplementationOnce(async () => {
+    emitState(running())
+    return fault('1')
+  })
+  const store = await listening()
+  await deliver(started(2n, 1n), personal(1n))
+  expect(store.sourceFailed).toBe(true)
+  expect(store.character.confirmed).toBe(false)
+  store.dispose()
+})

@@ -8,7 +8,6 @@ import { sharingText } from './views/sharingText'
 import { desktopText, type Reminder } from './settings/desktop'
 
 // The core subscription lives as long as the app, not as long as a page.
-import {CaptureState} from './proto/gen/mmk_pb'
 import { invoke,admin,connected,remote,serialize,deserialize } from './remote'
 import { useCombatStore } from './stores/combat'
 import { screenWake } from './screenWake'
@@ -32,14 +31,7 @@ async function sync(){
   if(remote){
    const state=await invoke<{character:string|null,admin:boolean}>('snapshot')
    admin.value=state.admin
-   core.character.reset()
-   if(state.character) {
-    const data=deserialize(state.character)
-    core.region=data.region
-    core.combatFacts.acceptSourceStarted(data.process,data.source)
-    if (!data.active) core.combatFacts.resetRemote()
-    Object.assign(core.character,data.character)
-   }
+   core.receiveCharacter(state.character ? deserialize(state.character) : null)
    connected.value=true
    // Keep checking the share while a large replay is still loading.
    void combat.refresh()
@@ -47,10 +39,10 @@ async function sync(){
     const notices = await invoke<Reminder[]>('active_reminders').catch(() => [])
     reminders.value = document.hidden ? [] : notices
     const generation=await invoke<number>('remote_active')
-    if (generation) await invoke('remote_publish',{generation,character:serialize({character:core.character,region:core.region,process:core.combatFacts.processGeneration,source:core.combatFacts.sourceGeneration,active:core.combatFacts.acceptsProcess(core.combatFacts.processGeneration) && core.status?.state!==CaptureState.IDLE})})
+    if (generation) await invoke('remote_publish',{generation,character:serialize(core.sharedCharacter())})
   }
  }catch{
-  if(remote){connected.value=false;admin.value=false;core.character.reset()}
+  if(remote){connected.value=false;admin.value=false;core.receiveCharacter(null)}
  }
  if(!stopped)poll=window.setTimeout(sync,1000)
 }

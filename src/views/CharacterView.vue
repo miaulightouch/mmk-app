@@ -21,7 +21,8 @@ const locale = computed(() => settings.locale)
 const text = computed(() => characterText[locale.value])
 const region = computed(() => character.region === Region.TW ? text.value.tw
   : character.region === Region.JP ? text.value.jp : text.value.unknown)
-const source = computed(() => character.ended ? text.value.ended
+const source = computed(() => core.sourceFailed ? text.value.failed
+  : character.ended ? text.value.ended
   : core.combatFacts.sourceActive ? text.value.active : text.value.idle)
 const current = () => [core.combatFacts.processGeneration, core.combatFacts.sourceGeneration] as const
 const area = ref('')
@@ -107,7 +108,11 @@ const inventory = computed(() => {
       </header>
       <section>
         <b>{{ text.current }}</b>
-        <template v-if="character.confirmed">
+        <template v-if="core.sourceFailed">
+          <h2 role="alert">{{ text.failed }}</h2>
+          <p>{{ text.failedReason }}</p>
+        </template>
+        <template v-else-if="character.confirmed">
           <h2>{{ text.confirmed }}</h2>
           <dl>
             <div><dt>{{ text.area }}</dt><dd>{{ area || text.unknown }}</dd></div>

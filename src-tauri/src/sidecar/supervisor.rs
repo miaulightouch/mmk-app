@@ -61,6 +61,7 @@ impl Default for Timeouts {
 /// Serializable mirror of `v1::Status`; field names match.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct StatusView {
+    pub failed_source_generation: String,
     pub state: i32,
     pub error: String,
     pub packets: u64,
@@ -104,6 +105,7 @@ impl From<&v1::Status> for StatusView {
     fn from(s: &v1::Status) -> Self {
         Self {
             state: s.state,
+            failed_source_generation: s.failed_source_generation.to_string(),
             error: s.error.clone(),
             packets: s.packets,
             latency_ms: s.latency_ms,
@@ -244,6 +246,7 @@ struct Data {
     /// publish.
     epoch: u64,
     source_generation: u64,
+    failed_source_generation: u64,
     source_ended: bool,
     /// The credit gate's discarded-facts count when the current session
     /// started; `app_dropped` counts only what was discarded since.
@@ -273,6 +276,28 @@ struct Data {
 }
 
 impl Data {
+    fn observe_failure(&mut self, status: &v1::Status) {
+        if matches!(status.state(), v1::CaptureState::Error | v1::CaptureState::NoNpcap) {
+            self.failed_source_generation =
+                self.failed_source_generation.max(status.failed_source_generation);
+        }
+    }
+
+    // The status can beat SourceStarted. Do not let an old WebView snapshot
+    // escape while waiting for the corresponding marker or the next publish.
+    fn character_scope(&self) -> Option<(u64, u64, bool)> {
+        let SupervisorState::Running { process_generation, .. } = &self.state else {
+            return None;
+        };
+        let source = self.source_generation.max(self.failed_source_generation);
+        if process_generation.parse::<u64>().ok()? != self.epoch
+            || source <= self.confirmed_source_after || self.shutting_down
+        {
+            return None;
+        }
+        Some((self.epoch, source, source == self.failed_source_generation))
+    }
+
     fn new(state: SupervisorState, meter: Arc<Mutex<Meter>>) -> Self {
         Self {
             meter,
@@ -287,6 +312,7 @@ impl Data {
             seq: 0,
             epoch: 0,
             source_generation: 0,
+            failed_source_generation: 0,
             source_ended: false,
             discard_base: 0,
             resend_active: false,
@@ -570,6 +596,10 @@ impl Supervisor {
         let _ = tx.send(aged(&d));
         d.subscribers.push(tx);
         rx
+    }
+
+    pub(crate) fn character_scope(&self) -> Option<(u64, u64, bool)> {
+        lock(&self.data).character_scope()
     }
 
     /// A WebView reload must not repeat an earlier source intent, including
@@ -924,6 +954,7 @@ impl Ctx {
             d.confirmed_source_after = 0;
             d.pending_intent = None;
             d.source_generation = 0;
+            d.failed_source_generation = 0;
             d.source_ended = false;
             d.epoch
         };
@@ -1059,6 +1090,7 @@ impl Ctx {
                     });
                     let mut d = lock(&self.data);
                     d.last_pong = last_pong;
+                    d.observe_failure(&status);
                     let app_dropped = session.app_dropped()
                         + self.credit.discarded_facts().saturating_sub(d.discard_base);
                     let interrupted = d.interrupted;
@@ -1504,6 +1536,31 @@ mod tests {
         );
         d.epoch = 1;
         d
+    }
+
+    #[test]
+    fn failed_character_scope_is_exact_even_before_the_marker() {
+        let mut d = running();
+        assert!(start_source(&mut d, 1, 1));
+        let status = v1::Status {
+            state: v1::CaptureState::Error as i32,
+            failed_source_generation: u64::MAX,
+            ..Default::default()
+        };
+        assert_eq!(serde_json::to_value(StatusView::from(&status)).unwrap()["failed_source_generation"], u64::MAX.to_string());
+        let failure = v1::Status { failed_source_generation: 2, ..status };
+        d.observe_failure(&failure);
+        assert_eq!(d.character_scope(), Some((1, 2, true)));
+        assert!(start_source(&mut d, 1, 2));
+        d.observe_failure(&v1::Status::default());
+        assert_eq!(d.character_scope(), Some((1, 2, true)));
+        assert!(start_source(&mut d, 1, 3));
+        d.observe_failure(&failure);
+        assert_eq!(d.character_scope(), Some((1, 3, false)));
+        d.confirmed_source_after = 3;
+        assert_eq!(d.character_scope(), None);
+        d.epoch += 1;
+        assert_eq!(d.character_scope(), None);
     }
 
     #[test]

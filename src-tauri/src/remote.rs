@@ -1,5 +1,5 @@
 pub(crate) mod push;
-use crate::{combat, meter::query::CombatReader};
+use crate::{combat, meter::query::CombatReader, sidecar::commands::SupervisorSlot};
 use axum::{
     Json, Router,
     extract::{Request, State},
@@ -29,7 +29,7 @@ struct Active {
     site: Site,
     host: String,
     generation: u64,
-    character: Option<(std::time::Instant, String)>,
+    character: Option<CharacterSnapshot>,
 }
 #[derive(Clone)]
 struct Site {
@@ -103,6 +103,88 @@ async fn assets(State(site): State<Site>, uri: axum::http::Uri) -> Response {
         None => Code::NOT_FOUND.into_response(),
     }
 }
+struct CharacterSnapshot {
+    process: u64,
+    source: u64,
+    time: std::time::Instant,
+    data: String,
+}
+
+impl CharacterSnapshot {
+    fn parse(data: String) -> Option<Self> {
+        // Only read the two bigint envelope fields. The character stays opaque.
+        #[derive(serde::Deserialize)]
+        struct Generation {
+            #[serde(rename = "$big")]
+            value: String,
+        }
+        #[derive(serde::Deserialize)]
+        struct Envelope {
+            process: Generation,
+            source: Generation,
+        }
+        let header: Envelope = serde_json::from_str(&data).ok()?;
+        Some(Self {
+            process: header.process.value.parse().ok()?,
+            source: header.source.value.parse().ok()?,
+            time: std::time::Instant::now(),
+            data,
+        })
+    }
+}
+
+// Both paths hold the active share lock before reading the supervisor.
+// The supervisor never acquires the share lock.
+fn character_scope(slot: &SupervisorSlot) -> Option<(u64, u64, bool)> {
+    let supervisor = slot.lock().ok()?.clone()?;
+    supervisor.character_scope()
+}
+
+fn cache_character(
+    cache: &mut Option<CharacterSnapshot>,
+    scope: Option<(u64, u64, bool)>,
+    candidate: CharacterSnapshot,
+) {
+    if scope == Some((candidate.process, candidate.source, false)) {
+        *cache = Some(candidate);
+    }
+}
+
+// Read the supervisor boundary on each request, even if the WebView is
+// paused. Only return a cached snapshot from the same process and source.
+fn shared_character(
+    scope: Option<(u64, u64, bool)>,
+    cached: Option<&CharacterSnapshot>,
+) -> Option<String> {
+    let (process, source, failed) = scope?;
+    if failed {
+        return Some(json!({
+            "process": {"$big": process.to_string()}, "source": {"$big": source.to_string()},
+            "active": false, "failed": true, "character": null
+        }).to_string());
+    }
+    cached
+        .filter(|c| c.time.elapsed().as_secs() < 5 && c.process == process && c.source == source)
+        .map(|c| c.data.clone())
+}
+
+#[test]
+fn stale_cached_character_cannot_outlive_failure_or_cross_processes() {
+    let cached = CharacterSnapshot::parse(json!({
+        "process": {"$big": "3"}, "source": {"$big": "1"},
+        "active": true, "character": {"ended": true}
+    }).to_string()).unwrap();
+    let read = |scope| shared_character(scope, Some(&cached));
+    assert_eq!(read(Some((3, 1, false))), Some(cached.data.clone()));
+    assert!(read(Some((3, 2, false))).is_none());
+    assert!(read(Some((4, 1, false))).is_none());
+    assert!(read(None).is_none());
+    let failure: Value = serde_json::from_str(&read(Some((3, 1, true))).unwrap()).unwrap();
+    assert_eq!(failure["failed"], true);
+    assert_eq!(failure["active"], false);
+    assert!(failure["character"].is_null());
+}
+
 async fn api(State(site): State<Site>, Json(args): Json<Value>) -> Result<Json<Value>, Code> {
     let app = &site.app;
     let reader = app.state::<Arc<CombatReader>>();
@@ -114,7 +196,14 @@ async fn api(State(site): State<Site>, Json(args): Json<Value>) -> Result<Json<V
         "push_update" => json!(site.push.as_ref().ok_or(bad)?
             .update(&val("endpoint")?, &val("op")?).ok_or(bad)?),
         "snapshot" => {
-            json!({"admin":site.admin,"character":app.state::<Service>().running.lock().unwrap().as_ref().filter(|s|Arc::ptr_eq(&s.site.valid,&site.valid)).and_then(|s|s.character.as_ref()).filter(|(time,_)|time.elapsed().as_secs()<5).map(|(_,data)|data)})
+            let service = app.state::<Service>();
+            let supervisor = app.state::<SupervisorSlot>();
+            let running = service.running.lock().unwrap();
+            let active = running.as_ref()
+                .filter(|s| Arc::ptr_eq(&s.site.valid, &site.valid))
+                .ok_or(Code::UNAUTHORIZED)?;
+            let scope = character_scope(&supervisor);
+            json!({"admin":site.admin,"character":shared_character(scope, active.character.as_ref())})
         }
         "content_query" => {
             let bytes: Vec<u8> =
@@ -258,15 +347,23 @@ pub fn remote_active(service: tauri::State<Service>) -> u64 {
         .map_or(0, |s| s.generation)
 }
 #[tauri::command]
-pub fn remote_publish(service: tauri::State<Service>, character: String, generation: u64) {
+pub fn remote_publish(
+    service: tauri::State<Service>,
+    supervisor: tauri::State<SupervisorSlot>,
+    character: String,
+    generation: u64,
+) {
+    let Some(candidate) = CharacterSnapshot::parse(character) else {
+        return;
+    };
     if let Some(s) = service
         .running
         .lock()
         .unwrap()
         .as_mut()
-        .filter(|s| s.generation == generation)
+        .filter(|s| s.generation == generation && s.site.valid.load(Ordering::Acquire))
     {
-        s.character = Some((std::time::Instant::now(), character));
+        cache_character(&mut s.character, character_scope(&supervisor), candidate);
     }
 }
 #[tauri::command]
@@ -408,4 +505,24 @@ fn token_scope() {
     assert!(!authorize(Some("abc&token=abc"), "abc"));
     assert!(!authorize(Some("abc"), "abd"));
     assert!(authorize(Some("abc"), "abc"));
+}
+
+#[test]
+fn an_older_publish_cannot_replace_a_current_snapshot_or_refresh_a_failure() {
+    let mut cache = None;
+    let current = Some((2, 3, false));
+    let candidate = |p: u64, s: u64| CharacterSnapshot::parse(json!({
+        "process": {"$big": p.to_string()}, "source": {"$big": s.to_string()},
+        "active": true, "character": {"ended": false}
+    }).to_string()).unwrap();
+    cache_character(&mut cache, current, candidate(2, 3));
+    cache_character(&mut cache, current, candidate(2, 2));
+    cache_character(&mut cache, current, candidate(1, 5));
+    assert_eq!(shared_character(current, cache.as_ref()), Some(candidate(2, 3).data));
+    cache = None;
+    cache_character(&mut cache, Some((2, 3, true)), candidate(2, 3));
+    assert!(cache.is_none());
+    let mut expired = candidate(2, 3);
+    expired.time -= std::time::Duration::from_secs(5);
+    assert!(shared_character(current, Some(&expired)).is_none());
 }

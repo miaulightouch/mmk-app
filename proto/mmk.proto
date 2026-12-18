@@ -442,6 +442,7 @@ message Status {
   uint64 frames = 7; uint64 gaps = 8; uint64 resyncs = 9; uint64 messages = 10; uint64 unreadable = 11;
   uint64 unknown_opcodes = 12; uint64 facts = 13; uint64 facts_dropped = 14; uint64 pending_dropped = 15;
   uint64 bytes_out = 16; Latency decode_latency = 17; Latency output_latency = 18;
+  uint64 failed_source_generation = 19; // terminal ERROR or NO_NPCAP only, zero when unavailable
 }
 
 // Keys and cursors are opaque and scoped to the selected region and source.

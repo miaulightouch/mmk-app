@@ -28,6 +28,7 @@ export interface LatencyView {
 
 /** Mirrors the supervisor's `StatusView`; field names are the wire names. */
 export interface StatusView {
+  failed_source_generation?: string
   state: number
   error: string
   packets: number

@@ -120,7 +120,7 @@ function pongAge(ageMs: number | null) {
       <p v-if="!core.status">{{ t.none }}</p>
       <dl v-else class="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-x-4">
         <template v-for="(value, key) in core.status" :key="key">
-          <div v-if="key !== 'decode_latency' && key !== 'output_latency'" class="flex justify-between">
+          <div v-if="key !== 'decode_latency' && key !== 'output_latency' && !(key === 'error' && core.status.state === CaptureState.ERROR)" class="flex justify-between">
             <dt>{{ key }}</dt>
             <dd>{{ key === 'state' ? CaptureState[value as number] : value }}</dd>
           </div>
