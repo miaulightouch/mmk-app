@@ -91,6 +91,14 @@ export const useCoreStore = defineStore('core', () => {
   }, { flush: 'sync' })
 
   const status = computed(() => (state.value?.kind === 'Running' ? state.value.status : null))
+  // Live capture failures can arrive only as a Pong. Revoke archive access
+  // even if queued player facts arrive later, but keep this session's chat.
+  watch([status, () => character.guildVisit], ([sample, visit]) => {
+    if (visit !== undefined && sample && (sample.error || sample.state === CaptureState.ERROR ||
+      sample.state === CaptureState.NO_NPCAP || sample.state === CaptureState.ENDED)) {
+      character.guildVisit = undefined
+    }
+  }, { flush: 'sync' })
   const appDropped = computed(() => (state.value?.kind === 'Running' ? state.value.app_dropped : 0))
   // The restarted core refused the configure that was resent to it.
   const resendError = computed(() =>

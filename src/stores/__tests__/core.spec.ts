@@ -2,6 +2,9 @@ import { create, type MessageInitShape } from '@bufbuild/protobuf'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  CaptureState,
+  EntityAction,
+  EntityKind,
   ConfigureSchema,
   CoreResetSchema,
   DeviceSchema,
@@ -717,5 +720,42 @@ it('rearms end notifications for consecutive synthetic runs without facts', asyn
   expect(store.captureEnded).toBe(false)
   await deliver(finish)
   expect(store.captureEnded).toBe(true)
+  store.dispose()
+})
+
+it('revokes guild history on a capture error without a drop or end, including queued facts', async () => {
+  const store = await listening()
+  store.mode = 'resume'
+  const current = running()
+  if (current.kind !== 'Running') throw new Error('expected running supervisor')
+  const status = {
+    state: CaptureState.RUNNING, error: '', packets: 1, latency_ms: 1, pcap_dropped: 0,
+    connections: 1, frames: 1, gaps: 0, resyncs: 0, messages: 1, unreadable: 0, unknown_opcodes: 0,
+    facts: 1, facts_dropped: 0, pending_dropped: 0, bytes_out: 0, decode_latency: null, output_latency: null,
+  }
+  emitState({ ...current, pongs: 1, status })
+  const source = { sourceGeneration: 1n, region: Region.TW, sourceZone: 3n }
+  const actor = { instanceId: 1n, characterId: 'actor' }
+  const local = (accountId?: string) => create(FactSchema, {
+    ...source, accountId, body: { case: 'entity', value: {
+      ...actor, kind: EntityKind.PLAYER, action: EntityAction.UPSERT, isLocal: true,
+    } },
+  })
+  await deliver(started(2n, 1n), facts(2n,
+    create(FactSchema, { ...source, body: { case: 'zone', value: { zoneGeneration: 3n, zoneId: 4n } } }),
+    local(), local('first'),
+    create(FactSchema, { ...source, accountId: 'first', body: { case: 'inventory', value: {
+      ...actor, guildLine: 'example', liveCapture: true,
+    } } }),
+  ))
+  expect(store.character.guildVisit).toBe(3n)
+  const queued = facts(2n, local('first'))
+  push(queued.event, queued.meta)
+  emitState({ ...current, pongs: 2, status: { ...status, state: CaptureState.ERROR } })
+  expect(store.character.guildVisit).toBeUndefined()
+  await Promise.resolve()
+  expect(store.character.guildVisit).toBeUndefined()
+  expect(store.captureEnded).toBe(false)
+  expect(store.character.guildLines).toHaveLength(1)
   store.dispose()
 })

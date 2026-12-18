@@ -4,7 +4,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
-import { EntityAction, EntityKind, FactSchema, Region } from '../../proto/gen/mmk_pb'
+import { CaptureState, EntityAction, EntityKind, FactSchema, Region } from '../../proto/gen/mmk_pb'
 import { useCoreStore } from '../../stores/core'
 import GuildView from '../GuildView.vue'
 
@@ -104,4 +104,37 @@ it('appends earlier pages and discards private errors and previous results on fa
   expect(view.findAll('li')).toHaveLength(0)
   expect(view.html()).not.toContain('private-error')
   expect(view.get('[role=status]').text()).toContain('Could not read')
+})
+
+it('closes guild history on a capture error and rejects a delayed page while retaining this session', async () => {
+  const { view, core, entity } = setup('en')
+  const status = {
+    state: CaptureState.RUNNING, error: '', packets: 1, latency_ms: 1, pcap_dropped: 0,
+    connections: 1, frames: 1, gaps: 0, resyncs: 0, messages: 1, unreadable: 0, unknown_opcodes: 0,
+    facts: 1, facts_dropped: 0, pending_dropped: 0, bytes_out: 0, decode_latency: null, output_latency: null,
+  }
+  core.state = {
+    kind: 'Running', process_generation: '2', contract_major: 1, core_version: '1', dev_build: false,
+    pongs: 1, pong_age_ms: null, rtt_ms: null, status, app_dropped: 0, interrupted: false,
+    live_error: null, resend_error: null,
+  }
+  entity('first')
+  core.character.guildLines = [{ ms: 1000n, text: 'current' }]
+  await nextTick()
+  const history = '[aria-controls="guild-history"]'
+  let finish!: (rows: unknown) => void
+  vi.mocked(invoke).mockResolvedValueOnce({ rows: [{ ms: 1000, text: 'saved' }], before: '99' })
+    .mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  await view.get(history).trigger('click')
+  await flushPromises()
+  expect(view.get('bdi').text()).toBe('saved')
+  await view.get('ol + button').trigger('click')
+  core.state = { ...core.state, pongs: 2, status: { ...status, state: CaptureState.ERROR } }
+  await nextTick()
+  expect(view.find(history).exists()).toBe(false)
+  expect(view.get('bdi').text()).toBe('current')
+  finish({ rows: [{ ms: 1000, text: 'late' }] })
+  await flushPromises()
+  expect(view.findAll('li')).toHaveLength(1)
+  expect(view.get('bdi').text()).toBe('current')
 })
