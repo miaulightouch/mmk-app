@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { HitFlag } from '../proto/gen/mmk_pb'
+import { useEffectName } from './useEffectName'
 import { useCombatStore } from '../stores/combat'
 import { clock, formatSummary, strings } from './i18n'
 import { targetKey, type EncounterData } from './client'
@@ -22,6 +23,8 @@ const visible = computed(() => hits.value.filter(p => !actor.value || p.playerIn
 const chosen = computed(() => visible.value.find(p => p.hitId === props.selected) ?? visible.value.at(-1))
 const index = computed(() => chosen.value ? visible.value.indexOf(chosen.value) : -1)
 const detail = computed(() => store.detail?.current.hitId === chosen.value?.hitId ? store.detail : null)
+const effectName = useEffectName(() => props.data,
+  () => detail.value?.observation?.active.map(layer => layer.effect) ?? [])
 const zoom = ref<[bigint,bigint]>()
 const encounterKey = computed(() => {
   const { target, firstTsNs, firstIngestOrder } = props.data.encounter
@@ -186,7 +189,7 @@ function scale(event: WheelEvent) {
               <h3>{{ t.beforeHit }} · {{ detail.observation.active.length }}</h3>
               <small v-if="!detail.observation.active.length">{{ t.noEffects }}</small>
               <div v-for="(layer,i) in detail.observation.active" :key="i">
-                <div class="line">{{ layer.side === "attack" ? t.attacker : t.defender }} #{{ layer.effect ?? "?" }}
+                <div class="line">{{ layer.side === "attack" ? t.attacker : t.defender }} {{ layer.effect == null ? '#?' : effectName(layer.effect) }}
                   <b>{{ layer.previous != null ? layer.previous + " → " : "" }}{{ layer.count ?? "?" }} {{ t.stacks }}</b>
                 </div>
                 <small>{{ t.caster }} #{{ layer.caster ?? "?" }} · {{ t.updatedAgo(layer.elapsedMs) }}</small>

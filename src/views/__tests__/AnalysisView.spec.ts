@@ -1,6 +1,10 @@
 import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import * as content from '../../core/content'
+import { useCoreStore } from '../../stores/core'
+import { create } from '@bufbuild/protobuf'
+import { ContentReplySchema, ContentStatus } from '../../proto/gen/mmk_pb'
 import { combatClient, type HitDetail, type Metrics, type Page, type EncounterPoint } from '../../combat/client'
 import { at, first, sample } from '../../combat/__tests__/fixture'
 import { useCombatStore } from '../../stores/combat'
@@ -107,6 +111,24 @@ it('range updates all combat panels', async () => {
   const hitRows = view.findAll('[data-hit]').length
   expect([total, skillTotal, hitRows]).toEqual([100, 100, 2])
   expect(view.text()).not.toContain('事件明細')
+})
+
+it('keeps pre-hit layers and codes visible while the source catalog warms up', async () => {
+  useCoreStore().combatFacts.acceptSourceStarted(1n, 1n)
+  vi.mocked(combatClient.hit).mockImplementation(async (_, id) => ({
+    ...detail(id), observation: { attack: null, damageAttack: null, defence: null, ratio: null,
+      active: [{ side: 'attack', effect: '71', caster: null, previous: null, count: 3, elapsedMs: 0, consumedBy: null }] },
+  }))
+  const lookup = vi.spyOn(content, 'queryContent')
+    .mockResolvedValueOnce(create(ContentReplySchema, { status: ContentStatus.NOT_READY }))
+    .mockResolvedValue(create(ContentReplySchema, { status: ContentStatus.OK,
+      body: { case: 'names', value: { items: [{ status: ContentStatus.OK, text: '緩速' }] } } }))
+  const view = await open()
+  await view.get('#tab-hit').trigger('click')
+  await flushPromises()
+  expect(view.get('.breakdown').text()).toContain('#71')
+  await vi.waitFor(() => expect(view.get('.breakdown').text()).toContain('緩速 #71'))
+  expect(lookup).toHaveBeenCalledTimes(2)
 })
 
 it('shows only proven modifiers and stack origins', async () => {

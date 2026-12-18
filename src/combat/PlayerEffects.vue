@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { EffectAction } from '../proto/gen/mmk_pb'
+import { useEffectName } from './useEffectName'
 import { useCombatStore } from '../stores/combat'
 import type { EncounterData } from './client'
 import { clock, strings } from './i18n'
@@ -37,7 +38,7 @@ const rows = computed(() => {
     result.push({
       order: e.ingestOrder,
       time: clock(elapsed) + '.' + String(elapsed / 1_000_000n % 1000n).padStart(3, '0'),
-      effect: e.effectId == null ? '—' : '#' + e.effectId,
+      effect: e.effectId,
       event: end ? t.value.endedEffect : update ? t.value.updatedEffect : t.value.appliedEffect,
       count: end || e.stacks == null ? '—' : update && previous != null && previous !== e.stacks
         ? previous + ' → ' + e.stacks : e.stacks,
@@ -47,6 +48,7 @@ const rows = computed(() => {
   }
   return result
 })
+const effectName = useEffectName(() => props.data, () => rows.value.map(row => row.effect))
 </script>
 
 <template>
@@ -65,7 +67,7 @@ const rows = computed(() => {
         </thead>
         <tbody>
           <tr v-for="row in rows" :key="row.order">
-            <td>{{ row.time }}</td><td>{{ row.effect }}</td><td>{{ row.event }}</td>
+            <td>{{ row.time }}</td><td>{{ row.effect == null ? '—' : effectName(row.effect) }}</td><td>{{ row.event }}</td>
             <td>{{ row.count }}</td><td>{{ row.target }}</td><td>{{ row.caster }}</td>
           </tr>
         </tbody>
@@ -82,6 +84,7 @@ p { padding:4px var(--pad); color:var(--colors-stone-400) }
 table { width:100%; text-align:center; table-layout:fixed; overflow-wrap:anywhere }
 thead { position:sticky; top:0; background:var(--colors-stone-800); height:var(--th) }
 th:first-child { width:9.5ch }
+th:nth-child(2) { width:27% }
 td,th { padding:2px }
 td { height:var(--row); border-bottom:1px solid var(--colors-stone-700) }
 td:first-child { color:var(--colors-stone-400) }

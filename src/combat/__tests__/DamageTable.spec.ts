@@ -1,6 +1,10 @@
 import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, expect, it, vi } from 'vitest'
+import * as content from '../../core/content'
+import { useCoreStore } from '../../stores/core'
+import { create } from '@bufbuild/protobuf'
+import { ContentReplySchema, ContentStatus, NameKind } from '../../proto/gen/mmk_pb'
 import { combatClient } from '../client'
 import { useCombatStore } from '../../stores/combat'
 import HomeView from '../../views/HomeView.vue'
@@ -148,7 +152,15 @@ it('collapses when leaving the live table between locales', async () => {
 })
 
 it('shows only observed changes related to the chosen player and selection', async () => {
+  const lookup = vi.spyOn(content, 'queryContent').mockImplementation(async ({ body }) => {
+    if (body.case !== 'names') throw new Error()
+    return create(ContentReplySchema, { status: ContentStatus.OK, body: { case: 'names', value: {
+      items: body.value.keys.map(({ key }) => key === '72' ? { status: ContentStatus.MISSING } :
+        { status: ContentStatus.OK, text: '效果' + key }),
+    } } })
+  })
   const { view, store, snapshot } = await open(true)
+  useCoreStore().combatFacts.acceptSourceStarted(1n, 1n)
   snapshot.stats!.players[1]!.playerName = '橙'
   const event = { kind: 'effect', instanceId: '10', targetInstanceId: '1', effectId: '70',
     casterInstanceId: '2', action: 1, stacks: 0, tsNs: at(0), ingestOrder: '4' } as const
@@ -167,18 +179,24 @@ it('shows only observed changes related to the chosen player and selection', asy
   await view.get('.ranking [data-player="1"] .name').trigger('click')
   await view.get('[data-testid="show-effects"]').trigger('click')
   const rows = () => view.findAll('.effects tbody tr').map(row => row.findAll('td').map(cell => cell.text()))
+  await flushPromises()
+  const batch = lookup.mock.calls[0]?.[0].body
+  expect(batch?.case === 'names' && batch.value.keys.map(k => [k.kind, k.key])).toEqual(
+    ['70', '71', '72'].map(key => [NameKind.EFFECT, key]))
   expect(rows().map(row => row.slice(1))).toEqual([
-    ['#70', '附加', '0', '#1', '#2 橙'],
-    ['#70', '更新', '0 → 2', '#1', '#2 橙'],
-    ['#70', '結束', '—', '#1', '#2 橙'],
-    ['#71', '附加', '0', 'ID 9', '—'],
-    ['#72', '附加', '0', 'ID 8', '#1'],
+    ['效果70 #70', '附加', '0', '#1', '#2 橙'],
+    ['效果70 #70', '更新', '0 → 2', '#1', '#2 橙'],
+    ['效果70 #70', '結束', '—', '#1', '#2 橙'],
+    ['效果71 #71', '附加', '0', 'ID 9', '—'],
+    ['缺少名稱 #72', '附加', '0', 'ID 8', '#1'],
   ])
   await store.select({ startNs: at(1), endNs: at(2) })
   expect(view.find('.ranking [data-player="1"]').exists()).toBe(false)
-  expect(rows().map(row => row[1])).toEqual(['#70', '#72'])
+  expect(rows().map(row => row[1])).toEqual(['效果70 #70', '缺少名稱 #72'])
   await view.get('.ranking [data-player="2"] .name').trigger('click')
-  expect(rows().map(row => row[1])).toEqual(['#70', '#73'])
+  await flushPromises()
+  expect(rows().map(row => row[1])).toEqual(['效果70 #70', '效果73 #73'])
+  expect(lookup).toHaveBeenCalledTimes(2)
   await view.get('.effects .reset').trigger('click')
   expect(view.find('.effects').exists()).toBe(false)
   expect(view.find(firstButton).exists()).toBe(true)
