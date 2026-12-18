@@ -8,7 +8,7 @@ import AnalysisView from './AnalysisView.vue'
 import CombatPanels from '../combat/CombatPanels.vue'
 import Timeline from '../combat/Timeline.vue'
 import { clock, formatSummary, strings } from '../combat/i18n'
-import { CaptureState, DiagnosticKind, VersionState } from '../proto/gen/mmk_pb'
+import { CaptureState, VersionState } from '../proto/gen/mmk_pb'
 import { useCombatStore } from '../stores/combat'
 import { useCoreStore } from '../stores/core'
 
@@ -33,9 +33,9 @@ const duration = computed(() => {
   return clock(range ? BigInt(range.endNs) - BigInt(range.startNs) : combat.last - combat.first)
 })
 const reports = computed(() => {
-  const model = core.version?.disabledModels.length ||
-    core.diagnostics.some(d => d.kind === DiagnosticKind.MODEL_DISABLED)
   const protocol = core.version?.state === VersionState.PROTOCOL_DISABLED
+  const scope = protocol || core.version?.disabledModels.length
+    ? core.version?.sourceGeneration : core.disabledModelSource
   return [
     combat.page?.synthetic && text.value.synthetic,
     combat.encounter?.end?.reason === 'recordingEof' && text.value.recordingEof,
@@ -43,7 +43,8 @@ const reports = computed(() => {
     combat.failed && text.value.queryFailed,
     (core.captureError || core.resendError || core.status?.state === CaptureState.ERROR) && text.value.commandFailed,
     core.status?.state === CaptureState.NO_NPCAP && text.value.npcap,
-    (protocol || model) && text.value.process + ' · ' + (protocol ? text.value.protocol : text.value.disabled),
+    (protocol || core.modelDisabled) && (scope ? text.value.source + ' ' + scope : text.value.process)
+      + ' · ' + (protocol ? text.value.protocol : text.value.disabled),
   ].filter(Boolean).join(' · ')
 })
 const casts = computed(() => {

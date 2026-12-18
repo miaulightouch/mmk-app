@@ -6,7 +6,7 @@ import { RouterView } from 'vue-router'
 import router from '../../router'
 import { combatClient } from '../../combat/client'
 import { at, sample } from '../../combat/__tests__/fixture'
-import { DiagnosticKind, DiagnosticSchema, VersionStatusSchema } from '../../proto/gen/mmk_pb'
+import { VersionStatusSchema } from '../../proto/gen/mmk_pb'
 import { useCoreStore } from '../../stores/core'
 import { useCombatStore } from '../../stores/combat'
 import HomeView from '../HomeView.vue'
@@ -70,7 +70,7 @@ describe('HomeView', () => {
   })
 
   it('labels synthetic events and process diagnostics separately from recording content', async () => {
-    useCoreStore().diagnostics = [create(DiagnosticSchema, { kind: DiagnosticKind.MODEL_DISABLED })]
+    useCoreStore().disabledModelSource = 0n
     vi.mocked(combatClient.query).mockResolvedValue(sample({
       rows: [{ tsNs: '1', ingestOrder: '0', kind: 'synthetic', seq: '1' }],
       synthetic: true, completeness: 'incomplete',
@@ -80,6 +80,22 @@ describe('HomeView', () => {
     expect(view.text()).toContain('合成資料')
     expect(view.text()).toContain('資料不完整')
     expect(view.text()).toContain('部分模型已停用')
+  })
+
+  it('warns only for the current recording and labels unscoped legacy reports', async () => {
+    const core = useCoreStore()
+    core.combatFacts.acceptSourceStarted(1n, 1n)
+    core.version = create(VersionStatusSchema)
+    core.disabledModelSource = 1n
+    const view = home()
+    await flushPromises()
+    expect(view.text()).toContain('來源 1 · 部分模型已停用')
+    core.combatFacts.acceptSourceStarted(1n, 2n)
+    await flushPromises()
+    expect(view.text()).not.toContain('部分模型已停用')
+    core.version = create(VersionStatusSchema, { disabledModels: [13] })
+    await flushPromises()
+    expect(view.text()).toContain('來源未確認')
   })
 
   it('never substitutes another actor for an unidentified local character', async () => {

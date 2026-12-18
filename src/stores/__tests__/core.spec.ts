@@ -15,6 +15,7 @@ import {
   ListDevicesSchema,
   Pace,
   Region,
+  VersionState,
   type Fact,
 } from '../../proto/gen/mmk_pb'
 import type { EventMeta, SupervisorState } from '../../core/client'
@@ -630,6 +631,69 @@ it('retains an ended recording if the next configuration fails', async () => {
   await store.startRecording('invalid', 'FAST')
   expect(store.captureEnded).toBe(true)
   expect(store.lastError).toContain('failed')
+  store.dispose()
+})
+
+function version(sourceGeneration: bigint, state = VersionState.VERIFIED) {
+  const item = sourceEvent(1n, { body: { case: 'version', value: { sourceGeneration, state } } })
+  item.meta.sourceWatermark = sourceGeneration
+  return item
+}
+
+function disabled(sourceWatermark: bigint) {
+  const item = sourceEvent(1n, { body: { case: 'diagnostic', value: { kind: DiagnosticKind.MODEL_DISABLED } } })
+  item.meta.sourceWatermark = sourceWatermark
+  return item
+}
+
+it('clears a tagged decision only on a new source and keeps the ended source available', async () => {
+  const store = await listening()
+  await deliver(started(1n, 1n), version(1n, VersionState.PROTOCOL_DISABLED), ended(1n, 1n))
+  expect(store.version?.state).toBe(VersionState.PROTOCOL_DISABLED)
+  await deliver(started(1n, 2n))
+  expect(store.version).toBeNull()
+  await deliver(version(2n))
+  expect(store.version?.state).toBe(VersionState.VERIFIED)
+  store.dispose()
+})
+
+it('rejects stale decisions even when forwarded with the newest source watermark', async () => {
+  const store = await listening()
+  const stale = version(1n, VersionState.PROTOCOL_DISABLED)
+  stale.meta.sourceWatermark = 2n
+  await deliver(started(1n, 1n), started(1n, 2n), version(2n), stale)
+  expect(store.version?.state).toBe(VersionState.VERIFIED)
+  await deliver(stale, version(0n, VersionState.PROTOCOL_DISABLED))
+  expect(store.version?.state).toBe(VersionState.VERIFIED)
+  await deliver(disabled(3n))
+  expect(store.version).toBeNull()
+  store.dispose()
+})
+
+it('keeps disabled model reports in process history without warning about an earlier source', async () => {
+  const store = await listening()
+  await deliver(started(1n, 1n), disabled(1n))
+  expect(store.modelDisabled).toBe(true)
+  await deliver(disabled(1n), started(1n, 2n), version(2n))
+  expect(store.modelDisabled).toBe(false)
+  await deliver(disabled(1n))
+  expect(store.modelDisabled).toBe(false)
+  expect(store.diagnostics).toHaveLength(3)
+  await deliver(disabled(2n))
+  expect(store.modelDisabled).toBe(true)
+  await deliver(...Array.from({ length: 100 }, (_, i) => diagnostic(i)))
+  expect(store.modelDisabled).toBe(true)
+  emitState(restarting())
+  expect(store.modelDisabled).toBe(false)
+  store.dispose()
+})
+
+it('preserves a legacy process report sent before the first marker in the same frame', async () => {
+  const store = await listening()
+  await deliver(version(0n, VersionState.PROTOCOL_DISABLED), started(1n, 1n))
+  expect(store.version?.sourceGeneration).toBe(0n)
+  await deliver(version(1n))
+  expect(store.version?.state).toBe(VersionState.VERIFIED)
   store.dispose()
 })
 

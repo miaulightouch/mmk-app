@@ -38,7 +38,8 @@ const MAX_STDERR_LINE: usize = 8 * 1024;
 /// One event on its way to the sink.
 pub struct Forwarded {
     pub process_generation: u64,
-    /// Latest accepted source start when this event left the queue.
+    /// Latest accepted source at dequeue, except for diagnostics, which carry
+    /// their original source because the payload itself has no generation.
     pub source_watermark: u64,
     /// The reader accepted this generation-zero CaptureEnded.
     pub legacy_capture_ended: bool,
@@ -503,7 +504,9 @@ fn forward_loop(shared: &Shared, sink: Box<dyn Fn(Forwarded) + Send>) {
             shared.credit.ack(bytes);
             continue;
         }
-        item.source_watermark = watermark;
+        if diagnostic.is_none() {
+            item.source_watermark = watermark;
+        }
         if catch_unwind(AssertUnwindSafe(|| sink(item))).is_err() {
             shared.credit.ack(bytes);
             log::error!(target: "core", "the event sink panicked; continuing");

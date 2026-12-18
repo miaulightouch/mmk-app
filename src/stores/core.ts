@@ -11,6 +11,7 @@ import {
   CaptureState,
   ConfigureSchema,
   type Diagnostic,
+  DiagnosticKind,
   ErrorCode,
   type Device,
   type Event,
@@ -21,6 +22,8 @@ import {
   StopSchema,
   type VersionStatus,
 } from '../proto/gen/mmk_pb'
+
+type DiagnosticReport = Diagnostic & { sourceGeneration: bigint }
 
 interface Applied {
   event: Event
@@ -54,10 +57,14 @@ export const useCoreStore = defineStore('core', () => {
   // the restart countdown.
   const stateAt = ref(0)
   const version = shallowRef<VersionStatus | null>(null)
-  const diagnostics = shallowRef<Diagnostic[]>([])
+  const diagnostics = shallowRef<DiagnosticReport[]>([])
   const factsReceived = ref(0)
   const character = shallowReactive(new CharacterOverview())
   const combatFacts = shallowReactive(new CombatFacts())
+  // A runtime disablement can outlive its entry in the bounded history.
+  const disabledModelSource = ref<bigint | null>(null)
+  const modelDisabled = computed(() => !!version.value?.disabledModels.length ||
+    disabledModelSource.value === combatFacts.sourceGeneration)
   const captureEnded = ref(false)
   const sourceCommands = ref(0)
   let command = 0
@@ -119,6 +126,7 @@ export const useCoreStore = defineStore('core', () => {
     clearCommandError()
     version.value = null
     diagnostics.value = []
+    disabledModelSource.value = null
     factsReceived.value = 0
     captureEnded.value = false
     legacySyntheticActive = false
@@ -203,7 +211,7 @@ export const useCoreStore = defineStore('core', () => {
   }
 
   function applyEvents(items: Applied[]) {
-    const fresh: Diagnostic[] = []
+    const fresh: DiagnosticReport[] = []
     const appliedPerfMs = factTaps.size > 0 ? perfMs() : 0
     // A frame may already contain events queued ahead of a newer lifecycle
     // marker. Move to the newest scope before applying any facts in it.
@@ -215,12 +223,17 @@ export const useCoreStore = defineStore('core', () => {
         // SourceStarted may beat the IPC response and invalidate its command.
         if (starting.value && liveMode.value && state.value?.kind === 'Running' &&
           state.value.process_generation === String(meta.processGeneration)) acceptLive()
-        // Version and diagnostics are process reports. Both can arrive
-        // before this marker and cannot be attributed to a recording.
+        if (version.value?.sourceGeneration) version.value = null
         clearCommandError()
         character.reset()
         captureEnded.value = false
         legacySyntheticActive = false
+      }
+      // Apply decisions in marker order. A legacy process report (generation
+      // zero) may precede the first marker, but cannot replace a tagged one.
+      if (event.body.case === 'version' && combatFacts.acceptsProcess(meta.processGeneration) &&
+        event.body.value.sourceGeneration === combatFacts.sourceGeneration) {
+        version.value = event.body.value
       }
     }
     for (const { event, meta, arrivedPerfMs } of items) {
@@ -229,11 +242,13 @@ export const useCoreStore = defineStore('core', () => {
       if (!combatFacts.acceptsProcess(meta.processGeneration)) continue
       const body = event.body
       switch (body.case) {
-        case 'version':
-          version.value = body.value
-          break
         case 'diagnostic':
-          fresh.push(body.value)
+          // Keep process history, but only warn about the current source.
+          fresh.push({ ...body.value, sourceGeneration: meta.sourceWatermark })
+          if (body.value.kind === DiagnosticKind.MODEL_DISABLED &&
+            meta.sourceWatermark === combatFacts.sourceGeneration) {
+            disabledModelSource.value = meta.sourceWatermark
+          }
           break
         case 'coreReset':
           if (meta.sourceWatermark === combatFacts.sourceGeneration) character.invalidate()
@@ -560,6 +575,8 @@ export const useCoreStore = defineStore('core', () => {
     status,
     version,
     diagnostics,
+    disabledModelSource,
+    modelDisabled,
     factsReceived,
     combatFacts,
     character,

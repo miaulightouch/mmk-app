@@ -198,8 +198,10 @@ mod session {
         let mut repeated = 0;
         let mut starts = vec![];
         loop {
-            match decode(&events.recv_timeout(WAIT).unwrap()) {
+            let item = events.recv_timeout(WAIT).unwrap();
+            match decode(&item) {
                 EventBody::Diagnostic(d) => {
+                    assert_eq!(Some(&item.source_watermark), starts.last());
                     pending_diagnostics += 1;
                     if d.model == 0 {
                         repeated += 1;

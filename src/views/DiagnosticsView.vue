@@ -46,6 +46,7 @@ onUnmounted(() => {
 
 const settings = useSettingsStore()
 const t = computed(() => strings[settings.locale])
+const versionSource = computed(() => core.version?.sourceGeneration ?? core.combatFacts.sourceGeneration)
 function diagnosticError(error: string | null) {
   if (error?.startsWith('core refused: ')) {
     return t.value.refused + t.value.separator + error.slice('core refused: '.length)
@@ -138,7 +139,11 @@ function pongAge(ageMs: number | null) {
     </section>
 
     <section>
-      <h2 class="font-bold">{{ t.versionStatus }}</h2>
+      <h2 class="font-bold">
+        {{ t.versionStatus }}
+        <template v-if="versionSource"> · {{ t.source }} {{ versionSource }}</template>
+        <template v-else-if="core.version"> · {{ t.process }}</template>
+      </h2>
       <p v-if="!core.version">{{ t.notReceived }}</p>
       <template v-else>
         <p>
@@ -155,7 +160,7 @@ function pongAge(ageMs: number | null) {
       <h2 class="font-bold">{{ t.latestDiagnostics }} · {{ core.diagnostics.length }}</h2>
       <ul class="max-h-48 overflow-auto">
         <li v-for="(d, i) in core.diagnostics" :key="i">
-          {{ DiagnosticKind[d.kind] }} model {{ d.model }} conn {{ d.conn }}
+          {{ d.sourceGeneration ? t.source + ' ' + d.sourceGeneration : t.process }} · {{ DiagnosticKind[d.kind] }} model {{ d.model }} conn {{ d.conn }}
         </li>
       </ul>
     </section>
