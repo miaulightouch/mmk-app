@@ -133,34 +133,134 @@ fn activate(
     Ok(false)
 }
 
-pub fn bootstrap(recording_only: bool) -> bool {
-    let Some(hex) = option_env!("MMK_RELEASE_PUBKEY") else {
-        return false;
-    };
+#[derive(Debug, PartialEq)]
+enum Failure {
+    Launcher,
+    Package,
+    RecordingOnly,
+    Startup,
+    Interrupted,
+}
+
+impl Failure {
+    fn message(self) -> &'static str {
+        use crate::meter::field_recording::Locale::*;
+        match (self, crate::desktop::native_locale(None)) {
+            (Self::Launcher, TraditionalChinese) => {
+                "無法驗證更新。請從可信來源重新取得完整的 MMK 啟動器。"
+            }
+            (Self::Launcher, Japanese) => {
+                "更新を検証できません。信頼できる配布元から MMK ランチャーを再取得してください。"
+            }
+            (Self::Launcher, English) => {
+                "Cannot verify updates. Get a fresh MMK launcher from a trusted source."
+            }
+            (Self::Package, TraditionalChinese) => {
+                "找不到可驗證的 MMK 版本。請從可信來源取得完整的簽章包，將 mmk.exe、mmk-core.exe 和 pair.sig 一起解壓縮到啟動器旁的 update 資料夾，確認資料夾可寫入，再重開啟動器。"
+            }
+            (Self::Package, Japanese) => {
+                "検証可能な MMK がありません。信頼できる署名済みパッケージの mmk.exe、mmk-core.exe、pair.sig をランチャーの隣の update フォルダーに展開し、書き込み権限を確認してランチャーを再起動してください。"
+            }
+            (Self::Package, English) => {
+                "No verified MMK version is available. Extract mmk.exe, mmk-core.exe and pair.sig from one trusted signed package into the update folder beside the launcher. Check write access and restart the launcher."
+            }
+            (Self::RecordingOnly, TraditionalChinese) => {
+                "啟動器無法轉交隔離錄檔模式。請用支援此模式的完整配對包直接執行 mmk.exe --recording-only。"
+            }
+            (Self::RecordingOnly, Japanese) => {
+                "ランチャーから録画専用モードを起動できません。対応する完全なパッケージで mmk.exe --recording-only を直接実行してください。"
+            }
+            (Self::RecordingOnly, English) => {
+                "The launcher cannot forward recording-only mode. Run mmk.exe --recording-only directly in a complete package that supports this mode."
+            }
+            (Self::Startup, TraditionalChinese) => {
+                "已驗證的 MMK 版本都無法啟動。請確認已安裝 WebView2，或將新版完整簽章包解壓縮至 update 資料夾，再重開啟動器。"
+            }
+            (Self::Startup, Japanese) => {
+                "検証済みの MMK を起動できません。WebView2 のインストールを確認するか、新しい署名済みパッケージを update に展開してランチャーを再起動してください。"
+            }
+            (Self::Startup, English) => {
+                "No verified MMK version could start. Check that WebView2 is installed or extract a newer signed package into update, then restart the launcher."
+            }
+            (Self::Interrupted, TraditionalChinese) => {
+                "無法確認 MMK 啟動狀態。請先確認本次啟動的 MMK 已關閉，再重試。"
+            }
+            (Self::Interrupted, Japanese) => {
+                "MMK の起動状態を確認できません。今回起動した MMK が終了したことを確認して再試行してください。"
+            }
+            (Self::Interrupted, English) => {
+                "Cannot confirm startup. Check that this MMK instance has closed before trying again."
+            }
+        }
+    }
+}
+
+fn signed_start(
+    root: &Path,
+    key: &[u8],
+    recording_only: bool,
+    mut launch: impl FnMut(&Path) -> io::Result<bool>,
+) -> Result<(), Failure> {
+    let mut attempted = false;
+    match activate(root, key, recording_only, |dir| {
+        attempted = true;
+        launch(dir)
+    }) {
+        Ok(true) => Ok(()),
+        Ok(false) if recording_only => Err(Failure::RecordingOnly),
+        Ok(false) if attempted => Err(Failure::Startup),
+        Ok(false) => Err(Failure::Package),
+        Err(_) => Err(Failure::Interrupted),
+    }
+}
+
+fn bootstrap_signed(hex: &str, recording_only: bool) -> Result<bool, Failure> {
     if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return true;
+        return Err(Failure::Launcher);
     }
     let key: Vec<u8> = (0..64)
         .step_by(2)
         .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
         .collect();
-    let Ok(exe) = std::env::current_exe() else {
-        return true;
-    };
-    let Some(root) = exe.parent() else {
-        return true;
-    };
-    if root.join(MANIFEST).is_file() {
-        return !(exe.file_name() == Some(std::ffi::OsStr::new(PAIR[0]))
-            && verify(root, &key, None).is_ok());
+    let exe = std::env::current_exe().map_err(|_| Failure::Launcher)?;
+    let root = exe.parent().ok_or(Failure::Launcher)?;
+    if root.join(MANIFEST).is_file() || health::Startup::from_launcher().is_some() {
+        if exe.file_name() != Some(std::ffi::OsStr::new(PAIR[0]))
+            || verify(root, &key, None).is_err()
+        {
+            return Err(Failure::Package);
+        }
+        return Ok(false);
     }
-    let _ = activate(root, &key, recording_only, |dir| {
+    signed_start(root, &key, recording_only, |dir| {
         let mut cmd = Command::new(dir.join(PAIR[0]));
         cmd.args(std::env::args_os().skip(1))
             .env_remove("MMK_CORE_PATH");
         health::launch(cmd, std::time::Duration::from_secs(30)).map(|child| child.is_some())
-    });
-    true
+    })?;
+    Ok(true)
+}
+
+pub fn bootstrap(recording_only: bool) -> bool {
+    let Some(hex) = option_env!("MMK_RELEASE_PUBKEY") else {
+        return false;
+    };
+    match bootstrap_signed(hex, recording_only) {
+        Ok(delegated) => delegated,
+        Err(error) => {
+            // The launcher owns the dialog. A modal child would block rollback.
+            if health::Startup::from_launcher().is_none() {
+                use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+                use windows::core::{HSTRING, w};
+                let message = HSTRING::from(error.message());
+                // SAFETY: the message and title remain valid throughout the modal call.
+                unsafe {
+                    let _ = MessageBoxW(None, &message, w!("MMK"), MB_OK | MB_ICONERROR);
+                }
+            }
+            std::process::exit(1)
+        }
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -217,13 +317,28 @@ mod tests {
         };
         fs::create_dir_all(root.join("versions/999")).unwrap();
         assert_eq!(launch(false), None);
+        let start = |result: io::Result<bool>| {
+            let mut result = Some(result);
+            signed_start(root, key.public_key().as_ref(), false, |_| {
+                result.take().unwrap()
+            })
+        };
+        assert_eq!(start(Ok(true)), Err(Failure::Package));
         publish(1);
+        assert_eq!(start(Ok(false)), Err(Failure::Startup));
+        assert_eq!(
+            start(Err(io::ErrorKind::Other.into())),
+            Err(Failure::Interrupted)
+        );
+        assert_eq!(start(Ok(true)), Ok(()));
         assert_eq!(launch(false), Some(1));
         // Even a valid signed fallback may predate recording-only support.
-        assert!(!activate(root, key.public_key().as_ref(), true, |_| {
-            panic!("recording-only must not delegate to an unknown version")
-        })
-        .unwrap());
+        assert_eq!(
+            signed_start(root, key.public_key().as_ref(), true, |_| {
+                panic!("recording-only must not delegate to an unknown version")
+            }),
+            Err(Failure::RecordingOnly)
+        );
         for file in [MANIFEST, PAIR[0], PAIR[1]] {
             publish(2);
             fs::write(feed.join(file), b"altered").unwrap();

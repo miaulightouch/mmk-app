@@ -140,7 +140,7 @@ fn visible(app: &AppHandle, label: &str) -> bool {
         .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(true))
 }
 
-fn native_locale(locale: Option<Locale>) -> Locale {
+pub(crate) fn native_locale(locale: Option<Locale>) -> Locale {
     locale.unwrap_or_else(|| {
         let mut name = [0u16; 85];
         unsafe {

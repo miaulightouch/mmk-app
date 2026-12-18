@@ -26,6 +26,18 @@ function home() {
 }
 
 describe('HomeView', () => {
+  it('explains how to restore a missing portable core', async () => {
+    const core = useCoreStore()
+    core.state = { kind: 'NotFound' }
+    const view = home()
+    await flushPromises()
+    expect(view.get('.report').text()).toContain('mmk-core.exe')
+    expect(view.get('.report').text()).toContain('同一')
+    core.state = null
+    await flushPromises()
+    expect(view.text()).not.toContain('mmk-core.exe')
+  })
+
   it('opens recordings without offering live capture or changing the live region', async () => {
     localStorage.setItem('mmk.region', 'TW')
     const core = useCoreStore()

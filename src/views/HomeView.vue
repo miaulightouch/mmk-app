@@ -37,6 +37,7 @@ const reports = computed(() => {
   const scope = protocol || core.version?.disabledModels.length
     ? core.version?.sourceGeneration : core.disabledModelSource
   return [
+    !remote && core.state?.kind === 'NotFound' && text.value.notFound,
     combat.page?.synthetic && text.value.synthetic,
     combat.encounter?.end?.reason === 'recordingEof' && text.value.recordingEof,
     combat.source?.completeness === 'incomplete' && text.value.incomplete,
