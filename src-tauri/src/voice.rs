@@ -17,6 +17,7 @@ pub enum Action {
 #[serde(rename_all = "camelCase")]
 enum CopyState {
     Original,
+    OriginalReadOnly,
     Applied,
     PendingApply,
     PendingRestore,
@@ -228,10 +229,17 @@ mod tests {
             "serve",
             "fetch",
             "apply --offline-copy",
+            "originalReadOnly",
         ] {
             assert!(serde_json::from_value::<Action>(serde_json::json!(value)).is_err());
         }
-        for state in ["pendingApply", "pendingRestore", "cleanup", "blocked"] {
+        for state in [
+            "pendingApply",
+            "pendingRestore",
+            "cleanup",
+            "blocked",
+            "originalReadOnly",
+        ] {
             assert!(
                 serde_json::from_value::<Report>(serde_json::json!({"state":state,"copied":0}))
                     .is_ok()

@@ -75,3 +75,19 @@ it.each([
     expect(page.find('[data-action="recover"]').exists()).toBe(state !== 'blocked')
   }
 })
+
+it.each([
+  ['zh-TW', '原語音', '唯讀'],
+  ['ja', '元の音声', '読み取り専用'],
+  ['en', 'original voices', 'read-only'],
+])('confirms the original voices on a read-only copy in %s and allows rechecking', async (locale, original, locked) => {
+  const { page, invoke } = await open('originalReadOnly', locale)
+  const state = page.get('[role=status]').text()
+  expect(state).toContain(original)
+  expect(state).toContain(locked)
+  expect(page.findAll('[data-action]')).toHaveLength(1)
+  invoke.mockResolvedValueOnce({ state: 'original', copied: 0 })
+  await page.get('[data-action="status"]').trigger('click')
+  await flushPromises()
+  expect(page.find('[data-action="apply"]').exists()).toBe(true)
+})

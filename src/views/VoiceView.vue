@@ -12,7 +12,8 @@ const labels = {
     pendingApply: '套用日語時中斷。復原會將副本還原為原語音。',
     pendingRestore: '還原時中斷。復原會保留已還原的索引，並還原其餘索引。',
     cleanup: '副本已使用原語音。請完成剩餘暫存檔的清理。',
-    blocked: '無法驗證復原所需的檔案。請保留 VoiceLab 並檢查副本與備份。',
+    originalReadOnly: '副本已使用原語音。需要變更的索引為唯讀，無法套用日語。',
+    blocked: '復原所需的檔案無法驗證或為唯讀。請保留 VoiceLab 並檢查副本與備份。',
     repaired: '副本已由外部還原，請保留現有檔案並改用全新副本。',
     unknown: '無法確認副本狀態，請保留檔案並檢查副本。',
     copied: '本次補入快取的語音數', working: '正在處理副本，請稍候…',
@@ -29,7 +30,8 @@ const labels = {
     pendingApply: '日本語の適用が中断されました。復旧すると元の音声に戻ります。',
     pendingRestore: '復元が中断されました。残りの索引を元に戻します。',
     cleanup: '元の音声に戻りました。復旧して残りの一時ファイルを削除してください。',
-    blocked: '復旧に必要なファイルを確認できません。VoiceLab を保持し、コピーとバックアップを確認してください。',
+    originalReadOnly: '元の音声を使用中です。変更が必要な索引が読み取り専用のため、日本語を適用できません。',
+    blocked: '復旧に必要なファイルを確認できないか、読み取り専用です。VoiceLab を保持し、コピーとバックアップを確認してください。',
     repaired: '外部で復元済みです。ファイルを確認し、新しいコピーを使用してください。',
     unknown: '状態を確認できません。ファイルを保持してください。',
     copied: '今回キャッシュに追加した音声数', working: '処理中です…',
@@ -46,7 +48,8 @@ const labels = {
     pendingApply: 'Applying Japanese was interrupted. Recover to return to the original voices.',
     pendingRestore: 'Restoring the original voices was interrupted. Recover to restore the remaining indexes.',
     cleanup: 'Cleanup was interrupted. The original voices are in place. Recover to finish cleanup.',
-    blocked: 'Cannot verify the files needed for recovery. Keep VoiceLab intact and check the copy and backups.',
+    originalReadOnly: 'The copy uses the original voices. A read-only index prevents applying Japanese.',
+    blocked: 'Files needed for recovery could not be verified or are read-only. Keep VoiceLab intact and check the copy and backups.',
     repaired: 'Restored externally. Keep these files and use a fresh copy.',
     unknown: 'Cannot verify the copy. Preserve the files for inspection.',
     copied: 'Voices added to cache', working: 'Working on the copy…',
@@ -59,7 +62,7 @@ const labels = {
 }
 
 type Action = 'status' | 'apply' | 'restore' | 'recover'
-type Report = { state: 'original' | 'applied' | 'pendingApply' | 'pendingRestore' | 'cleanup' | 'blocked' | 'repaired' | 'unknown', copied: number }
+type Report = { state: 'original' | 'originalReadOnly' | 'applied' | 'pendingApply' | 'pendingRestore' | 'cleanup' | 'blocked' | 'repaired' | 'unknown', copied: number }
 const settings = useSettingsStore()
 const text = computed(() => labels[settings.locale])
 const report = ref<Report>()
