@@ -65,6 +65,7 @@ export class CharacterOverview {
   power?: import("../proto/gen/mmk_pb").AppearancePower
   accountKnown = false
   position?: Observation
+  titleKeys: string[] = []
   zoneId?: bigint
   partySize?: number
 
@@ -164,6 +165,7 @@ export class CharacterOverview {
     this.power = undefined
     this.accountKnown = false
     this.position = undefined
+    this.titleKeys = []
     this.zoneId = undefined
     this.clearRoster()
   }
@@ -317,6 +319,10 @@ export class CharacterOverview {
             this.inventoryMs = v.sourceMs
           }
         }
+        break
+      case 'visibleTitles':
+        if (body.value.instanceId === this.instanceId && accountId === this.account)
+          this.titleKeys = body.value.keys
         break
       case 'mapSighting':
         this.recordPlace(body.value)

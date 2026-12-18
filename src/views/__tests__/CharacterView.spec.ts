@@ -1,4 +1,4 @@
-import { create } from '@bufbuild/protobuf'
+import { create, type MessageInitShape } from '@bufbuild/protobuf'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { nextTick } from 'vue'
@@ -202,4 +202,104 @@ it('separates storage and searches equipment, rune and gem names for the confirm
   expect(view.find('.inventory').exists()).toBe(false)
   expect(view.find('.wallet').exists()).toBe(false)
   view.unmount()
+})
+
+it('resolves only the current local area and visible titles, ignoring late responses', async () => {
+  vi.spyOn(navigator, 'language', 'get').mockReturnValue('zh-TW')
+  const release: (() => void)[] = []
+  const names = new Map([['6/81', '港口'], ['6/82', '山谷'], ['11/female:71', '女王'], ['11/male:71', '國王']])
+  vi.spyOn(content, 'queryContent').mockImplementation(async query => {
+    if (query.body.case !== 'names') throw new Error('unexpected query')
+    const items = query.body.value.keys.map(({kind, key}) => {
+      const text = names.get(kind + '/' + key)
+      return { status: text ? ContentStatus.OK : ContentStatus.MISSING, text }
+    })
+    await new Promise<void>(done => release.push(done))
+    return create(ContentReplySchema, {
+      status: ContentStatus.OK, body: { case: 'names', value: { items } },
+    })
+  })
+  const pinia = createPinia()
+  const { character, combatFacts } = useCoreStore(pinia)
+  combatFacts.acceptProcess(1n)
+  combatFacts.acceptSourceStarted(1n, 1n)
+  await router.push('/character')
+  const view = mount(RouterView, { global: { plugins: [pinia, router] } })
+  const send = (body: MessageInitShape<typeof FactSchema>['body']) =>
+    character.apply(create(FactSchema, { region: Region.TW, sourceGeneration: combatFacts.sourceGeneration, body }))
+  const local = (id: string) => send({ case: 'entity', value: {
+    instanceId: 7n, characterId: id, kind: EntityKind.PLAYER, action: EntityAction.UPSERT, isLocal: true,
+  } })
+  const visit = (zoneId: bigint, zoneGeneration: bigint) => {
+    send({ case: 'zone', value: { zoneId, zoneGeneration } })
+    send({ case: 'characterPosition', value: { instanceId: 7n, zoneGeneration } })
+  }
+  const titles = (keys: string[], instanceId = 7n) => send({ case: 'visibleTitles', value: { instanceId, keys } })
+  local('first')
+  visit(81n, 1n)
+  titles(['male:71'])
+  await nextTick()
+  visit(82n, 2n)
+  titles(['female:71', 'female:9999'])
+  await nextTick()
+  release.pop()?.()
+  await flushPromises()
+  expect(view.text()).toContain('山谷')
+  expect(view.text()).toContain('女王')
+  titles([], 8n)
+  release.splice(0).forEach(done => done())
+  await flushPromises()
+  expect(view.text()).toContain('女王')
+  expect(view.html()).not.toMatch(/港口|國王|female:|9999/)
+  titles([])
+  await nextTick()
+  expect(view.text()).not.toContain('女王')
+  titles(['male:71'])
+  await nextTick()
+  local('second')
+  visit(82n, 2n)
+  await nextTick()
+  combatFacts.acceptSourceStarted(1n, 2n)
+  character.reset()
+  local('third')
+  visit(82n, 2n)
+  await nextTick()
+  release.shift()?.()
+  release.shift()?.()
+  release.shift()?.()
+  await flushPromises()
+  expect(view.text()).not.toMatch(/國王|山谷/)
+  view.unmount()
+})
+
+it('recovers from a slow catalog while the player stays in the same area', async () => {
+  const pinia = createPinia()
+  const { character, combatFacts } = useCoreStore(pinia)
+  combatFacts.acceptProcess(1n)
+  combatFacts.acceptSourceStarted(1n, 1n)
+  let ready = false
+  vi.spyOn(content, 'queryContent').mockImplementation(async () => ready ?
+    create(ContentReplySchema, { status: ContentStatus.OK, body: { case: 'names', value: {
+      items: [{ status: ContentStatus.OK, text: '山谷' }],
+    } } }) : create(ContentReplySchema, { status: ContentStatus.NOT_READY }))
+  await router.push('/character')
+  const view = mount(RouterView, { global: { plugins: [pinia, router] } })
+  const source = { region: Region.TW, sourceGeneration: 1n }
+  vi.useFakeTimers()
+  try {
+    character.apply(create(FactSchema, { ...source, body: { case: 'entity', value: {
+      instanceId: 7n, characterId: 'first', kind: EntityKind.PLAYER, action: EntityAction.UPSERT, isLocal: true,
+    } } }))
+    character.apply(create(FactSchema, { ...source, body: { case: 'zone', value: { zoneId: 9n, zoneGeneration: 1n } } }))
+    character.apply(create(FactSchema, { ...source, body: { case: 'characterPosition', value: { instanceId: 7n, zoneGeneration: 1n } } }))
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(5100)
+    expect(view.text()).not.toContain('山谷')
+    ready = true
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(view.text()).toContain('山谷')
+  } finally {
+    view.unmount()
+    vi.useRealTimers()
+  }
 })

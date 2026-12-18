@@ -73,7 +73,7 @@ export class CombatFacts {
     if (!this.acceptsSource(processGeneration, fact.sourceGeneration)) return false
     const body = fact.body
     if (body.case === 'synthetic' || body.case === undefined) return false
-    if (body.case === 'mapSighting' || body.case === 'inventory' || body.case === 'characterPosition' || body.case === 'partyRoster') return false
+    if (body.case === 'visibleTitles' || body.case === 'mapSighting' || body.case === 'inventory' || body.case === 'characterPosition' || body.case === 'partyRoster') return false
     if (body.case === 'hit') {
       const { hitId, revision } = body.value
       const previous = this.hits.get(hitId)?.body

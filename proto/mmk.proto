@@ -96,7 +96,14 @@ message Fact {
     SkillCandidate skill_candidate = 17;
     InventorySnapshot inventory = 18;
     MapSighting map_sighting = 19;
+    VisibleTitles visible_titles = 21;
   }
+}
+// Complete replacement for the confirmed local instance, in slot order.
+// An empty list clears the previous observation, including on hide.
+message VisibleTitles {
+  uint64 instance_id = 1;
+  repeated string keys = 2; // NAME_KIND_TITLE
 }
 // Last observed position, not a guarantee of availability.
 message MapSighting {
@@ -478,6 +485,7 @@ enum NameKind {
   // Key: "jewel:<id>" or "rune:<id>". Each subtype has its own unsigned
   // 32-bit ID space. Use decimal digits without leading zeros except "0".
   NAME_KIND_JEWEL_OR_RUNE = 10;
+  // "male:<id>" or "female:<id>" for the observed display variant.
   NAME_KIND_TITLE = 11;
   NAME_KIND_NPC = 12;
   NAME_KIND_SOCKETABLE = 13;

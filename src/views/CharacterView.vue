@@ -4,9 +4,11 @@ import RemoteDevices from './RemoteDevices.vue'
 import PartyMap from './PartyMap.vue'
 import InventoryView from './InventoryView.vue'
 import ProgressView from './ProgressView.vue'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { create } from '@bufbuild/protobuf'
+import { queryContent } from '../core/content'
 import { RouterLink } from 'vue-router'
-import { Region } from '../proto/gen/mmk_pb'
+import { ContentQuerySchema, ContentStatus, NameKind, Region } from '../proto/gen/mmk_pb'
 import { useCoreStore } from '../stores/core'
 import { useSettingsStore } from '../stores/settings'
 import { characterText } from './characterText'
@@ -20,6 +22,49 @@ const region = computed(() => character.region === Region.TW ? text.value.tw
   : character.region === Region.JP ? text.value.jp : text.value.unknown)
 const source = computed(() => character.ended ? text.value.ended
   : core.combatFacts.sourceActive ? text.value.active : text.value.idle)
+const current = () => [core.combatFacts.processGeneration, core.combatFacts.sourceGeneration] as const
+const area = ref('')
+const titles = ref<string[]>([])
+// Include the local session and visit even when both return to the same area.
+watch([() => current()[0], () => current()[1], () => character.region,
+  () => character.guildSession, () => character.position?.zoneGeneration,
+  () => character.zoneId, () => character.titleKeys],
+([, sourceGeneration, region, , , zone, titleKeys], _, cleanup) => {
+  let cancelled = false
+  let retry: ReturnType<typeof setTimeout> | undefined
+  cleanup(() => {
+    cancelled = true
+    clearTimeout(retry)
+  })
+  area.value = ''
+  titles.value = []
+  if (!character.confirmed || !region || !sourceGeneration) return
+  const keys = titleKeys.map(key => ({ kind: NameKind.TITLE, key }))
+  if (zone) keys.unshift({ kind: NameKind.ZONE, key: String(zone) })
+  if (!keys.length) return
+  const query = create(ContentQuerySchema, {
+    region, sourceGeneration, body: { case: 'names', value: { keys } },
+  })
+  async function lookup(delay: number) {
+    try {
+      const reply = await queryContent(query, current)
+      if (cancelled) return
+      if (reply.status === ContentStatus.NOT_READY || reply.status === ContentStatus.BUSY) {
+        retry = setTimeout(() => void lookup(Math.min(4000, delay * 2)), delay)
+        return
+      }
+      if (reply.status !== ContentStatus.OK || reply.body.case !== 'names' ||
+          reply.body.value.items.length !== keys.length) return
+      const names = reply.body.value.items.map(item =>
+        item.status === ContentStatus.OK ? item.text?.trim() ?? '' : '')
+      if (zone) area.value = names.shift() ?? ''
+      titles.value = names.filter(Boolean)
+    } catch {
+      // Unverified labels stay absent. Never display raw lookup keys.
+    }
+  }
+  void lookup(250)
+}, { immediate: true })
 const party = computed(() => character.partySize === undefined ? text.value.unknown
   : character.partySize === 0 ? text.value.solo : text.value.members(character.partySize))
 const clock = computed(() => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'medium' }))
@@ -64,8 +109,7 @@ const inventory = computed(() => {
         <template v-if="character.confirmed">
           <h2>{{ text.confirmed }}</h2>
           <dl>
-            <!-- No verified area-name lookup yet. Never show the underlying key. -->
-            <div><dt>{{ text.area }}</dt><dd>{{ text.unknown }}</dd></div>
+            <div><dt>{{ text.area }}</dt><dd>{{ area || text.unknown }}</dd></div>
             <div><dt>{{ text.party }}</dt><dd>{{ party }}</dd></div>
             <div>
               <dt>{{ text.position }}</dt>
@@ -82,6 +126,7 @@ const inventory = computed(() => {
                 <template v-else>{{ text.unknown }}</template>
               </dd>
             </div>
+            <div v-if="titles.length"><dt>{{ text.titles }}</dt><dd>{{ titles.join(' · ') }}</dd></div>
           </dl>
           <PartyMap v-if="character.position" />
           <template v-if="attributes.length">

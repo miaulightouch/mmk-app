@@ -602,7 +602,7 @@ impl Meter {
                             self.minimap.observe(fact, s.region);
                         }
                     }
-                    if matches!(fact.body, Some(v1::fact::Body::Inventory(_) | v1::fact::Body::MapSighting(_))) {
+                    if matches!(fact.body, Some(v1::fact::Body::Inventory(_) | v1::fact::Body::MapSighting(_) | v1::fact::Body::VisibleTitles(_))) {
                         continue;
                     }
                     let projected;
