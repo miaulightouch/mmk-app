@@ -1,0 +1,507 @@
+use super::*;
+use crate::desktop::{notification::Outcome, reminders::dispatch};
+use crate::meter::field_recording::Desktop;
+use crate::meter::{Meter, query::CombatReader};
+use std::sync::{Arc, Mutex};
+use v1::{
+    Region::{Jp, Tw},
+    event::Body as Event,
+};
+const MON: i64 = 1797804000000;
+const DAY: i64 = 86400000;
+
+fn event(m: &mut Meter, body: Event) {
+    m.observe(1, &v1::Event { body: Some(body) })
+}
+fn local(region: v1::Region, body: Body) -> v1::Fact {
+    v1::Fact {
+        source_generation: 2,
+        region: region as i32,
+        body: Some(body),
+        ..Default::default()
+    }
+}
+fn player(id: u64) -> Body {
+    Body::Entity(v1::Entity {
+        instance_id: id,
+        character_id: Some("hero".into()),
+        kind: v1::EntityKind::Player as i32,
+        action: v1::EntityAction::Upsert as i32,
+        is_local: Some(true),
+        ..Default::default()
+    })
+}
+fn full(ms: i64, details: bool, work: bool) -> Body {
+    Body::Inventory(v1::InventorySnapshot {
+        instance_id: 1,
+        live_capture: true,
+        character_id: "hero".into(),
+        source_ms: ms,
+        details: details.then(Default::default),
+        progress: Some(v1::PersonalProgress {
+            work: if work {
+                vec![Entry {
+                    key: 2,
+                    count: Some(1),
+                    finish_ms: Some(MON),
+                    ..Default::default()
+                }]
+            } else {
+                vec![]
+            },
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+fn send(m: &mut Meter, region: v1::Region, rows: Vec<Body>) {
+    event(
+        m,
+        Event::Facts(v1::FactBatch {
+            facts: rows.into_iter().map(|r| local(region, r)).collect(),
+        }),
+    )
+}
+fn page(region: v1::Region) -> v1::ContentReply {
+    let items = [("1", "Daily"), ("4294967295", "Weekly")].map(|(key, cycle)| v1::ContentEntry {
+        body: Some(v1::content_entry::Body::ShopProduct(v1::ShopProduct {
+            key: key.into(),
+            payment_item: 2,
+            base_price: 1,
+            restock_cycle: cycle.into(),
+            restock_utc_offset_minutes: Some(if region == Tw { 480 } else { 540 }),
+            ..Default::default()
+        })),
+    });
+    v1::ContentReply {
+        region: region as i32,
+        source_generation: 2,
+        revision: 7,
+        status: v1::ContentStatus::Ok as i32,
+        body: Some(v1::content_reply::Body::Page(v1::ContentPage {
+            items: items.into(),
+            next_cursor: String::new(),
+        })),
+    }
+}
+fn setup(region: v1::Region, live: Option<bool>, ms: i64) -> Meter {
+    let mut m = Meter::default();
+    for _ in 0..3 {
+        m.work.restock_page();
+    }
+    assert!(m.work.restock_bind(3, 1));
+    m.configured(
+        1,
+        &v1::Configure {
+            source: Some(v1::configure::Source::Live(Default::default())),
+            client: Some(v1::Client {
+                region: region as i32,
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    );
+    event(
+        &mut m,
+        Event::SourceStarted(v1::SourceStarted {
+            source_generation: 2,
+            live_capture: live,
+        }),
+    );
+    send(&mut m, region, vec![player(1), full(ms, true, false)]);
+    m.work.restock_revision(1, &page(region));
+    m
+}
+fn intent(visit: u64, sequence: u64, products: &[&str]) -> Intent {
+    Intent {
+        page: 3,
+        subscription: 1,
+        process: "1".into(),
+        source: "2".into(),
+        visit: visit.to_string(),
+        revision: "7".into(),
+        sequence,
+        products: products.iter().map(|k| k.to_string()).collect(),
+    }
+}
+#[test]
+fn expired_pending_catalog_does_not_reopen_on_clock_rollback() {
+    let mut m = ready();
+    let w = &mut m.work;
+    let v = enable(w, &["1"]);
+    let req = w.restock_query(MON - 1).unwrap();
+    assert!(w.restock_apply(intent(v, 2, &[])));
+    w.restock_complete(req, Some(&page(Tw)), MON);
+    assert!(w.restock_apply(intent(v, 3, &["1"])));
+    pump(w, &page(Tw), MON - 1);
+    assert_eq!(notices(w, MON - 1), "[]");
+    pump(w, &page(Tw), MON + DAY - 1);
+    assert_eq!(notices(w, MON + DAY - 1), r#"["restock"]"#);
+}
+
+#[test]
+fn a_hidden_or_reload_connection_cannot_reuse_the_previous_scope() {
+    let mut m = ready();
+    let w = &mut m.work;
+    let visit = enable(w, &["1"]);
+    let old = w.restock_query(MON - 1).unwrap();
+    assert!(w.restock_apply(intent(visit, 3, &[])));
+    assert!(!w.restock_apply(intent(visit, 2, &["1"])));
+    w.restock_complete(old, Some(&page(Tw)), MON - 1);
+    assert_eq!(notices(w, MON - 1), "[]");
+    assert!(w.restock_bind(3, 2));
+    assert!(!w.restock_bind(3, 1));
+    assert!(!w.restock_apply(intent(visit, 4, &["1"])));
+    assert!(!w.restock_apply(Intent {
+        subscription: 2,
+        ..intent(visit, 5, &["1"])
+    }));
+    w.restock_page();
+    assert!(!w.restock_bind(3, 100));
+}
+
+#[test]
+fn accepts_early_same_zone_baseline_and_suppresses_auth_after_foreign_or_lost_detail() {
+    let mut m = ready();
+    let mut entity = local(Tw, player(1));
+    entity.personal_zone = Some(9);
+    entity.ts_ns = MON * 1000000;
+    let mut snapshot = local(Tw, full(MON - 50000, true, false));
+    snapshot.personal_zone = Some(9);
+    snapshot.ts_ns = (MON - 50000) * 1000000;
+    let zone = local(
+        Tw,
+        Body::Zone(v1::Zone {
+            zone_generation: 9,
+            ..Default::default()
+        }),
+    );
+    event(
+        &mut m,
+        Event::Facts(v1::FactBatch {
+            facts: vec![zone, entity, snapshot.clone()],
+        }),
+    );
+    let (v, i) = m.work.witness().unwrap();
+    assert_eq!(i, 2);
+    assert!(m.work.restock_apply(intent(v, 1, &["1"])));
+    snapshot.personal_zone = Some(8);
+    event(
+        &mut m,
+        Event::Facts(v1::FactBatch {
+            facts: vec![snapshot],
+        }),
+    );
+    assert!(m.work.witness().is_none());
+    m.work.restock_lost();
+    assert!(!m.work.restock_apply(intent(v, 2, &["1"])));
+}
+
+#[test]
+fn observed_catalog_retirement_or_stream_gap_cuts_an_inflight_ticket() {
+    for fault in 0..4 {
+        let mut m = ready();
+        enable(&mut m.work, &["1"]);
+        pump(&mut m.work, &page(Tw), MON - 1);
+        let t = m.work.take_due(MON - 1).unwrap();
+        match fault {
+            0 => m.work.restock_revision(
+                1,
+                &v1::ContentReply {
+                    status: v1::ContentStatus::Stale as i32,
+                    ..page(Tw)
+                },
+            ),
+            1 | 2 => m.pong(
+                1,
+                &v1::Status {
+                    state: v1::CaptureState::Running as i32,
+                    gaps: u64::from(fault == 1),
+                    resyncs: u64::from(fault == 2),
+                    ..Default::default()
+                },
+            ),
+            _ => m.pong(
+                1,
+                &v1::Status {
+                    state: v1::CaptureState::Running as i32,
+                    pcap_dropped: 1,
+                    ..Default::default()
+                },
+            ),
+        }
+        assert!(!m.work.valid(&t, MON - 1), "fault {fault}");
+    }
+}
+
+#[test]
+fn account_confirmation_and_reactivation_cannot_reissue_a_claim() {
+    let mut m = ready();
+    enable(&mut m.work, &["1"]);
+    pump(&mut m.work, &page(Tw), MON - 1);
+    let t = m.work.take_due(MON - 1).unwrap();
+    let mut account = local(Tw, player(1));
+    account.source_zone = Some(3);
+    account.account_id = Some("confirmed".to_owned());
+    event(
+        &mut m,
+        Event::Facts(v1::FactBatch {
+            facts: vec![account.clone()],
+        }),
+    );
+    assert!(m.work.valid(&t, MON - 1));
+    assert!(m.work.take_due(MON - 1).is_none());
+    account.account_id = Some("changed".to_owned());
+    event(
+        &mut m,
+        Event::Facts(v1::FactBatch {
+            facts: vec![account],
+        }),
+    );
+    assert!(!m.work.valid(&t, MON - 1));
+    assert!(!m.work.restock_check(3, 1, 1));
+}
+
+#[test]
+fn bounded_retries_and_expired_lease_never_reuse_a_saved_answer() {
+    let mut m = ready();
+    let w = &mut m.work;
+    enable(w, &["1"]);
+    let busy = v1::ContentReply {
+        status: v1::ContentStatus::Busy as i32,
+        ..page(Tw)
+    };
+    for _ in 0..3 {
+        let req = w.restock_query(MON - 1).unwrap();
+        w.restock_complete(req, Some(&busy), MON - 1);
+        assert!(w.restock_query(MON - 1).is_none());
+        w.restock.window.as_mut().unwrap().retry_after = None;
+    }
+    assert!(w.restock_query(MON - 1).is_none());
+    let req = w.restock_query(MON + DAY - 1).unwrap();
+    assert!(!w.restock_check(9, 1, 1));
+    w.restock.renewed = Some(Instant::now() - LEASE);
+    w.restock_complete(req, Some(&page(Tw)), MON + DAY - 1);
+    assert!(w.take_due(MON + DAY - 1).is_none());
+    assert!(!w.restock_check(3, 1, 1));
+}
+
+#[test]
+fn quiet_disabled_and_unavailable_channels_consume_restock_without_retry() {
+    for case in 0..3 {
+        let mut m = ready();
+        enable(&mut m.work, &["1"]);
+        pump(&mut m.work, &page(Tw), MON - 1);
+        let reader = CombatReader::new(Arc::new(Mutex::new(m)));
+        let prefs = Desktop {
+            in_app: true,
+            windows: true,
+            mobile: true,
+            on_overlay: true,
+            ..Default::default()
+        };
+        let first = match case {
+            0 => Desktop::default(),
+            1 => Desktop {
+                quiet: true,
+                start: 1320,
+                end: 420,
+                ..prefs
+            },
+            _ => prefs,
+        };
+        let mut attempts = 0;
+        dispatch(
+            &reader,
+            first,
+            0,
+            || MON - 1,
+            |_| {
+                attempts += 1;
+                Outcome::Unavailable
+            },
+        );
+        assert_eq!(attempts, if case == 2 { 4 } else { 0 });
+        dispatch(
+            &reader,
+            prefs,
+            0,
+            || MON - 1,
+            |_| panic!("retried suppressed reminder"),
+        );
+    }
+}
+
+fn ready() -> Meter {
+    setup(Tw, Some(true), MON - 70000)
+}
+fn enable(w: &mut Work, products: &[&str]) -> u64 {
+    let (v, i) = w.witness().expect("tag the accepted live full snapshot");
+    assert_eq!(i, 1);
+    assert!(w.restock_apply(intent(v, 1, products)));
+    v
+}
+fn pump(w: &mut Work, reply: &v1::ContentReply, now: i64) {
+    if let Some(req) = w.restock_query(now) {
+        assert!(w.restock_query(now).is_none());
+        w.restock_complete(req, Some(reply), now);
+    }
+}
+fn notices(w: &mut Work, now: i64) -> String {
+    let Some(t) = w.take_due(now) else {
+        return "[]".into();
+    };
+    serde_json::to_string(&w.notices(&t, now)).unwrap()
+}
+
+#[test]
+fn only_a_witnessed_current_live_visit_can_opt_in() {
+    for flag in [Some(false), None] {
+        let mut m = setup(Tw, flag, MON - 70000);
+        assert!(m.work.witness().is_none());
+        assert!(!m.work.restock_apply(intent(1, 1, &["1"])));
+    }
+    let mut m = ready();
+    let old = enable(&mut m.work, &["1"]);
+    let req = m.work.restock_query(MON - 1).unwrap();
+    send(
+        &mut m,
+        Tw,
+        vec![player(2), player(1), full(MON - 50000, true, false)],
+    );
+    let next = m.work.witness().unwrap().0;
+    assert_ne!(next, old);
+    assert!(!m.work.restock_apply(intent(old, 3, &["1"])));
+    m.work.restock_complete(req, Some(&page(Tw)), MON - 1);
+    assert_eq!(notices(&mut m.work, MON - 1), "[]");
+    assert!(m.work.restock_apply(intent(next, 4, &["1"])));
+    send(
+        &mut m,
+        Tw,
+        vec![
+            full(MON - 40000, false, false),
+            full(MON - 40000, true, false),
+        ],
+    );
+    assert_ne!(m.work.witness().unwrap().0, next);
+    assert!(m.work.restock_query(MON - 1).is_none());
+}
+
+#[test]
+fn only_the_last_minute_in_the_verified_region_and_weekday() {
+    for (region, end) in [(Tw, MON), (Jp, 1797800400000)] {
+        for (day, keys, due) in [
+            (0, &["1", "4294967295"][..], true),
+            (1, &["4294967295"][..], false),
+            (1, &["1"][..], true),
+            (7, &["4294967295"][..], true),
+        ] {
+            for lead in [60001, 60000, 1, 0, -1] {
+                let finish = end + day * DAY;
+                let now = finish - lead;
+                let mut m = setup(region, Some(true), finish - 70000);
+                enable(&mut m.work, keys);
+                pump(&mut m.work, &page(region), now);
+                assert_eq!(m.work.seconds(now), None);
+                assert_eq!(
+                    notices(&mut m.work, now),
+                    if due && [1, 60000].contains(&lead) {
+                        r#"["restock"]"#
+                    } else {
+                        "[]"
+                    }
+                );
+                assert_eq!(notices(&mut m.work, now), "[]");
+                assert!(m.work.restock_query(now).is_none());
+            }
+        }
+    }
+}
+
+#[test]
+fn stale_or_invalid_catalogs_cannot_supply_the_deadline() {
+    for fault in 0..13 {
+        let mut m = ready();
+        enable(&mut m.work, &["1"]);
+        let mut reply = page(Tw);
+        let Some(v1::content_reply::Body::Page(p)) = &mut reply.body else {
+            unreachable!()
+        };
+        let Some(v1::content_entry::Body::ShopProduct(row)) = &mut p.items[0].body else {
+            unreachable!()
+        };
+        match fault {
+            0 => reply.region = Jp as i32,
+            1 => reply.source_generation = 3,
+            2 => reply.revision = 6,
+            3 => reply.status = v1::ContentStatus::Missing as i32,
+            4 => p.items.push(p.items[0].clone()),
+            5 => p.next_cursor = "2".into(),
+            6 => row.payment_item = 0,
+            7 => row.base_price = 0,
+            8 => row.restock_utc_offset_minutes = Some(540),
+            9 => row.restock_cycle = "None".into(),
+            10 => row.key = "01".into(),
+            11 => {
+                p.items.remove(0);
+            }
+            _ => m.work.restock_revision(
+                1,
+                &v1::ContentReply {
+                    revision: 8,
+                    ..page(Tw)
+                },
+            ),
+        }
+        pump(&mut m.work, &reply, MON - 1);
+        assert_eq!(notices(&mut m.work, MON - 1), "[]", "fault {fault}");
+    }
+}
+
+#[test]
+fn a_revoked_category_stays_out_of_the_remaining_routes_and_phone_checks() {
+    let mut m = ready();
+    let v = enable(&mut m.work, &["1", "4294967295"]);
+    pump(&mut m.work, &page(Tw), MON - 1);
+    send(&mut m, Tw, vec![full(MON - 1, true, true)]);
+    let reader = CombatReader::new(Arc::new(Mutex::new(m)));
+    let mut routes = Vec::new();
+    dispatch(
+        &reader,
+        Desktop {
+            in_app: true,
+            windows: true,
+            mobile: true,
+            on_overlay: true,
+            ..Default::default()
+        },
+        0,
+        || MON - 1,
+        |(_, ticket, kinds)| {
+            routes.push(serde_json::to_string(kinds).unwrap());
+            if routes.len() == 1 {
+                reader.work(|w| {
+                    assert!(w.restock_apply(intent(v, 2, &["4294967295"])));
+                    assert_eq!(w.notices(ticket, MON - 1).len(), 2);
+                    assert!(w.restock_apply(intent(v, 3, &[])));
+                    assert!(w.restock_apply(intent(v, 4, &["1"])));
+                    pump(w, &page(Tw), MON - 1);
+                    assert!(w.valid(ticket, MON - 1));
+                    assert_eq!(w.notices(ticket, MON - 1).len(), 1);
+                    assert!(w.take_due(MON - 1).is_none());
+                    Some(())
+                });
+            }
+            Outcome::Failed
+        },
+    );
+    assert_eq!(
+        routes,
+        [
+            r#"["work","restock"]"#,
+            r#"["work"]"#,
+            r#"["work"]"#,
+            r#"["work"]"#
+        ]
+    );
+}

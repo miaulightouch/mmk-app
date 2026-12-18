@@ -43,6 +43,7 @@ pub struct Forwarded {
     pub source_watermark: u64,
     /// The reader accepted this generation-zero CaptureEnded.
     pub legacy_capture_ended: bool,
+    pub restock: Option<(u64, u32)>,
     /// An encoded `Event` (not an `Envelope`).
     pub event: Vec<u8>,
 }
@@ -316,7 +317,7 @@ impl Shared {
     /// Queues an event for the sink. Whole `FactBatch` events are dropped
     /// when full. Coalesce pending diagnostics within their source and cap
     /// distinct keys. Control events always get through.
-    fn forward(&self, ev: &v1::Event) {
+    fn forward(&self, ev: &v1::Event, restock: Option<(u64, u32)>) {
         let len = ev.encoded_len();
         let legacy_capture_ended =
             matches!(&ev.body, Some(event::Body::CaptureEnded(end)) if end.source_generation == 0);
@@ -328,6 +329,14 @@ impl Shared {
             // when the sink keeps up.
             let q = lock(&self.queue);
             if !q.items.is_empty() && q.bytes + len > self.forward_bytes {
+                drop(q);
+                let mut meter = lock(&self.meter);
+                if meter
+                    .current()
+                    .is_some_and(|k| k.process == self.process_generation)
+                {
+                    meter.reminders().restock_lost();
+                }
                 self.dropped_facts
                     .fetch_add(batch.facts.len() as u64, Ordering::SeqCst);
                 return;
@@ -362,6 +371,7 @@ impl Shared {
                 process_generation: self.process_generation,
                 source_watermark,
                 legacy_capture_ended,
+                restock,
                 event: bytes,
             },
             legacy_capture,
@@ -403,8 +413,16 @@ impl Shared {
                 ) {
                     self.reset_meter_ping();
                 }
-                if lock(&self.meter).observe_for_forwarding(self.process_generation, &ev) {
-                    self.forward(&ev);
+                let mut meter = lock(&self.meter);
+                if meter.observe_for_forwarding(self.process_generation, &ev) {
+                    // Capture at observation, before the forwarding queue can lag behind.
+                    let witness = if matches!(ev.body, Some(event::Body::Facts(_))) {
+                        meter.reminders().witness()
+                    } else {
+                        None
+                    };
+                    drop(meter);
+                    self.forward(&ev, witness);
                 }
             }
             Some(envelope::Body::Response(resp)) => {
@@ -414,6 +432,11 @@ impl Shared {
                     && resp.id >= self.first_meter_ping.load(Ordering::SeqCst)
                 {
                     lock(&self.meter).pong(self.process_generation, status);
+                }
+                if let response::Body::Content(reply) = &body {
+                    lock(&self.meter)
+                        .reminders()
+                        .restock_revision(self.process_generation, reply);
                 }
                 let pending = lock(&self.pending).remove(&resp.id);
                 if let Some(pending) = pending {
@@ -439,6 +462,15 @@ impl Shared {
     }
 
     fn reader_done(&self, why: SessionFailure) {
+        {
+            let mut meter = lock(&self.meter);
+            if meter
+                .current()
+                .is_some_and(|k| k.process == self.process_generation)
+            {
+                meter.reminders().restock_lost();
+            }
+        }
         self.closed.store(true, Ordering::SeqCst);
         lock(&self.pending).clear();
         self.fail(why);

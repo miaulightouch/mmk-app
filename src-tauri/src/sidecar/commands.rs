@@ -17,6 +17,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use super::credit::Credit;
 use super::session::{Forwarded, RequestError};
 use super::supervisor::{InitialSource, Supervisor, SupervisorState};
+use crate::meter::query::CombatReader;
 
 /// How long `core_request` waits for the core's answer.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -87,7 +88,13 @@ fn channel_payload(forwarded: Forwarded) -> Vec<u8> {
     let mut payload = Vec::with_capacity(17 + forwarded.event.len());
     payload.extend_from_slice(&forwarded.process_generation.to_le_bytes());
     payload.extend_from_slice(&forwarded.source_watermark.to_le_bytes());
-    payload.push(u8::from(forwarded.legacy_capture_ended));
+    payload.push(
+        u8::from(forwarded.legacy_capture_ended) | (u8::from(forwarded.restock.is_some()) << 1),
+    );
+    if let Some((visit, index)) = forwarded.restock {
+        payload.extend_from_slice(&visit.to_le_bytes());
+        payload.extend_from_slice(&index.to_le_bytes());
+    }
     payload.extend_from_slice(&forwarded.event);
     payload
 }
@@ -116,10 +123,19 @@ impl Subscriber {
 
     /// Replaces the channel. The credit restarts under the same lock, so no
     /// delivery sees the new channel with the old count.
-    pub fn set(&self, send: SendFn) {
+    fn replace(&self, send: SendFn, authorize: impl FnOnce() -> bool) -> bool {
         let mut slot = self.send.lock().unwrap_or_else(|e| e.into_inner());
+        if !authorize() {
+            return false;
+        }
         self.credit.set_listening(true);
         *slot = Some(send);
+        true
+    }
+
+    #[cfg(test)]
+    fn set(&self, send: SendFn) {
+        self.replace(send, || true);
     }
 
     /// Delivers a payload to the current channel. With no channel the facts
@@ -189,13 +205,31 @@ pub fn core_state(sup: State<'_, SupervisorSlot>) -> Result<SupervisorState, Str
 pub fn core_subscribe(
     channel: Channel<InvokeResponseBody>,
     subscriber: State<'_, Arc<Subscriber>>,
-) {
-    // The credit restarts inside `set`: the new page owes no acknowledgements.
-    subscriber.set(Box::new(move |forwarded| {
-        channel
-            .send(InvokeResponseBody::Raw(channel_payload(forwarded)))
-            .is_ok()
-    }));
+    reader: State<'_, Arc<CombatReader>>,
+    page: u64,
+    subscription: u64,
+) -> Result<(), String> {
+    let current = reader.inner().clone();
+    let accepted = subscriber.replace(
+        Box::new(move |forwarded| {
+            if channel
+                .send(InvokeResponseBody::Raw(channel_payload(forwarded)))
+                .is_ok()
+            {
+                return true;
+            }
+            current.work(|w| Some(w.disconnect(page, subscription)));
+            false
+        }),
+        || {
+            reader
+                .work(|w| Some(w.restock_bind(page, subscription)))
+                .unwrap_or(false)
+        },
+    );
+    accepted
+        .then_some(())
+        .ok_or_else(|| "stale subscription".into())
 }
 
 #[cfg(debug_assertions)]
@@ -211,18 +245,34 @@ pub fn recording_waits(mode: State<'_, LaunchMode>, credit: State<'_, Arc<Credit
 
 /// The front end has applied `bytes` of forwarded event payload.
 #[tauri::command]
-pub fn core_ack(bytes: u64, credit: State<'_, Arc<Credit>>, mode: State<'_, LaunchMode>) {
+pub fn core_ack(
+    bytes: u64,
+    page: u64,
+    subscription: u64,
+    reader: State<'_, Arc<CombatReader>>,
+    credit: State<'_, Arc<Credit>>,
+    mode: State<'_, LaunchMode>,
+) {
+    let reader = reader.inner().clone();
+    let credit = credit.inner().clone();
+    let acknowledge = move || {
+        reader.work(|w| {
+            if w.connected(page, subscription) {
+                credit.ack(usize::try_from(bytes).unwrap_or(usize::MAX));
+            }
+            Some(())
+        });
+    };
     #[cfg(debug_assertions)]
     if slow_recording(*mode) {
-        let credit = credit.inner().clone();
         tauri::async_runtime::spawn_blocking(move || {
             std::thread::sleep(Duration::from_millis(150));
-            credit.ack(usize::try_from(bytes).unwrap_or(usize::MAX));
+            acknowledge();
         });
         return;
     }
     let _ = mode;
-    credit.ack(usize::try_from(bytes).unwrap_or(usize::MAX));
+    acknowledge();
 }
 
 #[tauri::command]
@@ -615,6 +665,7 @@ mod tests {
             process_generation: 1,
             source_watermark: 2,
             legacy_capture_ended: false,
+            restock: None,
             event: ev.encode_to_vec(),
         }
     }

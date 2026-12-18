@@ -23,7 +23,11 @@ watch(() => core.mode, mode => {
   if (mode === 'stress') void runAuto(core, () => router.push('/diagnostics'))
 })
 const reminders = ref<Reminder[]>([])
-function clearReminders() { reminders.value = [] }
+let visibility = 0
+function clearReminders() { visibility++; reminders.value = [] }
+watch(() => core.restock.sequence, () => {
+  reminders.value = reminders.value.filter(kind => kind !== 'restock')
+}, { flush: 'sync' })
 let poll:number
 let stopped=false
 async function sync(){
@@ -36,8 +40,13 @@ async function sync(){
    // Keep checking the share while a large replay is still loading.
    void combat.refresh()
   }else {
-    const notices = await invoke<Reminder[]>('active_reminders').catch(() => [])
-    reminders.value = document.hidden ? [] : notices
+    const visible = visibility
+    const sequence = core.restock.sequence
+    const notices = await invoke<Reminder[]>('active_reminders').catch((): Reminder[] => [])
+    const current = await core.restock.check(sequence)
+    if (!stopped && visible === visibility && !document.hidden) {
+      reminders.value = notices.filter(kind => kind !== 'restock' || (current && sequence === core.restock.sequence))
+    }
     const generation=await invoke<number>('remote_active')
     if (generation) await invoke('remote_publish',{generation,character:serialize(core.sharedCharacter())})
   }

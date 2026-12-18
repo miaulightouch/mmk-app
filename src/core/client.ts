@@ -10,7 +10,11 @@ import {
   ResponseSchema,
 } from '../proto/gen/mmk_pb'
 
+export interface Connection { page: number, subscription: number }
+
 export interface EventMeta {
+  connection?: Connection
+  restock?: { visit: bigint, index: number }
   /** Encoded event size; what `ack` gives back once the event is applied. */
   bytes: number
   processGeneration: bigint
@@ -106,6 +110,28 @@ export type SupervisorState =
 
 const STATE_EVENT = 'core://state'
 const EVENT_TAG_BYTES = 17
+let subscription = 0
+
+// The native page-load callback may run before or after App mounts. A delayed
+// subscribe carries the page it started on, never a new page's identity.
+async function currentPage() {
+  const host = globalThis as typeof globalThis & { __MMK_PAGE__?: number }
+  if (host.__MMK_PAGE__) return host.__MMK_PAGE__
+  if (!('__TAURI_INTERNALS__' in host)) return 0
+  return new Promise<number>((resolve, reject) => {
+    const timeout = window.setTimeout(() => {
+      window.removeEventListener('mmk-page', ready)
+      reject(new Error('page not ready'))
+    }, 10000)
+    function ready() {
+      if (!host.__MMK_PAGE__) return
+      window.clearTimeout(timeout)
+      window.removeEventListener('mmk-page', ready)
+      resolve(host.__MMK_PAGE__)
+    }
+    window.addEventListener('mmk-page', ready)
+  })
+}
 
 function bytesOf(raw: ArrayBuffer | ArrayLike<number>): Uint8Array {
   return raw instanceof ArrayBuffer ? new Uint8Array(raw) : Uint8Array.from(raw)
@@ -117,18 +143,22 @@ function bytesOf(raw: ArrayBuffer | ArrayLike<number>): Uint8Array {
  */
 export async function subscribe(
   onEvent: (e: Event, meta: EventMeta) => void,
-  onUndecodable: (bytes: number) => void,
+  onUndecodable: (bytes: number, connection?: Connection) => void,
 ): Promise<void> {
+  const connection = { subscription: ++subscription, page: await currentPage() }
   const channel = new Channel<ArrayBuffer | number[]>()
   channel.onmessage = (raw) => {
     const payload = bytesOf(raw)
-    const event = payload.subarray(EVENT_TAG_BYTES)
+    const tagged = payload[16] === 2
+    const event = payload.subarray(EVENT_TAG_BYTES + (tagged ? 12 : 0))
     let decoded: Event
     let meta: EventMeta
     try {
       const tags = new DataView(payload.buffer, payload.byteOffset, payload.byteLength)
       meta = {
         bytes: event.byteLength,
+        ...(connection.page && { connection }),
+        ...(tagged && { restock: { visit: tags.getBigUint64(17, true), index: tags.getUint32(25, true) } }),
         processGeneration: tags.getBigUint64(0, true),
         sourceWatermark: tags.getBigUint64(8, true),
         legacyCaptureEnded: tags.getUint8(16) === 1,
@@ -137,12 +167,13 @@ export async function subscribe(
     } catch (e) {
       // Still owed back to the credit gate, or it would never open again.
       console.error('undecodable core event', e)
-      onUndecodable(event.byteLength)
+      if (connection.page) onUndecodable(event.byteLength, connection)
+      else onUndecodable(event.byteLength)
       return
     }
     onEvent(decoded, meta)
   }
-  await invoke('core_subscribe', { channel })
+  await invoke('core_subscribe', { channel, ...connection })
 }
 
 export type LaunchMode = 'live' | 'resume' | 'retry' | 'stress' | 'recording'
@@ -169,8 +200,8 @@ export function onState(cb: (s: SupervisorState) => void): Promise<() => void> {
 }
 
 /** Gives back `bytes` of forwarded payload the page has applied. */
-export function ack(bytes: number): Promise<void> {
-  return invoke('core_ack', { bytes })
+export function ack(bytes: number, connection?: Connection): Promise<void> {
+  return invoke('core_ack', { bytes, ...connection })
 }
 
 export function dataDir(): Promise<string> {

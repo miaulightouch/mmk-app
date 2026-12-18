@@ -1,7 +1,7 @@
 import type { Locale } from '../combat/i18n'
 import type { Desktop } from './client'
 
-export type Reminder = 'work' | 'daily' | 'weekly' | 'quest'
+export type Reminder = 'work' | 'daily' | 'weekly' | 'quest' | 'restock'
 
 export const desktopText = {
   'zh-TW': {
@@ -11,6 +11,11 @@ export const desktopText = {
     work: '加工預計剩餘', workNotice: '加工預計在 1 分鐘內完成。',
     dailyNotice: '每日任務將在 1 分鐘內重置，仍有未完成或未領獎的任務。',
     weeklyNotice: '每週任務將在 1 分鐘內重置，仍有未完成或未領獎的任務。',
+    restockNotice: '追蹤商品預計在 1 分鐘內自動補貨。',
+    restockTitle: '本次補貨提醒', restockOff: '已關閉', restockOn: '已開啟', restockPending: '正在同步',
+    restockNone: '尚未追蹤有自動補貨排程的商品', restockWait: '等待即時擷取確認本人與完整物品快照',
+    restockFailed: '無法確認提醒狀態，請重新載入商品清單。',
+    restockNote: '僅限本次即時擷取。所有追蹤商品在預定自動補貨前最後 60 秒，依通知設定的管道與勿擾時段提醒。本人資料失效或重載即關閉。',
     questNotice: '未領獎的任務即將到期，剩餘時間在 1 分鐘內。',
     reminders: '即時擷取時，於本人加工預計完成、未領獎的日週任務重置或一般任務到期前 1 分鐘內各提醒一次。勿擾期間略過，不補送。',
     local: '通知', mobile: '手機推播', inApp: '應用程式內', windows: 'Windows', onOverlay: '覆蓋層',
@@ -26,6 +31,11 @@ export const desktopText = {
     work: '加工残り時間（目安）', workNotice: '加工はあと1分以内に完了する見込みです。',
     dailyNotice: 'デイリーミッションは1分以内にリセットされます。未達成または報酬未受領のミッションがあります。',
     weeklyNotice: 'ウィークリーミッションは1分以内にリセットされます。未達成または報酬未受領のミッションがあります。',
+    restockNotice: '追跡商品の自動入荷は1分以内の予定です。',
+    restockTitle: '今回の入荷通知', restockOff: 'オフ', restockOn: 'オン', restockPending: '同期中',
+    restockNone: '自動入荷予定のある商品を追跡してください', restockWait: 'ライブ取得で本人と所持品一覧の確認待ち',
+    restockFailed: '通知状態を確認できません。商品一覧を再読込してください。',
+    restockNote: '今回のライブ取得中のみ、追跡中の全商品の自動入荷予定までの最後の60秒間に、設定済みの通知先と通知停止時間に従ってお知らせします。本人情報の失効または再読込でオフになります。',
     questNotice: '報酬未受領のクエストが1分以内に期限を迎えます。',
     reminders: 'ライブ取得中、加工完了予定、報酬未受領のデイリー・ウィークリーミッションのリセット、報酬未受領のクエストの期限の各1分前から一度ずつ通知します。通知停止中の分は再送しません。',
     local: '通知', mobile: 'スマホ通知', inApp: 'アプリ内', windows: 'Windows', onOverlay: 'オーバーレイ',
@@ -41,6 +51,11 @@ export const desktopText = {
     work: 'Estimated processing time left', workNotice: 'Processing should finish within a minute.',
     dailyNotice: 'Daily missions reset within a minute. Some missions are unfinished or have unclaimed rewards.',
     weeklyNotice: 'Weekly missions reset within a minute. Some missions are unfinished or have unclaimed rewards.',
+    restockNotice: 'Tracked products are scheduled to restock automatically within a minute.',
+    restockTitle: 'Restock reminders this session', restockOff: 'Off', restockOn: 'On', restockPending: 'Syncing',
+    restockNone: 'Track a product with an automatic restock schedule first', restockWait: 'Waiting for live capture to confirm you and your full inventory',
+    restockFailed: 'Could not confirm reminders. Reload the product list.',
+    restockNote: 'During this live capture, get a reminder in the last 60 seconds before a scheduled automatic restock of any tracked product. Your notification channels and quiet hours apply. Reloading or losing your player data turns reminders off.',
     questNotice: 'A quest expires within a minute. Reward not received.',
     reminders: 'Live capture sends one reminder in the last minute before processing finishes, daily or weekly missions reset, or a quest expires. Mission and quest reminders require an unclaimed reward. Reminders skipped during quiet hours are never retried.',
     local: 'Notifications', mobile: 'Mobile push', inApp: 'In app', windows: 'Windows', onOverlay: 'Overlay',

@@ -3,11 +3,13 @@ use super::{
     notification::{self, Channel, Outcome},
     visible,
 };
+use crate::meter::work::restock::{Intent, TIMEOUT};
 use crate::meter::{
     field_recording::{Desktop, FieldRecording, Locale},
     query::CombatReader,
     work::{Notice, Ticket},
 };
+use crate::sidecar::commands::{LaunchMode, SupervisorSlot};
 use std::{
     collections::BTreeSet,
     sync::Arc,
@@ -35,7 +37,6 @@ fn minute() -> u16 {
 }
 
 pub(crate) fn mobile_allowed(app: &AppHandle, ticket: Option<&Ticket>) -> bool {
-    use crate::sidecar::commands::LaunchMode;
     let prefs = app.state::<Arc<FieldRecording>>().desktop().0;
     let reader = app.state::<Arc<CombatReader>>();
     prefs.mobile
@@ -53,6 +54,19 @@ pub(super) fn tick(
     locale: Option<Locale>,
     overlay: Availability,
 ) {
+    if let Some(probe) = reader.work(|w| w.restock_query(now_ms())) {
+        let current = app.state::<Arc<CombatReader>>().inner().clone();
+        let supervisor = app.state::<SupervisorSlot>().lock().unwrap().clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            use mmk_proto::v1::response::Body;
+            let reply = supervisor.and_then(|s| s.request(probe.request(), TIMEOUT).ok());
+            let catalog = match &reply {
+                Some(Body::Content(reply)) => Some(reply),
+                _ => None,
+            };
+            current.work(|w| Some(w.restock_complete(probe, catalog, now_ms())));
+        });
+    }
     let reminder = dispatch(
         reader,
         prefs,
@@ -152,6 +166,32 @@ pub(super) fn current(
 
 pub(super) fn seconds(reader: &CombatReader) -> Option<i64> {
     reader.work(|w| w.seconds(now_ms()))
+}
+
+// desktop::restrict admits only the main webview. No remote command invokes these.
+#[tauri::command]
+pub(crate) fn restock_apply(
+    mode: State<'_, LaunchMode>,
+    reader: State<'_, Arc<CombatReader>>,
+    intent: Intent,
+) -> bool {
+    *mode == LaunchMode::Live
+        && reader.desktop_live()
+        && reader
+            .work(|w| Some(w.restock_apply(intent)))
+            .unwrap_or(false)
+}
+
+#[tauri::command]
+pub(crate) fn restock_check(
+    reader: State<'_, Arc<CombatReader>>,
+    page: u64,
+    subscription: u64,
+    sequence: u64,
+) -> bool {
+    reader
+        .work(|w| Some(w.restock_check(page, subscription, sequence)))
+        .unwrap_or(false)
 }
 
 #[tauri::command]

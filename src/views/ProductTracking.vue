@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { usePurchaseLimits } from './usePurchaseLimits'
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { remote } from '../remote'
+import { desktopText } from '../settings/desktop'
+import { restockRule } from './restock'
 import { InventoryDetails_Location as Location, NameKind, type ShopProduct } from '../proto/gen/mmk_pb'
 import { useCoreStore } from '../stores/core'
 import { useSettingsStore } from '../stores/settings'
@@ -10,7 +13,10 @@ import { progressText } from './progressText'
 import { useProgressCatalog } from './useProgressCatalog'
 
 const core = useCoreStore()
-const session = core.playerSession
+const session = core.trackingSession
+let retired = false
+onBeforeUnmount(() => { retired = true })
+const current = () => !retired && session === core.trackingSession
 const settings = useSettingsStore()
 const t = computed(() => progressText[settings.locale])
 const inventory = computed(() => core.character.inventory?.details)
@@ -31,12 +37,45 @@ const tracked = computed(() => [...core.trackedProducts].flatMap(([key, count]) 
   const product = products.value.get(key)
   return product ? [{ product, count }] : []
 }))
+const labels = computed(() => desktopText[settings.locale])
+const scheduled = computed(() => tracked.value.flatMap(({ product }) =>
+  core.character.region && restockRule(product, core.character.region) ? [product.key] : []))
+const ready = computed(() => core.liveMode && core.restock.visit && revision.value && scheduled.value.length)
+const status = computed(() => {
+  const l = labels.value
+  if (core.restock.pending) return l.restockPending
+  if (core.restock.failed) return l.restockFailed
+  if (core.restock.enabled) return l.restockOn
+  if (!scheduled.value.length) return l.restockNone
+  return ready.value ? l.restockOff : l.restockWait
+})
+function toggle(event: Event) {
+  if (!current() || remote) return
+  const checked = (event.target as HTMLInputElement).checked
+  if (!checked || ready.value) core.restock.replace(checked ? scheduled.value : [], revision.value)
+}
+function plan(product: ShopProduct, add: boolean) {
+  if (!current() || products.value.get(product.key) !== product) return
+  if (add) {
+    if (!core.trackedProducts.has(product.key)) core.trackedProducts.set(product.key, 1n)
+  } else {
+    core.trackedProducts.delete(product.key)
+    invalid.value = false
+  }
+  if (core.restock.enabled) core.restock.replace(scheduled.value, revision.value)
+}
+// Re-entering the route must not transfer consent to a newer catalog.
+watch(loading, busy => {
+  if (!busy && current() && core.restock.enabled) {
+    core.restock.replace(revision.value ? scheduled.value : [], revision.value)
+  }
+})
 // An inventory update may re-render the table in the middle of editing.
 const draft = ref<{ key: string, text: string }>()
 const invalid = ref(false)
 function changeCount(event: Event, product: ShopProduct, previous: bigint) {
   // WebView can commit a focused input while removing the previous player's panel.
-  if (session !== core.playerSession || !core.trackedProducts.has(product.key)) return
+  if (!current() || !core.trackedProducts.has(product.key)) return
   draft.value = undefined
   const input = event.target as HTMLInputElement
   invalid.value = !/^[1-9]\d{0,19}$/.test(input.value)
@@ -80,6 +119,15 @@ const payments = computed(() => new Map(totals.value.map(([id, item]) => [id, it
 <template>
   <div class="tracking">
     <p>{{ t.trackingNote }}</p>
+    <div v-if="!remote" class="consent">
+      <label>
+        <input type="checkbox" data-restock :checked="core.restock.enabled"
+          :disabled="!core.restock.enabled && !ready" @change="toggle">
+        {{ labels.restockTitle }} · <span role="status">{{ status }}</span>
+      </label>
+      <small>{{ labels.restockNote }}</small>
+      <button v-if="core.restock.failed" @click="retry++">{{ t.retry }}</button>
+    </div>
     <p v-if="!inventory" role="status">{{ t.noInventory }}</p>
     <p v-else-if="loading" role="status">{{ t.shopLoading }}</p>
     <p v-else-if="!products.size" role="status">
@@ -116,7 +164,7 @@ const payments = computed(() => new Map(totals.value.map(([id, item]) => [id, it
                 @input="draft = { key: p.key, text: ($event.target as HTMLInputElement).value }"
                 @change="changeCount($event, p, count)" @keydown.enter="($event.target as HTMLInputElement).blur()">
             </label>
-            <button data-remove @click="core.trackedProducts.delete(p.key); invalid = false">{{ t.removeProduct }}</button>
+            <button data-remove @click="plan(p, false)">{{ t.removeProduct }}</button>
           </div>
         </div>
         <p v-if="invalid" role="alert">{{ t.invalidCount }}</p>
@@ -140,7 +188,7 @@ const payments = computed(() => new Map(totals.value.map(([id, item]) => [id, it
             <td>{{ p.paymentName || '#' + p.paymentItem }} × {{ p.basePrice }}</td>
             <td>
               <span v-if="core.trackedProducts.has(p.key)">{{ t.tracked }}</span>
-              <button v-else data-track @click="core.trackedProducts.set(p.key, 1n)">{{ t.track }}</button>
+              <button v-else data-track @click="plan(p, true)">{{ t.track }}</button>
             </td>
           </tr></tbody>
         </table>
@@ -170,6 +218,9 @@ input, button { padding: 5px 9px; border: 1px solid #665334; border-radius: 6px;
 button { cursor: pointer }
 input { box-sizing: border-box; width: min(100%, 22rem) }
 [data-count] { width: 7rem }
+.consent { margin-block: .7rem }
+.consent label { display: flex; gap: .4rem; align-items: center }
+[data-restock] { width: 1rem; height: 1rem; flex: none; accent-color: #efca84 }
 [data-products] { table-layout: fixed }
 [data-products] th:last-child { width: 26% }
 </style>

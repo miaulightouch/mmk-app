@@ -93,7 +93,28 @@ pub fn run() {
         }
         Err(_) => return,
     };
+    // A reload can start before setup finishes. Keep its identity in the same
+    // lock as the observed snapshots, not in a command issued by the old page.
+    let shared_meter = Arc::new(Mutex::new(meter::Meter::default()));
+    let pages = shared_meter.clone();
     let app = tauri::Builder::default()
+        .on_page_load(move |webview, payload| {
+            use tauri::webview::PageLoadEvent;
+            if webview.label() != "main" { return; }
+            let page = {
+                let mut meter = pages.lock().unwrap();
+                let work = meter.reminders();
+                if payload.event() == PageLoadEvent::Started {
+                    work.restock_page();
+                    return;
+                }
+                if work.page() == 0 { work.restock_page(); }
+                work.page()
+            };
+            let _ = webview.eval(format!(
+                "window.__MMK_PAGE__={page}; window.dispatchEvent(new Event('mmk-page'))"
+            ));
+        })
         .plugin(
             tauri_plugin_log::Builder::default()
                 .level(log::LevelFilter::Info)
@@ -104,6 +125,8 @@ pub fn run() {
             voice::voice_copy,
             desktop::overlay_snapshot,
             desktop::reminders::active_reminders,
+            desktop::reminders::restock_apply,
+            desktop::reminders::restock_check,
             desktop::desktop_test,
             desktop::desktop_status,
             combat::settings_read,
@@ -155,8 +178,7 @@ pub fn run() {
                 .and_then(|p| p.parent().map(|d| d.to_path_buf()))
                 .unwrap_or_default();
             let path = sidecar::core_path(if option_env!("MMK_RELEASE_PUBKEY").is_none() { std::env::var_os("MMK_CORE_PATH") } else { None }, &exe_dir);
-            let mut meter = meter::Meter::default();
-            meter.observed = true;
+            shared_meter.lock().unwrap().observed = true;
             let storage = storage(
                 mode,
                 app.path().app_config_dir().ok(),
@@ -184,14 +206,14 @@ pub fn run() {
             let history = storage.history;
             if let Some(db) = &history {
                 app.manage(db.clone());
-                match db.attach(&mut meter) {
+                match db.attach(&mut shared_meter.lock().unwrap()) {
                     Ok(worker) => {
                         app.manage(worker);
                     }
                     Err(e) => log::warn!("Could not start history worker ({e:?})"),
                 }
             }
-            let meter = Arc::new(Mutex::new(meter));
+            let meter = shared_meter;
             #[cfg(debug_assertions)]
             if app.try_state::<history::fixture::Fixture>().is_some() {
                 history::fixture::seed(&mut meter.lock().unwrap());

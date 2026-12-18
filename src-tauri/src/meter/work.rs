@@ -1,4 +1,5 @@
 //! Ephemeral personal timers. Never included in a combat session or archive.
+pub(crate) mod restock;
 use super::SourceKey;
 use mmk_proto::v1::{self, fact::Body};
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,6 +12,7 @@ pub(crate) enum Notice {
     Daily,
     Weekly,
     Quest,
+    Restock,
 }
 
 #[derive(Default)]
@@ -82,6 +84,7 @@ enum Kind {
     Processing { facility: i64, sheet: i64 },
     Reset(Notice),
     Quest(u64),
+    Restock,
 }
 
 #[derive(Clone)]
@@ -111,6 +114,7 @@ pub(crate) struct Work {
     // Unlike last (the current snapshot baseline), this survives loss and
     // identity changes. Only accepted source timestamps advance it.
     through: BTreeMap<Owner, i64>,
+    restock: restock::Restock,
     daily: Reset,
     weekly: Reset,
     active_quests: Option<BTreeSet<u64>>,
@@ -120,11 +124,13 @@ impl Work {
     pub(super) fn start(&mut self, source: Option<SourceKey>) {
         *self = Self {
             source,
+            restock: self.restock.new_source(),
             ..Self::default()
         };
     }
 
     pub(super) fn invalidate(&mut self) {
+        self.restock_lost();
         self.owner = None;
         self.active_quests = None;
         self.epoch += 1;
@@ -323,7 +329,7 @@ impl Work {
                     if i.mission_update {
                         self.jobs.retain(|j| !matches!(j.kind, Kind::Reset(_)));
                     } else {
-                        self.jobs.clear();
+                        self.jobs.retain(|job| job.kind == Kind::Restock);
                         self.active_quests = None;
                         self.daily = Reset::default();
                         self.weekly = Reset::default();
@@ -425,6 +431,7 @@ impl Work {
     // consume the reminder too. A replayed snapshot cannot cause a late burst.
     pub(crate) fn take_due(&mut self, now: i64) -> Option<Ticket> {
         let source = self.source?;
+        self.restock_clock(now);
         self.jobs.retain(|job| job.finish > now);
         self.expire(now);
         // Retire individual keys only when the per-owner cutoff will
@@ -473,6 +480,7 @@ impl Work {
         if self.source != Some(t.source) || self.epoch != t.epoch {
             return BTreeSet::new();
         }
+        self.restock_clock(now);
         self.expire(now);
         let Some((_, owner)) = &self.owner else {
             return BTreeSet::new();
@@ -490,6 +498,7 @@ impl Work {
                 Kind::Processing { .. } => Notice::Work,
                 Kind::Reset(notice) => notice,
                 Kind::Quest(_) => Notice::Quest,
+                Kind::Restock => Notice::Restock,
             })
             .collect()
     }

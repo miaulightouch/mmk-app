@@ -2,6 +2,17 @@ import { mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
 import Overlay from '../DamageOverlay.vue'
 
+it('shows scheduled automatic restocking without any purchase or inventory claims', async () => {
+  const view = mount(Overlay, { props: {
+    locale: 'en', notice: false, damage: null, reminders: ['restock'] as const,
+  } })
+  expect(view.text()).toContain('scheduled to restock automatically')
+  await view.setProps({ locale: 'ja' })
+  expect(view.text()).toContain('自動入荷')
+  await view.setProps({ locale: 'zh-TW' })
+  expect(view.text()).toContain('預計在 1 分鐘內自動補貨')
+})
+
 it('distinguishes expiring quests from reset notices', async () => {
   const view = mount(Overlay, { props: {
     locale: 'en', notice: false, damage: null, reminders: ['quest'] as const,

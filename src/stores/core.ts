@@ -2,6 +2,8 @@ import { create, type MessageInitShape } from '@bufbuild/protobuf'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowReactive, shallowRef, watch } from 'vue'
 import * as client from '../core/client'
+import { remote } from '../remote'
+import { useRestockReminders } from './restockReminders'
 import type { EventMeta, SupervisorState } from '../core/client'
 import { CharacterOverview } from '../core/character'
 import { CombatFacts } from '../core/combatFacts'
@@ -82,7 +84,19 @@ export const useCoreStore = defineStore('core', () => {
 
   // Window-local plans survive navigation but never enter the shared snapshot.
   const trackedProducts = ref(new Map<string, bigint>())
-  watch([playerSession, () => !!character.inventory?.details], () => trackedProducts.value.clear())
+  const restock = useRestockReminders()
+  const trackingSession = ref(0)
+  function clearPlan() {
+    trackedProducts.value.clear()
+    trackingSession.value++
+  }
+  // Remote snapshots reset and reassign in one frame. Only a local page
+  // needs to see every intermediate loss, even between equal snapshots.
+  watch([playerSession, () => !!character.inventory?.details], () => {
+    clearPlan()
+    restock.reset()
+  }, { flush: remote ? 'pre' : 'sync' })
+  watch(() => character.ended, ended => { if (ended) restock.reset() }, { flush: 'sync' })
   // A runtime disablement can outlive its entry in the bounded history.
   const disabledModelSource = ref<bigint | null>(null)
   const modelDisabled = computed(() => !!version.value?.disabledModels.length ||
@@ -403,7 +417,7 @@ export const useCoreStore = defineStore('core', () => {
         case 'facts': {
           const seqs: bigint[] = []
           factsReceived.value += body.value.facts.length
-          for (const fact of body.value.facts) {
+          for (const [index, fact] of body.value.facts.entries()) {
             if (fact.sourceGeneration === 0n && fact.body.case === 'synthetic') {
               if (meta.sourceWatermark !== combatFacts.sourceGeneration) continue
               if (!legacySyntheticActive) {
@@ -416,6 +430,18 @@ export const useCoreStore = defineStore('core', () => {
             } else {
               if (!sourceFailed.value && combatFacts.acceptsSource(meta.processGeneration, fact.sourceGeneration)) {
                 character.apply(fact)
+                if (fact.body.case === 'inventory') {
+                  const row = fact.body.value
+                  // The display must actually accept this full baseline.
+                  if (row.details && row.details === character.inventory?.details) {
+                    if (meta.restock?.index === index && meta.connection && meta.restock.visit &&
+                      row.liveCapture && character.sourceLive !== false && row.progress) {
+                      if (restock.witness(meta)) clearPlan()
+                    } else if (!meta.restock || meta.restock.index <= index) {
+                      restock.reset()
+                    }
+                  }
+                }
               }
               combatFacts.applyCombatFact(meta.processGeneration, fact)
             }
@@ -438,13 +464,17 @@ export const useCoreStore = defineStore('core', () => {
     }
   }
 
+  function acknowledge(bytes: number, connection?: client.Connection) {
+    return connection ? client.ack(bytes, connection) : client.ack(bytes)
+  }
+
   /** Applies one frame's batch, then gives its bytes back to the core side. */
   function applyAndAck(items: Applied[]) {
     const bytes = items.reduce((sum, i) => sum + i.meta.bytes, 0)
     try {
       applyEvents(items)
     } finally {
-      client.ack(bytes).catch((e) => console.error('core_ack failed', e))
+      acknowledge(bytes, items[0]?.meta.connection).catch((e) => console.error('core_ack failed', e))
     }
   }
 
@@ -619,15 +649,15 @@ export const useCoreStore = defineStore('core', () => {
       await client.subscribe(
         (event, meta) => {
           if (stale()) {
-            client.ack(meta.bytes).catch(() => {})
+            acknowledge(meta.bytes, meta.connection).catch(() => {})
             return
           }
           enqueue({ event, meta, arrivedPerfMs: perfMs() })
         },
         // Owed back to the credit gate even though nothing could be shown.
-        (bytes) => {
+        (bytes, connection) => {
           if (!stale()) invalidateCharacter()
-          client.ack(bytes).catch(() => {})
+          acknowledge(bytes, connection).catch(() => {})
         },
       )
       if (stale()) return
@@ -686,6 +716,7 @@ export const useCoreStore = defineStore('core', () => {
   // Full teardown: stops draining and listening. The core side notices a page
   // that is gone when the next one subscribes.
   function dispose() {
+    restock.reset()
     session += 1
     active = false
     starting.value = false
@@ -716,6 +747,8 @@ export const useCoreStore = defineStore('core', () => {
     playerSession,
     missionWallMs,
     trackedProducts,
+    trackingSession,
+    restock,
     captureEnded,
     sourceCommands,
     coreResets,

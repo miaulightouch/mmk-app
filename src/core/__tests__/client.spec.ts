@@ -38,6 +38,25 @@ function payload(event: Uint8Array) {
 }
 
 describe('client', () => {
+  it('credits only protobuf bytes and associates the restock witness with its own fact', async () => {
+    const seen = vi.fn()
+    await subscribe(seen, vi.fn())
+    const channel = tauri.invoke.mock.calls[0]![1]!.channel as InstanceType<typeof tauri.FakeChannel<ArrayBuffer>>
+    const event = toBinary(EventSchema, create(EventSchema, {
+      body: { case: 'facts', value: { facts: [{}, { body: { case: 'inventory', value: { details: {} } } }] } },
+    }))
+    const raw = payload(new Uint8Array(12 + event.length))
+    const tags = new DataView(raw)
+    tags.setUint8(16, 2)
+    tags.setBigUint64(17, 9n, true)
+    tags.setUint32(25, 1, true)
+    new Uint8Array(raw).set(event, 29)
+    channel.onmessage(raw)
+    expect(seen.mock.calls[0]?.[1]).toMatchObject({
+      bytes: event.length, restock: { visit: 9n, index: 1 }, legacyCaptureEnded: false,
+    })
+  })
+
   it('reports the encoded event size', async () => {
     tauri.invoke.mockResolvedValue(undefined)
     const seen: { bytes: number; processGeneration: bigint; sourceWatermark: bigint; legacyCaptureEnded: boolean; core: string }[] = []

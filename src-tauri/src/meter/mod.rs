@@ -375,6 +375,7 @@ pub struct Meter {
     region: i32,
     counts: [u64; 2],
     pcap_dropped: u64,
+    stream_loss: [u64; 2],
     counts_process: u64,
     waiting_for_start: bool,
     // Only the first tagged source after an acknowledged recording configure
@@ -403,6 +404,7 @@ impl Default for Meter {
             region: 0,
             counts: [0; 2],
             pcap_dropped: 0,
+            stream_loss: [0; 2],
             counts_process: 0,
             waiting_for_start: false,
             pending_recording: None,
@@ -418,6 +420,8 @@ impl Meter {
         }
         self.guild.guild_scope(visit)
     }
+
+    pub(crate) fn reminders(&mut self) -> &mut work::Work { &mut self.work }
 
     pub fn current(&self) -> Option<SourceKey> {
         self.current
@@ -493,7 +497,7 @@ impl Meter {
             matches!(cfg.source, Some(v1::configure::Source::Recording(_))).then_some(process);
     }
 
-    fn start(&mut self, key: SourceKey) {
+    fn start(&mut self, key: SourceKey, live: bool) {
         if key.source == 0 || self.sessions.back().is_some_and(|s| s.key >= key) {
             return;
         }
@@ -510,10 +514,12 @@ impl Meter {
             self.counts_process = key.process;
             self.counts = [0; 2];
             self.pcap_dropped = 0;
+            self.stream_loss = [0; 2];
         }
         self.current = Some(key);
         self.guild = Identity::new(self.formal && !self.recording, self.region);
         self.work.start((self.formal && !self.recording).then_some(key));
+        if live { self.work.restock_live(self.region); }
         if self.sessions.len() == MAX_SESSIONS {
             self.sessions.pop_front();
         }
@@ -555,7 +561,7 @@ impl Meter {
             Some(event::Body::SourceStarted(start)) => self.start(SourceKey {
                 process,
                 source: start.source_generation,
-            }),
+            }, start.live_capture == Some(true)),
             Some(event::Body::Version(status)) => {
                 let key = SourceKey {
                     process,
@@ -606,7 +612,8 @@ impl Meter {
                     return true;
                 };
                 let mut changed = false;
-                for fact in &batch.facts {
+                self.work.restock_batch();
+                for (index, fact) in batch.facts.iter().enumerate() {
                     if fact.source_generation != key.source {
                         continue;
                     }
@@ -618,6 +625,7 @@ impl Meter {
                             writer.guild(message);
                         }
                         self.work.observe(fact, s.region);
+                        self.work.restock_fact(fact, index as u32);
                         if self.formal && !self.recording {
                             self.minimap.observe(fact, s.region);
                         }
@@ -709,6 +717,7 @@ impl Meter {
             self.counts_process = process;
             self.counts = [status.facts_dropped, status.pending_dropped];
             self.pcap_dropped = status.pcap_dropped;
+            self.stream_loss = [status.gaps, status.resyncs];
             return;
         }
         let s = self.sessions.back_mut().unwrap();
@@ -726,9 +735,13 @@ impl Meter {
         if interrupted || self.pcap_dropped != status.pcap_dropped {
             self.guild.invalidate_guild();
         }
+        let stream_loss = [status.gaps, status.resyncs];
         if interrupted || status.pcap_dropped > self.pcap_dropped {
             self.work.invalidate();
+        } else if self.stream_loss != stream_loss {
+            self.work.restock_lost();
         }
+        self.stream_loss = stream_loss;
         self.pcap_dropped = status.pcap_dropped;
         if interrupted {
             self.minimap = Default::default();

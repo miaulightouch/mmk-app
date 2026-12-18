@@ -61,6 +61,42 @@ beforeEach(() => {
 })
 afterEach(() => vi.restoreAllMocks())
 
+it('never lets a detached tracking button change a new plan after a brief loss of details', async () => {
+  const core = useCoreStore()
+  const view = await open()
+  const oldAdd = view.get('[data-track]')
+  await oldAdd.trigger('click')
+  const oldRemove = view.get('[data-remove]')
+  core.character.apply(create(FactSchema, {
+    region: Region.TW, accountId: 'one', body: { case: 'inventory', value: {
+      instanceId: 1n, characterId: 'local', progress: {},
+    } },
+  }))
+  identify()
+  await flushPromises()
+  expect(core.trackedProducts.size).toBe(0)
+  await oldAdd.trigger('click')
+  expect(core.trackedProducts.size).toBe(0)
+  await view.get('[data-track]').trigger('click')
+  await oldRemove.trigger('click')
+  expect(core.trackedProducts.size).toBe(1)
+  view.unmount()
+})
+
+it('shows the session-only restock choice in three languages, disabled without native evidence', async () => {
+  identify('one', 'local', true)
+  const view = await open()
+  await view.get('[data-track]').trigger('click')
+  const settings = useSettingsStore()
+  for (const [locale, label] of [['zh-TW','補貨提醒'],['ja','入荷通知'],['en','Restock reminders']] as const) {
+    settings.committed = { ...settings.committed!, values: { ...settings.committed!.values, locale } }
+    await nextTick()
+    expect(view.text()).toContain(label)
+    expect(view.get<HTMLInputElement>('[data-restock]').element.disabled).toBe(true)
+  }
+  view.unmount()
+})
+
 async function open() {
   const view = mount(ProgressView, { props: { progress: create(PersonalProgressSchema) } })
   await view.get('[data-tracking]').trigger('click')

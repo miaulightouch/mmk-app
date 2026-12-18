@@ -144,7 +144,7 @@ function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? 
     <button data-my-jobs :aria-pressed="personal" @click="selected='personal'">{{ t.myJobs }}</button>
     <button data-jobs :aria-pressed="showJobs" @click="selected='jobs'">{{ t.jobs }}</button>
   </nav>
-  <ProductTracking v-if="selected==='tracking'" :key="core.playerSession" />
+  <ProductTracking v-if="selected==='tracking'" :key="core.trackingSession" />
   <PersonalJobs v-else-if="personal" :key="core.playerSession"
     :progress="progress" :job-for="jobFor" :loading="jobsLoading" :available="jobs.size > 0"
     :time="time" :eta="eta" :updated="updatedMissions" @retry="retryJobs++" />

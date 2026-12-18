@@ -80,6 +80,9 @@ pub fn toast(
         notices
             .iter()
             .map(|kind| match (locale, kind) {
+                (Locale::English, Notice::Restock) => "Tracked products are scheduled to restock automatically within a minute.",
+                (Locale::Japanese, Notice::Restock) => "追跡商品の自動入荷は1分以内の予定です。",
+                (Locale::TraditionalChinese, Notice::Restock) => "追蹤商品預計在 1 分鐘內自動補貨。",
                 (Locale::English, Notice::Work) => "Processing should finish within a minute.",
                 (Locale::Japanese, Notice::Work) => "加工はあと1分以内に完了する見込みです。",
                 (Locale::TraditionalChinese, Notice::Work) => "加工預計在 1 分鐘內完成。",
