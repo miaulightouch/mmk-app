@@ -120,17 +120,18 @@ it('joins visible shop products by unsigned key and keeps historical counts sepa
   core.combatFacts.acceptProcess(1n)
   core.combatFacts.acceptSourceStarted(1n, 1n)
   core.character.apply(create(FactSchema, {
-    region: Region.TW, sourceGeneration: 1n, body: { case: 'zone', value: { zoneGeneration: 1n } },
+    region: Region.TW, sourceGeneration: 1n, body: { case: 'zone', value: { zoneGeneration: 1n } }, tsNs: 1797804000000000000n,
   }))
   const progress = create(PersonalProgressSchema, {
-    shops: [{ key: -1n, count: 2n, timeRaw: 1700000000000n }, { key: 123n, count: 0n }],
+    shops: [{ key: -1n, count: 2n, timeRaw: 1700000000000n }, { key: 123n, count: 0n }, { key: 321n, count: 2n }],
   })
   const shop = create(ContentReplySchema, {
     status: ContentStatus.OK, body: { case: 'page', value: { items: [
       { body: { case: 'shopProduct', value: {
         key: '4294967295', rewardName: '煎蛋', rewardParameter: 'TestEgg', rewardKind: 'Consumable',
-        limitScope: 'Account', purchaseLimit: 8, restockCycle: 'Daily',
+        limitScope: 'Account', purchaseLimit: 8, restockCycle: 'Daily', restockUtcOffsetMinutes: 480,
       } } },
+      { body: { case: 'shopProduct', value: { key: '321', restockCycle: 'None' } } },
     ] } },
   })
   const missing = create(ContentReplySchema, { status: ContentStatus.UNREADABLE })
@@ -143,8 +144,12 @@ it('joins visible shop products by unsigned key and keeps historical counts sepa
   expect(cells[0]).toContain('煎蛋')
   expect(cells.slice(1, 4)).toEqual(['2', '帳號 8', '每日'])
   expect(cells[4]).toContain('2023')
+  expect(cells.join(' ')).toContain('2026-12-22 06:00 UTC+8')
   expect(view.findAll('tbody tr')[1]!.text()).toContain('123')
   expect(view.text()).toContain('無法推算')
+  const legacy = view.findAll('tbody tr')[2]!.text()
+  expect(legacy).toContain('補貨時程未知')
+  expect(legacy).not.toContain('無自動週期')
   await view.get('input[type=search]').setValue('煎蛋')
   expect(view.findAll('tbody tr')).toHaveLength(1)
   await view.get('input[type=search]').setValue('egg')

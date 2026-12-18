@@ -598,6 +598,10 @@ message ShopProduct {
   // Zero means no supported mapping. The local name may be unavailable.
   uint32 payment_item = 15;
   string payment_name = 16;
+  // Verified client schedule only. Daily or Monday 06:00 at UTC+8/+9
+  // (480/540). Explicit zero with None means no automatic cycle.
+  // Absent means unverified, regardless of restock_cycle.
+  optional int32 restock_utc_offset_minutes = 17;
 }
 enum RecipeItemKind {
   RECIPE_ITEM_KIND_UNSPECIFIED = 0;

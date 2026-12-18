@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRestock } from './useRestock'
 import {computed,ref,onUnmounted,watch} from 'vue'
 import ProductTracking from './ProductTracking.vue'
 import PlayerSearch from './PlayerSearch.vue'
@@ -74,6 +75,7 @@ function jobFor(entry: PersonalProgress_Entry) {
   return job && jobLabels(t.value, job)
 }
 const shopTab = computed(() => group.value[0] === 'shops')
+const { restock, cycle, basis } = useRestock(() => shopTab.value)
 const { lookup: shop, loading: shopLoading, retry: shopRetry } = useProgressCatalog('shopProduct',
   () => shopTab.value && props.progress.shops.length > 0)
 const missingShop = computed(() => shopTab.value && props.progress.shops.some(x => !shop(x.key)))
@@ -82,14 +84,6 @@ function limit(product?: ShopProduct) {
   if (product.limitScope === 'Account') return t.value.account + ' ' + product.purchaseLimit
   if (product.limitScope === 'Character') return t.value.character + ' ' + product.purchaseLimit
   return '—'
-}
-function cycle(product?: ShopProduct) {
-  switch (product?.restockCycle) {
-    case 'Daily': return t.value.daily
-    case 'Weekly': return t.value.weekly
-    case 'None': return t.value.noCycle
-    default: return '—'
-  }
 }
 const cycles = computed(() => props.cycles ?? missionSnapshot(props.sourceMs ?? 0n, props.progress))
 function expired(deadline: bigint) {
@@ -172,12 +166,12 @@ function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? 
   <p v-if="group[0]==='work'">{{ t.estimate }} {{ live ? t.live : t.recorded }}</p>
   <p v-if="questTab">{{ progress.questsReady ? t.questNote : t.noQuestData }} {{ live ? t.live : t.recorded }}</p>
   <p v-if="incomplete && !loading">{{ t.missingMission }} <button @click="retry++">{{ t.retry }}</button></p>
-  <p v-if="shopTab">{{ t.shopNote }}</p>
+  <p v-if="shopTab">{{ t.shopNote }} {{ t.restockNote }} {{ basis }}</p>
   <p v-if="shopLoading" role="status">{{ t.shopLoading }}</p>
   <p v-else-if="missingShop" role="status">{{ t.missingShop }} <button @click="shopRetry++">{{ t.retry }}</button></p>
   <div class="scroll" :key="selected">
     <table v-if="rows.length">
-      <thead><tr><th>{{ shopTab ? t.product : missionTab ? t.mission : t.code }}</th><template v-for="(label,index) in group.slice(2)" :key="index"><th v-if="label">{{label}}</th></template><template v-if="group[0]==='work'"><th>{{ t.finish }}</th></template><th v-if="questTab || group[0]==='work'">{{ t.left }}</th></tr></thead>
+      <thead><tr><th>{{ shopTab ? t.product : missionTab ? t.mission : t.code }}</th><template v-for="(label,index) in group.slice(2)" :key="index"><th v-if="label">{{label}}</th></template><template v-if="group[0]==='work'"><th>{{ t.finish }}</th></template><th v-if="questTab || group[0]==='work'">{{ t.left }}</th><th v-if="shopTab">{{ t.nextRestock }}</th></tr></thead>
       <tbody><tr v-for="({ x, definition, product, job },i) in rows" :key="i">
         <td v-if="missionTab" class="mission">
           <template v-if="definition">
@@ -204,6 +198,7 @@ function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? 
         <td v-if="!shopTab && group[3]">{{x.other ?? '—'}}</td>
         <td v-if="!shopTab && group[4]">{{x.claimed==null?'—':x.claimed?t.claimed:t.unclaimed}}</td>
         <td v-if="group[5]">{{time(x.timeRaw)}}</td>
+        <td v-if="shopTab">{{ restock(product) }}</td>
       <template v-if="group[0]==='work'"><td>{{time(x.finishMs)}}</td></template><td v-if="questTab || group[0]==='work'">{{ eta(questTab ? x.timeRaw : x.finishMs) }}</td></tr></tbody>
     </table>
     <p v-else-if="!waiting">{{ t.empty }}</p>

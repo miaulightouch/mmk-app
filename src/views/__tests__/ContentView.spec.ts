@@ -37,7 +37,7 @@ function shop(key: string, nextCursor = '') {
   return create(ContentReplySchema, {
     status: ContentStatus.OK,
     body: { case: 'page', value: { nextCursor, items: [
-      { body: { case: 'shopProduct', value: { key, tabKey: '23', currencyKey: '8', basePrice: 45 } } },
+      { body: { case: 'shopProduct', value: { key, tabKey: '23', currencyKey: '8', basePrice: 45, restockCycle: 'Weekly', restockUtcOffsetMinutes: 480 } } },
     ] } },
   })
 }
@@ -59,6 +59,12 @@ it('opens the shop, advances with its cursor and refreshes only the active page'
   await button('商店').trigger('click')
   await flushPromises()
   expect(view.get('article').text()).toMatch(/#101.*分頁 #23.*基準價 45.*貨幣 #8/)
+  expect(view.get('article').text()).toContain('週一 06:00 UTC+8')
+  expect(view.get('article').text()).not.toMatch(/\d{4}-\d{2}-\d{2}/)
+  useCoreStore().character.sourceMs = 1797804000000n
+  await flushPromises()
+  expect(view.get('article').text()).toContain('2026-12-28 06:00 UTC+8')
+  expect(view.text()).toContain('來源時間')
   expect(button('商店').attributes('aria-pressed')).toBe('true')
   await button('下一頁').trigger('click')
   await flushPromises()
@@ -204,4 +210,46 @@ it('shows searchable job definitions even without a personal snapshot', async ()
   expect(view.get('tbody').text()).toMatch(/採集.*基本.*普通.*Test_A/)
   await view.get('input[type=search]').setValue('特殊')
   expect(view.text()).not.toContain('Test_A')
+})
+
+it('distinguishes a JP replay date, no cycle and unknown in each locale and clears them on a switch', async () => {
+  const core = useCoreStore()
+  core.mode = 'recording'
+  useSettingsStore().recordingLocale = 'zh-TW'
+  core.region = 'JP'
+  const items = [
+    { key: '1', restockCycle: 'Weekly', restockUtcOffsetMinutes: 540 },
+    { key: '2', restockCycle: 'None', restockUtcOffsetMinutes: 0 },
+    { key: '3', restockCycle: 'Weekly', restockUtcOffsetMinutes: 480 },
+    { key: '4', restockCycle: 'None' },
+  ].map(value => ({ body: { case: 'shopProduct' as const, value } }))
+  vi.spyOn(content, 'queryContent').mockResolvedValue(create(ContentReplySchema, {
+    status: ContentStatus.OK, body: { case: 'page', value: { items } },
+  }))
+  const view = render()
+  core.character.region = Region.JP
+  core.character.sourceMs = 1797800400000n
+  core.combatFacts.endSource(1n, 1n)
+  core.character.ended = true
+  await view.findAll('button').find(b => b.text() === '商店')!.trigger('click')
+  await flushPromises()
+  const settings = useSettingsStore()
+  for (const [locale, label, none, unknown] of [
+    ['zh-TW', '回放時間', '無自動週期', '補貨時程未知'],
+    ['ja', '再生時刻', '自動補充なし', '補充予定不明'],
+    ['en', 'replay time', 'No automatic cycle', 'Unknown schedule'],
+  ] as const) {
+    settings.recordingLocale = locale
+    await flushPromises()
+    expect(view.text()).toContain(label)
+    const rows = view.findAll('article').map(row => row.text())
+    expect(rows[0]).toContain('2026-12-28 06:00 UTC+9')
+    expect(rows[1]).toContain(none)
+    expect(rows[2]).toContain(unknown)
+    expect(rows[3]).toContain(unknown)
+  }
+  core.combatFacts.acceptSourceStarted(1n, 2n)
+  core.character.reset()
+  await flushPromises()
+  expect(view.findAll('article')).toHaveLength(0)
 })

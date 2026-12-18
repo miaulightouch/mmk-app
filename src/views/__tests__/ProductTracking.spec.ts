@@ -17,7 +17,7 @@ function stack(rowKey: bigint, quantity: bigint, location = Location.BAG, kind =
   return { rowKey, location, kind, quantity, sheet: 4294967295 }
 }
 
-function identify(accountId = 'one', characterId = 'local') {
+function identify(accountId = 'one', characterId = 'local', liveCapture = false) {
   const { character } = useCoreStore()
   character.apply(create(FactSchema, {
     region: Region.TW, accountId, body: { case: 'entity', value: {
@@ -26,7 +26,7 @@ function identify(accountId = 'one', characterId = 'local') {
   }))
   character.apply(create(FactSchema, {
     region: Region.TW, accountId, body: { case: 'inventory', value: {
-      instanceId: 1n, characterId, progress: {}, details: { rows: [
+      instanceId: 1n, characterId, liveCapture, progress: {}, details: { rows: [
         stack(1n, 3n), stack(2n, 2n), stack(3n, 7n, Location.PERSONAL),
         stack(4n, 11n, Location.SHARED), stack(5n, 20n, Location.BAG, NameKind.EQUIPMENT),
       ] },
@@ -37,7 +37,7 @@ function identify(accountId = 'one', characterId = 'local') {
 const product = (key: string, rewardName: string, basePrice: number, paymentItem = 4294967295) =>
   ({ body: { case: 'shopProduct' as const, value: {
     key, rewardName, rewardParameter: 'Code' + key, rewardAmountInput: 17,
-    basePrice, paymentItem, paymentName: '代幣',
+    basePrice, paymentItem, paymentName: '代幣', restockCycle: 'Daily', restockUtcOffsetMinutes: 480,
   } } })
 const identity = { status: ContentStatus.OK, region: Region.TW, sourceGeneration: 1n, revision: 7n }
 const page = create(ContentReplySchema, { ...identity, body: { case: 'page', value: {
@@ -391,4 +391,45 @@ it('retires a focused count and both searches on a failed share in all locales',
     expect(view.text()).not.toMatch(/觀察中|記録中|Observing/)
   }
   view.unmount()
+})
+
+it('advances candidates and tracked products together at replay EOF without refetching', async () => {
+  const { character } = useCoreStore()
+  character.sourceMs = 1797803999999n
+  const view = await open()
+  expect(view.get('[data-products]').text()).toContain('2026-12-21 06:00 UTC+8')
+  await view.get('[data-track]').trigger('click')
+  await flushPromises()
+  const requests = vi.mocked(content.queryContent).mock.calls.length
+  character.sourceMs += 1n
+  character.ended = true
+  await nextTick()
+  expect(view.get('[data-products]').text()).toContain('2026-12-22 06:00 UTC+8')
+  expect(view.get('[data-remove]').element.parentElement?.textContent).toContain('2026-12-22 06:00 UTC+8')
+  expect(content.queryContent).toHaveBeenCalledTimes(requests)
+  view.unmount()
+})
+
+it('uses the current live clock across a boundary and rollback without refreshing products', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+  vi.setSystemTime(1797803999000)
+  identify('one', 'local', true)
+  const view = await open()
+  try {
+    expect(view.text()).toContain('目前時鐘')
+    expect(view.get('[data-products]').text()).toContain('2026-12-21 06:00 UTC+8')
+    const requests = vi.mocked(content.queryContent).mock.calls.length
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(view.get('[data-products]').text()).toContain('2026-12-22 06:00 UTC+8')
+    vi.setSystemTime(1797803998000)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(view.get('[data-products]').text()).toContain('2026-12-21 06:00 UTC+8')
+    expect(content.queryContent).toHaveBeenCalledTimes(requests)
+    useCoreStore().character.invalidate()
+    await nextTick()
+    expect(view.text()).not.toContain('06:00 UTC+8')
+  } finally {
+    view.unmount()
+    vi.useRealTimers()
+  }
 })
