@@ -80,7 +80,11 @@ export const useCoreStore = defineStore('core', () => {
 
   // Wall time belongs to this window. Keep it across route changes, outside shared snapshots.
   const missionWallMs = ref(0)
-  watch(playerSession, () => { missionWallMs.value = 0 })
+  const workWallMs = ref(0n)
+  watch(playerSession, () => {
+    missionWallMs.value = 0
+    workWallMs.value = 0n
+  })
 
   // Window-local plans survive navigation but never enter the shared snapshot.
   const trackedProducts = ref(new Map<string, bigint>())
@@ -413,8 +417,7 @@ export const useCoreStore = defineStore('core', () => {
               combatFacts.beginLegacySource()
               character.reset()
             }
-            if(body.value.recordingEofNs!==undefined)character.sourceMs=body.value.recordingEofNs/1000000n
-            character.ended = true
+            character.endSource(body.value.recordingEofNs)
             captureEnded.value = true
             legacySyntheticActive = false
           }
@@ -748,6 +751,7 @@ export const useCoreStore = defineStore('core', () => {
     receiveCharacter,
     playerSession,
     missionWallMs,
+    workWallMs,
     trackedProducts,
     trackingSession,
     restock,

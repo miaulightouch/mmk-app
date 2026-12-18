@@ -142,7 +142,7 @@ const inventory = computed(() => {
             </dl>
           </template>
           <p v-else>{{ text.missing }}</p>
-          <ProgressView :cycles="character.missionCycles" :mission-source-ms="character.missionSourceMs" :updated-missions="character.updatedMissions" :source-ms="character.sourceMs" :live="character.inventory?.liveCapture && core.combatFacts.sourceActive && !character.ended" v-if="character.inventory?.progress" :progress="character.inventory.progress" />
+          <ProgressView :work-source-ms="character.workSourceMs" :cycles="character.missionCycles" :mission-source-ms="character.missionSourceMs" :updated-missions="character.updatedMissions" :source-ms="character.sourceMs" :live="character.inventory?.liveCapture && core.combatFacts.sourceActive && !character.ended" v-if="character.inventory?.progress" :progress="character.inventory.progress" />
           <p v-else>{{ progressText[locale].noQuestData }}</p>
           <template v-if="character.inventory">
             <b>{{ locale === 'ja' ? '所持品の記録' : locale === 'en' ? 'Inventory snapshot' : '物品快照' }}</b>

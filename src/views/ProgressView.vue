@@ -2,6 +2,7 @@
 import { usePurchaseLimits } from './usePurchaseLimits'
 import {computed,ref,onUnmounted,watch} from 'vue'
 import ProductTracking from './ProductTracking.vue'
+import ProcessingQueue from './ProcessingQueue.vue'
 import PlayerSearch from './PlayerSearch.vue'
 import PersonalJobs from './PersonalJobs.vue'
 import PartTimeBoard from './PartTimeBoard.vue'
@@ -15,7 +16,7 @@ import { progressText, jobLabels } from './progressText'
 const core = useCoreStore()
 const settings = useSettingsStore()
 const t = computed(() => progressText[settings.locale])
-const props=defineProps<{progress:PersonalProgress,cycles?:MissionCycles,missionSourceMs?:bigint,updatedMissions?:ReadonlySet<string>,sourceMs?:bigint,live?:boolean}>()
+const props=defineProps<{progress:PersonalProgress,cycles?:MissionCycles,missionSourceMs?:bigint,updatedMissions?:ReadonlySet<string>,sourceMs?:bigint,workSourceMs?:bigint,live?:boolean}>()
 const now=ref(Date.now())
 const liveMissions = computed(() => props.live || core.character.inventory?.liveCapture)
 function observeMissionTime() {
@@ -46,7 +47,7 @@ const groups = computed(() => {
     ['raids', s.raids, s.scheduled, s.allClears, '', ''],
     ['memberships', s.memberships, '', '', '', s.expiry],
     ['shops', s.shops, s.purchases, s.limit, s.cycle, s.purchase],
-    ['work', s.work, s.facility, s.ticks, '', s.start],
+    ['work', s.work, '', '', '', ''],
     ['guildMissions', s.guildMissions, s.progress, '', s.reward, ''],
   ] as const
 })
@@ -149,6 +150,9 @@ function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? 
     :progress="progress" :job-for="jobFor" :loading="jobsLoading" :available="jobs.size > 0"
     :time="time" :eta="eta" :updated="updatedMissions" @retry="retryJobs++" />
   <PartTimeBoard v-else-if="showJobs" :region="core.character.region" :source="core.combatFacts.sourceGeneration" />
+  <ProcessingQueue v-else-if="group[0] === 'work'" :key="core.playerSession" :work="progress.work"
+    :source-ms="workSourceMs ?? sourceMs"
+    :live="!!live && core.character.sourceLive === true" />
   <template v-else>
   <p v-if="missionTab" :data-mission-state="missionTab" role="status">{{ t[`mission_${missionTab}`] }}</p>
   <div class="filters">
@@ -157,7 +161,6 @@ function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? 
     <label v-if="missionTab"><input type="checkbox" v-model="excludeMembers"> {{ t.excludeMembers }}</label>
     <span v-if="!waiting">{{ t.rows }} {{ rows.length }}</span>
   </div>
-  <p v-if="group[0]==='work'">{{ t.estimate }} {{ live ? t.live : t.recorded }}</p>
   <p v-if="questTab">{{ progress.questsReady ? t.questNote : t.noQuestData }} {{ live ? t.live : t.recorded }}</p>
   <p v-if="incomplete && !loading">{{ t.missingMission }} <button @click="retry++">{{ t.retry }}</button></p>
   <p v-if="shopTab">{{ t.shopNote }} {{ t.restockNote }} {{ basis }}</p>
@@ -165,7 +168,7 @@ function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? 
   <p v-else-if="missingShop" role="status">{{ t.missingShop }} <button @click="shopRetry++">{{ t.retry }}</button></p>
   <div class="scroll" :key="selected">
     <table v-if="rows.length">
-      <thead><tr><th>{{ shopTab ? t.product : missionTab ? t.mission : t.code }}</th><template v-for="(label,index) in group.slice(2)" :key="index"><th v-if="label">{{label}}</th></template><template v-if="group[0]==='work'"><th>{{ t.finish }}</th></template><th v-if="questTab || group[0]==='work'">{{ t.left }}</th><template v-if="shopTab"><th>{{ t.allowance }}</th><th>{{ t.nextRestock }}</th></template></tr></thead>
+      <thead><tr><th>{{ shopTab ? t.product : missionTab ? t.mission : t.code }}</th><template v-for="(label,index) in group.slice(2)" :key="index"><th v-if="label">{{label}}</th></template><th v-if="questTab">{{ t.left }}</th><template v-if="shopTab"><th>{{ t.allowance }}</th><th>{{ t.nextRestock }}</th></template></tr></thead>
       <tbody><tr v-for="({ x, definition, product, job },i) in rows" :key="i">
         <td v-if="missionTab" class="mission">
           <template v-if="definition">
@@ -194,7 +197,7 @@ function time(ms?:bigint){return ms && ms>=946684800000n && ms<4102444800000n ? 
         <td v-if="group[5]">{{time(x.timeRaw)}}</td>
         <td v-if="shopTab" class="mission" data-purchase-limit>{{ remainingPurchases(product) }}</td>
         <td v-if="shopTab">{{ restock(product) }}</td>
-      <template v-if="group[0]==='work'"><td>{{time(x.finishMs)}}</td></template><td v-if="questTab || group[0]==='work'">{{ eta(questTab ? x.timeRaw : x.finishMs) }}</td></tr></tbody>
+        <td v-if="questTab">{{ eta(x.timeRaw) }}</td></tr></tbody>
     </table>
     <p v-else-if="!waiting">{{ t.empty }}</p>
   </div>

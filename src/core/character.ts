@@ -71,6 +71,22 @@ export class CharacterOverview {
   guildLines: { ms: bigint, text: string }[] = []
   sourceMs=0n
   private lastFactMs = 0n
+  // Scoped to the current player. Keep a valid observation even if a
+  // later fact or EOF has a clock outside the displayable range.
+  workSourceMs = 0n
+
+  private observeWorkTime(ms: bigint) {
+    if (ms > this.workSourceMs && validClock(ms)) this.workSourceMs = ms
+  }
+
+  endSource(recordingEofNs?: bigint) {
+    if (recordingEofNs !== undefined) {
+      this.sourceMs = recordingEofNs / 1_000_000n
+      this.observeWorkTime(this.sourceMs)
+    }
+    this.ended = true
+  }
+
   get missionSourceMs() {
     // A recording's EOF may predate a fact already seen on this source.
     const source = this.lastFactMs > this.sourceMs ? this.lastFactMs : this.sourceMs
@@ -192,6 +208,7 @@ export class CharacterOverview {
   }
 
   private clearPlayer() {
+    this.workSourceMs = 0n
     this.sightings = []
     this.pins = []
     this.inventoryNs = undefined
@@ -350,7 +367,15 @@ export class CharacterOverview {
   }
 
   /** Returns a full inventory only when it replaced the visible baseline. */
-  apply({ body, region, tsNs, accountId, sourceZone, personalZone, sourceGeneration }: Fact) {
+  apply(fact: Fact) {
+    const baseline = this.applyFact(fact)
+    // Only the accepted snapshot can advance processing time. It may
+    // carry a later observation than the enclosing event.
+    if (fact.body.case === 'inventory' && this.snapshot) this.observeWorkTime(this.snapshot.sourceMs)
+    return baseline
+  }
+
+  private applyFact({ body, region, tsNs, accountId, sourceZone, personalZone, sourceGeneration }: Fact) {
     if (this.ended || (region !== Region.TW && region !== Region.JP)) return
     if (this.region !== undefined && region !== this.region) {
       this.guildVisit = undefined
@@ -383,6 +408,7 @@ export class CharacterOverview {
     this.region ??= region
     if(tsNs/1000000n>this.sourceMs)this.sourceMs=tsNs/1000000n
     this.lastFactMs = this.sourceMs
+    this.observeWorkTime(tsNs / 1_000_000n)
     switch (body.case) {
       case 'inventory':
         if (this.confirmed && this.instanceId === body.value.instanceId && accountId === this.account && this.characterId === body.value.characterId) {
@@ -457,7 +483,8 @@ export class CharacterOverview {
             this.snapshot = { ...old, sourceMs: v.sourceMs, progress: next.progress }
           } else if(v.facilityUpdate!==undefined){
             const old=this.snapshot,p=old?.progress,d=v.progress
-            if(!old||!p||!d||v.sourceMs<old.sourceMs) break
+            if (!old || !p || !d || v.sourceMs < old.sourceMs ||
+                (validClock(old.sourceMs) && !validClock(v.sourceMs))) break
             const work=[...d.work,...p.work.filter(row=>row.count!==v.facilityUpdate)]
             this.snapshot={...old,sourceMs:v.sourceMs,progress:{...p,work}}
           } else {
@@ -539,7 +566,11 @@ export class CharacterOverview {
         }
         const refresh = sourceZone !== undefined && !this.account && !!accountId &&
           (!this.personalVisit || this.ownerVisit === visit)
-        if (this.instanceId !== instanceId || this.characterId !== characterId || (!refresh && this.account !== accountId)) this.clearPlayer()
+        if (this.instanceId !== instanceId || this.characterId !== characterId || (!refresh && this.account !== accountId)) {
+          const at = this.instanceId === undefined ? this.workSourceMs : tsNs / 1_000_000n
+          this.clearPlayer()
+          this.observeWorkTime(at)
+        }
         if (this.snapshot?.characterId !== characterId) this.snapshot = undefined
         this.players.delete(instanceId)
         this.ownerVisit = visit
